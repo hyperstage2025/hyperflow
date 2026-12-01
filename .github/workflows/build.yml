@@ -24,20 +24,21 @@ jobs:
       - name: 설치 프로그램(.pkg) 만들기
         run: |
           VER=$(node -p "require('./package.json').version")
+          OUT="$PWD/dist"
           for pair in "mac-arm64:AppleSilicon" "mac:Intel"; do
             src="dist/${pair%%:*}"; name="${pair##*:}"
-            app=$(ls -d "$src"/*.app | head -1)
-            root=$(mktemp -d); ditto "$app" "$root/$(basename "$app")"
-            pkgbuild --analyze --root "$root" comp.plist
-            plutil -replace 0.BundleIsRelocatable -bool NO comp.plist
-            plutil -replace 0.BundleOverwriteAction -string upgrade comp.plist
-            mkdir -p scripts
-            printf '#!/bin/sh\n# 켜져 있는 앱을 닫고, 예전 버전을 지운 뒤 새로 설치한다\npkill -x HyperStudio 2>/dev/null\nrm -rf "/Applications/%s"\nexit 0\n' "$(basename "$app")" > scripts/preinstall
-            chmod +x scripts/preinstall
-            pkgbuild --root "$root" --component-plist comp.plist --scripts scripts --install-location /Applications \
-              --identifier kr.hyperstage.hyperstudio --version "$VER" "dist/HyperFlow-mac-$name-$VER.pkg"
-            (cd dist && ditto -c -k --sequesterRsrc "HyperFlow-mac-$name-$VER.pkg" "HyperFlow-mac-$name-$VER-설치.zip")
-            rm -rf "$root" comp.plist scripts
+            app=$(ls -d "$src"/*.app | head -1); base=$(basename "$app")
+            work="$RUNNER_TEMP/pkg-$name"; rm -rf "$work"; mkdir -p "$work/root" "$work/scripts"
+            ditto "$app" "$work/root/$base"
+            pkgbuild --analyze --root "$work/root" "$work/comp.plist"
+            # 설치 위치를 응용 프로그램 폴더로 고정 (다른 곳의 예전 앱을 덮어쓰지 않게)
+            python3 -c "import plistlib,sys; p=sys.argv[1]; d=plistlib.load(open(p,'rb')); [x.update(BundleIsRelocatable=False, BundleOverwriteAction='upgrade') for x in d]; plistlib.dump(d, open(p,'wb'))" "$work/comp.plist"
+            printf '#!/bin/sh\npkill -x HyperStudio 2>/dev/null\nrm -rf "/Applications/%s"\nexit 0\n' "$base" > "$work/scripts/preinstall"
+            chmod +x "$work/scripts/preinstall"
+            pkgbuild --root "$work/root" --component-plist "$work/comp.plist" --scripts "$work/scripts" --install-location /Applications \
+              --identifier kr.hyperstage.hyperstudio --version "$VER" "$work/HyperFlow-mac-$name-$VER.pkg"
+            cp "$work/HyperFlow-mac-$name-$VER.pkg" "$OUT/"
+            (cd "$OUT" && ditto -c -k --sequesterRsrc "HyperFlow-mac-$name-$VER.pkg" "HyperFlow-mac-$name-$VER-pkg.zip")
           done
           ls -la dist
       - uses: actions/upload-artifact@v4
@@ -45,7 +46,7 @@ jobs:
           name: HyperFlow-mac
           path: |
             dist/*.pkg
-            dist/*-설치.zip
+            dist/*-pkg.zip
           retention-days: 30
 
   win:
