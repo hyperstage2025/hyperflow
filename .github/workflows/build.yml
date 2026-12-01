@@ -35,6 +35,8 @@ jobs:
             python3 -c "import plistlib,sys; p=sys.argv[1]; d=plistlib.load(open(p,'rb')); [x.update(BundleIsRelocatable=False, BundleOverwriteAction='upgrade') for x in d]; plistlib.dump(d, open(p,'wb'))" "$work/comp.plist"
             printf '#!/bin/sh\npkill -x HyperStudio 2>/dev/null\nrm -rf "/Applications/%s"\nexit 0\n' "$base" > "$work/scripts/preinstall"
             chmod +x "$work/scripts/preinstall"
+            mkbom "$work/root" "$RUNNER_TEMP/test.bom" || { echo "mkbom 실패 — 점검:"; find "$work/root" ! -perm -u+r | head; find "$work/root" -name "*[! -~]*" | head -5; }
+            sudo chown -R "$(id -u):staff" "$work/root"; chmod -R u+rwX,go+rX "$work/root"
             pkgbuild --root "$work/root" --component-plist "$work/comp.plist" --scripts "$work/scripts" --install-location /Applications \
               --identifier kr.hyperstage.hyperstudio --version "$VER" "$work/HyperFlow-mac-$name-$VER.pkg"
             cp "$work/HyperFlow-mac-$name-$VER.pkg" "$OUT/"
