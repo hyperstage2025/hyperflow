@@ -173,7 +173,7 @@ async function confirmGenerate(kind, items, refKind) {
 const PROJECT_NAV = [
   ["", [["dash", "홈 · 우리 팀", "home"]]],
   ["작업 순서", [["setup", "방향 잡기", "compass", 1], ["scenes", "장면", "list", 2], ["queue", "그리기", "pulse", 3], ["pick", "고르기", "heart", 4], ["deliver", "납품", "export", 5]]],
-  ["더보기", [["concept", "시안", "image"], ["board", "스토리보드", "board"], ["video", "영상", "film"]]],
+  ["더보기", [["concept", "시안", "image"], ["board", "스토리보드", "board"], ["video", "영상", "film"], ["stage3d", "무대 3D", "board"]]],
 ];
 const ICON = {
   home: '<path d="M3 10.5 12 3l9 7.5V20a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1z"/>',
@@ -208,7 +208,7 @@ function sideHtml() {
   const ws = S.settings && S.settings.workspace ? '<div class="side-foot" title="' + esc(S.settings.workspace) + '">' + ico("folder") + "<span>" + esc(S.settings.workspace.split(/[\\/]/).filter(Boolean).slice(-2).join(" / ")) + "</span></div>" : "";
   if (S.view === "project" && S.cur) {
     const badges = typeof projectBadges === "function" ? projectBadges() : {};
-    const moreOpen = S.moreOpen || ["concept", "board", "video"].includes(S.tab);
+    const moreOpen = S.moreOpen || ["concept", "board", "video", "stage3d"].includes(S.tab);
     const groups = PROJECT_NAV.map(([g, items]) => (g === "더보기" ? '<button class="navg more' + (moreOpen ? " open" : "") + '" data-act="navMore">' + g + ico("down") + "</button>" : g ? '<div class="navg">' + g + "</div>" : "") +
       (g === "더보기" && !moreOpen ? "" : items.map(([k, label, ic, n]) => {
       const b = badges[k];
@@ -232,7 +232,7 @@ function render() {
   if (!S.settings.workspace || !S.settings.setupDone || S.view === "start") { main.innerHTML = viewStart(); main.classList.remove("wide"); return startTick(); }
   main.innerHTML = { factory: () => viewFactory(), projects: viewProjects, project: viewProject, library: () => viewLibrary(), presets: viewPresets, settings: viewSettings, taste: () => viewTaste() }[S.view]();
   main.classList.toggle("hf", S.view === "factory");
-  main.classList.toggle("wide", S.view === "factory" || (S.view === "project" && ["pick", "scenes", "dash", "setup"].includes(S.tab)));
+  main.classList.toggle("wide", S.view === "factory" || (S.view === "project" && ["pick", "scenes", "dash", "setup", "stage3d"].includes(S.tab)));
   if (S.view === "factory") setTimeout(() => { if (window.renderDrawer) renderDrawer(); if (window.renderWorkCards) renderWorkCards(); }, 0);
   if (S.view === "settings" && window.fillHubCard) setTimeout(fillHubCard, 0);
   if (window.maybeTour) window.maybeTour();
@@ -251,7 +251,7 @@ const field = (label, path, type, extra) => '<label class="f"><span>' + label + 
   (type === "area" ? '<textarea data-bind="' + path + '" ' + (extra || "") + ">" + esc(getPath(S.cur, path)) + "</textarea>"
     : '<input type="' + (type || "text") + '" data-bind="' + path + '" value="' + esc(getPath(S.cur, path)) + '" ' + (extra || "") + ">") + "</label>";
 
-const TAB_TITLE = { setup: "① 방향 잡기", pick: "④ 고르기", dash: "홈 · 우리 팀", direct: "디렉팅", plan: "자료·제작 리스트", brief: "브리프", bible: "스타일 바이블", scenes: "② 장면", queue: "③ 그리기", cands: "후보", acuts: "A컷", concept: "시안", board: "스토리보드", video: "영상", deliver: "⑤ 납품" };
+const TAB_TITLE = { setup: "① 방향 잡기", pick: "④ 고르기", dash: "홈 · 우리 팀", direct: "디렉팅", plan: "자료·제작 리스트", brief: "브리프", bible: "스타일 바이블", scenes: "② 장면", queue: "③ 그리기", cands: "후보", acuts: "A컷", concept: "시안", board: "스토리보드", video: "영상", stage3d: "무대 3D", deliver: "⑤ 납품" };
 const TAB_SUB = {
   dash: "네 친구가 순서대로 일을 맡아요. 지금 누구 차례인지, 다음에 뭘 하면 되는지 여기서 보면 됩니다.",
   setup: "공연 정보와 참고 이미지를 넣고 스타일을 정합니다. 위에서부터 차례로 채우면 돼요. 대본과 방향 바꾸기는 필요할 때만.",
@@ -264,11 +264,11 @@ const TAB_SUB = {
   queue: "Flow 창 연결·생성할 창 지정·점검, 그리고 지금 그리고 있는 작업을 봅니다.",
   cands: "생성된 후보입니다. 좋음을 누르면 다음 라운드에 반영되고, A컷으로 확정하면 2K로 받습니다.",
   acuts: "확정한 A컷. Flow 하트 + 2K 원본과 화면 비율 버전이 01_시안에 저장됩니다.",
-  concept: "시안 방향을 정리하고 확정합니다.", board: "확정한 시안으로 컷을 구성합니다.", video: "컷을 영상으로 만듭니다.",
+  concept: "시안 방향을 정리하고 확정합니다.", board: "확정한 시안으로 컷을 구성합니다.", video: "컷을 영상으로 만듭니다.", stage3d: "무대 도면(DXF·DWG)을 3D로 세우고, 원하는 시점을 AI로 조명이 들어간 무대 렌더로 만듭니다.",
   deliver: "A컷을 납품 규격에 맞추거나 와이드로 이어 붙여 05_납품에 저장합니다.",
 };
 function viewProject() {
-  const pages = { setup: () => tabSetup(), pick: () => tabPick(), direct: () => tabDirect(), dash: tabDash, plan: tabPlan, brief: tabBrief, bible: tabBible, scenes: tabScenes, queue: tabQueue, cands: tabCands, acuts: tabAcuts, concept: tabConcept, board: tabBoard, video: tabVideo, deliver: tabDeliver };
+  const pages = { setup: () => tabSetup(), pick: () => tabPick(), direct: () => tabDirect(), dash: tabDash, plan: tabPlan, brief: tabBrief, bible: tabBible, scenes: tabScenes, queue: tabQueue, cands: tabCands, acuts: tabAcuts, concept: tabConcept, board: tabBoard, video: tabVideo, stage3d: () => tabStage3d(), deliver: tabDeliver };
   if (!pages[S.tab]) S.tab = "dash";
   const head = '<header class="phead"><div><div class="crumb">' + esc(S.cur.project.name) + "</div><h1>" + TAB_TITLE[S.tab] + "</h1>" + (TAB_SUB[S.tab] ? '<p class="sub">' + TAB_SUB[S.tab] + "</p>" : "") + "</div>" +
     '<div class="row">' + (S.tab === "pick" && window.simpleActions ? simpleActions("pick") : typeof pageActions === "function" ? pageActions(S.tab) : "") + '<button class="btn ghost" data-act="openFolder">' + ico("folder") + "폴더</button></div></header>";
@@ -786,6 +786,7 @@ document.addEventListener("drop", async (e) => {
     else if (kind === "styleRefs") { await call("style:addRefs", { name: arg, files }); S.presets = await call("presets:get"); S.presetSel = arg; render(); }
     else if (kind === "conceptImg") { await saveConcepts(); await call("concept:import", { id: S.cur.id, conceptId: arg, file: files[0] }); await reloadProject(); }
     else if (kind === "cutImg") { await saveBoard(); await call("cut:importImage", { id: S.cur.id, cutId: arg, file: files[0] }); await reloadProject(); }
+    else if (kind === "stage3d") { await ACT.s3Import(files[0]); }
     else if (kind === "cutVid") { await saveBoard(); await call("cut:importVideo", { id: S.cur.id, cutId: arg, file: files[0] }); await reloadProject(); }
   } catch { /* already shown */ }
 });

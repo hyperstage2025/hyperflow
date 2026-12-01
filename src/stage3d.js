@@ -1,0 +1,581 @@
+// 무대 3D: 무대 도면(DXF · DWG)을 읽어 레이어마다 역할(무대·LED·벽·트러스·객석)을 정하고 3D로 세운다.
+//  - DWG는 이 PC의 무료 변환기(ODA File Converter, 없으면 LibreDWG dwg2dxf)로 DXF로 바꿔서 읽는다.
+//  - 결과: 앱 화면의 3D 미리보기, OBJ(블렌더용) · DAE(스케치업용) 파일, 블렌더(.blend) 파일(블렌더가 있으면).
+//  - AI 렌더: 화면에서 잡은 흰색 3D 장면을 레퍼런스로 Flow(나노바나나)에 보내 조명이 들어간 무대 이미지로 (승인 후에만).
+// 프로젝트 폴더/06_무대3D 에 모두 저장한다. 원본 파일은 고치지 않는다.
+const fs = require("fs");
+const os = require("os");
+const path = require("path");
+const { spawn, spawnSync } = require("child_process");
+
+const DIR = "06_무대3D";
+const ROLES = ["stage", "led", "wall", "truss", "seat", "line", "ignore"];
+const ROLE_KO = { stage: "무대", led: "LED", wall: "벽", truss: "트러스", seat: "객석", line: "참고선", ignore: "숨김" };
+const DEF_PARAMS = { units: "auto", stageH: 1.0, ledBottom: 1.0, ledH: 4.0, ledT: 0.15, wallH: 6.0, wallT: 0.2, trussH: 7.0, trussS: 0.4, seatH: 0.45 };
+const readJson = (f, d) => { try { return JSON.parse(fs.readFileSync(f, "utf8")); } catch { return d; } };
+const now = () => new Date().toLocaleString("ko-KR", { hour12: false });
+const unique = (dir, base, ext) => { let name = base + ext, n = 1; while (fs.existsSync(path.join(dir, name))) name = base + "_v" + ++n + ext; return name; };
+
+// ======================= DXF 읽기 =======================
+function parseDxf(text) {
+  const lines = text.split(/\r?\n/);
+  const pairs = [];
+  for (let i = 0; i + 1 < lines.length; i += 2) pairs.push([parseInt(lines[i], 10), lines[i + 1]]);
+  let i = 0;
+  const header = {}, blocks = {}, entities = [];
+  const readEntity = () => {
+    const type = pairs[i][1]; const codes = []; i++;
+    while (i < pairs.length && pairs[i][0] !== 0) { codes.push(pairs[i]); i++; }
+    return { type, codes };
+  };
+  while (i < pairs.length) {
+    const [c, v] = pairs[i];
+    if (c === 0 && v === "SECTION") {
+      const name = pairs[i + 1] && pairs[i + 1][1]; i += 2;
+      if (name === "HEADER") {
+        let key = null;
+        while (i < pairs.length && !(pairs[i][0] === 0 && pairs[i][1] === "ENDSEC")) {
+          if (pairs[i][0] === 9) key = pairs[i][1]; else if (key && header[key] === undefined) header[key] = pairs[i][1];
+          i++;
+        }
+      } else if (name === "BLOCKS") {
+        let cur = null;
+        while (i < pairs.length && !(pairs[i][0] === 0 && pairs[i][1] === "ENDSEC")) {
+          if (pairs[i][0] === 0 && pairs[i][1] === "BLOCK") {
+            const e = readEntity(); const g = (k) => (e.codes.find((x) => x[0] === k) || [])[1];
+            cur = { name: g(2), base: [+g(10) || 0, +g(20) || 0, +g(30) || 0], ents: [] }; blocks[cur.name] = cur;
+          } else if (pairs[i][0] === 0 && pairs[i][1] === "ENDBLK") { readEntity(); cur = null; }
+          else if (pairs[i][0] === 0) { const e = readEntity(); if (cur) cur.ents.push(e); }
+          else i++;
+        }
+      } else if (name === "ENTITIES") {
+        while (i < pairs.length && !(pairs[i][0] === 0 && pairs[i][1] === "ENDSEC")) {
+          if (pairs[i][0] === 0) entities.push(readEntity()); else i++;
+        }
+      } else {
+        while (i < pairs.length && !(pairs[i][0] === 0 && pairs[i][1] === "ENDSEC")) i++;
+      }
+    }
+    i++;
+  }
+  return { header, blocks, entities };
+}
+
+// POLYLINE + VERTEX … SEQEND 를 하나로 묶는다
+function groupPolylines(list) {
+  const out = [];
+  for (let k = 0; k < list.length; k++) {
+    const e = list[k];
+    if (e.type === "POLYLINE") {
+      const verts = [];
+      while (k + 1 < list.length && list[k + 1].type === "VERTEX") verts.push(list[++k]);
+      if (k + 1 < list.length && list[k + 1].type === "SEQEND") k++;
+      out.push({ type: "POLYLINE", codes: e.codes, verts });
+    } else out.push(e);
+  }
+  return out;
+}
+
+const deg = (a) => (a * Math.PI) / 180;
+// 변환: [a,b,c,d,tx,ty,s z, tz] — x' = a x + c y + tx, y' = b x + d y + ty
+const IDT = { a: 1, b: 0, c: 0, d: 1, tx: 0, ty: 0, sz: 1, tz: 0 };
+const apply = (m, p) => [m.a * p[0] + m.c * p[1] + m.tx, m.b * p[0] + m.d * p[1] + m.ty, m.sz * (p[2] || 0) + m.tz];
+const mul = (m, n) => ({ a: m.a * n.a + m.c * n.b, b: m.b * n.a + m.d * n.b, c: m.a * n.c + m.c * n.d, d: m.b * n.c + m.d * n.d, tx: m.a * n.tx + m.c * n.ty + m.tx, ty: m.b * n.tx + m.d * n.ty + m.ty, sz: m.sz * n.sz, tz: m.sz * n.tz + m.tz });
+
+// 모든 도형을 레이어별 선(polyline)과 면(face)으로 펼친다 (블록 안까지)
+function flatten(dxf, limit) {
+  limit = limit || 600000;
+  const layers = new Map();
+  const skipped = {};
+  let segs = 0, stop = false;
+  const L = (name) => { let l = layers.get(name); if (!l) { l = { name, polys: [], faces: [] }; layers.set(name, l); } return l; };
+  const addPoly = (layer, pts, closed) => { if (stop || pts.length < 2) return; L(layer).polys.push({ pts, closed }); segs += pts.length; if (segs > limit) stop = true; };
+  const blockCache = {};
+  for (const b of Object.values(dxf.blocks)) blockCache[b.name] = groupPolylines(b.ents);
+  const walk = (ents, m, parentLayer, depth) => {
+    for (const e of ents) {
+      if (stop) return;
+      const g = (k) => { const x = e.codes.find((c) => c[0] === k); return x ? x[1] : undefined; };
+      const gn = (k, d) => { const v = parseFloat(g(k)); return isNaN(v) ? d : v; };
+      let layer = g(8) || "0";
+      if (layer === "0" && parentLayer) layer = parentLayer;
+      const T = (p) => apply(m, p);
+      switch (e.type) {
+        case "LINE": addPoly(layer, [T([gn(10, 0), gn(20, 0), gn(30, 0)]), T([gn(11, 0), gn(21, 0), gn(31, 0)])], false); break;
+        case "LWPOLYLINE": {
+          const pts = []; const z = gn(38, 0); let x = null;
+          for (const [c, v] of e.codes) { if (c === 10) x = +v; else if (c === 20 && x !== null) { pts.push(T([x, +v, z])); x = null; } }
+          addPoly(layer, pts, (gn(70, 0) & 1) === 1); break;
+        }
+        case "POLYLINE": {
+          const flag = gn(70, 0);
+          if (flag & 64) { // 폴리페이스 메시 → 면
+            const vs = e.verts.filter((v) => (parseInt((v.codes.find((c) => c[0] === 70) || [0, "0"])[1], 10) & 64) && !(parseInt((v.codes.find((c) => c[0] === 70) || [0, "0"])[1], 10) & 128));
+            const pv = vs.map((v) => { const q = (k) => parseFloat((v.codes.find((c) => c[0] === k) || [0, "0"])[1]) || 0; return T([q(10), q(20), q(30)]); });
+            for (const v of e.verts) {
+              const fl = parseInt((v.codes.find((c) => c[0] === 70) || [0, "0"])[1], 10);
+              if ((fl & 128) && !(fl & 64)) {
+                const idx = [71, 72, 73, 74].map((k) => Math.abs(parseInt((v.codes.find((c) => c[0] === k) || [0, "0"])[1], 10) || 0)).filter(Boolean);
+                const f = idx.map((n) => pv[n - 1]).filter(Boolean);
+                if (f.length >= 3) L(layer).faces.push(f);
+              }
+            }
+            break;
+          }
+          const pts = e.verts.map((v) => { const q = (k) => parseFloat((v.codes.find((c) => c[0] === k) || [0, "0"])[1]) || 0; return T([q(10), q(20), q(30)]); });
+          addPoly(layer, pts, (flag & 1) === 1); break;
+        }
+        case "CIRCLE": {
+          const cx = gn(10, 0), cy = gn(20, 0), cz = gn(30, 0), r = gn(40, 0), pts = [];
+          for (let k = 0; k < 32; k++) pts.push(T([cx + r * Math.cos((k / 32) * 2 * Math.PI), cy + r * Math.sin((k / 32) * 2 * Math.PI), cz]));
+          addPoly(layer, pts, true); break;
+        }
+        case "ARC": {
+          const cx = gn(10, 0), cy = gn(20, 0), cz = gn(30, 0), r = gn(40, 0);
+          let a0 = gn(50, 0), a1 = gn(51, 0); if (a1 < a0) a1 += 360;
+          const n = Math.max(4, Math.ceil((a1 - a0) / 10)), pts = [];
+          for (let k = 0; k <= n; k++) { const a = deg(a0 + ((a1 - a0) * k) / n); pts.push(T([cx + r * Math.cos(a), cy + r * Math.sin(a), cz])); }
+          addPoly(layer, pts, false); break;
+        }
+        case "ELLIPSE": {
+          const cx = gn(10, 0), cy = gn(20, 0), mx = gn(11, 1), my = gn(21, 0), ratio = gn(40, 1);
+          let t0 = gn(41, 0), t1 = gn(42, 2 * Math.PI); if (t1 < t0) t1 += 2 * Math.PI;
+          const ma = Math.hypot(mx, my), rot = Math.atan2(my, mx), n = 32, pts = [];
+          for (let k = 0; k <= n; k++) { const t = t0 + ((t1 - t0) * k) / n; const x = ma * Math.cos(t), y = ma * ratio * Math.sin(t); pts.push(T([cx + x * Math.cos(rot) - y * Math.sin(rot), cy + x * Math.sin(rot) + y * Math.cos(rot), 0])); }
+          addPoly(layer, pts, Math.abs(t1 - t0 - 2 * Math.PI) < 1e-3); break;
+        }
+        case "SPLINE": {
+          const pts = []; let x = null;
+          const fit = e.codes.some((c) => c[0] === 11);
+          for (const [c, v] of e.codes) { if (c === (fit ? 11 : 10)) x = +v; else if (c === (fit ? 21 : 20) && x !== null) { pts.push(T([x, +v, 0])); x = null; } }
+          addPoly(layer, pts, (gn(70, 0) & 1) === 1); break;
+        }
+        case "3DFACE": case "SOLID": {
+          const f = [[10, 20, 30], [11, 21, 31], [12, 22, 32], [13, 23, 33]].map(([a, b, c]) => T([gn(a, 0), gn(b, 0), gn(c, 0)]));
+          if (e.type === "SOLID") { const t = f[2]; f[2] = f[3]; f[3] = t; }
+          const uniq = f.filter((p, k) => k === 0 || Math.hypot(p[0] - f[k - 1][0], p[1] - f[k - 1][1], p[2] - f[k - 1][2]) > 1e-9);
+          if (uniq.length >= 3) L(layer).faces.push(uniq);
+          break;
+        }
+        case "INSERT": {
+          const name = g(2); const b = dxf.blocks[name];
+          if (!b || depth > 8 || /^\*D/i.test(name)) { skipped.INSERT = (skipped.INSERT || 0) + 1; break; }
+          const sx = gn(41, 1), sy = gn(42, 1), sz = gn(43, 1), rot = deg(gn(50, 0));
+          const cols = Math.max(1, gn(70, 1)), rows = Math.max(1, gn(71, 1)), cs = gn(44, 0), rs = gn(45, 0);
+          for (let r = 0; r < rows; r++) for (let cc = 0; cc < cols; cc++) {
+            const ox = cc * cs, oy = r * rs;
+            const local = { a: sx * Math.cos(rot), b: sx * Math.sin(rot), c: -sy * Math.sin(rot), d: sy * Math.cos(rot), tx: 0, ty: 0, sz, tz: 0 };
+            const base = b.base;
+            local.tx = gn(10, 0) + Math.cos(rot) * ox - Math.sin(rot) * oy - (local.a * base[0] + local.c * base[1]);
+            local.ty = gn(20, 0) + Math.sin(rot) * ox + Math.cos(rot) * oy - (local.b * base[0] + local.d * base[1]);
+            local.tz = gn(30, 0) - sz * base[2];
+            walk(blockCache[name], mul(m, local), layer, depth + 1);
+          }
+          break;
+        }
+        default: skipped[e.type] = (skipped[e.type] || 0) + 1;
+      }
+    }
+  };
+  walk(groupPolylines(dxf.entities), IDT, null, 0);
+  return { layers: [...layers.values()], skipped, truncated: stop };
+}
+
+function unitScale(header, w) {
+  const u = parseInt(header.$INSUNITS, 10);
+  const map = { 1: 0.0254, 2: 0.3048, 4: 0.001, 5: 0.01, 6: 1 };
+  if (map[u]) return { scale: map[u], name: { 1: "inch", 2: "feet", 4: "mm", 5: "cm", 6: "m" }[u] };
+  return w > 2000 ? { scale: 0.001, name: "mm(추정)" } : { scale: 1, name: "m(추정)" };
+}
+
+function guessRole(name) {
+  const n = String(name).toUpperCase();
+  if (/(LED|SCREEN|스크린|전광|VIDEO|LCD|DISPLAY|영상|화면)/.test(n)) return "led";
+  if (/(TRUSS|트러스|RIG|BATTEN|바텐|LIGHT|조명)/.test(n)) return "truss";
+  if (/(STAGE|무대|DECK|단상|RISER|라이저|PLATFORM|객석단)/.test(n)) return "stage";
+  if (/(SEAT|객석|CHAIR|의자|좌석)/.test(n)) return "seat";
+  if (/(WALL|벽|COL|기둥|구조)/.test(n)) return "wall";
+  if (/(DIM|치수|TEXT|문자|글자|HATCH|해치|CEN|중심|DEFPOINTS|VIEWPORT|TITLE|도곽|NOTE|주석)/.test(n)) return "ignore";
+  return "line";
+}
+
+// ======================= 3D 만들기 =======================
+// 2D 다각형 삼각분할 (귀 자르기)
+function triangulate(pts) {
+  const n = pts.length;
+  if (n < 3) return [];
+  let area = 0;
+  for (let i = 0; i < n; i++) { const a = pts[i], b = pts[(i + 1) % n]; area += a[0] * b[1] - b[0] * a[1]; }
+  const idx = [...Array(n).keys()];
+  if (area < 0) idx.reverse();
+  const tris = [];
+  const cross = (a, b, c) => (b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0]);
+  const inside = (p, a, b, c) => cross(a, b, p) >= 0 && cross(b, c, p) >= 0 && cross(c, a, p) >= 0;
+  let guard = 0;
+  while (idx.length > 3 && guard++ < n * n) {
+    let cut = false;
+    for (let k = 0; k < idx.length; k++) {
+      const i0 = idx[(k + idx.length - 1) % idx.length], i1 = idx[k], i2 = idx[(k + 1) % idx.length];
+      const a = pts[i0], b = pts[i1], c = pts[i2];
+      if (cross(a, b, c) <= 1e-12) continue;
+      let ok = true;
+      for (const j of idx) { if (j === i0 || j === i1 || j === i2) continue; if (inside(pts[j], a, b, c)) { ok = false; break; } }
+      if (!ok) continue;
+      tris.push([i0, i1, i2]); idx.splice(k, 1); cut = true; break;
+    }
+    if (!cut) break;
+  }
+  if (idx.length === 3) tris.push([idx[0], idx[1], idx[2]]);
+  return tris;
+}
+
+class MeshB {
+  constructor() { this.v = []; this.f = []; }
+  quad(a, b, c, d) { const o = this.v.length / 3; this.v.push(...a, ...b, ...c, ...d); this.f.push(o, o + 1, o + 2, o, o + 2, o + 3); }
+  tri(a, b, c) { const o = this.v.length / 3; this.v.push(...a, ...b, ...c); this.f.push(o, o + 1, o + 2); }
+  // 평면 다각형을 z0~z1로 세운다 (좌표는 [x, y] 미터, 위가 +z)
+  extrude(pts, z0, z1) {
+    if (pts.length > 2 && Math.hypot(pts[0][0] - pts[pts.length - 1][0], pts[0][1] - pts[pts.length - 1][1]) < 1e-6) pts = pts.slice(0, -1);
+    if (pts.length < 3) return;
+    const tris = triangulate(pts);
+    for (const [a, b, c] of tris) {
+      this.tri([pts[a][0], pts[a][1], z1], [pts[b][0], pts[b][1], z1], [pts[c][0], pts[c][1], z1]);
+      this.tri([pts[c][0], pts[c][1], z0], [pts[b][0], pts[b][1], z0], [pts[a][0], pts[a][1], z0]);
+    }
+    for (let k = 0; k < pts.length; k++) {
+      const p = pts[k], q = pts[(k + 1) % pts.length];
+      this.quad([p[0], p[1], z0], [q[0], q[1], z0], [q[0], q[1], z1], [p[0], p[1], z1]);
+    }
+  }
+  // 선분 하나를 두께 t 상자로
+  segBox(p, q, z0, z1, t) {
+    const dx = q[0] - p[0], dy = q[1] - p[1], len = Math.hypot(dx, dy);
+    if (len < 1e-4) return;
+    const nx = (-dy / len) * t / 2, ny = (dx / len) * t / 2;
+    this.extrude([[p[0] + nx, p[1] + ny], [q[0] + nx, q[1] + ny], [q[0] - nx, q[1] - ny], [p[0] - nx, p[1] - ny]], z0, z1);
+  }
+  face(pts) { for (let k = 1; k + 1 < pts.length; k++) this.tri(pts[0], pts[k], pts[k + 1]); }
+  get tris() { return this.f.length / 3; }
+}
+
+function build(flat, opts) {
+  const p = Object.assign({}, DEF_PARAMS, opts.params || {});
+  const roles = opts.roles || {};
+  const crop = opts.crop; // 도면 단위 [x0, y0, x1, y1]
+  // 범위·단위
+  let bb = crop ? { x0: Math.min(crop[0], crop[2]), y0: Math.min(crop[1], crop[3]), x1: Math.max(crop[0], crop[2]), y1: Math.max(crop[1], crop[3]) } : null;
+  if (!bb) {
+    bb = { x0: Infinity, y0: Infinity, x1: -Infinity, y1: -Infinity };
+    for (const l of flat.layers) if ((roles[l.name] || "line") !== "ignore") for (const pl of l.polys) for (const q of pl.pts) { bb.x0 = Math.min(bb.x0, q[0]); bb.y0 = Math.min(bb.y0, q[1]); bb.x1 = Math.max(bb.x1, q[0]); bb.y1 = Math.max(bb.y1, q[1]); }
+  }
+  const u = p.units === "auto" ? unitScale(opts.header || {}, bb.x1 - bb.x0) : { scale: { mm: 0.001, cm: 0.01, m: 1, inch: 0.0254 }[p.units] || 0.001, name: p.units };
+  const cx = (bb.x0 + bb.x1) / 2, cy = (bb.y0 + bb.y1) / 2, s = u.scale;
+  const inB = (q) => q[0] >= bb.x0 && q[0] <= bb.x1 && q[1] >= bb.y0 && q[1] <= bb.y1;
+  const M = (q) => [(q[0] - cx) * s, (q[1] - cy) * s];
+  const meshes = {}; for (const r of ROLES) meshes[r] = new MeshB();
+  const lines = []; // 참고선: [x1,y1,x2,y2,...] 미터
+  let used = 0;
+  for (const l of flat.layers) {
+    const role = roles[l.name] || guessRole(l.name);
+    if (role === "ignore") continue;
+    const m = meshes[role];
+    for (const pl of l.polys) {
+      if (!pl.pts.some(inB)) continue;
+      used++;
+      const pts = pl.pts.map(M);
+      const segs = []; for (let k = 0; k + 1 < pts.length; k++) segs.push([pts[k], pts[k + 1]]); if (pl.closed) segs.push([pts[pts.length - 1], pts[0]]);
+      if (role === "line") { for (const [a, b] of segs) lines.push(a[0], a[1], b[0], b[1]); continue; }
+      if (role === "stage") { if (pl.closed) m.extrude(pts, 0, p.stageH); else for (const [a, b] of segs) lines.push(a[0], a[1], b[0], b[1]); }
+      else if (role === "led") { if (pl.closed) m.extrude(pts, p.ledBottom, p.ledBottom + p.ledH); else for (const [a, b] of segs) m.segBox(a, b, p.ledBottom, p.ledBottom + p.ledH, p.ledT); }
+      else if (role === "wall") { if (pl.closed) m.extrude(pts, 0, p.wallH); else for (const [a, b] of segs) m.segBox(a, b, 0, p.wallH, p.wallT); }
+      else if (role === "truss") { for (const [a, b] of segs) m.segBox(a, b, p.trussH, p.trussH + p.trussS, p.trussS); }
+      else if (role === "seat") { if (pl.closed) m.extrude(pts, 0, p.seatH); }
+    }
+    // 3D 면(3DFACE·메시)은 위치 그대로 (도면 높이 단위를 같이 적용)
+    for (const f of l.faces) {
+      if (!f.some(inB) || role === "line") continue;
+      m.face(f.map((q) => { const a = M(q); return [a[0], a[1], (q[2] || 0) * s]; }));
+    }
+  }
+  const out = { at: now(), units: u.name, scale: s, size: [(bb.x1 - bb.x0) * s, (bb.y1 - bb.y0) * s], crop: [bb.x0, bb.y0, bb.x1, bb.y1], params: p, used, meshes: {}, lines: b64(new Float32Array(lines)) };
+  let tris = 0;
+  for (const r of ROLES) { const m = meshes[r]; if (!m.f.length) continue; out.meshes[r] = { v: b64(new Float32Array(m.v)), f: b64(new Uint32Array(m.f)), tris: m.tris }; tris += m.tris; }
+  out.tris = tris;
+  return { model: out, meshes, lines };
+}
+const b64 = (ta) => Buffer.from(ta.buffer, ta.byteOffset, ta.byteLength).toString("base64");
+
+// ======================= 내보내기 =======================
+const COLORS = { stage: [0.82, 0.82, 0.82], led: [0, 1, 0], wall: [0.7, 0.7, 0.72], truss: [0.25, 0.25, 0.28], seat: [0.5, 0.5, 0.55] };
+// 3D 프로그램 좌표: 블렌더(OBJ)는 Y가 위가 되게 내보내면 가져올 때 Z-위로 바뀐다 → (x, z, -y)
+function writeObj(file, meshes) {
+  const name = path.basename(file, ".obj");
+  let mtl = "", obj = "# 하이퍼 플로우 무대 3D (미터)\nmtllib " + name + ".mtl\n", base = 1;
+  for (const [r, m] of Object.entries(meshes)) {
+    if (!m.f.length || r === "line" || r === "ignore") continue;
+    const c = COLORS[r];
+    mtl += "newmtl " + r + "\nKd " + c.join(" ") + "\n" + (r === "led" ? "Ke 0 1 0\n" : "") + "\n";
+    obj += "o " + ROLE_KO[r] + "_" + r + "\nusemtl " + r + "\n";
+    const v = [];
+    for (let k = 0; k < m.v.length; k += 3) v.push("v " + m.v[k].toFixed(4) + " " + m.v[k + 2].toFixed(4) + " " + (-m.v[k + 1]).toFixed(4));
+    obj += v.join("\n") + "\n";
+    const f = [];
+    for (let k = 0; k < m.f.length; k += 3) f.push("f " + (m.f[k] + base) + " " + (m.f[k + 1] + base) + " " + (m.f[k + 2] + base));
+    obj += f.join("\n") + "\n";
+    base += m.v.length / 3;
+  }
+  fs.writeFileSync(file, obj, "utf8");
+  fs.writeFileSync(file.replace(/\.obj$/, ".mtl"), mtl, "utf8");
+}
+// 스케치업이 바로 가져오는 COLLADA(.dae), Z 위 · 미터
+function writeDae(file, meshes) {
+  const geos = [], mats = [], effs = [], nodes = [];
+  for (const [r, m] of Object.entries(meshes)) {
+    if (!m.f.length || r === "line" || r === "ignore") continue;
+    const c = COLORS[r].join(" ") + " 1";
+    effs.push('<effect id="' + r + '-fx"><profile_COMMON><technique sid="t"><lambert><diffuse><color>' + c + "</color></diffuse></lambert></technique></profile_COMMON></effect>");
+    mats.push('<material id="' + r + '-mat" name="' + r + '"><instance_effect url="#' + r + '-fx"/></material>');
+    geos.push('<geometry id="' + r + '-geo" name="' + r + '"><mesh><source id="' + r + '-pos"><float_array id="' + r + '-arr" count="' + m.v.length + '">' + m.v.map((x) => +x.toFixed(4)).join(" ") +
+      '</float_array><technique_common><accessor source="#' + r + '-arr" count="' + m.v.length / 3 + '" stride="3"><param name="X" type="float"/><param name="Y" type="float"/><param name="Z" type="float"/></accessor></technique_common></source>' +
+      '<vertices id="' + r + '-vtx"><input semantic="POSITION" source="#' + r + '-pos"/></vertices><triangles material="' + r + '" count="' + m.f.length / 3 + '"><input semantic="VERTEX" source="#' + r + '-vtx" offset="0"/><p>' + m.f.join(" ") + "</p></triangles></mesh></geometry>");
+    nodes.push('<node id="' + r + '" name="' + ROLE_KO[r] + '"><instance_geometry url="#' + r + '-geo"><bind_material><technique_common><instance_material symbol="' + r + '" target="#' + r + '-mat"/></technique_common></bind_material></instance_geometry></node>');
+  }
+  const xml = '<?xml version="1.0" encoding="utf-8"?>\n<COLLADA xmlns="http://www.collada.org/2005/11/COLLADASchema" version="1.4.1"><asset><contributor><authoring_tool>HyperFlow</authoring_tool></contributor><unit name="meter" meter="1"/><up_axis>Z_UP</up_axis></asset>' +
+    "<library_effects>" + effs.join("") + "</library_effects><library_materials>" + mats.join("") + "</library_materials><library_geometries>" + geos.join("") + "</library_geometries>" +
+    '<library_visual_scenes><visual_scene id="scene">' + nodes.join("") + '</visual_scene></library_visual_scenes><scene><instance_visual_scene url="#scene"/></scene></COLLADA>';
+  fs.writeFileSync(file, xml, "utf8");
+}
+
+// ======================= DWG → DXF =======================
+function findOda() {
+  const c = [];
+  if (process.platform === "win32") {
+    for (const base of [process.env.PROGRAMFILES, process.env["PROGRAMFILES(X86)"]]) {
+      const d = base && path.join(base, "ODA");
+      try { for (const s of fs.readdirSync(d)) if (/ODAFileConverter/i.test(s)) c.push(path.join(d, s, "ODAFileConverter.exe")); } catch {}
+    }
+  } else if (process.platform === "darwin") c.push("/Applications/ODAFileConverter.app/Contents/MacOS/ODAFileConverter");
+  else c.push("/usr/bin/ODAFileConverter");
+  return c.find((f) => fs.existsSync(f)) || null;
+}
+function findOnPath(name) {
+  const r = spawnSync(process.platform === "win32" ? "where" : "which", [name], { encoding: "utf8" });
+  const first = String(r.stdout || "").split(/\r?\n/).map((s) => s.trim()).find(Boolean);
+  return first && fs.existsSync(first) ? first : null;
+}
+function dwgToDxf(dwg, outDir) {
+  return new Promise((ok, bad) => {
+    const work = fs.mkdtempSync(path.join(os.tmpdir(), "hs-dwg-"));
+    const inDir = path.join(work, "in"), oDir = path.join(work, "out");
+    fs.mkdirSync(inDir); fs.mkdirSync(oDir);
+    fs.copyFileSync(dwg, path.join(inDir, "drawing.dwg"));
+    const oda = findOda(), lib = !oda && (findOnPath("dwg2dxf") || null);
+    if (!oda && !lib) return bad(Object.assign(new Error("DWG를 읽으려면 무료 변환기 'ODA File Converter'가 필요합니다. [변환기 받기]를 눌러 설치한 뒤 다시 넣어 주세요. (또는 캐드에서 DXF로 저장해 넣어도 됩니다)"), { code: "NO_ODA" }));
+    const child = oda ? spawn(oda, [inDir, oDir, "ACAD2018", "DXF", "0", "1", "*.DWG"], { windowsHide: true })
+      : spawn(lib, ["-y", "-o", path.join(oDir, "drawing.dxf"), path.join(inDir, "drawing.dwg")], { windowsHide: true });
+    let err = "";
+    child.stderr && child.stderr.on("data", (d) => { err += d; });
+    const t = setTimeout(() => { try { child.kill(); } catch {} }, 300000);
+    child.on("error", (e) => { clearTimeout(t); bad(new Error("DWG 변환 실행 실패: " + e.message)); });
+    child.on("close", () => {
+      clearTimeout(t);
+      const f = fs.readdirSync(oDir).find((x) => /\.dxf$/i.test(x));
+      if (!f) return bad(new Error("DWG를 DXF로 바꾸지 못했습니다." + (err ? " (" + err.slice(0, 200) + ")" : "") + " 캐드에서 DXF로 저장해 넣어 주세요."));
+      const dest = path.join(outDir, "변환_" + Date.now().toString(36) + ".dxf");
+      fs.copyFileSync(path.join(oDir, f), dest);
+      try { fs.rmSync(work, { recursive: true, force: true }); } catch {}
+      ok(dest);
+    });
+  });
+}
+
+// DXF 글자 인코딩: 2007 이상은 UTF-8, 그 전 한글 도면은 CP949
+function readDxfText(file) {
+  const buf = fs.readFileSync(file);
+  if (buf.slice(0, 22).toString("latin1").startsWith("AutoCAD Binary DXF")) throw new Error("바이너리 DXF는 아직 읽지 못합니다. 캐드에서 'DXF(ASCII)'로 다시 저장해 주세요.");
+  const utf = buf.toString("utf8");
+  if (!utf.includes("�")) return utf;
+  try { return new TextDecoder("euc-kr").decode(buf); } catch { return utf; }
+}
+
+// ======================= 블렌더 =======================
+function findBlender() {
+  if (process.env.HS_BLENDER && fs.existsSync(process.env.HS_BLENDER)) return process.env.HS_BLENDER;
+  const c = [];
+  if (process.platform === "win32") {
+    for (const base of [process.env.PROGRAMFILES, process.env["PROGRAMFILES(X86)"]]) {
+      const d = base && path.join(base, "Blender Foundation");
+      try { for (const s of fs.readdirSync(d).sort().reverse()) c.push(path.join(d, s, "blender.exe")); } catch {}
+    }
+    const steam = path.join(process.env["PROGRAMFILES(X86)"] || "", "Steam", "steamapps", "common", "Blender", "blender.exe"); c.push(steam);
+  } else if (process.platform === "darwin") c.push("/Applications/Blender.app/Contents/MacOS/Blender");
+  else c.push("/usr/bin/blender", "/snap/bin/blender");
+  return c.find((f) => f && fs.existsSync(f)) || findOnPath("blender");
+}
+const BLENDER_PY = `
+import bpy, sys, math
+argv = sys.argv[sys.argv.index("--") + 1:]
+obj, out = argv[0], argv[1]
+bpy.ops.wm.read_factory_settings(use_empty=True)
+try:
+    bpy.ops.wm.obj_import(filepath=obj)
+except Exception:
+    bpy.ops.import_scene.obj(filepath=obj)
+for o in bpy.data.objects:
+    if o.type != 'MESH': continue
+    for m in o.data.materials:
+        if not m: continue
+        m.use_nodes = True
+        bsdf = m.node_tree.nodes.get("Principled BSDF")
+        if m.name.startswith("led") and bsdf:
+            bsdf.inputs["Emission Color"].default_value = (0, 1, 0, 1)
+            bsdf.inputs["Emission Strength"].default_value = 3.0
+bpy.ops.object.camera_add(location=(0, -28, 9), rotation=(math.radians(75), 0, 0))
+bpy.context.scene.camera = bpy.context.object
+bpy.ops.object.light_add(type='SUN', location=(0, 0, 20))
+bpy.ops.wm.save_as_mainfile(filepath=out)
+`;
+
+module.exports = function register({ handle, workspace, progress }) {
+  const projDir = (id) => workspace().projDir(id);
+  const sDir = (id, sub) => { const d = path.join(projDir(id), DIR, sub || ""); fs.mkdirSync(d, { recursive: true }); return d; };
+  const stateFile = (id) => path.join(sDir(id), "무대3D.json");
+  const fileUrl = (p) => "/file?p=" + encodeURIComponent(p) + "&t=" + Math.floor(fs.statSync(p).mtimeMs);
+  const cache = new Map(); // dxf 경로 → {flat, header}
+
+  function readState(id) { return readJson(stateFile(id), { source: "", dxf: "", roles: {}, params: Object.assign({}, DEF_PARAMS), crop: null, built: null, shots: [], renders: [] }); }
+  function writeState(id, st) { fs.writeFileSync(stateFile(id), JSON.stringify(st, null, 2), "utf8"); }
+  function load(dxf) {
+    let c = cache.get(dxf);
+    if (c && c.mtime === fs.statSync(dxf).mtimeMs) return c;
+    const parsed = parseDxf(readDxfText(dxf));
+    const flat = flatten(parsed);
+    c = { flat, header: parsed.header, mtime: fs.statSync(dxf).mtimeMs };
+    cache.clear(); cache.set(dxf, c);
+    return c;
+  }
+  function view(id) {
+    const st = readState(id), dir = path.join(projDir(id), DIR);
+    const listImg = (sub) => { const d = path.join(dir, sub); return fs.existsSync(d) ? fs.readdirSync(d).filter((f) => /\.(png|jpe?g|webp)$/i.test(f)).sort().reverse().map((f) => ({ name: f, url: fileUrl(path.join(d, f)), path: path.join(d, f) })) : []; };
+    const files = ["무대3D.obj", "무대3D.dae", "무대3D.blend"].filter((f) => fs.existsSync(path.join(dir, f))).map((f) => ({ name: f, path: path.join(dir, f) }));
+    return Object.assign({}, st, { shotsList: listImg("캡처"), rendersList: listImg("렌더"), files, dir, roleNames: ROLE_KO, blender: !!findBlender(), oda: !!findOda() });
+  }
+
+  handle("s3d:read", ({ id }) => view(id));
+
+  // 도면 넣기: 업로드된 파일 → 06_무대3D/원본 (DWG면 DXF로 변환)
+  handle("s3d:import", async ({ id, file }) => {
+    const up = path.resolve(String(file || ""));
+    if (!fs.existsSync(up)) throw new Error("올린 파일을 찾을 수 없습니다.");
+    const ext = path.extname(up).toLowerCase();
+    if (![".dxf", ".dwg"].includes(ext)) throw new Error("지금은 DXF·DWG 도면만 3D로 세울 수 있습니다. (PDF·이미지·손그림·SKP는 다음 단계에서 지원)");
+    const odir = sDir(id, "원본");
+    const name = unique(odir, path.basename(up, ext).replace(/[\\/:*?"<>|]/g, "_"), ext);
+    fs.copyFileSync(up, path.join(odir, name));
+    let dxf = path.join(odir, name);
+    if (ext === ".dwg") { progress("DWG를 DXF로 바꾸는 중입니다…"); dxf = await dwgToDxf(dxf, odir); }
+    const st = readState(id);
+    Object.assign(st, { source: path.join(DIR, "원본", name), dxf: path.relative(projDir(id), dxf), roles: {}, crop: null, built: null });
+    writeState(id, st);
+    return view(id);
+  });
+
+  // 레이어 목록 + 2D 미리보기 선 (화면에서 영역 고르기·역할 정하기용)
+  handle("s3d:analyze", ({ id }) => {
+    const st = readState(id);
+    if (!st.dxf) throw new Error("먼저 도면을 넣어 주세요.");
+    progress("도면을 읽는 중입니다…");
+    const { flat, header } = load(path.join(projDir(id), st.dxf));
+    const bb = { x0: Infinity, y0: Infinity, x1: -Infinity, y1: -Infinity };
+    const layers = flat.layers.map((l, li) => {
+      let segs = 0, closed = 0;
+      for (const pl of l.polys) { segs += pl.pts.length - 1 + (pl.closed ? 1 : 0); if (pl.closed) closed++; for (const q of pl.pts) { bb.x0 = Math.min(bb.x0, q[0]); bb.y0 = Math.min(bb.y0, q[1]); bb.x1 = Math.max(bb.x1, q[0]); bb.y1 = Math.max(bb.y1, q[1]); } }
+      return { name: l.name, polys: l.polys.length, closed, segs, faces: l.faces.length, role: st.roles[l.name] || guessRole(l.name), li };
+    }).sort((a, b) => b.segs - a.segs);
+    // 미리보기용 선: 최대 25만 개 (넘으면 고르게 건너뜀)
+    const total = layers.reduce((n, l) => n + l.segs, 0), step = Math.max(1, Math.ceil(total / 250000));
+    const seg = [], lay = []; let k = 0;
+    flat.layers.forEach((l, li) => {
+      for (const pl of l.polys) {
+        const n = pl.pts.length;
+        for (let j = 0; j < n - 1 + (pl.closed ? 1 : 0); j++) {
+          if (k++ % step) continue;
+          const a = pl.pts[j], b = pl.pts[(j + 1) % n];
+          seg.push(a[0], a[1], b[0], b[1]); lay.push(li);
+        }
+      }
+    });
+    const u = unitScale(header, bb.x1 - bb.x0);
+    return { layers, layerNames: flat.layers.map((l) => l.name), bbox: [bb.x0, bb.y0, bb.x1, bb.y1], units: u.name, skipped: flat.skipped, truncated: flat.truncated,
+      seg: b64(new Float32Array(seg)), lay: b64(new Uint16Array(lay)), roles: ROLES, roleNames: ROLE_KO, params: Object.assign({}, DEF_PARAMS, st.params || {}), crop: st.crop };
+  });
+
+  // 역할·높이·영역으로 3D 만들기 → model.json + OBJ + DAE
+  handle("s3d:build", ({ id, roles, params, crop }) => {
+    const st = readState(id);
+    if (!st.dxf) throw new Error("먼저 도면을 넣어 주세요.");
+    const { flat, header } = load(path.join(projDir(id), st.dxf));
+    progress("3D로 세우는 중입니다…");
+    const { model, meshes } = build(flat, { roles, params, crop, header });
+    if (!model.tris && !model.lines.length) throw new Error("고른 영역 안에 세울 도형이 없습니다. 영역이나 레이어 역할을 확인하세요.");
+    const dir = sDir(id);
+    fs.writeFileSync(path.join(dir, "model.json"), JSON.stringify(model), "utf8");
+    writeObj(path.join(dir, "무대3D.obj"), meshes);
+    writeDae(path.join(dir, "무대3D.dae"), meshes);
+    Object.assign(st, { roles, params: model.params, crop: model.crop, built: { at: model.at, tris: model.tris, size: model.size, units: model.units } });
+    writeState(id, st);
+    return { model, view: view(id) };
+  });
+  handle("s3d:model", ({ id }) => readJson(path.join(projDir(id), DIR, "model.json"), null));
+
+  // 화면에서 잡은 장면(흰색 3D 캡처) 저장
+  handle("s3d:saveShot", ({ id, file, name }) => {
+    const up = path.resolve(String(file || ""));
+    if (!fs.existsSync(up)) throw new Error("캡처 파일을 찾을 수 없습니다.");
+    const d = sDir(id, "캡처");
+    const n = unique(d, String(name || "장면").replace(/[\\/:*?"<>|\s]+/g, "_"), ".png");
+    fs.copyFileSync(up, path.join(d, n));
+    return { path: path.join(d, n), view: view(id) };
+  });
+
+  // AI 렌더: 캡처를 레퍼런스로 Flow(나노바나나 2.1)에서 한 장 (승인 후에만)
+  handle("s3d:render", async ({ id, shot, prompt, approved, tool }) => {
+    if (!approved) throw new Error("생성 승인이 확인되지 않았습니다.");
+    const ref = path.resolve(String(shot || ""));
+    if (!ref.startsWith(path.join(projDir(id), DIR) + path.sep) || !fs.existsSync(ref)) throw new Error("레퍼런스 캡처를 찾을 수 없습니다.");
+    const providers = require("./providers");
+    const p = providers.get(tool === "gemini" ? "gemini" : "flow");
+    const out = await p.image({}, { prompt, refs: [ref], projectId: id, ratio: "16:9" }, (m) => progress(m));
+    const d = sDir(id, "렌더");
+    const n = unique(d, "AI렌더_" + path.basename(ref, path.extname(ref)), out.ext || ".png");
+    fs.writeFileSync(path.join(d, n), out.buffer);
+    const st = readState(id); st.renders = (st.renders || []).concat([{ file: n, shot: path.basename(ref), prompt, tool: p.label, at: now() }]).slice(-200); writeState(id, st);
+    return view(id);
+  });
+
+  // 블렌더 파일 만들기 (블렌더가 있으면, 화면 없이)
+  handle("s3d:blender", ({ id, open }) => new Promise((ok, bad) => {
+    const exe = findBlender();
+    if (!exe) return bad(new Error("이 컴퓨터에서 블렌더를 찾지 못했습니다. blender.org에서 설치하거나, 06_무대3D/무대3D.obj 를 블렌더에서 가져오기 하세요."));
+    const dir = sDir(id), obj = path.join(dir, "무대3D.obj"), out = path.join(dir, "무대3D.blend");
+    if (!fs.existsSync(obj)) return bad(new Error("먼저 3D로 세워 주세요."));
+    const py = path.join(os.tmpdir(), "hs-blender-build.py"); fs.writeFileSync(py, BLENDER_PY, "utf8");
+    progress("블렌더 파일을 만드는 중입니다…");
+    const child = spawn(exe, ["-b", "--factory-startup", "-P", py, "--", obj, out], { windowsHide: true });
+    let log = ""; child.stdout.on("data", (d) => { log += d; }); child.stderr.on("data", (d) => { log += d; });
+    child.on("error", (e) => bad(new Error("블렌더 실행 실패: " + e.message)));
+    child.on("close", () => {
+      if (!fs.existsSync(out)) return bad(new Error("블렌더 파일을 만들지 못했습니다: " + log.split(/\r?\n/).filter(Boolean).slice(-3).join(" / ").slice(0, 300)));
+      if (open) require("./platform").openPath(out);
+      ok(view(id));
+    });
+  }));
+  handle("s3d:odaUrl", () => { require("./platform").openUrl("https://www.opendesign.com/guestfiles/oda_file_converter"); return true; });
+};
+
+module.exports.parseDxf = parseDxf;
+module.exports.flatten = flatten;
+module.exports.build = build;
+module.exports.guessRole = guessRole;
+module.exports.writeObj = writeObj;
+module.exports.writeDae = writeDae;
