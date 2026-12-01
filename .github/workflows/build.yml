@@ -25,7 +25,9 @@ jobs:
       - name: 설치 프로그램(.pkg) 만들기
         run: |
           brew install cpio >/dev/null
-          export PATH="$(brew --prefix cpio)/bin:$PATH" MKBOM=/usr/bin/mkbom
+          # 맥 기본 mkbom 은 -u/-g 대신 -s(소유자 root:admin)를 쓴다
+          printf '#!/bin/bash\nexec /usr/bin/mkbom -s "${@: -2:1}" "${@: -1}"\n' > "$RUNNER_TEMP/mkbom.sh"; chmod +x "$RUNNER_TEMP/mkbom.sh"
+          export PATH="$(brew --prefix cpio)/bin:$PATH" MKBOM="$RUNNER_TEMP/mkbom.sh"
           VER=$(node -p "require('./package.json').version")
           python3 build/macpkg/make_pkg.py "$VER" "$(ls -d dist/mac-arm64/*.app | head -1)" "$(ls -d dist/mac/*.app | head -1)" "dist/HyperFlow-mac-$VER.pkg"
           (cd dist && ditto -c -k --sequesterRsrc "HyperFlow-mac-$VER.pkg" "HyperFlow-mac-$VER-pkg.zip")
