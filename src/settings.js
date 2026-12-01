@@ -1,0 +1,88 @@
+// App settings: workspace folder, tool defaults, and API keys.
+// Stored in the Windows user's AppData (%APPDATA%\HyperStudio\settings.json), never inside the shared workspace.
+// API keys are never sent back to the UI. They are not encrypted (plain Node has no OS key store),
+// so the file lives only in this Windows account's own folder.
+const fs = require("fs");
+const os = require("os");
+const path = require("path");
+
+const KEY_NAMES = ["anthropic", "openai", "google", "higgsfieldKey", "higgsfieldSecret"];
+const file = () => require("./platform").appDataDir("settings.json");
+
+function load() {
+  try {
+    return JSON.parse(fs.readFileSync(file(), "utf8"));
+  } catch {
+    return {};
+  }
+}
+
+function save(s) {
+  fs.mkdirSync(path.dirname(file()), { recursive: true });
+  fs.writeFileSync(file(), JSON.stringify(s, null, 2), "utf8");
+}
+
+function encrypt(value) {
+  return "raw:" + Buffer.from(value, "utf8").toString("base64");
+}
+
+function decrypt(stored) {
+  if (!stored) return "";
+  try {
+    // "enc:" keys were saved by the old desktop window and can't be read here; they must be entered again
+    if (stored.startsWith("raw:")) return Buffer.from(stored.slice(4), "base64").toString("utf8");
+  } catch {
+    return "";
+  }
+  return "";
+}
+
+// What the UI is allowed to see: no key values, only whether each one is set.
+function publicView() {
+  const s = load();
+  const keys = {};
+  for (const k of KEY_NAMES) keys[k] = Boolean(s.keys && s.keys[k]);
+  return {
+    workspace: s.workspace || "",
+    imageTool: s.imageTool || "ask",
+    videoTool: s.videoTool || "ask",
+    textTool: s.textTool || "auto",
+    plannerEngine: s.plannerEngine || "claude",
+    setupDone: !!s.setupDone,
+    flowSignedIn: !!s.flowSignedIn,
+    tourApp2: !!s.tourApp2,
+    tourProject5: !!s.tourProject5,
+    flowModel: s.flowModel || "Nano Banana 2.1",
+    videoModel: s.videoModel || "Veo 3.1 Lite",
+    runwayModel: s.runwayModel || "",
+    teamRoles: s.teamRoles || null,
+    keys,
+    encrypted: false,
+  };
+}
+
+function update(patch) {
+  const s = load();
+  for (const k of ["workspace", "imageTool", "videoTool", "textTool", "plannerEngine", "setupDone", "flowSignedIn", "tourApp2", "tourProject5", "teamRoles", "flowModel", "videoModel", "runwayModel"]) if (patch[k] !== undefined) s[k] = patch[k];
+  save(s);
+  return publicView();
+}
+
+function setKey(name, value) {
+  if (!KEY_NAMES.includes(name)) throw new Error("알 수 없는 키 이름");
+  const s = load();
+  s.keys = s.keys || {};
+  if (value) s.keys[name] = encrypt(String(value).trim());
+  else delete s.keys[name];
+  save(s);
+  return publicView();
+}
+
+function getKeys() {
+  const s = load();
+  const out = {};
+  for (const k of KEY_NAMES) out[k] = decrypt(s.keys && s.keys[k]);
+  return out;
+}
+
+module.exports = { publicView, update, setKey, getKeys, load };

@@ -1,0 +1,1077 @@
+// "AI 생성" tab — the design process:
+//   스타일 바이블(고정) → 장면 리스트 → 탐색(방향 변주) → 좋음 표시 → 수렴(다듬기) → 확정(A컷: Flow 하트 + 2K) → 납품 규격
+// Planning (bible, scenes, variants, refine) is done by Claude Code on this PC (planner.js); drawing by Google Flow (flow.js).
+// Files: 프로젝트/<id>/04_생성/생성리스트.json, 스타일바이블.json, preview images; A-cuts → 01_시안; deliverables → 05_납품.
+const fs = require("fs");
+const path = require("path");
+const os = require("os");
+const { Flow, FLOW_MODELS, DEFAULT_MODEL, VIDEO_MODELS, DEFAULT_VIDEO_MODEL } = require("./flow");
+const { Runway, Gemini } = require("./sites");
+const planner = require("./planner");
+const codex = require("./codex");
+
+const DIR = "04_생성";
+const LIST = "생성리스트.json";
+const BIBLE = "스타일바이블.json";
+const OUTDIR = "05_납품";
+const MODEL = "Flow · Nano Banana 2.1";
+const GPT_MODEL = "ChatGPT · GPT Image 2";
+const GEM_MODEL = "Gemini · Nano Banana (Gemini 앱)";
+const VID_DIR = "03_영상";
+const VID_LIST = "영상리스트.json";
+const VIDEO_EXT = /\.(mp4|webm|mov)$/i;
+const IMG = /\.(png|jpe?g|webp)$/i;
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+const newId = () => Math.random().toString(36).slice(2, 8);
+const safe = (s) => String(s || "").replace(/[\\/:*?"<>|]/g, "").replace(/\s+/g, "_").slice(0, 40) || "장면";
+const now = () => new Date().toLocaleString("ko-KR", { hour12: false });
+const readJson = (f, d) => { try { return JSON.parse(fs.readFileSync(f, "utf8").replace(/^﻿/, "")); } catch { return d; } };
+const unique = (dir, base, ext) => { let name = base + ext, n = 1; while (fs.existsSync(path.join(dir, name))) name = base + "_v" + ++n + ext; return name; };
+
+module.exports = function register({ handle, workspace, progress, settings }) {
+  const flowModel = () => { const m = settings && settings.publicView().flowModel; return FLOW_MODELS.includes(m) ? m : DEFAULT_MODEL; };
+  const engine = () => { const e = settings && settings.publicView().plannerEngine; return e === "codex" || e === "gemini" ? e : "claude"; };
+  const engName = (e) => (e === "codex" ? "ChatGPT" : e === "gemini" ? "Gemini" : "Claude");
+  const flow = new Flow((msg) => event({ log: msg }));
+  const runway = new Runway(flow);
+  const gemini = new Gemini(flow);
+  planner.setGemini(gemini);
+  let gemLast = null; // 마지막으로 확인한 Gemini 창 상태 (상태 확인 때마다 브라우저를 건드리지 않게)
+  const geminiState = () => gemLast || { checked: false };
+  const state = { running: false, stop: false, project: null, item: null, planning: null };
+  const vstate = { running: false, stop: false, item: null, tool: "" };
+  let chain = Promise.resolve(); // every Flow action waits its turn: never two at once
+  const queue = (fn) => { const p = chain.then(fn, fn); chain = p.catch(() => {}); return p; };
+
+  function event(e) { progress(Object.assign({ type: "gen", running: state.running, project: state.project, item: state.item, planning: state.planning }, e)); }
+
+  const projDir = (id) => workspace().projDir(id);
+  const usage = require("./usage");
+  const fun = require("./fun");
+  function funAward(kind, n, extra) {
+    const r = fun.award(kind, n, extra);
+    if (r.stars || r.got.length) progress({ type: "fun", fun: r.fun, got: r.got, stars: r.stars, kind });
+    return r;
+  }
+  const taste = require("./taste");
+  const genDir = (id, make) => { const d = path.join(projDir(id), DIR); if (make) fs.mkdirSync(d, { recursive: true }); return d; };
+  const fileUrl = (p) => "/file?p=" + encodeURIComponent(p) + "&t=" + Math.floor(fs.statSync(p).mtimeMs);
+  const diagDir = (id) => path.join(genDir(id, true), "_진단");
+  const snap = async (id, tag, err) => {
+    const base = await flow.snapshot(diagDir(id), tag, err);
+    if (base) event({ log: "진단 기록 저장: 04_생성/_진단/" + base + " (AI 도우미에게 원인을 물어볼 수 있습니다)", diag: true });
+    return base;
+  };
+
+  // ---------- data ----------
+  function normItem(it) {
+    if (!it.id) it.id = newId();
+    it.refs = it.refs || []; it.results = it.results || [];
+    it.status = it.status || "대기";
+    it.stage = it.stage || "탐색";
+    it.round = it.round || 1;
+    it.variants = it.variants || [];
+    for (const v of it.variants) { if (!v.id) v.id = newId(); if (v.on === undefined) v.on = true; }
+    it.history = it.history || [];
+    it.videos = it.videos || [];
+    return it;
+  }
+  function read(id) {
+    const job = readJson(path.join(genDir(id), LIST), null) || { flowUrl: "", note: "", items: [] };
+    job.items = (job.items || []).map(normItem);
+    return job;
+  }
+  function write(id, job) {
+    const clean = JSON.parse(JSON.stringify(job));
+    for (const it of clean.items) { for (const r of it.results) { delete r.url; delete r.aUrl; delete r.fitUrl; } for (const v of it.videos || []) { delete v.url; delete v.aUrl; delete v.srcUrl; } }
+    delete clean.video; delete clean.refChoices; delete clean.direction; delete clean.trashCount; delete clean.useTaste_; delete clean.state; delete clean.bible; delete clean.planner; delete clean.outputs;
+    fs.writeFileSync(path.join(genDir(id, true), LIST), JSON.stringify(clean, null, 2), "utf8");
+  }
+  function readBible(id) {
+    const b = readJson(path.join(genDir(id), BIBLE), null) || {};
+    return Object.assign({ summary: "", palette: [], texture: "", composition: "", lighting: "", mood: "", must: [], avoid: [], promptCore: "", refs: [], locked: false, note: "" }, b);
+  }
+  function writeBible(id, b) {
+    let wasLocked = false; try { wasLocked = !!readBible(id).locked; } catch {}
+    if (b.locked && !wasLocked) setTimeout(() => funAward("style"), 0);
+    const keep = ["summary", "palette", "texture", "composition", "lighting", "mood", "must", "avoid", "promptCore", "refs", "locked", "note", "updatedAt"];
+    const out = {}; for (const k of keep) out[k] = b[k];
+    out.must = toList(out.must); out.avoid = toList(out.avoid);
+    out.refs = (out.refs || []).slice(0, 3);
+    out.updatedAt = now();
+    fs.writeFileSync(path.join(genDir(id, true), BIBLE), JSON.stringify(out, null, 2), "utf8");
+  }
+  const toList = (v) => Array.isArray(v) ? v.map(String).map((s) => s.trim()).filter(Boolean) : String(v || "").split(/\r?\n|,\s*/).map((s) => s.trim()).filter(Boolean);
+  const bibleText = (b) => !b.locked ? "" : [
+    "요약: " + b.summary, "색: " + (b.palette || []).map((c) => c.name + " " + c.hex).join(", "), "질감: " + b.texture, "구도: " + b.composition,
+    "조명: " + b.lighting, "분위기: " + b.mood, "반드시: " + toList(b.must).join(", "), "피할 것: " + toList(b.avoid).join(", "), "promptCore: " + b.promptCore,
+  ].join("\n");
+
+  // ---------- 휴지통 (삭제한 후보 이미지 — 되돌릴 수 있음) ----------
+  const TRASH = "_휴지통";
+  const trashDir = (id) => path.join(genDir(id, true), TRASH);
+  const readTrash = (id) => readJson(path.join(trashDir(id), "목록.json"), { items: [] });
+  const writeTrash = (id, t) => { fs.mkdirSync(trashDir(id), { recursive: true }); fs.writeFileSync(path.join(trashDir(id), "목록.json"), JSON.stringify(t, null, 2), "utf8"); };
+
+  // ---------- 디렉팅 (프로젝트 방향) ----------
+  const DIRF = "디렉팅.json";
+  function readDir(id) { const d = readJson(path.join(genDir(id), DIRF), null) || {}; d.notes = d.notes || []; return d; }
+  function writeDir(id, d) { fs.writeFileSync(path.join(genDir(id, true), DIRF), JSON.stringify(d, null, 2), "utf8"); }
+  const directionText = (id, exceptId) => readDir(id).notes.filter((n) => n.active && n.id !== exceptId).map((n) => "- " + n.text).join("\n");
+
+  function view(id) {
+    const dir = projDir(id), gdir = genDir(id), cdir = path.join(dir, "01_시안");
+    const job = read(id);
+    for (const it of job.items) for (const r of it.results) {
+      const p = r.file && path.join(gdir, r.file); r.url = p && fs.existsSync(p) ? fileUrl(p) : "";
+      const a = r.aFile && path.join(cdir, r.aFile); r.aUrl = a && fs.existsSync(a) ? fileUrl(a) : "";
+      const ft = r.fitFile && path.join(cdir, r.fitFile); r.fitUrl = ft && fs.existsSync(ft) ? fileUrl(ft) : "";
+    }
+    const vdir = path.join(dir, VID_DIR);
+    for (const it of job.items) for (const v of it.videos) {
+      const p = v.file && path.join(vdir, v.file); v.url = p && fs.existsSync(p) ? fileUrl(p) : "";
+      const a = v.aFile && path.join(vdir, v.aFile); v.aUrl = a && fs.existsSync(a) ? fileUrl(a) : "";
+      const sp = v.source && path.join(dir, v.source); v.srcUrl = sp && fs.existsSync(sp) ? fileUrl(sp) : "";
+    }
+    job.video = { running: vstate.running, item: vstate.item, tool: vstate.tool };
+    const choices = [];
+    for (const sub of ["아트워크", "레퍼런스", "01_시안"]) {
+      const d = path.join(dir, sub);
+      if (!fs.existsSync(d)) continue;
+      for (const f of fs.readdirSync(d).filter((x) => IMG.test(x)).sort()) choices.push({ ref: sub + "/" + f, group: sub, name: f, url: fileUrl(path.join(d, f)) });
+    }
+    job.refChoices = choices;
+    job.bible = readBible(id);
+    const odir = path.join(dir, OUTDIR);
+    job.outputs = fs.existsSync(odir) ? fs.readdirSync(odir).filter((f) => IMG.test(f)).sort().map((f) => ({ name: f, url: fileUrl(path.join(odir, f)), path: path.join(odir, f) })) : [];
+    job.state = { running: state.running, project: state.project, item: state.item, planning: state.planning };
+    job.direction = readDir(id);
+    job.trashCount = readTrash(id).items.length;
+    job.useTaste = job.useTaste !== false;
+    return job;
+  }
+  function briefText(id) {
+    const dir = projDir(id);
+    const pj = readJson(path.join(dir, "project.json"), {});
+    const md = fs.existsSync(path.join(dir, "brief.md")) ? fs.readFileSync(path.join(dir, "brief.md"), "utf8") : "";
+    return [pj.name && "공연/프로젝트: " + pj.name, pj.genre && "장르: " + pj.genre, pj.ratio && "화면 비율: " + pj.ratio, pj.purpose && "용도: " + pj.purpose,
+      pj.intent && "기획 의도: " + pj.intent, pj.must && "필수: " + pj.must, pj.avoid && "피할 것: " + pj.avoid].filter(Boolean).join("\n") || md.slice(0, 4000) || "(브리프 없음)";
+  }
+
+  // references for one generation, best first, max 4:
+  //   좋음(liked results of this scene) → the scene's own refs → the bible's style refs
+  function resolveRefs(id, job, it, bible) {
+    const dir = projDir(id), out = [], seen = new Set();
+    const add = (r) => { const k = r.mediaId || r.file; if (!seen.has(k)) { seen.add(k); out.push(r); } };
+    const fileRef = (r) => {
+      const f = path.resolve(dir, r);
+      if (!f.startsWith(dir + path.sep) || !fs.existsSync(f)) throw new Error("레퍼런스 파일이 없습니다: " + r);
+      return { file: f };
+    };
+    for (const r of it.refs) {
+      if (r === "좋음") for (const h of it.results.filter((y) => y.liked && y.mediaId).slice(-2)) add({ mediaId: h.mediaId });
+      else if (r === "하트") for (const h of job.items.flatMap((x) => x.results.filter((y) => y.hearted && y.mediaId)).slice(-2)) add({ mediaId: h.mediaId });
+      else if (r.startsWith("flow:")) add({ mediaId: r.slice(5) });
+      else add(fileRef(r));
+    }
+    if (bible.locked && it.useBible !== false) for (const r of bible.refs || []) { try { add(fileRef(r)); } catch {} }
+    return out.slice(0, 4);
+  }
+  // the local preview file of a Flow result (any scene of this list)
+  const localOf = (id, job, mediaId) => {
+    for (const x of job.items) { const r = x.results.find((y) => y.mediaId === mediaId); if (r && r.file) return path.join(genDir(id), r.file); }
+    return null;
+  };
+  const fullPrompt = (p, bible, it) => {
+    p = String(p || "").trim().replace(/[.\s]+$/, "");
+    if (bible.locked && it.useBible !== false && bible.promptCore) p += ". " + bible.promptCore.trim();
+    return p;
+  };
+
+  // 시안·스토리보드의 이미지 생성도 같은 Flow 창과 같은 줄(한 번에 하나)로 처리
+  require("./providers/flowimage").setRunner((projectId, prompt, refs, progressFn) => queue(async () => {
+    const job = read(projectId);
+    if (!job.flowUrl) throw new Error("이 프로젝트에 연결된 Flow 프로젝트가 없습니다. AI 생성 → 진행 단계에서 'Flow 열기' 후 프로젝트를 연결하세요.");
+    if (progressFn) progressFn("Flow에서 이미지를 생성하는 중입니다.");
+    const ids = await flow.generate({ url: job.flowUrl, prompt, refs: (refs || []).map((f) => ({ file: f })), model: flowModel() });
+    return flow.fetchPreview(ids[0]);
+  }));
+
+  handle("gen:read", ({ id }) => view(id));
+  handle("gen:save", ({ id, job }) => {
+    const cur = read(id);
+    // results are only ever written by the program; keep them whatever the screen sent
+    const byId = new Map(cur.items.map((x) => [x.id, x]));
+    job.items = (job.items || []).map((x) => normItem(Object.assign({}, x, { results: (byId.get(x.id) || {}).results || [], videos: (byId.get(x.id) || {}).videos || [] })));
+    write(id, Object.assign(cur, { flowUrl: job.flowUrl || cur.flowUrl || "", note: job.note || "", specs: job.specs || cur.specs || [], items: job.items }));
+    if (job.bible) writeBible(id, job.bible);
+    return view(id);
+  });
+  handle("gen:like", ({ id, itemId, mediaId, on }) => {
+    const job = read(id);
+    const r = job.items.find((x) => x.id === itemId)?.results.find((x) => x.mediaId === mediaId);
+    if (r) {
+      r.liked = !!on; write(id, job);
+      const it = job.items.find((x) => x.id === itemId);
+      if (on) signal({ type: "like", media: mediaId, project: id, title: it && it.title, prompt: r.prompt || (it && it.prompt), image: r.file ? path.join(genDir(id), r.file) : "" });
+      else taste.remove("like", mediaId);
+    }
+    return view(id);
+  });
+
+  // ---------- planner (Claude Code on this PC) ----------
+  handle("planner:status", ({ force } = {}) => Object.assign(planner.status(!!force), { engine: engine(), codex: codex.status(!!force), gemini: geminiState() }));
+  handle("codex:login", async () => {
+    let opened = false, timer = null;
+    const st = await codex.login({
+      onLog: (m) => progress(m + " (창이 안 뜨면 잠시 후 자동으로 열립니다)"),
+      onUrl: (url) => { timer = setTimeout(() => { if (!opened) { opened = true; require("./platform").openUrl(url); } }, 9000); },
+    }).finally(() => clearTimeout(timer));
+    event({ log: "ChatGPT 로그인 완료 (" + (st.account || "ChatGPT") + ")" });
+    return Object.assign(planner.status(), { engine: engine(), codex: st });
+  });
+  handle("codex:cancelLogin", () => codex.cancelLogin());
+  handle("codex:install", async () => {
+    const st = await codex.install({ onLog: (m) => progress(m) });
+    event({ log: "ChatGPT(Codex) 설치 완료 " + (st.version || "") });
+    return Object.assign(planner.status(), { engine: engine(), codex: st });
+  });
+  handle("planner:setEngine", ({ engine: e }) => { settings.update({ plannerEngine: e === "codex" || e === "gemini" ? e : "claude" }); return engine(); });
+  handle("plan:run", async ({ id, task, itemId, note, count }) => {
+    if (state.planning) throw new Error("기획 담당이 이미 작업 중입니다.");
+    const job = read(id), bible = readBible(id), dir = projDir(id);
+    const it = itemId ? job.items.find((x) => x.id === itemId) : null;
+    if (itemId && !it) throw new Error("장면을 찾을 수 없습니다.");
+    const ctx = { brief: briefText(id), bible: bibleText(bible), note: note || "", count, direction: directionText(id), taste: tasteFor(id) };
+    if (task === "bible") {
+      ctx.refs = bible.refs.length ? bible.refs : job.items.length ? [] : [];
+      if (!ctx.refs.length) {
+        // no style refs chosen yet: use the project's artwork and reference folders
+        for (const sub of ["아트워크", "레퍼런스"]) {
+          const d = path.join(dir, sub);
+          if (fs.existsSync(d)) for (const f of fs.readdirSync(d).filter((x) => IMG.test(x)).slice(0, 6)) ctx.refs.push(sub + "/" + f);
+        }
+      }
+      ctx.bibleNote = note || bible.note || "";
+    }
+    if (it) Object.assign(ctx, { title: it.title, desc: it.desc, prompt: it.prompt });
+    if (task === "refine") {
+      const liked = it.results.filter((r) => r.liked);
+      if (!liked.length) throw new Error("먼저 마음에 드는 결과에 '좋음'을 눌러 주세요.");
+      const rel = (r) => DIR + "/" + r.file;
+      ctx.liked = liked.slice(-4).map((r) => ({ file: rel(r), prompt: r.prompt || it.prompt }));
+      ctx.others = it.results.filter((r) => !r.liked).slice(-4).map((r) => ({ file: rel(r), prompt: r.prompt || it.prompt }));
+    }
+    const images = task === "bible" ? (ctx.refs || []).map((r) => path.join(dir, r))
+      : task === "refine" ? it.results.filter((r) => r.liked).slice(-4).map((r) => path.join(genDir(id), r.file)) : [];
+    const eng = engine();
+    const label = { bible: "스타일 바이블 분석", scenes: "장면 리스트 작성", variants: "방향 변주 작성", refine: "좋음 기반 다듬기" }[task];
+    if (!label) throw new Error("알 수 없는 기획 작업입니다.");
+    state.planning = label;
+    event({ log: "기획 담당(" + engName(eng) + "): " + label + " 중… (보통 30초~2분)" });
+    try {
+      const out = await planner.run(task, ctx, { cwd: dir, engine: eng, images });
+      const j2 = read(id);
+      if (task === "bible") {
+        const b = Object.assign(readBible(id), out, { refs: ctx.refs.slice(0, 3), locked: false, note: ctx.bibleNote });
+        writeBible(id, b);
+        event({ log: "스타일 바이블 초안이 나왔습니다. 확인 후 '고정'을 누르세요.", changed: true });
+      } else if (task === "scenes") {
+        const add = (out.items || []).map((x) => normItem({ title: x.title, desc: x.desc, prompt: x.prompt, refs: [], stage: "탐색" }));
+        j2.items = j2.items.concat(add); write(id, j2);
+        event({ log: "장면 " + add.length + "개를 추가했습니다.", changed: true });
+      } else if (task === "variants") {
+        const t = j2.items.find((x) => x.id === itemId);
+        t.variants = (out.variants || []).map((v) => ({ id: newId(), label: v.label, desc: v.desc, prompt: v.prompt, on: true }));
+        t.stage = "탐색"; write(id, j2);
+        event({ log: (t.title || "장면") + ": 방향 " + t.variants.length + "가지를 만들었습니다.", changed: true });
+      } else if (task === "refine") {
+        const t = j2.items.find((x) => x.id === itemId);
+        t.history.push({ round: t.round, stage: t.stage, prompt: t.prompt, at: now() });
+        t.prompt = out.prompt; t.why = out.why || "";
+        t.round += 1; t.stage = "수렴"; t.variants = [];
+        if (!t.refs.includes("좋음")) t.refs.unshift("좋음");
+        write(id, j2);
+        event({ log: (t.title || "장면") + ": " + t.round + "라운드 프롬프트로 다듬었습니다.", changed: true });
+      }
+      state.planning = null;
+      return view(id);
+    } finally {
+      state.planning = null;
+      event({});
+    }
+  });
+
+  handle("gen:trash", ({ id, picks }) => {
+    if (state.running) throw new Error("생성 중에는 삭제할 수 없습니다. 생성이 끝난 뒤 다시 시도하세요.");
+    const job = read(id), t = readTrash(id);
+    let n = 0;
+    for (const p of picks || []) {
+      const it = job.items.find((x) => x.id === p.itemId);
+      const r = it && it.results.find((x) => x.mediaId === p.mediaId);
+      if (!r) continue;
+      const entry = { itemId: it.id, itemTitle: it.title, deletedAt: now(), result: Object.assign({}, r) };
+      if (r.file && fs.existsSync(path.join(genDir(id), r.file))) {
+        const ext = path.extname(r.file), base = path.basename(r.file, ext);
+        const name = unique(trashDir(id), base, ext);
+        fs.mkdirSync(trashDir(id), { recursive: true });
+        fs.renameSync(path.join(genDir(id), r.file), path.join(trashDir(id), name));
+        entry.trashFile = name;
+      }
+      t.items.unshift(entry);
+      if (!r.liked && !r.aFile) signal({ type: "dislike", media: r.mediaId, project: id, title: it.title, prompt: r.prompt || it.prompt }, true);
+      it.results = it.results.filter((x) => x !== r);
+      for (const x of job.items) x.refs = x.refs.filter((ref) => ref !== "flow:" + r.mediaId);
+      n++;
+    }
+    write(id, job); writeTrash(id, t);
+    event({ log: "후보 이미지 " + n + "장을 휴지통으로 옮겼습니다. (04_생성/_휴지통 · 되돌릴 수 있음)", changed: true });
+    return view(id);
+  });
+  handle("gen:trashList", ({ id }) => readTrash(id).items.map((e) => {
+    const f = e.trashFile && path.join(trashDir(id), e.trashFile);
+    return { key: e.result.mediaId, itemId: e.itemId, itemTitle: e.itemTitle, deletedAt: e.deletedAt, round: e.result.round, acut: !!e.result.aFile, url: f && fs.existsSync(f) ? fileUrl(f) : "" };
+  }));
+  handle("gen:restore", ({ id, keys }) => {
+    const job = read(id), t = readTrash(id);
+    const all = !keys || !keys.length;
+    let n = 0;
+    t.items = t.items.filter((e) => {
+      if (!all && !keys.includes(e.result.mediaId)) return true;
+      let it = job.items.find((x) => x.id === e.itemId);
+      if (!it) { it = normItem({ title: e.itemTitle || "되돌린 이미지", desc: "", prompt: e.result.prompt || "", refs: [] }); it.id = e.itemId; job.items.push(it); }
+      const r = Object.assign({}, e.result);
+      if (e.trashFile && fs.existsSync(path.join(trashDir(id), e.trashFile))) {
+        const ext = path.extname(r.file || e.trashFile), base = path.basename(r.file || e.trashFile, ext);
+        const name = unique(genDir(id), base, ext);
+        fs.renameSync(path.join(trashDir(id), e.trashFile), path.join(genDir(id), name));
+        r.file = name;
+      }
+      it.results.push(r); n++;
+      return false;
+    });
+    write(id, job); writeTrash(id, t);
+    event({ log: "휴지통에서 " + n + "장을 되돌렸습니다.", changed: true });
+    return view(id);
+  });
+  handle("gen:trashEmpty", ({ id }) => {
+    const t = readTrash(id);
+    for (const e of t.items) if (e.trashFile) { try { fs.unlinkSync(path.join(trashDir(id), e.trashFile)); } catch {} }
+    const n = t.items.length;
+    writeTrash(id, { items: [] });
+    event({ log: "휴지통을 비웠습니다 (" + n + "장 완전 삭제).", changed: true });
+    return view(id);
+  });
+
+  // ---------- 사용량 (Flow 크레딧 · ChatGPT 사용률 · 오늘 횟수) ----------
+  let usageBusy = false;
+  async function refreshUsage() {
+    if (usageBusy) return usage.view();
+    usageBusy = true;
+    try {
+      if (!state.running && (await flow.alive().catch(() => false))) {
+        const c = await queue(() => flow.credits()).catch(() => null);
+        if (c) usage.setFlow(c);
+      }
+      const cs = codex.status();
+      if (cs.found && cs.loggedIn) { const g = await codex.rateLimits().catch(() => null); if (g && !g.error) usage.setGpt(g); }
+    } finally { usageBusy = false; }
+    const v = usage.view();
+    progress({ type: "usage", usage: v });
+    return v;
+  }
+  handle("usage:get", () => usage.view());
+  handle("fun:get", () => fun.view());
+  handle("fun:event", ({ kind, who, emo }) => {
+    if (!["visit", "collect", "pet", "cheer", "emote", "fever"].includes(kind)) throw new Error("알 수 없는 동작");
+    return funAward(kind, 1, { who, emo });
+  });
+  handle("usage:refresh", () => refreshUsage());
+
+  // ---------- 내 스타일(취향) 학습 ----------
+  const tasteFor = (id) => { try { return read(id).useTaste === false ? "" : taste.promptText(); } catch { return ""; } };
+  let learning = false;
+  function signal(sig, quiet) {
+    if (["like", "acut", "feedback", "direction"].includes(sig.type)) funAward(sig.type);
+    try { taste.add(sig); } catch { return; }
+    if (quiet) return;
+    // 새 기록이 6개 쌓이면 쉬는 시간에 소라가 취향을 다시 정리
+    if (taste.newSince(taste.load()) >= 6 && !learning && !state.planning && !state.running) setTimeout(() => learnTaste(true).catch(() => {}), 2000);
+  }
+  async function learnTaste(auto) {
+    if (learning) throw new Error("이미 취향을 정리하는 중입니다.");
+    const t = taste.load();
+    const sigs = t.signals.slice(-60);
+    if (sigs.length < 3) throw new Error("아직 기록이 적습니다. 좋음·A컷·피드백이 3개 이상 쌓이면 학습할 수 있어요.");
+    const root = workspace().root;
+    const label = { like: "좋음", acut: "A컷", feedback: "피드백", direction: "디렉션", dislike: "지움" };
+    const lines = sigs.map((x) => "- [" + label[x.type] + "] " + (x.title ? x.title + " — " : "") + (x.text || x.prompt || "").slice(0, 220));
+    const imgs = sigs.filter((x) => (x.type === "acut" || x.type === "like") && x.image && fs.existsSync(x.image)).slice(-6);
+    const rel = imgs.map((x) => path.relative(root, x.image)).filter((r) => !r.startsWith(".."));
+    learning = true;
+    if (!auto) state.planning = "취향 정리";
+    event({ log: "소라: 지금까지 고른 그림들로 취향을 정리하는 중… (" + sigs.length + "개 기록)" });
+    try {
+      const out = await planner.run("taste", { lines, images: rel, prev: taste.promptText(t) }, { cwd: root, engine: engine(), images: imgs.map((x) => x.image) });
+      const nt = taste.setProfile({ summary: out.summary || "", likes: out.likes || [], avoid: out.avoid || [], promptHints: out.promptHints || "" }, sigs.length);
+      event({ log: "소라: 취향을 새로 정리했어요 — " + (out.summary || "").slice(0, 80), changed: true });
+      progress({ type: "taste", taste: taste.view() });
+      funAward("taste");
+      return taste.view();
+    } finally { learning = false; if (!auto) state.planning = null; event({}); }
+  }
+  handle("taste:get", () => Object.assign(taste.view(), { learning }));
+  handle("taste:learn", () => learnTaste(false));
+  handle("taste:reset", () => { taste.reset(); event({ log: "내 스타일 기록을 모두 지웠습니다.", changed: true }); return taste.view(); });
+  handle("taste:setProject", ({ id, on }) => { const job = read(id); job.useTaste = !!on; write(id, job); return view(id); });
+
+  // proposals: the planner suggests, the user approves in the app, then apply-handlers write
+  async function propose(id, task, ctx, images, label) {
+    if (state.planning) throw new Error("기획 담당이 이미 작업 중입니다.");
+    const eng = engine();
+    state.planning = label;
+    event({ log: "기획 담당(" + engName(eng) + "): " + label + " 중… (보통 30초~2분)" });
+    try { return await planner.run(task, ctx, { cwd: projDir(id), engine: eng, images }); }
+    finally { state.planning = null; event({}); }
+  }
+
+  // 장면 피드백 → 새 프롬프트 제안
+  handle("fb:propose", async ({ id, itemId, feedback, mediaIds }) => {
+    if (!String(feedback || "").trim()) throw new Error("피드백을 적어 주세요.");
+    const job = read(id), bible = readBible(id);
+    const it = job.items.find((x) => x.id === itemId);
+    if (!it) throw new Error("장면을 찾을 수 없습니다.");
+    const picked = (mediaIds && mediaIds.length ? it.results.filter((r) => mediaIds.includes(r.mediaId)) : it.results.slice(-2)).filter((r) => r.file);
+    const ctx = { title: it.title, desc: it.desc, prompt: it.prompt, feedback, bible: bibleText(bible), direction: directionText(id), taste: tasteFor(id),
+      targets: picked.map((r) => ({ file: DIR + "/" + r.file, prompt: r.prompt || it.prompt })) };
+    const out = await propose(id, "feedback", ctx, picked.map((r) => path.join(genDir(id), r.file)), "피드백 반영");
+    return { read: out.read || "", change: out.change || "", prompt: out.prompt || "", mediaIds: picked.map((r) => r.mediaId) };
+  });
+  handle("fb:apply", ({ id, itemId, feedback, prompt, change, refIds }) => {
+    const job = read(id);
+    const it = job.items.find((x) => x.id === itemId);
+    if (!it) throw new Error("장면을 찾을 수 없습니다.");
+    if (!String(prompt || "").trim()) throw new Error("프롬프트가 비어 있습니다.");
+    it.history.push({ round: it.round, stage: it.stage, prompt: it.prompt, at: now(), feedback });
+    it.feedback = (it.feedback || []).concat([{ at: now(), round: it.round, text: feedback, change: change || "", refs: refIds || [] }]).slice(-30);
+    it.prompt = String(prompt).trim(); it.why = change || "";
+    it.round += 1; it.stage = it.stage === "확정" ? "확정" : "수렴"; it.variants = [];
+    for (const m of refIds || []) { const k = "flow:" + m; if (!m.startsWith("gpt-") && !m.startsWith("gem-") && !it.refs.includes(k)) it.refs.unshift(k); }
+    it.refs = it.refs.slice(0, 4);
+    it.error = ""; it.status = "대기";
+    write(id, job);
+    event({ log: (it.title || "장면") + ": 피드백을 반영해 " + it.round + "라운드 프롬프트로 바꿨습니다.", changed: true });
+    signal({ type: "feedback", project: id, title: it.title, text: feedback });
+    return view(id);
+  });
+
+  // 디렉팅: 방향 기록 → 바이블·장면 수정안 → 승인한 것만 적용
+  handle("dir:add", ({ id, text }) => {
+    if (!String(text || "").trim()) throw new Error("디렉션 내용을 적어 주세요.");
+    const d = readDir(id);
+    const n = { id: newId(), text: String(text).trim(), at: now(), active: true, applied: [] };
+    d.notes.unshift(n); writeDir(id, d);
+    event({ log: "새 디렉션: " + n.text, changed: true });
+    signal({ type: "direction", project: id, text: n.text });
+    return { note: n, view: view(id) };
+  });
+  handle("dir:toggle", ({ id, noteId, on }) => { const d = readDir(id); const n = d.notes.find((x) => x.id === noteId); if (n) { n.active = !!on; writeDir(id, d); } return view(id); });
+  handle("dir:del", ({ id, noteId }) => { const d = readDir(id); d.notes = d.notes.filter((x) => x.id !== noteId); writeDir(id, d); return view(id); });
+  handle("dir:propose", async ({ id, noteId }) => {
+    const d = readDir(id), n = d.notes.find((x) => x.id === noteId);
+    if (!n) throw new Error("디렉션을 찾을 수 없습니다.");
+    const job = read(id), bible = readBible(id);
+    const b = Object.assign({}, bible, { locked: true });
+    const ctx = { text: n.text, others: directionText(id, noteId), taste: tasteFor(id), brief: briefText(id), bible: bible.summary || bible.promptCore ? bibleText(b) : "", bibleLocked: bible.locked,
+      scenes: job.items.filter((x) => x.stage !== "확정").map((x) => ({ id: x.id, title: x.title, prompt: x.prompt })) };
+    const out = await propose(id, "direct", ctx, [], "디렉션 반영안 작성");
+    const byId = new Map(job.items.map((x) => [x.id, x]));
+    const scenes = (out.scenes || []).filter((x) => byId.has(x.id) && String(x.prompt || "").trim())
+      .map((x) => ({ id: x.id, title: byId.get(x.id).title, before: byId.get(x.id).prompt, prompt: x.prompt, why: x.why || "" }));
+    const keys = ["summary", "texture", "composition", "lighting", "mood", "must", "avoid", "promptCore"];
+    const bibleChanges = [];
+    for (const k of keys) {
+      const v = out.bible && out.bible[k];
+      if (v == null || (Array.isArray(v) ? !v.length : !String(v).trim())) continue;
+      const before = Array.isArray(bible[k]) ? bible[k].join(", ") : String(bible[k] || "");
+      const after = Array.isArray(v) ? v.join(", ") : String(v);
+      if (before.trim() !== after.trim()) bibleChanges.push({ key: k, before, after });
+    }
+    return { summary: out.summary || "", bible: bibleChanges, scenes };
+  });
+  handle("dir:apply", ({ id, noteId, bible: bch, scenes }) => {
+    const d = readDir(id), n = d.notes.find((x) => x.id === noteId);
+    const job = read(id);
+    let sc = 0, bc = 0;
+    for (const x of scenes || []) {
+      const it = job.items.find((y) => y.id === x.id);
+      if (!it || !String(x.prompt || "").trim()) continue;
+      it.history.push({ round: it.round, stage: it.stage, prompt: it.prompt, at: now(), feedback: "디렉션: " + (n ? n.text : "") });
+      it.prompt = String(x.prompt).trim(); it.why = "디렉션 반영 — " + (x.why || (n ? n.text : ""));
+      it.round += 1; it.variants = []; it.status = "대기"; it.error = "";
+      if (it.stage === "수렴") it.stage = "탐색";
+      sc++;
+    }
+    write(id, job);
+    if (bch && bch.length) {
+      const b = readBible(id);
+      for (const c of bch) { b[c.key] = ["must", "avoid"].includes(c.key) ? toList(c.after) : c.after; bc++; }
+      writeBible(id, b);
+    }
+    if (n) { n.applied.push({ at: now(), scenes: sc, bible: bc }); writeDir(id, d); }
+    event({ log: "디렉션 반영: 바이블 " + bc + "항목, 장면 " + sc + "개 프롬프트 변경", changed: true });
+    return view(id);
+  });
+
+  // ---------- 생성할 Flow 창 지정 ----------
+  handle("flow:tabs", async () => {
+    const r = await flow.listTabs();
+    return r;
+  });
+  handle("flow:arm", async () => {
+    if (!(await flow.alive())) await flow.launch();
+    const n = await flow.armPick();
+    return { n, tabs: (await flow.listTabs()).tabs };
+  });
+  handle("flow:picked", async () => ({ targetId: await flow.pollPick() }));
+  handle("flow:disarm", async () => { await flow.disarmPick(); return true; });
+  handle("flow:pin", ({ id, targetId }) => queue(async () => {
+    const info = await flow.pin(targetId);
+    if (id && info.project) { const job = read(id); job.flowUrl = info.url; write(id, job); }
+    event({ log: "생성 위치 지정: " + (info.title || info.url) + (info.project ? "" : " (아직 Flow 프로젝트 화면이 아닙니다 — 그 탭에서 프로젝트를 열어 주세요)"), changed: true });
+    return info;
+  }));
+  handle("flow:unpin", async () => { await flow.unpin(); return true; });
+
+  // ---------- Flow window ----------
+  handle("flow:status", async () => Object.assign(await flow.status(), { busy: state.running, pinned: await flow.pinnedInfo().catch(() => null) }));
+  // ---------- 시작 준비 (도구 자동 설치 + 로그인만) ----------
+  const setup = require("./setup");
+  let setupBusy = null;
+  async function setupStatus() {
+    const st = setup.status();
+    let f = { running: false };
+    try { f = await flow.status(); } catch {}
+    st.flow = { running: !!f.running, signIn: !!f.signIn, ready: !!(f.running && !f.signIn && /flow|labs\.google/.test(f.url || "")) };
+    if (st.flow.ready) { const s0 = settings.publicView(); if (!s0.flowSignedIn) { try { settings.update({ flowSignedIn: true }); } catch {} } }
+    st.flowSignedIn = st.flow.ready || !!settings.publicView().flowSignedIn;
+    st.busy = setupBusy;
+    st.setupDone = !!settings.publicView().setupDone;
+    return st;
+  }
+  handle("setup:status", () => setupStatus());
+  handle("setup:auto", async ({ codex: withCodex } = {}) => {
+    if (setupBusy) throw new Error("이미 준비 중입니다.");
+    const errors = {};
+    try {
+      setupBusy = "claude";
+      try { await setup.installClaude((m) => { progress(m); event({ log: m }); }); } catch (e) { errors.claude = e.message; }
+      if (withCodex !== false) {
+        setupBusy = "codex";
+        try { await setup.installCodex((m) => { progress(m); event({ log: m }); }); } catch (e) { errors.codex = e.message; }
+      }
+    } finally { setupBusy = null; }
+    return Object.assign(await setupStatus(), { errors });
+  });
+  handle("setup:claudeLogin", async () => {
+    const a = await setup.startClaudeLogin({
+      onUrl: (url) => progress({ type: "setup", claudeUrl: url }),
+      onNeedCode: () => progress({ type: "setup", claudeNeedCode: true }),
+    });
+    event({ log: "Claude 로그인 완료" + (a.email ? " (" + a.email + ")" : "") });
+    return setupStatus();
+  });
+  handle("setup:claudeCode", ({ code }) => setup.sendClaudeCode(code));
+  handle("setup:claudeCancel", () => setup.cancelClaudeLogin());
+  handle("setup:flowLogin", () => queue(async () => { await flow.open(); return setupStatus(); }));
+  handle("setup:finish", () => { settings.update({ setupDone: true }); return true; });
+
+  handle("flow:open", ({ id }) => queue(async () => {
+    const job = id ? read(id) : null;
+    return flow.open(job && job.flowUrl ? job.flowUrl : undefined);
+  }));
+  handle("flow:link", ({ id }) => queue(async () => {
+    if (!(await flow.alive())) throw new Error("Flow 창이 열려 있지 않습니다. 먼저 'Flow 열기'를 누르세요.");
+    const url = (await flow.currentUrl()).split("?")[0];
+    if (!/\/project\//.test(url)) throw new Error("Flow 창에서 사용할 프로젝트를 연 다음 다시 누르세요. (지금 주소: " + url + ")");
+    const job = read(id); job.flowUrl = url; write(id, job);
+    return url;
+  }));
+
+  // ---------- Flow 점검 + 진단 기록 ----------
+  handle("flow:check", ({ id }) => queue(async () => {
+    const job = id ? read(id) : { flowUrl: "" };
+    event({ log: "Flow 점검을 시작합니다. (생성하지 않습니다)" });
+    const checks = await flow.selfCheck(job.flowUrl || undefined);
+    if (!job.flowUrl) checks.push({ name: "이 프로젝트에 Flow 연결", ok: false, detail: "Flow 창에서 프로젝트를 연 뒤 '이 Flow 프로젝트 연결'을 누르세요" });
+    const base = id ? await flow.snapshot(diagDir(id), "점검", null) : null;
+    const result = { at: now(), checks, snapshot: base };
+    if (id) fs.writeFileSync(path.join(diagDir(id), "점검_최근.json"), JSON.stringify(result, null, 2), "utf8");
+    const bad = checks.filter((c) => !c.ok);
+    event({ log: bad.length ? "Flow 점검: 문제 " + bad.length + "개 — " + bad.map((c) => c.name).join(", ") : "Flow 점검: 모두 정상", error: bad.length > 0, changed: true });
+    return result;
+  }));
+  function diagList(id, n) {
+    const d = path.join(genDir(id), "_진단");
+    if (!fs.existsSync(d)) return [];
+    return fs.readdirSync(d).filter((f) => /\.json$/.test(f) && f !== "점검_최근.json").sort().reverse().slice(0, n || 10).map((f) => {
+      const j = readJson(path.join(d, f), {});
+      const png = path.join(d, f.replace(/\.json$/, ".png"));
+      return { name: f.replace(/\.json$/, ""), at: j.at, step: j.step, error: j.error, png: fs.existsSync(png) ? png : "", url: fs.existsSync(png) ? fileUrl(png) : "", rel: "04_생성/_진단/" + f.replace(/\.json$/, "") };
+    });
+  }
+  handle("diag:list", ({ id }) => ({ items: diagList(id, 12), check: readJson(path.join(genDir(id), "_진단", "점검_최근.json"), null) }));
+
+  // ---------- AI 도우미 (대화) ----------
+  const ASSIST_RULES = [
+    "너는 HYPERSTAGE 팀의 공연·영상 제작 앱 '하이퍼 플로우' 안에 있는 AI 도우미다. 사용자는 디자이너다.",
+    "항상 한국어로, 짧고 구체적으로 답한다. 영어를 섞지 않는다. 사용자를 '사장님' 같은 호칭으로 부르지 않는다.",
+    "아래 '앱 상태'를 근거로 답한다. 진단 기록(스크린샷 .png, 화면 정보 .json)이 있으면 직접 열어 보고(Read) 무엇이 문제인지 판단한다.",
+    "앱의 프로그램 코드는 고칠 수 없다. 대신 원인, 사용자가 할 일, 앱에서 누를 버튼을 알려 준다. 프로그램 자체 문제로 보이면 '개발 요청이 필요한 문제'라고 분명히 말하고, 개발자에게 전달할 내용을 한두 줄로 요약한다.",
+    "이미지 생성 기본은 Google Flow · Nano Banana 2.1이다(생성 확인창에서 Nano Banana Pro / 2 Lite도 고를 수 있다). 생성·다운로드는 사용자가 확인창에서 승인해야만 실행된다.",
+    "필요할 때만 답 맨 끝에 다음 형식의 블록을 붙여 앱이 버튼으로 보여 주게 한다:",
+    "```actions",
+    "[{\"type\":\"open\",\"tab\":\"queue|scenes|cands|acuts|bible|dash|deliver\",\"label\":\"버튼 이름\"},",
+    " {\"type\":\"check\",\"label\":\"Flow 점검 실행\"},",
+    " {\"type\":\"set_prompt\",\"scene\":\"장면 id\",\"prompt\":\"영어 프롬프트(짧게)\",\"label\":\"이 프롬프트로 바꾸기\"},",
+    " {\"type\":\"run\",\"scene\":\"장면 id\",\"label\":\"이 장면 다시 생성\"}]",
+    "```",
+    "파일을 만들거나 고치지 않는다.",
+  ].join("\n");
+  const chatFile = (id) => path.join(genDir(id, true), "대화기록.json");
+  handle("assist:history", ({ id }) => (id ? readJson(chatFile(id), []) : []));
+  handle("assist:clear", ({ id }) => { if (id) fs.writeFileSync(chatFile(id), "[]", "utf8"); return []; });
+  handle("assist:chat", async ({ id, message, logs }) => {
+    const msg = String(message || "").trim();
+    if (!msg) throw new Error("메시지를 입력하세요.");
+    const eng = engine();
+    const lines = [];
+    let images = [], cwd = os.tmpdir(), hist = [];
+    const fst = await flow.status().catch(() => ({ running: false }));
+    const pst = planner.status(), cst = codex.status();
+    lines.push("## 연결 상태");
+    lines.push("- Google Flow 창: " + (!fst.running ? "닫힘" : fst.signIn ? "열림·로그인 필요" : "열림 · " + (fst.url || "") + " · 설정 " + (fst.settings || "?")));
+    lines.push("- Claude Code: " + (pst.found ? "설치됨 " + (pst.version || "") : "없음") + " / ChatGPT(Codex): " + (cst.found ? (cst.loggedIn ? "로그인됨" : "로그인 필요") : "없음") + " / 기획 담당: " + engName(eng));
+    lines.push("- 생성 진행: " + (state.running ? "생성 중 (장면 " + (state.item || "") + ", 단계 " + (flow.step || "") + ")" : "대기") + (state.planning ? " / 기획 중: " + state.planning : ""));
+    if (id) {
+      cwd = projDir(id);
+      const job = read(id), b = readBible(id), pj = readJson(path.join(cwd, "project.json"), {});
+      lines.push("", "## 프로젝트: " + (pj.name || id) + " (" + [pj.genre, pj.ratio].filter(Boolean).join(", ") + ")");
+      lines.push("- Flow 프로젝트 연결: " + (job.flowUrl || "안 됨"));
+      lines.push("- 생성 위치로 지정한 Flow 탭: " + (flow.pinned ? "있음" : "없음(앱이 자동으로 고름)"));
+      { const dt = directionText(id); if (dt) lines.push("- 현재 프로젝트 디렉션:\n" + dt); }
+      lines.push("- 스타일 바이블: " + (b.locked ? "고정됨 — " + b.summary + " / 공통 프롬프트: " + b.promptCore : "고정 안 됨"));
+      lines.push("", "## 장면 " + job.items.length + "개");
+      for (const it of job.items) {
+        const liked = it.results.filter((r) => r.liked).length, ac = it.results.filter((r) => r.aFile).length;
+        lines.push("- [" + it.id + "] " + it.title + " · " + it.stage + " R" + it.round + " · 상태 " + it.status + " · 결과 " + it.results.length + "장(좋음 " + liked + ", A컷 " + ac + ")" +
+          (it.error ? " · 마지막 오류: " + it.error : "") + "\n  프롬프트: " + String(it.prompt || "").slice(0, 160) + (it.variants.length && it.stage === "탐색" ? "\n  방향: " + it.variants.filter((v) => v.on).map((v) => v.label).join(", ") : ""));
+      }
+      const dl = diagList(id, 3);
+      if (dl.length) {
+        lines.push("", "## 최근 진단 기록 (프로젝트 폴더 기준 경로, 스크린샷은 직접 열어 볼 것)");
+        for (const d of dl) lines.push("- " + d.rel + ".png / .json · " + d.at + " · 단계: " + (d.step || "-") + " · 오류: " + (d.error || "-"));
+        if (dl[0].png) images = [dl[0].png];
+      }
+      const chk = readJson(path.join(genDir(id), "_진단", "점검_최근.json"), null);
+      if (chk) { lines.push("", "## 최근 Flow 점검 (" + chk.at + ")"); for (const c of chk.checks) lines.push("- " + (c.ok ? "정상" : "문제") + " · " + c.name + (c.detail ? " — " + c.detail : "")); }
+      hist = readJson(chatFile(id), []);
+    }
+    if (Array.isArray(logs) && logs.length) { lines.push("", "## 최근 작업 기록 (오래된 것 → 최근)"); for (const l of logs.slice(-30)) lines.push("- " + l.t + " " + (l.error ? "[오류] " : "") + l.msg); }
+    const convo = hist.slice(-12).map((h) => (h.role === "user" ? "사용자: " : "도우미: ") + h.text).join("\n\n");
+    const prompt = "# 앱 상태\n" + lines.join("\n") + (convo ? "\n\n# 이전 대화\n" + convo : "") + "\n\n# 사용자의 새 메시지\n" + msg;
+    let text;
+    if (eng === "codex") text = await codex.exec(ASSIST_RULES + "\n\n" + prompt, { cwd, images });
+    else if (eng === "gemini") text = await gemini.ask(ASSIST_RULES + "\n(진단 스크린샷은 첨부한 이미지로 본다. PC 파일은 직접 열 수 없다.)\n\n" + prompt, { images });
+    else text = await planner.runPrompt(prompt, { cwd, rules: ASSIST_RULES, timeoutMs: 300000 });
+    let actions = [];
+    const m = /```actions\s*([\s\S]*?)```/.exec(text);
+    if (m) { try { actions = JSON.parse(m[1]); } catch {} text = text.replace(m[0], "").trim(); }
+    const reply = { role: "assistant", text: text.trim(), actions: Array.isArray(actions) ? actions.slice(0, 6) : [], at: now(), engine: eng };
+    if (id) {
+      const h = readJson(chatFile(id), []);
+      h.push({ role: "user", text: msg, at: now() }, reply);
+      fs.writeFileSync(chatFile(id), JSON.stringify(h.slice(-200), null, 2), "utf8");
+    }
+    return reply;
+  });
+  handle("assist:setPrompt", ({ id, scene, prompt }) => {
+    const job = read(id), it = job.items.find((x) => x.id === scene);
+    if (!it) throw new Error("장면을 찾을 수 없습니다.");
+    it.history.push({ round: it.round, stage: it.stage, prompt: it.prompt, at: now() });
+    it.prompt = String(prompt || "").trim(); it.variants = it.stage === "탐색" ? [] : it.variants;
+    write(id, job);
+    return view(id);
+  });
+
+  // ---------- generate ----------
+  // each scene makes one Flow generation per active variant (탐색) or one for its prompt (수렴·확정)
+  function jobsFor(it) {
+    const vs = it.stage === "탐색" ? it.variants.filter((v) => v.on && String(v.prompt || "").trim()) : [];
+    return vs.length ? vs.map((v) => ({ prompt: v.prompt, variant: v.label })) : [{ prompt: it.prompt, variant: "" }];
+  }
+  handle("gen:run", ({ id, itemIds, approved, tool, model }) => {
+    const useGem = tool === "gemini";
+    const useGpt = tool === "codex" || useGem; // 둘 다 '이 PC에 파일로 받는' 그리기 도구 (Flow 하트·2K 없음)
+    const fModel = FLOW_MODELS.includes(model) ? model : flowModel();
+    if (!useGpt && settings) { try { settings.update({ flowModel: fModel }); } catch {} }
+    if (!approved) throw new Error("생성 승인이 확인되지 않았습니다.");
+    if (state.running) throw new Error("이미 생성 중입니다. 끝나거나 중지한 뒤 다시 실행하세요.");
+    const job = read(id);
+    if (!useGpt && !job.flowUrl && !flow.pinned) throw new Error("연결된 Flow 프로젝트가 없습니다. 'Flow 열기' → 프로젝트를 연 뒤 '이 Flow 프로젝트 연결'을 누르세요.");
+    if (useGpt && !useGem) { const st = codex.status(true); if (!st.found) throw new Error("ChatGPT용 Codex CLI가 설치되어 있지 않습니다."); if (!st.loggedIn) throw new Error("Codex에 ChatGPT 계정으로 로그인하지 않았습니다. 진행 단계의 ChatGPT 카드에서 [ChatGPT 로그인]을 눌러 주세요."); }
+    const items = (itemIds || []).map((x) => job.items.find((y) => y.id === x)).filter(Boolean);
+    if (!items.length) throw new Error("생성할 장면을 고르세요.");
+    const empty = items.filter((x) => !jobsFor(x).every((j) => String(j.prompt || "").trim()));
+    if (empty.length) throw new Error("프롬프트가 비어 있습니다: " + empty.map((x) => x.title || "제목 없음").join(", "));
+    const total = items.reduce((n, x) => n + jobsFor(x).length, 0);
+    state.running = true; state.stop = false; state.project = id;
+    event({ log: items.length + "개 장면, 생성 " + total + "번을 시작합니다. (" + (useGem ? "Gemini 앱 · 내 구글 구독" : useGpt ? "ChatGPT · GPT Image 2" : "Flow · " + fModel) + ")" });
+    queue(async () => {
+      let ok = 0, n = 0;
+      outer: for (const first of items) {
+        const itemId = first.id;
+        let cur = read(id), it = cur.items.find((x) => x.id === itemId);
+        if (!it) continue;
+        const bible = readBible(id);
+        it.status = "생성 중"; it.error = ""; write(id, cur);
+        state.item = itemId;
+        let made = 0;
+        for (const g of jobsFor(it)) {
+          if (state.stop) break outer;
+          n++;
+          event({ log: "(" + n + "/" + total + ") " + (it.title || "장면") + (g.variant ? " · " + g.variant : "") + " 생성 중", changed: true });
+          try {
+            const refs = resolveRefs(id, cur, it, bible);
+            const prompt = fullPrompt(g.prompt, bible, it);
+            const saved = [];
+            if (useGpt) {
+              // ChatGPT gets local files: Flow images (liked results) are taken from 04_생성
+              const files = refs.map((r) => r.file || localOf(id, cur, r.mediaId)).filter(Boolean);
+              const ratio = readJson(path.join(projDir(id), "project.json"), {}).ratio || "16:9";
+              const img = useGem ? await gemini.image(prompt, { refs: files, ratio }) : await codex.image(prompt, { refs: files, ratio });
+              const m = (useGem ? "gem-" : "gpt-") + newId() + newId();
+              const name = safe(it.title) + "_R" + it.round + "_" + m.slice(0, 10) + img.ext;
+              fs.writeFileSync(path.join(genDir(id, true), name), img.buffer);
+              saved.push({ mediaId: m, file: name, at: now(), round: it.round, stage: it.stage, variant: g.variant, prompt, refs: files.map((f) => path.relative(projDir(id), f)), model: useGem ? GEM_MODEL : GPT_MODEL, liked: false, hearted: false });
+            }
+            const ids = useGpt ? [] : await flow.generate({ url: cur.flowUrl, prompt, refs, model: fModel });
+            for (const m of ids) {
+              const img = await flow.fetchPreview(m);
+              const name = safe(it.title) + "_R" + it.round + "_" + m.slice(0, 8) + img.ext;
+              fs.writeFileSync(path.join(genDir(id, true), name), img.buffer);
+              saved.push({ mediaId: m, file: name, at: now(), round: it.round, stage: it.stage, variant: g.variant, prompt, refs: refs.map((r) => r.mediaId ? "flow:" + r.mediaId : path.relative(projDir(id), r.file)), model: "Flow · " + fModel, liked: false, hearted: false });
+            }
+            cur = read(id); it = cur.items.find((x) => x.id === itemId);
+            if (!useGpt && flow.pinnedUrl && flow.pinnedUrl !== cur.flowUrl) cur.flowUrl = flow.pinnedUrl;
+            it.results = it.results.concat(saved); write(id, cur);
+            if (!useGem) usage.inc(useGpt ? "gptImages" : "flowImages", saved.length);
+            funAward("image", saved.length);
+            made += saved.length;
+            event({ log: (it.title || "장면") + (g.variant ? " · " + g.variant : "") + ": " + saved.length + "장 완료", changed: true });
+          } catch (e) {
+            if (useGem) await gemini.snapshot(diagDir(id), "생성실패_" + (it.title || ""), e);
+            else if (!useGpt) await snap(id, "생성실패_" + (it.title || ""), e);
+            cur = read(id); it = cur.items.find((x) => x.id === itemId);
+            it.error = e.message + (flow.step && !useGpt ? " (단계: " + flow.step + ")" : ""); write(id, cur);
+            event({ log: "실패: " + e.message, error: true, changed: true });
+            if (/로그인|모델을|연결|브라우저|입력칸/.test(e.message)) { state.stop = true; break outer; }
+          }
+          if (!state.stop && (!useGpt || useGem)) await sleep(6000 + Math.random() * 6000); // a human-ish pace
+        }
+        cur = read(id); it = cur.items.find((x) => x.id === itemId);
+        it.status = made ? "완료" : "실패"; it.lastAt = now(); write(id, cur);
+        if (made) ok++;
+      }
+      const stopped = state.stop;
+      state.running = false; state.item = null; state.stop = false;
+      const cur = read(id);
+      for (const it of cur.items) if (it.status === "생성 중") it.status = it.results.length ? "완료" : "대기";
+      write(id, cur);
+      event({ log: stopped ? "멈췄습니다. (" + ok + "개 장면 완료)" : "모두 끝났습니다. (" + ok + "/" + items.length + "개 장면)", done: true, changed: true });
+      setTimeout(() => refreshUsage().catch(() => {}), 1500);
+    }).catch((e) => { state.running = false; event({ log: "중단: " + e.message, error: true, done: true, changed: true }); });
+    return true;
+  });
+  handle("gen:stop", () => { if (state.running) { state.stop = true; event({ log: "지금 생성이 끝나면 멈춥니다." }); } return true; });
+
+
+  // ================= 영상 (Flow · Veo 3.1 Lite / Runway · Unlimited) =================
+  const vidDir = (id, make) => { const d = path.join(projDir(id), VID_DIR); if (make) fs.mkdirSync(d, { recursive: true }); return d; };
+  const RUNWAY_MODEL = () => (settings && settings.publicView().runwayModel) || "";
+  // 결과 이미지(후보·A컷) 하나 → 시작 프레임 파일
+  function sourceOf(id, it, r) {
+    const cands = [r.aFile && path.join(projDir(id), "01_시안", r.aFile), r.fitFile && path.join(projDir(id), "01_시안", r.fitFile), r.file && path.join(genDir(id), r.file)].filter(Boolean);
+    const f = cands.find((x) => fs.existsSync(x));
+    if (!f) throw new Error("시작 이미지 파일을 찾을 수 없습니다.");
+    return f;
+  }
+  // 영상 한 개 만들기 (승인 후에만 호출) → 저장한 기록
+  async function makeVideo(id, itemId, { tool, model, prompt, mediaId, source }) {
+    const job = read(id), it = job.items.find((x) => x.id === itemId);
+    if (!it) throw new Error("장면을 찾을 수 없습니다.");
+    const r = mediaId ? it.results.find((x) => x.mediaId === mediaId) : null;
+    const src = source ? path.join(projDir(id), source) : r ? sourceOf(id, it, r) : null;
+    if (src && !fs.existsSync(src)) throw new Error("시작 이미지 파일이 없습니다: " + source);
+    const rel = src ? path.relative(projDir(id), src) : "";
+    const pr = String(prompt || "").trim() || "slow cinematic camera move, subtle natural motion";
+    let out, vkey = "", usedModel;
+    if (tool === "runway") {
+      usedModel = "Runway · " + (model || "화면 설정 모델") + " · Unlimited";
+      event({ log: "Runway(Unlimited)로 영상 생성 중…" });
+      try {
+        const srcUrl = await runway.queue(() => runway.generateVideo({ prompt: pr, image: src, model }));
+        out = await runway.queue(() => runway.pull(srcUrl));
+      } catch (e) { await runway.snapshot(diagDir(id), "영상실패", e); throw e; }
+      vkey = "rw-" + newId() + newId();
+    } else {
+      const vm = VIDEO_MODELS.some((x) => x.id === model) ? model : DEFAULT_VIDEO_MODEL;
+      usedModel = "Flow · " + vm;
+      if (!job.flowUrl && !flow.pinned) throw new Error("연결된 Flow 프로젝트가 없습니다. 진행 단계에서 '생성할 창 지정'을 먼저 하세요.");
+      // Flow에 이미 있는 이미지면 업로드 없이 그대로 붙인다
+      const refs = r && r.mediaId && !/^(gpt|gem)-/.test(r.mediaId) ? [{ mediaId: r.mediaId }] : src ? [{ file: src }] : [];
+      try {
+        const keys = await queue(() => flow.generateVideo({ url: job.flowUrl, prompt: pr, refs, model: vm }));
+        vkey = keys[0];
+        out = await queue(() => flow.fetchVideo(vkey));
+      } catch (e) { await snap(id, "영상실패", e); throw e; }
+      if (keys.length > 1) event({ log: "Flow가 영상 " + keys.length + "개를 만들었습니다. 첫 번째만 받았습니다 (나머지는 Flow 창에 있습니다)." });
+    }
+    const name = unique(vidDir(id, true), safe(it.title) + "_" + (tool === "runway" ? "RW" : "Veo") + "_" + newId(), out.ext && VIDEO_EXT.test(out.ext) ? out.ext : ".mp4");
+    fs.writeFileSync(path.join(vidDir(id), name), out.buffer);
+    const rec = { id: newId(), key: vkey, tool: tool === "runway" ? "runway" : "flow", model: usedModel, prompt: pr, source: rel, fromMedia: mediaId || "", file: name, at: now(), liked: false };
+    const j2 = read(id), t2 = j2.items.find((x) => x.id === itemId);
+    t2.videos.push(rec); write(id, j2);
+    // 영상리스트.json: 사람이 보기 쉬운 기록
+    const lf = path.join(vidDir(id), VID_LIST), log = readJson(lf, []);
+    log.push(Object.assign({ scene: t2.title, sceneId: itemId }, rec));
+    fs.writeFileSync(lf, JSON.stringify(log, null, 2), "utf8");
+    usage.inc(tool === "runway" ? "runwayVideos" : "flowVideos", 1);
+    event({ log: (it.title || "장면") + ": 영상 저장 — " + VID_DIR + "/" + name, changed: true });
+    return rec;
+  }
+  // 여러 개를 차례로 (중지 가능)
+  handle("vid:run", ({ id, jobs, approved }) => {
+    if (!approved) throw new Error("생성 승인이 확인되지 않았습니다.");
+    if (vstate.running) throw new Error("이미 영상을 만드는 중입니다. 끝나거나 중지한 뒤 다시 실행하세요.");
+    jobs = (jobs || []).filter((j) => j && j.itemId);
+    if (!jobs.length) throw new Error("만들 영상이 없습니다.");
+    Object.assign(vstate, { running: true, stop: false, tool: jobs[0].tool });
+    event({ log: "영상 " + jobs.length + "개를 시작합니다. (" + (jobs[0].tool === "runway" ? "Runway · Unlimited" : "Flow · " + (jobs[0].model || DEFAULT_VIDEO_MODEL)) + ", 한 번에 하나씩)" });
+    (async () => {
+      let ok = 0, n = 0;
+      for (const j of jobs) {
+        if (vstate.stop) break;
+        n++; vstate.item = j.itemId;
+        event({ log: "(" + n + "/" + jobs.length + ") 영상 생성 중", changed: true });
+        try { await makeVideo(id, j.itemId, j); ok++; }
+        catch (e) {
+          event({ log: "영상 실패: " + e.message, error: true, changed: true });
+          if (/로그인|모델|연결|브라우저|Unlimited|크레딧|화면이 아닙니다/.test(e.message)) break;
+        }
+        if (!vstate.stop && n < jobs.length) await sleep(5000 + Math.random() * 5000);
+      }
+      const stopped = vstate.stop;
+      Object.assign(vstate, { running: false, stop: false, item: null, tool: "" });
+      event({ log: stopped ? "영상 생성을 멈췄습니다. (" + ok + "개 완료)" : "영상 " + ok + "/" + jobs.length + "개 완료", done: true, changed: true });
+    })().catch((e) => { Object.assign(vstate, { running: false, stop: false, item: null }); event({ log: "영상 중단: " + e.message, error: true, done: true, changed: true }); });
+    return true;
+  });
+  handle("vid:stop", () => { if (vstate.running) { vstate.stop = true; event({ log: "지금 영상이 끝나면 멈춥니다." }); } return true; });
+  handle("vid:like", ({ id, itemId, vid, on }) => {
+    const job = read(id), v = job.items.find((x) => x.id === itemId)?.videos.find((x) => x.id === vid);
+    if (v) { v.liked = !!on; write(id, job); }
+    return view(id);
+  });
+  // A컷 영상: Flow는 하트 + 1080p(없으면 원본) 다운로드 한 개씩, Runway는 받은 파일을 A컷 이름으로 복사
+  handle("vid:pick", ({ id, itemId, vid }) => queue(async () => {
+    const job = read(id), it = job.items.find((x) => x.id === itemId), v = it && it.videos.find((x) => x.id === vid);
+    if (!v) throw new Error("영상을 찾을 수 없습니다.");
+    if (v.aFile && fs.existsSync(path.join(vidDir(id), v.aFile))) return view(id);
+    let name;
+    if (v.tool === "flow" && v.key && !v.key.startsWith("src:")) {
+      await flow.ensureProject(job.flowUrl);
+      event({ log: "Flow에서 영상에 하트를 누르는 중…" });
+      try { await flow.heart(v.key); } catch (e) { event({ log: "하트를 누르지 못했습니다: " + e.message, error: true }); }
+      event({ log: "A컷 영상을 받는 중… (한 번에 하나씩)" });
+      let dl;
+      try { dl = await flow.downloadVideo(v.key); } catch (e) { await snap(id, "영상다운로드실패", e); throw e; }
+      name = unique(vidDir(id, true), "A컷_" + safe(it.title) + "_Veo_" + v.id, path.extname(dl.name) || ".mp4");
+      fs.copyFileSync(dl.file, path.join(vidDir(id), name));
+      try { fs.unlinkSync(dl.file); } catch {}
+    } else {
+      name = unique(vidDir(id, true), "A컷_" + safe(it.title) + "_" + (v.tool === "runway" ? "RW" : "Veo") + "_" + v.id, path.extname(v.file) || ".mp4");
+      fs.copyFileSync(path.join(vidDir(id), v.file), path.join(vidDir(id), name));
+    }
+    const j2 = read(id), v2 = j2.items.find((x) => x.id === itemId).videos.find((x) => x.id === vid);
+    v2.aFile = name; v2.liked = true; write(id, j2);
+    event({ log: "A컷 영상 저장: " + VID_DIR + "/" + name, changed: true });
+    return view(id);
+  }));
+  handle("vid:remove", ({ id, itemId, vid }) => {
+    if (vstate.running) throw new Error("영상을 만드는 중에는 지울 수 없습니다.");
+    const job = read(id), it = job.items.find((x) => x.id === itemId), v = it && it.videos.find((x) => x.id === vid);
+    if (!v) return view(id);
+    if (v.file && fs.existsSync(path.join(vidDir(id), v.file))) {
+      const tdir = path.join(vidDir(id, true), "_휴지통"); fs.mkdirSync(tdir, { recursive: true });
+      fs.renameSync(path.join(vidDir(id), v.file), path.join(tdir, unique(tdir, path.basename(v.file, path.extname(v.file)), path.extname(v.file))));
+    }
+    it.videos = it.videos.filter((x) => x !== v); write(id, job);
+    event({ log: "영상을 03_영상/_휴지통으로 옮겼습니다.", changed: true });
+    return view(id);
+  });
+
+  // ---------- Runway · Gemini 창 ----------
+  handle("sites:status", async () => {
+    const [rw, gm] = await Promise.all([runway.status().catch((e) => ({ error: e.message })), gemini.status().catch((e) => ({ error: e.message }))]);
+    gemLast = Object.assign({ checked: true }, gm);
+    return { runway: rw, gemini: gm, runwayModel: RUNWAY_MODEL(), video: { running: vstate.running } };
+  });
+  handle("runway:open", () => runway.queue(async () => runway.open()));
+  handle("gemini:open", () => gemini.queue(async () => { const s = await gemini.open(); gemLast = Object.assign({ checked: true }, s); return s; }));
+  handle("runway:check", ({ id }) => runway.queue(async () => {
+    event({ log: "Runway 점검을 시작합니다. (생성하지 않습니다)" });
+    const checks = await runway.selfCheck();
+    if (id) await runway.snapshot(diagDir(id), "점검", null);
+    const bad = checks.filter((c) => !c.ok);
+    event({ log: bad.length ? "Runway 점검: 문제 " + bad.length + "개 — " + bad.map((c) => c.name).join(", ") : "Runway 점검: 모두 정상", error: bad.length > 0, changed: true });
+    return { at: now(), checks };
+  }));
+  handle("gemini:check", ({ id }) => gemini.queue(async () => {
+    event({ log: "Gemini 점검을 시작합니다. (질문·생성하지 않습니다)" });
+    const checks = await gemini.selfCheck();
+    if (id) await gemini.snapshot(diagDir(id), "점검", null);
+    const bad = checks.filter((c) => !c.ok);
+    gemLast = { checked: true, running: true, open: true, signIn: checks.some((c) => c.name === "구글 로그인" && !c.ok), ready: !bad.length };
+    event({ log: bad.length ? "Gemini 점검: 문제 " + bad.length + "개 — " + bad.map((c) => c.name).join(", ") : "Gemini 점검: 모두 정상", error: bad.length > 0, changed: true });
+    return { at: now(), checks };
+  }));
+  handle("runway:setModel", ({ model }) => { settings.update({ runwayModel: String(model || "").trim() }); return RUNWAY_MODEL(); });
+
+  // 스토리보드 '영상' 탭과 설정의 도구 목록에서도 같은 창·같은 줄로 쓰도록 연결
+  require("./providers/flowvideo").setRunner(async (projectId, startImage, prompt, progressFn) => {
+    if (progressFn) progressFn("Flow · Veo 3.1 Lite로 영상을 만드는 중입니다. 1~4분 걸립니다.");
+    const job = projectId ? read(projectId) : { flowUrl: "" };
+    const url = job.flowUrl || flow.pinnedUrl;
+    if (!url && !flow.pinned) throw new Error("이 프로젝트에 연결된 Flow 프로젝트가 없습니다. AI 생성 → 진행 단계에서 '생성할 창 지정'을 먼저 하세요.");
+    const keys = await queue(() => flow.generateVideo({ url, prompt, refs: startImage ? [{ file: startImage }] : [], model: DEFAULT_VIDEO_MODEL }));
+    return queue(() => flow.fetchVideo(keys[0]));
+  });
+  require("./providers/runway").setRunner(async (startImage, prompt, progressFn) => {
+    if (progressFn) progressFn("Runway(Unlimited)로 영상을 만드는 중입니다. 대기열에 따라 오래 걸릴 수 있습니다.");
+    const srcUrl = await runway.queue(() => runway.generateVideo({ prompt, image: startImage, model: RUNWAY_MODEL() }));
+    return runway.queue(() => runway.pull(srcUrl));
+  });
+  require("./providers/gemini").setRunner({
+    text: (prompt, images) => gemini.ask(prompt, { images }),
+    image: (prompt, refs, ratio) => gemini.image(prompt, { refs, ratio }),
+  });
+
+  // ---------- 확정: A-cut = heart in Flow + 2K download → 01_시안 ----------
+  handle("gen:pick", ({ id, itemId, mediaId }) => queue(async () => {
+    const job = read(id);
+    const it = job.items.find((x) => x.id === itemId);
+    const r = it && it.results.find((x) => x.mediaId === mediaId);
+    if (!r) throw new Error("결과를 찾을 수 없습니다.");
+    if (r.aFile && fs.existsSync(path.join(projDir(id), "01_시안", r.aFile))) return view(id);
+    if (/^(ChatGPT|Gemini)/.test(String(r.model || ""))) {
+      // ChatGPT images are already full size on this PC: copy as the A-cut (no Flow heart/2K)
+      const cdir0 = path.join(projDir(id), "01_시안");
+      fs.mkdirSync(cdir0, { recursive: true });
+      const src = path.join(genDir(id), r.file);
+      const name0 = unique(cdir0, "A컷_" + safe(it.title) + "_" + mediaId.slice(0, 10) + (mediaId.startsWith("gem-") ? "_Gemini" : "_GPT"), path.extname(r.file) || ".png");
+      fs.copyFileSync(src, path.join(cdir0, name0));
+      const j0 = read(id); const t0 = j0.items.find((x) => x.id === itemId); const r0 = t0.results.find((x) => x.mediaId === mediaId);
+      r0.liked = true; r0.aFile = name0; t0.stage = "확정"; write(id, j0);
+      signal({ type: "acut", media: mediaId, project: id, title: t0.title, prompt: r0.prompt || t0.prompt, image: path.join(cdir0, name0) });
+      event({ log: "A컷 저장: 01_시안/" + name0, changed: true });
+      return view(id);
+    }
+    await flow.ensureProject(job.flowUrl);
+    event({ log: "Flow에서 하트를 누르는 중…" });
+    await flow.heart(mediaId);
+    r.hearted = true; write(id, job);
+    event({ log: "2K로 받는 중… (한 번에 한 장씩)", changed: true });
+    let dl;
+    try { dl = await flow.download(mediaId, "2K"); } catch (e) { await snap(id, "다운로드실패", e); throw e; }
+    const cdir = path.join(projDir(id), "01_시안");
+    fs.mkdirSync(cdir, { recursive: true });
+    const name = unique(cdir, "A컷_" + safe(it.title) + "_" + mediaId.slice(0, 8) + "_2K", path.extname(dl.name) || ".png"); // never overwrite
+    fs.copyFileSync(dl.file, path.join(cdir, name));
+    try { fs.unlinkSync(dl.file); } catch {}
+    const j2 = read(id); const t2 = j2.items.find((x) => x.id === itemId); const r2 = t2.results.find((x) => x.mediaId === mediaId);
+    r2.hearted = true; r2.liked = true; r2.aFile = name; t2.stage = "확정"; write(id, j2);
+    signal({ type: "acut", media: mediaId, project: id, title: t2.title, prompt: r2.prompt || t2.prompt, image: path.join(cdir, name) });
+    event({ log: "A컷 저장: 01_시안/" + name, changed: true });
+    return view(id);
+  }));
+
+  const fromUploads = (file) => {
+    const src = path.resolve(String(file || ""));
+    const up = path.join(os.tmpdir(), "hyperstudio-uploads");
+    if (!src.startsWith(up + path.sep) || !fs.existsSync(src)) throw new Error("올린 파일을 찾을 수 없습니다.");
+    return src;
+  };
+  // the screen makes the ratio version in the browser and uploads it; it lands next to the 2K file and in the 시안 tab
+  handle("gen:saveFit", ({ id, itemId, mediaId, file, w, h }) => {
+    const job = read(id);
+    const it = job.items.find((x) => x.id === itemId);
+    const r = it && it.results.find((x) => x.mediaId === mediaId);
+    if (!r || !r.aFile) throw new Error("먼저 A컷으로 저장하세요.");
+    const src = fromUploads(file);
+    const cdir = path.join(projDir(id), "01_시안");
+    const name = unique(cdir, r.aFile.replace(/_2K(_v\d+)?\.[a-z]+$/i, "").replace(/\.[a-z0-9]+$/i, "") + "_" + w + "x" + h, ".png");
+    fs.copyFileSync(src, path.join(cdir, name));
+    r.fitFile = name; write(id, job);
+    const cfile = path.join(cdir, "concepts.json");
+    let concepts = readJson(cfile, null);
+    if (!concepts) concepts = fs.readdirSync(cdir).filter((f) => IMG.test(f) && f !== name && !/^A컷_.*_2K(_v\d+)?\./.test(f)).sort().map((f) => ({ id: newId(), title: path.basename(f, path.extname(f)), prompt: "", file: f, selected: false }));
+    concepts.push({ id: newId(), title: (it.title || "장면") + " · A컷", prompt: r.prompt || it.prompt, file: name, selected: false, tool: MODEL });
+    fs.writeFileSync(cfile, JSON.stringify(concepts, null, 2), "utf8");
+    return view(id);
+  });
+
+  // ---------- 납품 규격 ----------
+  // the screen composes the deliverable (fit / wide strip) on a canvas and uploads it
+  handle("out:save", ({ id, file, name }) => {
+    const src = fromUploads(file);
+    const odir = path.join(projDir(id), OUTDIR);
+    fs.mkdirSync(odir, { recursive: true });
+    const out = unique(odir, safe(name || "납품"), ".png");
+    fs.copyFileSync(src, path.join(odir, out));
+    funAward("deliver");
+    return view(id);
+  });
+
+  // ---------- 라이브러리 (all projects) ----------
+  handle("lib:list", () => {
+    const ws = workspace();
+    const pdir = ws.p("프로젝트");
+    const out = [];
+    if (!fs.existsSync(pdir)) return out;
+    for (const pid of fs.readdirSync(pdir)) {
+      const g = path.join(pdir, pid, DIR), list = path.join(g, LIST);
+      if (!fs.existsSync(list)) continue;
+      const job = readJson(list, { items: [] });
+      const pj = readJson(path.join(pdir, pid, "project.json"), {});
+      for (const it of job.items || []) for (const r of it.results || []) {
+        const f = r.file && path.join(g, r.file);
+        if (!f || !fs.existsSync(f)) continue;
+        out.push({ project: pid, projectName: pj.name || pid, item: it.title || "", itemId: it.id, mediaId: r.mediaId, file: f, url: fileUrl(f),
+          prompt: r.prompt || it.prompt || "", round: r.round || 1, stage: r.stage || "", variant: r.variant || "", model: r.model || MODEL,
+          liked: !!r.liked, acut: !!r.aFile, at: r.at || "" });
+      }
+    }
+    return out.reverse();
+  });
+  handle("lib:import", ({ id, file }) => {
+    const ws = workspace();
+    const src = path.resolve(String(file || ""));
+    if (!src.startsWith(ws.p("프로젝트") + path.sep) || !IMG.test(src) || !fs.existsSync(src)) throw new Error("가져올 파일을 찾을 수 없습니다.");
+    const rdir = path.join(projDir(id), "레퍼런스");
+    fs.mkdirSync(rdir, { recursive: true });
+    const name = unique(rdir, "라이브러리_" + path.basename(src, path.extname(src)), path.extname(src));
+    fs.copyFileSync(src, path.join(rdir, name));
+    return "레퍼런스/" + name;
+  });
+};

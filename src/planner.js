@@ -1,0 +1,203 @@
+// In-app planner: runs Claude Code (the user's own subscription) on this PC in headless mode.
+//   claude -p  (prompt on stdin)  --output-format json  --allowedTools Read,Glob,Grep
+// It may only read files in the project folder; the program writes the results itself.
+const fs = require("fs");
+const path = require("path");
+const os = require("os");
+const { spawn, execFileSync } = require("child_process");
+
+function findClaude() {
+  if (process.env.HS_CLAUDE && fs.existsSync(process.env.HS_CLAUDE)) return process.env.HS_CLAUDE;
+  const home = os.homedir();
+  const c = process.platform === "win32"
+    ? [path.join(home, ".local", "bin", "claude.exe"), path.join(process.env.APPDATA || "", "npm", "claude.cmd"), path.join(process.env.LOCALAPPDATA || "", "Microsoft", "WinGet", "Links", "claude.exe")]
+    : [path.join(home, ".local", "bin", "claude"), path.join(home, ".claude", "local", "claude"), "/opt/homebrew/bin/claude", "/usr/local/bin/claude", "/usr/bin/claude", path.join(home, ".npm-global", "bin", "claude")];
+  const hit = c.find((p) => p && fs.existsSync(p));
+  if (hit) return hit;
+  try {
+    const out = execFileSync(process.platform === "win32" ? "where" : "which", ["claude"], { encoding: "utf8", windowsHide: true, timeout: 4000 });
+    const first = out.split(/\r?\n/).map((s) => s.trim()).find(Boolean);
+    if (first && fs.existsSync(first)) return first;
+  } catch {}
+  return null;
+}
+
+const RULES = [
+  "너는 HYPERSTAGE(공연·행사 영상 제작팀)의 아트 디렉터 겸 이미지 기획자다.",
+  "결과는 반드시 요청한 JSON 하나만 출력한다. 설명 문장, 마크다운 제목, 코드 밖 텍스트를 붙이지 않는다.",
+  "한글 필드는 한국어로, prompt 필드는 영어로 쓴다.",
+  "이미지 생성 모델은 Google Flow의 Nano Banana 2.1이다. 프롬프트는 짧게(영어 25~45단어) 핵심만: 주제, 구도, 질감, 색, 조명 순서.",
+  "생성 이미지에 글자·로고·실존 인물의 얼굴이 들어가지 않게 한다 (프롬프트에 'no text' 포함).",
+  "파일은 읽기만 한다. 파일을 만들거나 고치지 않는다.",
+].join("\n");
+
+const TASKS = {
+  bible: (c) => `프로젝트 폴더의 브리프와 아래 스타일 레퍼런스 이미지들을 직접 열어 보고(Read), 이 공연의 모든 이미지가 하나의 아트워크로 보이도록 '스타일 바이블'을 만들어라.
+브리프:
+${c.brief}
+${c.bibleNote ? "사용자 메모: " + c.bibleNote + "\n" : ""}스타일 레퍼런스 파일(프로젝트 폴더 기준): ${c.refs.join(", ") || "(없음 — 브리프만으로)"}
+출력 JSON 형식:
+{"summary":"한 줄 요약(한글)","palette":[{"hex":"#RRGGBB","name":"색 이름(한글)"}],"texture":"질감·인쇄 방식(한글)","composition":"구도 규칙(한글)","lighting":"조명·무대감(한글)","mood":"분위기(한글)","must":["반드시(한글)"],"avoid":["피할 것(한글)"],"promptCore":"모든 프롬프트 끝에 붙일 영어 스타일 문구 15~30단어"}
+palette는 4~6색.`,
+
+  scenes: (c) => `프로젝트 폴더의 브리프·제작 리스트·자료(00_자료)를 읽고, 이 공연에 필요한 이미지 장면 리스트를 만들어라. ${c.count ? "장면 수: " + c.count + "개." : "필요한 만큼(보통 4~8개)."}
+브리프:
+${c.brief}
+${c.bible ? "스타일 바이블(모든 장면이 따름, promptCore는 프로그램이 자동으로 붙이므로 prompt에 반복하지 말 것):\n" + c.bible + "\n" : ""}${c.note ? "사용자 요청: " + c.note + "\n" : ""}
+출력 JSON 형식:
+{"items":[{"title":"장면 제목(한글)","desc":"어떤 장면인지와 무대에서 쓰이는 방식(한글 1~2문장)","prompt":"영어 프롬프트(주제·구도 중심)"}]}`,
+
+  variants: (c) => `아래 장면을 '탐색' 단계로 서로 확실히 다른 방향 ${c.count || 4}가지로 변주하라. 같은 스타일 바이블 안에서 구도·시점·주제 해석·빛만 바꾼다.
+장면: ${c.title}
+설명: ${c.desc}
+현재 프롬프트: ${c.prompt}
+${c.bible ? "스타일 바이블:\n" + c.bible + "\n" : ""}${c.note ? "사용자 요청: " + c.note + "\n" : ""}
+출력 JSON 형식:
+{"variants":[{"label":"방향 이름(한글 2~6자)","desc":"무엇이 다른지(한글 한 문장)","prompt":"영어 프롬프트"}]}`,
+
+  refine: (c) => `사용자가 '좋음'으로 고른 결과 이미지들을 직접 열어 보고(Read), 공통으로 좋은 점을 살려 '수렴' 단계 프롬프트 하나로 다듬어라. 고른 이미지는 다음 생성에 레퍼런스로도 붙는다.
+장면: ${c.title}
+설명: ${c.desc}
+좋음으로 고른 결과(파일 — 그때 쓴 프롬프트):
+${c.liked.map((l) => "- " + l.file + " — " + l.prompt).join("\n")}
+${c.others.length ? "고르지 않은 결과(피할 방향 참고):\n" + c.others.map((l) => "- " + l.file + " — " + l.prompt).join("\n") + "\n" : ""}${c.bible ? "스타일 바이블:\n" + c.bible + "\n" : ""}${c.note ? "사용자 메모: " + c.note + "\n" : ""}
+출력 JSON 형식:
+{"why":"고른 이미지에서 살린 점(한글 1~2문장)","prompt":"영어 프롬프트"}`,
+
+  feedback: (c) => `사용자가 이 장면의 결과 이미지에 피드백을 줬다. 아래 결과 이미지 파일을 직접 열어 보고(Read), 피드백을 정확히 반영한 다음 생성용 프롬프트 하나를 써라.
+피드백에 없는 좋은 부분(구도·질감 등)은 유지한다. 피드백이 '이 이미지처럼'을 말하면 그 이미지의 특징을 프롬프트에 구체적으로 옮긴다.
+장면: ${c.title}
+설명: ${c.desc}
+현재 프롬프트: ${c.prompt}
+사용자 피드백: ${c.feedback}
+피드백 대상 결과(파일 — 그때 쓴 프롬프트):
+${c.targets.map((l) => "- " + l.file + " — " + l.prompt).join("\n") || "(이미지 없음 — 프롬프트만 보고 반영)"}
+${c.bible ? "스타일 바이블(promptCore는 프로그램이 자동으로 붙이므로 반복하지 말 것):\n" + c.bible + "\n" : ""}
+출력 JSON 형식:
+{"read":"이미지에서 본 현재 상태(한글 1문장)","change":"무엇을 어떻게 바꿨는지(한글 1~2문장)","prompt":"영어 프롬프트"}`,
+
+  direct: (c) => `사용자(디자이너, 이 프로젝트의 디렉터)가 프로젝트 진행 중에 방향을 바꾸는 디렉션을 줬다. 이 디렉션을 스타일 바이블과 장면 프롬프트에 반영하는 수정안을 만들어라.
+바꿀 필요가 없는 항목은 그대로 두고, 디렉션과 관련된 부분만 고친다.
+새 디렉션: ${c.text}
+${c.others ? "이미 적용 중인 다른 디렉션(함께 지킬 것):\n" + c.others + "\n" : ""}브리프:
+${c.brief}
+현재 스타일 바이블${c.bibleLocked ? "(고정됨)" : "(초안)"}:
+${c.bible || "(아직 없음)"}
+장면 목록(id — 제목 — 현재 프롬프트):
+${c.scenes.map((x) => "- " + x.id + " — " + x.title + " — " + x.prompt).join("\n") || "(장면 없음)"}
+출력 JSON 형식:
+{"summary":"디렉션을 어떻게 해석했는지(한글 1~2문장)",
+ "bible":{"summary":"","texture":"","composition":"","lighting":"","mood":"","must":[],"avoid":[],"promptCore":"영어 15~30단어"},
+ "scenes":[{"id":"장면 id","prompt":"새 영어 프롬프트","why":"바뀐 점(한글 짧게)"}]}
+bible에는 바꿀 항목만 넣는다(바꿀 게 없으면 {}). scenes에는 프롬프트가 바뀌는 장면만 넣는다.`,
+
+  taste: (c) => `디자이너 한 사람이 여러 프로젝트에서 고른 이미지(좋음·A컷), 지운 이미지, 피드백, 디렉션 기록이다. 이 사람의 평소 시각적 취향을 정리하라.
+아래 이미지 파일이 있으면 직접 열어 보고(Read) 공통점을 찾는다. 프로젝트마다 달라지는 내용(소재·공연 주제)은 빼고, 반복되는 취향(색·질감·구도·조명·밀도·분위기)만 남긴다.
+기록:
+${c.lines.join("\n")}
+${c.images.length ? "좋아한 이미지 파일:\n" + c.images.map((f) => "- " + f).join("\n") : ""}
+${c.prev ? "이전 정리(참고, 새 기록이 우선):\n" + c.prev : ""}
+출력 JSON 형식:
+{"summary":"취향 한두 문장(한글)","likes":["좋아하는 것(한글, 짧게)"],"avoid":["싫어하는 것(한글, 짧게)"],"promptHints":"생성 프롬프트에 섞을 영어 키워드 8~15단어"}`,
+};
+
+function extractJson(text) {
+  const s = String(text || "");
+  const fence = /```(?:json)?\s*([\s\S]*?)```/.exec(s);
+  const body = fence ? fence[1] : s;
+  const a = body.indexOf("{"), b = body.lastIndexOf("}");
+  if (a < 0 || b <= a) throw new Error("기획 결과를 읽지 못했습니다.");
+  return JSON.parse(body.slice(a, b + 1));
+}
+
+// one planner run at a time
+let running = null;
+
+// runs Claude Code once with a finished prompt; resolves with its text answer
+function runPrompt(prompt, { cwd, onLog, timeoutMs, rules } = {}) {
+  try { require("./usage").inc("claude"); } catch {}
+  if (running) return Promise.reject(new Error("기획 담당이 이미 다른 작업 중입니다. 끝난 뒤 다시 시도하세요."));
+  const exe = findClaude();
+  if (!exe) return Promise.reject(Object.assign(new Error("이 PC에서 Claude Code를 찾지 못했습니다. AI 생성 → 진행 단계에서 설치 방법을 확인하세요."), { code: "NO_CLAUDE" }));
+  const rulesFile = path.join(os.tmpdir(), "hyperstudio-planner-rules.txt");
+  fs.writeFileSync(rulesFile, rules || RULES, "utf8");
+  const args = ["-p", "--output-format", "json", "--allowedTools", "Read,Glob,Grep", "--append-system-prompt-file", rulesFile];
+  if (process.env.HS_CLAUDE_MODEL) args.push("--model", process.env.HS_CLAUDE_MODEL);
+  const isCmd = /\.cmd$/i.test(exe);
+  running = new Promise((ok, bad) => {
+    const child = spawn(exe, args, {
+      cwd, windowsHide: true, shell: isCmd,
+      env: Object.assign({}, process.env, { CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC: "1" }),
+    });
+    let out = "", err = "";
+    const t = setTimeout(() => { try { child.kill(); } catch {} bad(new Error("기획 담당 응답이 너무 오래 걸려 멈췄습니다.")); }, timeoutMs || 300000);
+    child.stdout.on("data", (d) => { out += d; });
+    child.stderr.on("data", (d) => { err += d; });
+    child.on("error", (e) => { clearTimeout(t); bad(new Error("Claude Code 실행 실패: " + e.message)); });
+    child.on("close", (code) => {
+      clearTimeout(t);
+      let wrap;
+      try { wrap = JSON.parse(out.trim().split(/\r?\n/).filter(Boolean).pop()); } catch {
+        const msg = (err || out).trim().slice(0, 400);
+        if (/login|log in|auth|로그인|credential/i.test(msg)) return bad(new Error("Claude Code 로그인이 필요합니다. PowerShell(맥은 터미널)에서 claude 를 한 번 실행해 로그인하세요."));
+        return bad(new Error("기획 담당 오류(" + code + "): " + (msg || "응답 없음")));
+      }
+      if (wrap.is_error) {
+        const r = String(wrap.result || wrap.subtype || "");
+        if (/not logged in|\/login|log in|unauthori|credential/i.test(r)) return bad(new Error("Claude Code에 아직 로그인하지 않았습니다. PowerShell(맥은 터미널)에서 claude 실행 → /login → 'Claude 계정(구독)'으로 로그인한 뒤 다시 시도하세요."));
+        if (/usage limit|rate limit|limit reached/i.test(r)) return bad(new Error("Claude 구독 사용 한도에 도달했습니다. 한도가 풀린 뒤 다시 시도하세요."));
+        return bad(new Error("기획 담당 오류: " + r.slice(0, 300)));
+      }
+      ok(String(wrap.result || ""));
+    });
+    child.stdin.end(prompt, "utf8");
+    if (onLog) onLog("기획 담당(Claude)이 작업 중입니다…");
+  }).finally(() => { running = null; });
+  return running;
+}
+
+// engine "codex" = ChatGPT through the Codex CLI; anything else = Claude Code
+function taskText(task, ctx) {
+  let t = TASKS[task](ctx);
+  if (ctx.direction && task !== "direct") t += "\n\n프로젝트 디렉션(사용자가 진행 중에 정한 방향 — 다른 무엇보다 우선해서 반영):\n" + ctx.direction;
+  if (ctx.taste && task !== "taste") t += "\n\n이 디자이너의 평소 취향(참고 — 브리프·스타일 바이블·디렉션과 부딪히면 그쪽이 우선):\n" + ctx.taste;
+  return t;
+}
+async function run(task, ctx, opts) {
+  opts = opts || {};
+  let text;
+  if (opts.engine === "gemini") {
+    if (!gemini) throw new Error("Gemini 연결 모듈이 준비되지 않았습니다.");
+    const files = (opts.images || []).filter((f) => fs.existsSync(f));
+    const note = "(이 대화에서는 PC 파일을 직접 열 수 없다. 파일 경로가 나오면 첨부한 이미지와 위 내용으로 판단한다.)";
+    text = await gemini.ask(RULES + "\n" + note + "\n\n" + (files.length ? "첨부한 이미지를 직접 보고 작업하라.\n\n" : "") + taskText(task, ctx) + "\n\n반드시 JSON 하나만 출력한다.", { images: files });
+  } else if (opts.engine === "codex") {
+    const codex = require("./codex");
+    const files = (opts.images || []).filter((f) => fs.existsSync(f));
+    text = await codex.exec(RULES + "\n\n" + (files.length ? "첨부한 이미지를 직접 보고 작업하라.\n\n" : "") + taskText(task, ctx), { cwd: opts.cwd, images: files, onLog: opts.onLog });
+  } else {
+    text = await runPrompt(taskText(task, ctx), opts);
+  }
+  try { return extractJson(text); } catch (e) { throw new Error(e.message + " (" + text.slice(0, 120) + ")"); }
+}
+
+// 버전 확인은 프로그램을 한 번 실행해야 하므로 10분에 한 번만 (자주 실행하면 그만큼 창이 뜰 위험이 생긴다)
+let verCache = { exe: "", at: 0, version: "" };
+function status(force) {
+  const exe = findClaude();
+  let version = "";
+  if (exe) {
+    if (!force && verCache.exe === exe && Date.now() - verCache.at < 600000) version = verCache.version;
+    else {
+      try { version = execFileSync(exe, ["--version"], { encoding: "utf8", windowsHide: true, timeout: 8000, shell: /\.cmd$/i.test(exe) }).trim(); } catch {}
+      verCache = { exe, at: Date.now(), version };
+    }
+  }
+  return { found: !!exe, path: exe || "", version, busy: !!running };
+}
+
+// Gemini(웹, 구글 구독) — genflow.js가 브라우저와 함께 연결해 준다
+let gemini = null;
+function setGemini(g) { gemini = g; }
+
+module.exports = { run, runPrompt, status, findClaude, extractJson, RULES, setGemini };

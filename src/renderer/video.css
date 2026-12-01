@@ -1,0 +1,16 @@
+/* 영상 만들기 (video.js) */
+.vgrid { display: grid; grid-template-columns: repeat(auto-fill, minmax(320px, 1fr)); gap: 14px; }
+.vcard { border-radius: 12px; overflow: hidden; background: rgba(255, 255, 255, 0.04); border: 1px solid rgba(255, 255, 255, 0.08); display: flex; flex-direction: column; }
+.vcard.liked { border-color: rgba(34, 165, 101, 0.6); }
+.vcard.a { border-color: rgba(255, 77, 141, 0.8); }
+.vplay { width: 100%; aspect-ratio: 16 / 9; background: #000; display: flex; align-items: center; justify-content: center; object-fit: contain; }
+.vb { padding: 10px 12px 12px; display: flex; flex-direction: column; gap: 6px; }
+.vb .row { flex-wrap: wrap; gap: 6px; align-items: center; }
+.vpr { display: block; max-height: 4.6em; overflow: auto; font-size: 12px; white-space: pre-wrap; }
+.vrows { display: flex; flex-direction: column; gap: 8px; max-height: 40vh; overflow: auto; margin: 10px 0 14px; }
+.vrow { display: flex; gap: 12px; align-items: flex-start; padding: 8px; border-radius: 8px; background: rgba(255, 255, 255, 0.04); }
+.vrow img { width: 120px; height: 68px; object-fit: cover; border-radius: 6px; flex: none; }
+.vrowb { flex: 1; min-width: 0; }
+.vrowt { font-size: 13px; }
+.vpEach { width: 100%; margin-top: 6px; font: inherit; font-size: 12px; background: rgba(0, 0, 0, 0.25); color: inherit; border: 1px solid rgba(255, 255, 255, 0.12); border-radius: 6px; padding: 6px 8px; resize: vertical; }
+.toolpick:has(> .tp:nth-child(3)) { grid-template-columns: repeat(3, 1fr); }

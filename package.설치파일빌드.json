@@ -1,0 +1,99 @@
+{
+  "name": "hyperstudio",
+  "productName": "HyperStudio",
+  "version": "1.1.0",
+  "description": "HYPERSTAGE 공연·영상 제작 자동화",
+  "author": "HYPERSTAGE",
+  "private": true,
+  "main": "electron/main.js",
+  "scripts": {
+    "start": "electron .",
+    "server": "node src/server.js",
+    "dist": "electron-builder --win nsis --x64",
+    "dist:mac": "electron-builder --mac zip --arm64 --x64",
+    "dist:win-nowine": "electron-builder --win dir --x64 && cd build/nsis && LC_ALL=C.UTF-8 makensis -DVERSION=%npm_package_version% installer.nsi"
+  },
+  "dependencies": {
+    "@anthropic-ai/sdk": "*"
+  },
+  "devDependencies": {
+    "electron": "39.8.10",
+    "electron-builder": "26.18.0"
+  },
+  "build": {
+    "appId": "kr.hyperstage.hyperstudio",
+    "productName": "HyperStudio",
+    "copyright": "HYPERSTAGE",
+    "directories": {
+      "output": "dist",
+      "buildResources": "build"
+    },
+    "files": [
+      "electron/**/*",
+      "src/**/*",
+      "build/icon.png",
+      "package.json"
+    ],
+    "extraResources": [
+      {
+        "from": "resources",
+        "to": "resources"
+      }
+    ],
+    "asar": true,
+    "win": {
+      "target": [
+        {
+          "target": "nsis",
+          "arch": [
+            "x64"
+          ]
+        }
+      ],
+      "icon": "build/icon.ico",
+      "signExecutable": false,
+      "artifactName": "HyperStudio-Setup-${version}.${ext}"
+    },
+    "nsis": {
+      "oneClick": false,
+      "perMachine": true,
+      "allowElevation": true,
+      "allowToChangeInstallationDirectory": true,
+      "createDesktopShortcut": true,
+      "createStartMenuShortcut": true,
+      "shortcutName": "하이퍼스튜디오",
+      "uninstallDisplayName": "하이퍼스튜디오",
+      "installerIcon": "build/icon.ico",
+      "uninstallerIcon": "build/icon.ico",
+      "language": "1042",
+      "installerLanguages": [
+        "ko_KR"
+      ],
+      "runAfterFinish": true,
+      "deleteAppDataOnUninstall": false
+    },
+    "publish": null,
+    "mac": {
+      "target": [
+        {
+          "target": "zip",
+          "arch": [
+            "arm64",
+            "x64"
+          ]
+        }
+      ],
+      "icon": "build/icon.png",
+      "category": "public.app-category.graphics-design",
+      "identity": null,
+      "hardenedRuntime": false,
+      "gatekeeperAssess": false,
+      "artifactName": "HyperStudio-mac-${arch}-${version}.${ext}",
+      "darkModeSupport": true,
+      "extendInfo": {
+        "CFBundleDisplayName": "HyperStudio",
+        "NSHumanReadableCopyright": "HYPERSTAGE"
+      }
+    }
+  }
+}

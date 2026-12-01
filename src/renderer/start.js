@@ -1,0 +1,132 @@
+/* 시작 준비 — 필요한 프로그램은 앱이 알아서 설치하고, 사용자는 로그인만 한다 */
+/* global S, ACT, $, esc, ico, btn, call, toast, render, main, refreshAll, closeDialog */
+
+const START = { st: null, msg: "", autoTried: false, needCode: false, claudeBusy: false, codexBusy: false, flowBusy: false, timer: null, defWs: "" };
+const IS_MAC_APP = /Mac/i.test(navigator.platform || "");
+
+window.onProgressText = (t) => { if (S.view === "start" || !S.settings.setupDone) { START.msg = t; const el = $("#stMsg"); if (el) el.textContent = t; } };
+window.onSetupEvent = (d) => {
+  if (d.claudeNeedCode) { START.needCode = true; if (isStart()) render(); }
+};
+const isStart = () => !S.settings.workspace || !S.settings.setupDone || S.view === "start";
+
+async function startRefresh() {
+  try { START.st = await call("setup:status"); } catch { /* call shows the error */ }
+  if (isStart()) render();
+}
+// 처음 들어오면 상태를 읽고, 없는 도구는 바로 자동 설치
+function startTick() {
+  if (!START.st && !START.loading) { START.loading = true; startRefresh().then(() => { START.loading = false; autoInstall(); }); }
+  if (!START.defWs && !S.settings.workspace) call("setup:defaultWorkspace").then((p) => { START.defWs = p; if (isStart()) render(); }).catch(() => {});
+  clearInterval(START.timer);
+  START.timer = setInterval(() => {
+    if (!isStart()) return clearInterval(START.timer);
+    if (!START.claudeBusy && !(START.st && START.st.busy)) call("setup:status").then((st) => { START.st = st; if (isStart() && !document.activeElement.matches("input")) render(); }).catch(() => {});
+  }, 5000);
+}
+async function autoInstall(force) {
+  const st = START.st;
+  if (!st || (START.autoTried && !force)) return;
+  START.autoTried = true;
+  if (st.claude.found && st.codex.found) return;
+  START.msg = "필요한 프로그램을 자동으로 설치하는 중입니다… (1~3분)";
+  START.st.busy = st.claude.found ? "codex" : "claude";
+  render();
+  try {
+    const r = await call("setup:auto", { codex: true });
+    START.st = r;
+    if (r.errors && r.errors.claude) toast("Claude Code 설치 실패: " + r.errors.claude, true);
+    if (r.errors && r.errors.codex) toast("ChatGPT 도구 설치 실패: " + r.errors.codex + " (ChatGPT는 선택이라 건너뛰어도 됩니다)", true);
+  } catch {}
+  START.msg = "";
+  render();
+}
+
+function stepCard(n, done, title, sub, body, optional) {
+  return '<div class="stc' + (done ? " done" : "") + '"><div class="stn">' + (done ? ico("check") : n) + "</div>" +
+    '<div class="stb"><div class="sth"><b>' + title + "</b>" + (optional ? '<span class="pill">선택</span>' : "") + (done ? '<span class="pill ok">완료</span>' : "") + "</div>" +
+    '<p class="muted">' + sub + "</p>" + body + "</div></div>";
+}
+
+function viewStart() {
+  const st = START.st;
+  const ws = S.settings.workspace;
+  const loading = !st;
+  const c = st ? st.claude : {}, x = st ? st.codex : {}, f = st ? st : {};
+  const installing = st && st.busy;
+
+  const wsCard = stepCard(1, !!ws, "작업 폴더", "프로젝트와 프리셋을 저장할 폴더입니다. 팀이 함께 쓰려면 공유 폴더를 고르세요.",
+    ws ? '<div class="row"><code class="grow">' + esc(ws) + "</code>" + btn("바꾸기", "chooseWorkspace", { cls: "small ghost" }) + "</div>"
+      : '<div class="row">' + (START.defWs ? btn("기본 폴더 사용", "startDefaultWs", { cls: "primary" }) + '<code class="grow">' + esc(START.defWs) + "</code>" : "") + btn("다른 폴더 고르기", "chooseWorkspace", {}) + "</div>");
+
+  const chromeOk = st && st.chrome;
+  const flowCard = stepCard(2, !!(st && st.flowSignedIn), "Google 로그인 — Flow 이미지 생성", "이미지는 Google Flow(나노바나나 2.1)에서 만듭니다. 하이퍼 플로우 전용 Flow 창이 열리면 구글 계정으로 로그인하세요.",
+    loading ? "" : !chromeOk ? '<div class="note err">Google Chrome이 필요합니다.</div><div class="row">' + btn("Chrome 받기", "startChrome", { cls: "primary", ic: "arrow" }) + btn("설치했어요", "startRecheck", { cls: "ghost" }) + "</div>"
+      : '<div class="row">' + btn(st.flowSignedIn ? "Flow 창 다시 열기" : "Google 로그인", "startFlow", { cls: st.flowSignedIn ? "ghost" : "primary", ic: "arrow" }) +
+        (st.flowSignedIn ? "" : '<span class="muted">로그인한 뒤 Flow 첫 화면이 보이면 자동으로 완료됩니다.</span>') + "</div>");
+
+  const claudeBody = loading ? "" : !c.found
+    ? (installing === "claude" ? '<div class="row"><span class="spin"></span><span class="muted">Claude Code를 자동으로 설치하고 있습니다…</span></div>' : '<div class="row">' + btn("자동 설치", "startInstall", { cls: "primary" }) + "</div>")
+    : c.loggedIn ? '<div class="muted">' + (c.email ? esc(c.email) + " 계정으로 " : "") + "로그인됨</div>"
+    : '<div class="row">' + btn(START.claudeBusy ? "브라우저에서 로그인 중…" : "Claude 로그인", "startClaude", { cls: "primary", ic: "arrow" }) + (START.claudeBusy ? btn("취소", "startClaudeCancel", { cls: "small ghost" }) : "") + "</div>" +
+      (START.needCode ? '<div class="codebox"><p class="muted">브라우저에 나온 인증 코드를 복사해서 붙여 넣으세요.</p><div class="row"><input id="stCode" class="grow" placeholder="코드 붙여넣기" autocomplete="off">' + btn("확인", "startClaudeCode", { cls: "primary" }) + "</div></div>" : "");
+  const claudeCard = stepCard(3, !!(c.found && c.loggedIn), "Claude 로그인 — 기획 담당", "쓰고 계신 Claude 구독(Pro/Max)으로 기획·프롬프트·피드백·AI 도우미가 돌아갑니다. API 요금은 따로 들지 않습니다.", claudeBody);
+
+  const codexBody = loading ? "" : !x.found
+    ? (installing ? '<div class="row"><span class="spin"></span><span class="muted">ChatGPT 연결 도구를 자동으로 설치하고 있습니다…</span></div>' : '<div class="row">' + btn("자동 설치", "startInstall", {}) + "</div>")
+    : x.loggedIn ? '<div class="muted">' + (x.account ? esc(x.account) + " 계정으로 " : "") + "로그인됨</div>"
+    : '<div class="row">' + btn(START.codexBusy ? "브라우저에서 로그인 중…" : "ChatGPT 로그인", "startCodex", { ic: "arrow" }) + "</div>";
+  const codexCard = stepCard(4, !!(x.found && x.loggedIn), "ChatGPT 로그인", "ChatGPT 구독이 있으면 기획 담당이나 이미지(GPT Image) 도구로도 쓸 수 있습니다. 없으면 건너뛰세요.", codexBody, true);
+
+  const ready = ws && st && st.flowSignedIn && c.loggedIn;
+  return '<div class="start"><h1>시작 준비</h1><p class="sub">필요한 프로그램은 하이퍼 플로우가 알아서 설치합니다. 아래 로그인만 해 주세요.</p>' +
+    '<div class="stmsg" id="stMsg">' + esc(START.msg || "") + "</div>" +
+    (loading ? '<div class="card row"><span class="spin"></span><span class="muted">이 컴퓨터의 상태를 확인하는 중…</span></div>' : "") +
+    wsCard + flowCard + claudeCard + codexCard +
+    '<div class="row spread stfoot"><span class="muted">' + (ready ? "준비가 끝났습니다." : "나중에 해도 됩니다. 왼쪽 메뉴 [시작 준비]에서 언제든 다시 열 수 있습니다.") + "</span>" +
+    '<div class="row">' + btn("상태 새로고침", "startRecheck", { cls: "ghost", ic: "refresh" }) + btn(ready ? "시작하기" : "이대로 시작하기", "startDone", { cls: ready ? "primary" : "", disabled: !ws }) + "</div></div></div>";
+}
+
+Object.assign(ACT, {
+  async startDefaultWs() {
+    S.settings = await call("settings:setWorkspace", { folder: START.defWs, create: true });
+    await refreshAll(); render();
+  },
+  startChrome() { call("shell:url", { url: "https://www.google.com/chrome/" }); },
+  async startRecheck() { START.st = null; render(); await startRefresh(); },
+  async startInstall() { if (!START.st) START.st = await call("setup:status"); await autoInstall(true); },
+  async startFlow() {
+    START.flowBusy = true;
+    try { START.st = await call("setup:flowLogin"); toast("Flow 창을 열었습니다. 그 창에서 구글 계정으로 로그인하세요."); } catch {}
+    START.flowBusy = false; render();
+  },
+  async startClaude() {
+    if (START.claudeBusy) return;
+    START.claudeBusy = true; START.needCode = false; render();
+    toast("브라우저가 열립니다. Claude 계정으로 로그인하고 '승인'을 눌러 주세요.");
+    try { START.st = await call("setup:claudeLogin"); toast("Claude 로그인 완료"); } catch {}
+    START.claudeBusy = false; START.needCode = false; START.msg = ""; render();
+  },
+  async startClaudeCode() {
+    const v = ($("#stCode") || {}).value || "";
+    if (!v.trim()) return toast("코드를 붙여 넣으세요.", true);
+    await call("setup:claudeCode", { code: v });
+    START.needCode = false; render();
+  },
+  async startClaudeCancel() { await call("setup:claudeCancel"); START.claudeBusy = false; START.needCode = false; render(); },
+  async startCodex() {
+    if (START.codexBusy) return;
+    START.codexBusy = true; render();
+    toast("브라우저가 열립니다. ChatGPT 계정으로 로그인하세요.");
+    try { await call("codex:login"); START.st = await call("setup:status"); toast("ChatGPT 로그인 완료"); } catch {}
+    START.codexBusy = false; START.msg = ""; render();
+  },
+  async startDone() {
+    if (!S.settings.workspace) return toast("작업 폴더를 먼저 정해 주세요.", true);
+    await call("setup:finish");
+    S.settings = await call("settings:get");
+    S.view = "projects";
+    await refreshAll().catch(() => {});
+    render();
+  },
+});

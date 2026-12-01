@@ -1,0 +1,277 @@
+// Workspace = one folder holding presets and projects, same layout the Claude workflow uses:
+//   프리셋/장르/*.md, 프리셋/스타일/<name>/style.md + 레퍼런스/, 프리셋/PPT양식/<name>/template.pptx
+//   프로젝트/<id>/project.json, brief.md, 아트워크/, 레퍼런스/, 01_시안/, 02_스토리보드/, 03_영상/
+// 아트워크/ holds the team's own source artwork the whole project is built from (crops, cut lists, generation refs).
+const fs = require("fs");
+const path = require("path");
+const { pathToFileURL } = require("url");
+
+const D = {
+  presets: "프리셋", genres: "장르", styles: "스타일", ppt: "PPT양식", refs: "레퍼런스",
+  projects: "프로젝트", materials: "00_자료", art: "아트워크", concept: "01_시안", board: "02_스토리보드", video: "03_영상",
+};
+const IMG = /\.(png|jpe?g|webp)$/i;
+const VID = /\.(mp4|mov|webm)$/i;
+
+// files are served to the browser by server.js at /file?p=<path>
+const url = (p) => "/file?p=" + encodeURIComponent(p);
+const exists = (p) => fs.existsSync(p);
+const mk = (p) => fs.mkdirSync(p, { recursive: true });
+const readJson = (p, fallback) => {
+  try { return JSON.parse(fs.readFileSync(p, "utf8").replace(/^﻿/, "")); } catch { return fallback; }
+};
+const writeJson = (p, v) => fs.writeFileSync(p, JSON.stringify(v, null, 2), "utf8");
+const safeName = (s) => String(s || "").replace(/[\\/:*?"<>|]/g, "").replace(/\s+/g, "_").replace(/^\.+/, "").slice(0, 60);
+const newId = () => Math.random().toString(36).slice(2, 8);
+
+function listFiles(dir, re) {
+  if (!exists(dir)) return [];
+  return fs.readdirSync(dir).filter((f) => re.test(f)).sort().map((f) => path.join(dir, f));
+}
+const fileInfo = (p) => ({ path: p, name: path.basename(p), url: url(p) + "&t=" + Math.floor(fs.statSync(p).mtimeMs) });
+
+class Workspace {
+  constructor(root) { this.root = root; }
+  p(...parts) { return path.join(this.root, ...parts); }
+
+  // Refuse any path that escapes the workspace
+  inside(target) {
+    const rel = path.relative(this.root, path.resolve(target));
+    if (rel.startsWith("..") || path.isAbsolute(rel)) throw new Error("작업 폴더 밖의 경로입니다");
+    return target;
+  }
+
+  ensure(starterDir) {
+    const fresh = !exists(this.p(D.presets));
+    for (const d of [[D.presets, D.genres], [D.presets, D.styles], [D.presets, D.ppt], [D.projects]]) mk(this.p(...d));
+    if (fresh && starterDir && exists(path.join(starterDir, D.presets))) {
+      fs.cpSync(path.join(starterDir, D.presets), this.p(D.presets), { recursive: true });
+    }
+  }
+
+  // ---------- presets ----------
+  listGenres() {
+    return listFiles(this.p(D.presets, D.genres), /\.md$/i).map((f) => ({ name: path.basename(f, ".md"), text: fs.readFileSync(f, "utf8") }));
+  }
+  saveGenre(name, text) {
+    const n = safeName(name);
+    if (!n) throw new Error("이름을 입력하세요");
+    fs.writeFileSync(this.p(D.presets, D.genres, n + ".md"), text, "utf8");
+    return n;
+  }
+  listStyles() {
+    const base = this.p(D.presets, D.styles);
+    if (!exists(base)) return [];
+    return fs.readdirSync(base, { withFileTypes: true }).filter((d) => d.isDirectory()).map((d) => {
+      const dir = path.join(base, d.name);
+      const md = path.join(dir, "style.md");
+      return { name: d.name, text: exists(md) ? fs.readFileSync(md, "utf8") : "", refs: listFiles(path.join(dir, D.refs), IMG).map(fileInfo) };
+    });
+  }
+  saveStyle(name, text) {
+    const n = safeName(name);
+    if (!n) throw new Error("이름을 입력하세요");
+    mk(this.p(D.presets, D.styles, n, D.refs));
+    fs.writeFileSync(this.p(D.presets, D.styles, n, "style.md"), text, "utf8");
+    return n;
+  }
+  addStyleRefs(name, files) { return this.copyInto(this.p(D.presets, D.styles, safeName(name), D.refs), files, IMG); }
+  listTemplates() {
+    const base = this.p(D.presets, D.ppt);
+    if (!exists(base)) return [];
+    return fs.readdirSync(base, { withFileTypes: true }).filter((d) => d.isDirectory() && exists(path.join(base, d.name, "template.pptx"))).map((d) => d.name);
+  }
+  templatePath(name) { return this.p(D.presets, D.ppt, safeName(name), "template.pptx"); }
+
+  copyInto(dir, files, re) {
+    mk(dir);
+    const added = [];
+    for (const src of files || []) {
+      if (!re.test(src) || !exists(src)) continue;
+      let dest = path.join(dir, path.basename(src));
+      for (let i = 2; exists(dest); i++) dest = path.join(dir, path.basename(src, path.extname(src)) + "_" + i + path.extname(src));
+      fs.copyFileSync(src, dest);
+      added.push(dest);
+    }
+    return added;
+  }
+  removeFile(target) {
+    this.inside(target);
+    if (exists(target)) fs.rmSync(target);
+  }
+
+  // ---------- projects ----------
+  projDir(id) { return this.p(D.projects, safeName(id)); }
+
+  listProjects() {
+    const base = this.p(D.projects);
+    if (!exists(base)) return [];
+    return fs.readdirSync(base, { withFileTypes: true }).filter((d) => d.isDirectory()).map((d) => {
+      const pr = this.readProjectMeta(d.name);
+      const thumbs = listFiles(path.join(base, d.name, D.concept), IMG);
+      return { id: d.name, name: pr.name, genre: pr.genre, styles: pr.styles, status: pr.status, thumb: thumbs.length ? fileInfo(thumbs[thumbs.length - 1]).url : "" };
+    }).sort((a, b) => b.id.localeCompare(a.id));
+  }
+
+  readProjectMeta(id) {
+    const dir = this.projDir(id);
+    const def = { name: id, genre: "", styles: [], purpose: "", seconds: 30, ratio: "16:9", intent: "", must: "", avoid: "", status: "브리프 작성됨", imageTool: "", videoTool: "" };
+    const j = readJson(path.join(dir, "project.json"), null);
+    if (j) return Object.assign(def, j);
+    // Projects created through the Claude workflow only have brief.md: read what we can from it
+    const md = path.join(dir, "brief.md");
+    if (exists(md)) {
+      const text = fs.readFileSync(md, "utf8");
+      const title = text.match(/^#\s+(.+)$/m);
+      if (title) def.name = title[1].trim();
+      const get = (label) => { const m = text.match(new RegExp("^- " + label + "\\s*:\\s*(.*)$", "m")); return m ? m[1].trim() : ""; };
+      def.genre = get("장르"); def.styles = get("스타일").split(/[,，、]/).map((s) => s.trim()).filter(Boolean);
+      def.purpose = get("용도"); def.seconds = parseInt(get("길이"), 10) || 30; def.ratio = get("화면 비율") || "16:9";
+      def.intent = get("기획 의도·내용"); def.must = get("필수 요소"); def.avoid = get("피할 것"); def.status = get("상태") || def.status;
+    }
+    return def;
+  }
+
+  createProject(data) {
+    const d = new Date();
+    const stamp = String(d.getFullYear()).slice(2) + String(d.getMonth() + 1).padStart(2, "0") + String(d.getDate()).padStart(2, "0");
+    const name = safeName(data.name);
+    if (!name) throw new Error("프로젝트 이름을 입력하세요");
+    const id = stamp + "_" + name;
+    if (exists(this.projDir(id))) throw new Error("같은 이름의 프로젝트가 이미 있습니다");
+    for (const sub of [D.materials, D.art, D.refs, D.concept, D.board, D.video]) mk(path.join(this.projDir(id), sub));
+    this.saveProject(id, Object.assign({ status: "브리프 작성됨" }, data));
+    return id;
+  }
+
+  saveProject(id, pr) {
+    const dir = this.projDir(id);
+    mk(dir);
+    writeJson(path.join(dir, "project.json"), pr);
+    // brief.md is kept in sync so the Claude workflow can read the same project
+    const md = [
+      "# " + pr.name, "- 상태: " + (pr.status || ""), "- 장르: " + (pr.genre || ""), "- 스타일: " + (pr.styles || []).join(", "),
+      "- 용도: " + (pr.purpose || ""), "- 길이: " + (pr.seconds || "") + "초", "- 화면 비율: " + (pr.ratio || ""),
+      "- 기획 의도·내용: " + String(pr.intent || "").replace(/\r?\n/g, " "), "- 필수 요소: " + String(pr.must || "").replace(/\r?\n/g, " "),
+      "- 피할 것: " + String(pr.avoid || "").replace(/\r?\n/g, " "),
+      "- 이미지 도구: " + (pr.imageTool || "매번 묻기"), "- 영상 도구: " + (pr.videoTool || "매번 묻기"), "",
+    ].join("\n");
+    fs.writeFileSync(path.join(dir, "brief.md"), md, "utf8");
+  }
+
+  readProject(id) {
+    const dir = this.projDir(id);
+    if (!exists(dir)) throw new Error("프로젝트를 찾을 수 없습니다");
+    const project = this.readProjectMeta(id);
+    const refs = listFiles(path.join(dir, D.refs), IMG).map(fileInfo);
+    const artworks = listFiles(path.join(dir, D.art), IMG).map(fileInfo);
+
+    // concepts: concepts.json if present, otherwise every image already in the folder
+    const cdir = path.join(dir, D.concept);
+    let concepts = readJson(path.join(cdir, "concepts.json"), null);
+    if (!concepts) concepts = listFiles(cdir, IMG).map((f) => ({ id: newId(), title: path.basename(f, path.extname(f)), prompt: "", file: path.basename(f), selected: false }));
+    for (const c of concepts) c.image = c.file && exists(path.join(cdir, c.file)) ? fileInfo(path.join(cdir, c.file)) : null;
+
+    const bdir = path.join(dir, D.board);
+    const vdir = path.join(dir, D.video);
+    const board = readJson(path.join(bdir, "storyboard.json"), null) || { title: project.name, subtitle: "", event: "", date: "", template: "", sections: [{ heading: "", program: "", description: "", cuts: [] }] };
+    if (!board.sections || !board.sections.length) board.sections = [{ heading: "", program: "", description: "", cuts: [] }];
+    for (const s of board.sections) {
+      s.cuts = s.cuts || [];
+      for (const c of s.cuts) {
+        if (!c.id) c.id = newId();
+        const ip = c.image ? path.resolve(bdir, c.image) : "";
+        c.imageInfo = ip && exists(ip) ? fileInfo(ip) : null;
+        const vp = c.video ? path.resolve(vdir, c.video) : "";
+        c.videoInfo = vp && exists(vp) ? fileInfo(vp) : null;
+      }
+    }
+    // performance materials and the production list worked out from them
+    const materials = this.materialFiles(id).map((f) => Object.assign(fileInfo(f), require("./docs").describe(f)));
+    const plan = readJson(path.join(dir, "제작리스트.json"), null) || { overview: {}, questions: [], items: [], memo: "" };
+    for (const it of plan.items || []) if (!it.id) it.id = newId();
+    return { id, dir, project, materials, plan, artworks, refs, concepts, board };
+  }
+
+  addProjectRefs(id, files) { return this.copyInto(path.join(this.projDir(id), D.refs), files, IMG); }
+  addMaterials(id, files) { return this.copyInto(path.join(this.projDir(id), D.materials), files, /\.[a-z0-9]+$/i); }
+  materialFiles(id) { return listFiles(path.join(this.projDir(id), D.materials), /\.[a-z0-9]+$/i).filter((f) => fs.statSync(f).isFile()); }
+  savePlan(id, plan) {
+    const f = path.join(this.projDir(id), "제작리스트.json");
+    writeJson(f, plan);
+    return f;
+  }
+  addArtworks(id, files) { return this.copyInto(path.join(this.projDir(id), D.art), files, IMG); }
+  artworkFiles(id) { return listFiles(path.join(this.projDir(id), D.art), IMG); }
+  // an artwork picked in the UI, checked to really be one of this project's artworks
+  artworkPath(id, name) {
+    const f = this.artworkFiles(id).find((x) => path.basename(x) === path.basename(String(name || "")));
+    if (!f) throw new Error("아트워크 파일을 찾을 수 없습니다: " + name);
+    return f;
+  }
+
+  saveConcepts(id, concepts) {
+    const cdir = path.join(this.projDir(id), D.concept);
+    mk(cdir);
+    writeJson(path.join(cdir, "concepts.json"), concepts.map(({ image, ...rest }) => rest));
+  }
+
+  saveBoard(id, board) {
+    const bdir = path.join(this.projDir(id), D.board);
+    mk(bdir);
+    const clean = JSON.parse(JSON.stringify(board));
+    for (const s of clean.sections) for (const c of s.cuts) { delete c.imageInfo; delete c.videoInfo; }
+    writeJson(path.join(bdir, "storyboard.json"), clean);
+    return path.join(bdir, "storyboard.json");
+  }
+
+  // Write a generated or imported file; an existing file with the same name is kept as *_prevN
+  putFile(id, sub, name, data) {
+    const dir = path.join(this.projDir(id), D[sub]);
+    mk(dir);
+    const dest = path.join(dir, name);
+    if (exists(dest)) {
+      const ext = path.extname(name), stem = path.basename(name, ext);
+      let n = 1;
+      while (exists(path.join(dir, stem + "_prev" + n + ext))) n++;
+      fs.renameSync(dest, path.join(dir, stem + "_prev" + n + ext));
+    }
+    if (Buffer.isBuffer(data)) fs.writeFileSync(dest, data);
+    else fs.copyFileSync(data, dest);
+    return dest;
+  }
+
+  // Images attached to a generation, in priority order (tools only read the first few):
+  // source artwork > approved concept (cuts only) > project refs > style refs
+  generationRefs(id, kind) {
+    const pr = this.readProjectMeta(id);
+    const out = [];
+    for (const f of this.artworkFiles(id)) out.push({ path: f, group: "원본 아트워크" });
+    if (kind === "cut") {
+      const cdir = path.join(this.projDir(id), D.concept);
+      const chosen = (readJson(path.join(cdir, "concepts.json"), []) || []).find((c) => c.selected && c.file);
+      if (chosen && exists(path.join(cdir, chosen.file))) out.push({ path: path.join(cdir, chosen.file), group: "확정 시안" });
+    }
+    for (const f of listFiles(path.join(this.projDir(id), D.refs), IMG)) out.push({ path: f, group: "프로젝트 레퍼런스" });
+    for (const s of pr.styles || []) for (const f of listFiles(this.p(D.presets, D.styles, safeName(s), D.refs), IMG)) out.push({ path: f, group: "스타일: " + s });
+    const seen = new Set();
+    return out.filter((r) => (seen.has(r.path) ? false : seen.add(r.path))).map((r) => Object.assign(fileInfo(r.path), { group: r.group }));
+  }
+
+  presetTexts(id) {
+    const pr = this.readProjectMeta(id);
+    const genre = this.listGenres().find((g) => g.name === pr.genre);
+    const styles = this.listStyles().filter((s) => (pr.styles || []).includes(s.name));
+    return { project: pr, genreText: genre ? genre.text : "", styleText: styles.map((s) => s.text).join("\n\n") };
+  }
+
+  nextPptPath(id) {
+    const bdir = path.join(this.projDir(id), D.board);
+    mk(bdir);
+    let n = 1;
+    while (exists(path.join(bdir, "스토리보드_v" + n + ".pptx"))) n++;
+    return path.join(bdir, "스토리보드_v" + n + ".pptx");
+  }
+}
+
+module.exports = { Workspace, D, IMG, VID, newId, safeName };

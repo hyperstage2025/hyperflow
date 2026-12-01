@@ -1,0 +1,794 @@
+// HyperStudio UI. Plain DOM, no framework.
+// Rule built into every generate button: nothing is generated until the user confirms the tool and count in a dialog.
+const $ = (sel, root) => (root || document).querySelector(sel);
+const main = $("#main");
+const esc = (s) => String(s == null ? "" : s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+
+const S = { view: "projects", settings: null, tools: [], presets: { genres: [], styles: [], templates: [] }, projects: [], cur: null, tab: "brief", sec: 0, presetTab: "styles", presetSel: "" };
+
+// ---------- plumbing ----------
+function toast(msg, isErr) {
+  const el = document.createElement("div");
+  el.className = "toast" + (isErr ? " err" : "");
+  el.textContent = msg;
+  $("#toasts").appendChild(el);
+  setTimeout(() => el.remove(), isErr ? 9000 : 3500);
+}
+async function call(channel, payload) {
+  let r;
+  try {
+    const res = await fetch("/api/" + encodeURIComponent(channel), { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(payload || {}) });
+    r = await res.json();
+  } catch {
+    r = { ok: false, error: "하이퍼 플로우 프로그램(검은 창)이 꺼져 있습니다. '하이퍼 플로우 실행'을 다시 켜 주세요." };
+  }
+  if (!r.ok) { toast(r.error, true); throw new Error(r.error); }
+  return r.data;
+}
+// sends one file (or a blob made in the browser) to the program; returns where it was saved
+async function upload(file, name) {
+  const res = await fetch("/upload?name=" + encodeURIComponent(name || file.name || "file.png"), { method: "POST", body: file });
+  const r = await res.json();
+  if (!r.ok) { toast(r.error, true); throw new Error(r.error); }
+  return r.data;
+}
+// opens the file picker; resolves to the uploaded paths (empty if cancelled)
+function pickUpload(accept, multiple) {
+  return new Promise((resolve) => {
+    const input = document.createElement("input");
+    input.type = "file"; input.accept = accept; input.multiple = !!multiple;
+    input.style.display = "none";
+    document.body.appendChild(input); // some browsers only report the choice for an input on the page
+    input.onchange = async () => {
+      const files = Array.from(input.files || []);
+      input.remove();
+      if (!files.length) return resolve([]);
+      try { resolve(await busy("파일을 올리는 중입니다.", () => Promise.all(files.map((f) => upload(f))))); }
+      catch (err) { console.error(err); resolve([]); }
+    };
+    input.click();
+  });
+}
+const IMAGE_TYPES = "image/png,image/jpeg,image/webp";
+const VIDEO_TYPES = "video/mp4,video/quicktime,video/webm";
+async function busy(text, fn) {
+  $("#busyText").textContent = text;
+  $("#busy").classList.remove("hidden");
+  try { return await fn(); } finally { $("#busy").classList.add("hidden"); }
+}
+try {
+  new EventSource("/events").onmessage = (e) => {
+    const d = JSON.parse(e.data);
+    if (d && typeof d === "object" && d.type === "gen") { if (window.onGenEvent) window.onGenEvent(d); return; }
+    if (d && typeof d === "object" && d.type === "setup") { if (window.onSetupEvent) window.onSetupEvent(d); return; }
+    if (d && typeof d === "object" && d.type === "usage") { if (window.onUsageEvent) window.onUsageEvent(d.usage); return; }
+    if (d && typeof d === "object" && d.type === "team") { if (window.onTeamEvent) window.onTeamEvent(d); return; }
+    if (d && typeof d === "object" && d.type === "fun") { if (window.onFunEvent) window.onFunEvent(d); return; }
+    if (d && typeof d === "object" && d.type === "taste") { if (window.TST) window.TST.v = d.taste; if (S.view === "taste") render(); return; }
+    if (typeof d === "string" && window.onProgressText) window.onProgressText(d);
+    $("#busyText").textContent = d;
+  };
+} catch {}
+
+function getPath(obj, path) { return path.split(".").reduce((o, k) => (o == null ? o : o[k]), obj); }
+function setPath(obj, path, value) {
+  const keys = path.split(".");
+  const last = keys.pop();
+  keys.reduce((o, k) => o[k], obj)[last] = value;
+}
+
+function dialogBox(html, size) {
+  const m = $("#modal");
+  m.innerHTML = '<div class="dialog' + (size ? " " + size : "") + '">' + html + "</div>";
+  m.classList.remove("hidden");
+  return m;
+}
+const closeDialog = () => $("#modal").classList.add("hidden");
+
+// ---------- loading ----------
+async function boot() {
+  S.settings = await call("settings:get");
+  if (!S.settings.workspace || !S.settings.setupDone) S.view = "start";
+  else S.view = "factory";
+  if (S.settings.workspace) await refreshAll().catch(() => {});
+  render();
+}
+async function refreshAll() {
+  S.tools = await call("tools:list");
+  S.presets = await call("presets:get");
+  S.projects = await call("projects:list");
+}
+async function openProject(id) {
+  S.cur = await call("project:read", { id });
+  S.gen = await call("gen:read", { id }).catch(() => null);
+  if (S.sec >= S.cur.board.sections.length) S.sec = 0;
+  S.view = "project";
+  render();
+}
+const reloadProject = () => openProject(S.cur.id);
+
+const saveProject = () => call("project:save", { id: S.cur.id, project: S.cur.project });
+const saveConcepts = () => call("concepts:save", { id: S.cur.id, concepts: S.cur.concepts });
+const saveBoard = () => call("board:save", { id: S.cur.id, board: S.cur.board });
+function saveFor(path) {
+  if (path.startsWith("project.")) return saveProject();
+  if (path.startsWith("concepts.")) return saveConcepts();
+  if (path.startsWith("board.")) return saveBoard();
+  if (path.startsWith("plan.")) return savePlan();
+}
+
+// ---------- generation approval ----------
+// Resolves to { tool, refs } or null if the user cancels. This is the only way a generation starts.
+// items: [{ title, prompt }] (plain strings are accepted too). refKind: "concept" | "cut" | "" (no references, e.g. video)
+async function confirmGenerate(kind, items, refKind) {
+  items = items.map((i) => (typeof i === "string" ? { title: i, prompt: "" } : i));
+  const refs = refKind ? await call("gen:refs", { id: S.cur.id, kind: refKind }) : [];
+  const label = kind === "video" ? "영상" : "이미지";
+  const usable = S.tools.filter((t) => t.supports[kind]);
+  const preset = (kind === "video" ? S.cur.project.videoTool || S.settings.videoTool : S.cur.project.imageTool || S.settings.imageTool) || "ask";
+  const blocked = S.tools.filter((t) => !t.supports[kind] && t.videoNote && kind === "video");
+  return new Promise((resolve) => {
+    const opts = usable.map((t) => '<option value="' + t.id + '"' + (t.hasKey ? "" : " disabled") + (t.id === preset && t.hasKey ? " selected" : "") + ">" + esc(t.label) + (t.hasKey ? "" : " (API 키 없음)") + "</option>").join("");
+    const refList = refs.length
+      ? '<div class="muted">함께 첨부할 레퍼런스 (위에서부터 우선)</div><div class="reflist">' + refs.map((r, i) =>
+          '<label class="ref"><input type="checkbox" data-ref="' + i + '" checked><img src="' + esc(r.url) + '" alt=""><span><b>' + esc(r.group) + "</b><br>" + esc(r.name) + "</span></label>").join("") + '</div><div id="gRefNote" class="muted"></div>'
+      : "";
+    const m = dialogBox(
+      "<h3>" + label + " " + items.length + "개를 생성할까요?</h3>" +
+      '<label class="f"><span>사용할 AI 도구</span><select id="gTool"><option value="">선택하세요</option>' + opts + "</select></label>" +
+      '<div id="gNote" class="muted"></div>' +
+      '<div class="muted">생성 대상</div><ul class="items">' + items.map((i) => "<li>" + esc(i.title || "제목 없음") +
+        (i.prompt ? '<details><summary>프롬프트 보기</summary><pre>' + esc(i.prompt) + "</pre></details>" : "") + "</li>").join("") + "</ul>" +
+      refList +
+      '<div class="note">생성하면 선택한 도구의 API 요금이 사용자 계정에서 청구됩니다. 금액은 각 서비스의 요금표를 따릅니다.</div>' +
+      (blocked.length ? '<div class="muted">' + blocked.map((t) => esc(t.videoNote)).join("<br>") + "</div>" : "") +
+      '<div class="row end"><button class="btn" id="gNo">취소</button><button class="btn primary" id="gYes" disabled>생성</button></div>'
+    );
+    const sel = $("#gTool", m), yes = $("#gYes", m);
+    const picked = () => refs.filter((_r, i) => $('[data-ref="' + i + '"]', m).checked);
+    const sync = () => {
+      yes.disabled = !sel.value;
+      const t = S.tools.find((x) => x.id === sel.value);
+      $("#gNote", m).textContent = t && t.note ? t.note : "";
+      const rn = $("#gRefNote", m);
+      if (rn) {
+        const n = picked().length;
+        const parts = [];
+        if (t && t.maxRefs && n > t.maxRefs) parts.push(t.label + "는 레퍼런스를 " + t.maxRefs + "장까지만 읽습니다. 위에서부터 " + t.maxRefs + "장이 쓰입니다.");
+        if (t && t.refNote && n) parts.push(t.refNote);
+        if (refs.some((r) => r.group === "원본 아트워크")) parts.push("아주 넓은 아트워크는 컷에 해당하는 부분(없으면 가운데)만 잘라서 보냅니다.");
+        rn.textContent = parts.join(" ");
+      }
+    };
+    sel.onchange = sync;
+    m.querySelectorAll("[data-ref]").forEach((c) => (c.onchange = sync));
+    sync();
+    $("#gNo", m).onclick = () => { closeDialog(); resolve(null); };
+    yes.onclick = () => { const r = picked(); closeDialog(); resolve({ tool: sel.value, refs: r }); };
+  });
+}
+
+// ---------- views ----------
+// left sidebar: the app menu, or — inside a project — the project's steps
+const PROJECT_NAV = [
+  ["", [["dash", "홈 · 우리 팀", "home"]]],
+  ["작업 순서", [["setup", "방향 잡기", "compass", 1], ["scenes", "장면", "list", 2], ["queue", "그리기", "pulse", 3], ["pick", "고르기", "heart", 4], ["deliver", "납품", "export", 5]]],
+  ["더보기", [["concept", "시안", "image"], ["board", "스토리보드", "board"], ["video", "영상", "film"]]],
+];
+const ICON = {
+  home: '<path d="M3 10.5 12 3l9 7.5V20a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1z"/>',
+  doc: '<path d="M14 3H6a1 1 0 0 0-1 1v16a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1V8z"/><path d="M14 3v5h5M9 13h6M9 17h6"/>',
+  brief: '<path d="M4 6h16M4 12h16M4 18h10"/>',
+  palette: '<circle cx="12" cy="12" r="9"/><circle cx="8" cy="10" r="1.2"/><circle cx="12" cy="7.5" r="1.2"/><circle cx="16" cy="10" r="1.2"/><path d="M12 21a2.5 2.5 0 0 1 0-5h1.5a3 3 0 0 0 3-3"/>',
+  list: '<path d="M8 6h13M8 12h13M8 18h13M3.5 6h.01M3.5 12h.01M3.5 18h.01"/>',
+  pulse: '<path d="M3 12h4l3-8 4 16 3-8h4"/>',
+  factory: '<path d="M3 21V10l5 3V10l5 3V10l5 3V4h3v17z"/><path d="M7 17h2M12 17h2M17 17h1"/>',
+  grid: '<rect x="3" y="3" width="7.5" height="7.5" rx="1.5"/><rect x="13.5" y="3" width="7.5" height="7.5" rx="1.5"/><rect x="3" y="13.5" width="7.5" height="7.5" rx="1.5"/><rect x="13.5" y="13.5" width="7.5" height="7.5" rx="1.5"/>',
+  heart: '<path d="M12 20s-7.5-4.6-7.5-10A4.3 4.3 0 0 1 12 7.4 4.3 4.3 0 0 1 19.5 10C19.5 15.4 12 20 12 20z"/>',
+  image: '<rect x="3" y="4" width="18" height="16" rx="2"/><circle cx="9" cy="10" r="1.6"/><path d="m21 16-5-5-9 9"/>',
+  board: '<rect x="3" y="4" width="8" height="7" rx="1.2"/><rect x="13" y="4" width="8" height="7" rx="1.2"/><rect x="3" y="13" width="8" height="7" rx="1.2"/><rect x="13" y="13" width="8" height="7" rx="1.2"/>',
+  film: '<rect x="3" y="5" width="18" height="14" rx="2"/><path d="m10 9 5 3-5 3z"/>',
+  export: '<path d="M12 3v12M7 8l5-5 5 5M5 15v4a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-4"/>',
+  down: '<path d="m6 9 6 6 6-6"/>',
+  help: '<circle cx="12" cy="12" r="9"/><path d="M9.6 9.3a2.5 2.5 0 1 1 3.4 2.3c-.6.3-1 .8-1 1.5v.6M12 16.8h.01"/>',
+  x: '<path d="M6 6l12 12M18 6 6 18"/>',
+  folder: '<path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/>',
+  lib: '<path d="M4 4h4v16H4zM10 4h4v16h-4zM16 5l3.5-.8 3 15.6-3.5.8z"/>',
+  preset: '<path d="M4 7h10M18 7h2M4 17h4M12 17h8"/><circle cx="16" cy="7" r="2"/><circle cx="10" cy="17" r="2"/>',
+  gear: '<circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/>',
+  back: '<path d="M15 18l-6-6 6-6"/>',
+};
+const ico = (k) => '<svg class="ico" viewBox="0 0 24 24" aria-hidden="true">' + (ICON[k] || "") + "</svg>";
+
+// 아케이드 모드(하이퍼 팩토리 게임 화면) 켜기/끄기 — PC마다 저장
+window.arcadeOn = () => { try { return localStorage.getItem("hsArcade") !== "off"; } catch { return true; } };
+const arcadeSw = () => '<button class="arcsw' + (arcadeOn() ? " on" : "") + '" data-act="arcadeToggle" title="게임 화면(하이퍼 팩토리) 켜기/끄기"><span>🕹️ 아케이드 모드</span><i><b></b></i></button>';
+function sideHtml() {
+  const brand = '<div class="brand">HYPER<span>FLOW</span></div>';
+  const ws = S.settings && S.settings.workspace ? '<div class="side-foot" title="' + esc(S.settings.workspace) + '">' + ico("folder") + "<span>" + esc(S.settings.workspace.split(/[\\/]/).filter(Boolean).slice(-2).join(" / ")) + "</span></div>" : "";
+  if (S.view === "project" && S.cur) {
+    const badges = typeof projectBadges === "function" ? projectBadges() : {};
+    const moreOpen = S.moreOpen || ["concept", "board", "video"].includes(S.tab);
+    const groups = PROJECT_NAV.map(([g, items]) => (g === "더보기" ? '<button class="navg more' + (moreOpen ? " open" : "") + '" data-act="navMore">' + g + ico("down") + "</button>" : g ? '<div class="navg">' + g + "</div>" : "") +
+      (g === "더보기" && !moreOpen ? "" : items.map(([k, label, ic, n]) => {
+      const b = badges[k];
+      return '<button class="navi' + (S.tab === k ? " on" : "") + (n ? " step" : "") + '" data-act="tab" data-tab="' + k + '">' + (n ? '<i class="nn">' + n + "</i>" : ico(ic)) + "<span>" + label + "</span>" +
+        (b ? '<em class="nb' + (b.hot ? " hot" : "") + '">' + esc(b.n) + "</em>" : "") + "</button>";
+    }).join(""))).join("");
+    return brand + '<div class="navtop"><button class="navback" data-act="back">' + ico("back") + "모든 프로젝트</button>" + '<button class="navback fac" data-nav="factory">' + (arcadeOn() ? "🏭 하이퍼 팩토리" : "👥 팀 현황") + "</button></div>" +
+      '<div class="navproj"><div class="pn">' + esc(S.cur.project.name) + '</div><div class="pm">' + esc([S.cur.project.genre, S.cur.project.ratio].filter(Boolean).join(" · ")) + "</div></div>" +
+      '<nav class="pnav">' + groups + "</nav>" +
+      '<div class="navmini"><button data-nav="library">' + ico("lib") + "라이브러리</button><button data-nav=\"settings\">" + ico("gear") + "설정</button></div>" +
+      arcadeSw() + (window.teamSideHtml ? teamSideHtml() : "") + (window.usageHtml ? usageHtml() : "") + '<button class="navguide" data-act="tourOpen">' + ico("help") + "사용 가이드</button>" + ws;
+  }
+  const items = [["factory", arcadeOn() ? "하이퍼 팩토리" : "팀 현황", "factory"], ["projects", "프로젝트", "grid"], ["taste", "내 스타일", "spark"], ["library", "라이브러리", "lib"], ["presets", "프리셋", "preset"], ["start", "시작 준비", "check"], ["settings", "설정", "gear"]];
+  return brand + '<nav class="pnav">' + items.map(([k, label, ic]) => '<button class="navi' + (S.view === k ? " on" : "") + '" data-nav="' + k + '">' + ico(ic) + "<span>" + label + "</span></button>").join("") + "</nav>" +
+    (S.settings && S.settings.setupDone ? arcadeSw() + (window.teamSideHtml ? teamSideHtml() : "") + (window.usageHtml ? usageHtml() : "") + '<button class="navguide" data-act="tourOpen">' + ico("help") + "사용 가이드</button>" : "") + ws;
+}
+
+function render() {
+  if (S.view === "project" && window.normTab) normTab();
+  $("#side").innerHTML = sideHtml();
+  if (!S.settings.workspace || !S.settings.setupDone || S.view === "start") { main.innerHTML = viewStart(); main.classList.remove("wide"); return startTick(); }
+  main.innerHTML = { factory: () => viewFactory(), projects: viewProjects, project: viewProject, library: () => viewLibrary(), presets: viewPresets, settings: viewSettings, taste: () => viewTaste() }[S.view]();
+  main.classList.toggle("hf", S.view === "factory");
+  main.classList.toggle("wide", S.view === "factory" || (S.view === "project" && ["pick", "scenes", "dash", "setup"].includes(S.tab)));
+  if (S.view === "factory") setTimeout(() => { if (window.renderDrawer) renderDrawer(); if (window.renderWorkCards) renderWorkCards(); }, 0);
+  if (S.view === "settings" && window.fillHubCard) setTimeout(fillHubCard, 0);
+  if (window.maybeTour) window.maybeTour();
+}
+
+
+function viewProjects() {
+  const cards = S.projects.map((p) =>
+    '<div class="card proj" data-act="open" data-id="' + esc(p.id) + '"><div class="thumb">' + (p.thumb ? '<img src="' + esc(p.thumb) + '" alt="">' : "") + '</div><div class="body"><div class="name">' + esc(p.name) + "</div>" +
+    '<span class="tag">' + esc(p.genre || "장르 없음") + "</span>" + (p.styles || []).map((s) => '<span class="tag">' + esc(s) + "</span>").join("") + '<span class="tag on">' + esc(p.status || "") + "</span></div></div>").join("");
+  return '<div class="row spread"><div><h1>프로젝트</h1><p class="sub">프로젝트를 열면 대시보드가 지금 단계와 다음에 할 일을 알려 줍니다. 대본·큐시트 같은 공연 자료는 자료·제작 리스트에 넣습니다.</p></div><button class="btn primary" data-act="newProject">새 프로젝트</button></div>' +
+    (cards ? '<div class="grid">' + cards + "</div>" : '<div class="card muted">아직 프로젝트가 없습니다. 오른쪽 위의 "새 프로젝트"로 시작하세요.</div>');
+}
+
+const field = (label, path, type, extra) => '<label class="f"><span>' + label + "</span>" +
+  (type === "area" ? '<textarea data-bind="' + path + '" ' + (extra || "") + ">" + esc(getPath(S.cur, path)) + "</textarea>"
+    : '<input type="' + (type || "text") + '" data-bind="' + path + '" value="' + esc(getPath(S.cur, path)) + '" ' + (extra || "") + ">") + "</label>";
+
+const TAB_TITLE = { setup: "① 방향 잡기", pick: "④ 고르기", dash: "홈 · 우리 팀", direct: "디렉팅", plan: "자료·제작 리스트", brief: "브리프", bible: "스타일 바이블", scenes: "② 장면", queue: "③ 그리기", cands: "후보", acuts: "A컷", concept: "시안", board: "스토리보드", video: "영상", deliver: "⑤ 납품" };
+const TAB_SUB = {
+  dash: "네 친구가 순서대로 일을 맡아요. 지금 누구 차례인지, 다음에 뭘 하면 되는지 여기서 보면 됩니다.",
+  setup: "공연 정보와 참고 이미지를 넣고 스타일을 정합니다. 위에서부터 차례로 채우면 돼요. 대본과 방향 바꾸기는 필요할 때만.",
+  pick: "만들어진 그림을 보고 고릅니다. 좋음은 다음 생성과 내 스타일에 반영되고, A컷은 최종으로 2K 저장됩니다.",
+  direct: "진행 중에 프로젝트 방향을 바꿉니다. 적어 둔 디렉션은 모든 기획에 먼저 반영되고, 바이블·장면 프롬프트 수정안을 받아 고른 것만 적용합니다.",
+  plan: "대본·큐시트·기획안을 넣으면 만들어야 할 것과 내용을 정리합니다.",
+  brief: "공연의 의도, 필수 요소, 피할 것, 원본 아트워크와 레퍼런스.",
+  bible: "모든 장면을 하나의 아트워크로 묶는 규칙. 고정하면 모든 생성에 자동으로 적용됩니다.",
+  scenes: "만들 장면 목록입니다. 장면을 누르면 오른쪽에서 프롬프트를 보고, 결과에 피드백해서 다시 만들 수 있어요.",
+  queue: "Flow 창 연결·생성할 창 지정·점검, 그리고 지금 그리고 있는 작업을 봅니다.",
+  cands: "생성된 후보입니다. 좋음을 누르면 다음 라운드에 반영되고, A컷으로 확정하면 2K로 받습니다.",
+  acuts: "확정한 A컷. Flow 하트 + 2K 원본과 화면 비율 버전이 01_시안에 저장됩니다.",
+  concept: "시안 방향을 정리하고 확정합니다.", board: "확정한 시안으로 컷을 구성합니다.", video: "컷을 영상으로 만듭니다.",
+  deliver: "A컷을 납품 규격에 맞추거나 와이드로 이어 붙여 05_납품에 저장합니다.",
+};
+function viewProject() {
+  const pages = { setup: () => tabSetup(), pick: () => tabPick(), direct: () => tabDirect(), dash: tabDash, plan: tabPlan, brief: tabBrief, bible: tabBible, scenes: tabScenes, queue: tabQueue, cands: tabCands, acuts: tabAcuts, concept: tabConcept, board: tabBoard, video: tabVideo, deliver: tabDeliver };
+  if (!pages[S.tab]) S.tab = "dash";
+  const head = '<header class="phead"><div><div class="crumb">' + esc(S.cur.project.name) + "</div><h1>" + TAB_TITLE[S.tab] + "</h1>" + (TAB_SUB[S.tab] ? '<p class="sub">' + TAB_SUB[S.tab] + "</p>" : "") + "</div>" +
+    '<div class="row">' + (S.tab === "pick" && window.simpleActions ? simpleActions("pick") : typeof pageActions === "function" ? pageActions(S.tab) : "") + '<button class="btn ghost" data-act="openFolder">' + ico("folder") + "폴더</button></div></header>";
+  return head + pages[S.tab]();
+}
+
+function toolSelect(path, kind) {
+  const cur = getPath(S.cur, path) || "";
+  return '<select data-bind="' + path + '"><option value="">매번 묻기</option>' + S.tools.filter((t) => t.supports[kind]).map((t) => '<option value="' + t.id + '"' + (cur === t.id ? " selected" : "") + ">" + esc(t.label) + "</option>").join("") + "</select>";
+}
+
+function tabBrief() {
+  const p = S.cur.project;
+  const genres = '<select data-bind="project.genre"><option value="">선택 안 함</option>' + S.presets.genres.map((g) => '<option' + (p.genre === g.name ? " selected" : "") + ">" + esc(g.name) + "</option>").join("") + "</select>";
+  const styles = S.presets.styles.map((s) => '<button class="chip' + ((p.styles || []).includes(s.name) ? " on" : "") + '" data-act="toggleStyle" data-name="' + esc(s.name) + '">' + esc(s.name) + (s.refs.length ? " · 레퍼런스 " + s.refs.length : "") + "</button>").join("");
+  const ratios = ["16:9", "21:9", "9:16", "1:1", "4:3"].map((r) => "<option" + (p.ratio === r ? " selected" : "") + ">" + r + "</option>").join("");
+  return '<div class="card">' +
+    '<div class="cols">' + field("프로젝트 이름", "project.name") + '<label class="f"><span>장르 (카테고리)</span>' + genres + "</label>" +
+    field("길이 (초)", "project.seconds", "number", 'min="1"') + '<label class="f"><span>화면 비율</span><select data-bind="project.ratio">' + ratios + "</select></label></div>" +
+    '<label class="f"><span>스타일 (여러 개 선택 가능)</span><div class="chips">' + (styles || '<span class="muted">스타일 프리셋이 없습니다. 프리셋 메뉴에서 추가하세요.</span>') + "</div></label>" +
+    field("용도", "project.purpose") + field("기획 의도·내용", "project.intent", "area", 'rows="4"') +
+    '<div class="cols">' + field("필수 요소", "project.must", "area") + field("피할 것", "project.avoid", "area") + "</div>" +
+    '<div class="cols"><label class="f"><span>이미지 생성 도구</span>' + toolSelect("project.imageTool", "image") + '</label><label class="f"><span>영상 생성 도구</span>' + toolSelect("project.videoTool", "video") + "</label></div>" +
+    "</div>" +
+    "<h2>원본 아트워크</h2>" +
+    '<div class="drop art" data-drop="artworks"><div class="row spread"><span class="hint">팀이 만든 아트워크를 끌어다 놓거나 붙여넣으세요(Ctrl+V · 맥 ⌘V). 시안 방향·컷 구성을 이 그림에서 뽑고, 생성할 때 가장 먼저 참조합니다. 와이드 아트워크는 스토리보드에서 잘라 컷으로 쓸 수 있습니다.</span><button class="btn small" data-act="pickArtworks">파일 선택</button></div>' +
+    '<div class="arts">' + S.cur.artworks.map((r) => '<div class="t"><img src="' + esc(r.url) + '" alt=""><span class="cap">' + esc(r.name) + '</span><button data-act="removeFile" data-path="' + esc(r.path) + '" title="삭제">×</button></div>').join("") + "</div></div>" +
+    "<h2>이 프로젝트의 레퍼런스 이미지</h2>" +
+    '<div class="drop" data-drop="projectRefs"><div class="row spread"><span class="hint">이미지를 여기로 끌어다 놓거나, 복사한 뒤 여기에 마우스를 올리고 붙여넣으세요(Ctrl+V · 맥 ⌘V). 선택한 스타일의 레퍼런스와 함께 생성에 참조됩니다.</span><button class="btn small" data-act="pickProjectRefs">파일 선택</button></div>' +
+    '<div class="thumbs">' + S.cur.refs.map((r) => '<div class="t"><img src="' + esc(r.url) + '" alt=""><button data-act="removeFile" data-path="' + esc(r.path) + '" title="삭제">×</button></div>').join("") + "</div></div>";
+}
+
+function tabConcept() {
+  const cards = S.cur.concepts.map((c, i) =>
+    '<div class="card concept' + (c.selected ? " sel" : "") + '">' +
+    '<div class="shot" data-drop="conceptImg:' + c.id + '" data-act="openImage" data-path="' + esc(c.image ? c.image.path : "") + '">' + (c.image ? '<img src="' + esc(c.image.url) + '" alt="">' : "이미지 없음 · 파일을 끌어다 놓거나 생성하세요") + "</div>" +
+    field("제목", "concepts." + i + ".title") + field("프롬프트 (영어)", "concepts." + i + ".prompt", "area", 'rows="5"') +
+    (c.note ? '<div class="muted">' + esc(c.note) + "</div>" : "") +
+    '<div class="row spread"><div class="row"><button class="btn small primary" data-act="genConcept" data-id="' + c.id + '">생성</button>' +
+    '<button class="btn small" data-act="pickConcept" data-id="' + c.id + '">파일 넣기</button><button class="btn small danger" data-act="delConcept" data-id="' + c.id + '">삭제</button></div>' +
+    '<button class="btn small' + (c.selected ? " primary" : "") + '" data-act="selConcept" data-id="' + c.id + '"' + (c.image ? "" : " disabled") + ">" + (c.selected ? "확정됨" : "이 시안으로 확정") + "</button></div>" +
+    (c.tool ? '<div class="muted">도구: ' + esc(c.tool) + "</div>" : "") + "</div>").join("");
+  const arts = S.cur.artworks.length
+    ? '<div class="card row spread"><span class="muted">원본 아트워크 ' + S.cur.artworks.length + '개가 있습니다. "시안 방향 제안받기"는 아트워크를 보고 방향을 짭니다. 아트워크를 그대로 키비주얼로 쓰려면 시안으로 추가하세요.</span><div class="row">' +
+      S.cur.artworks.map((a) => '<button class="btn small" data-act="artToConcept" data-name="' + esc(a.name) + '">' + esc(a.name) + " → 시안</button>").join("") + "</div></div>"
+    : "";
+  return arts + '<div class="row spread"><p class="sub">시안 방향을 정하고 이미지를 만든 뒤, 하나를 확정하면 스토리보드의 모든 컷이 그 톤을 따릅니다.</p>' +
+    '<div class="row"><button class="btn" data-act="suggestConcepts">시안 방향 제안받기</button><button class="btn" data-act="addConcept">빈 시안 추가</button><button class="btn primary" data-act="genAllConcepts">이미지 없는 시안 모두 생성</button></div></div>' +
+    (cards ? '<div class="concepts">' + cards + "</div>" : '<div class="card muted">시안이 없습니다. "시안 방향 제안받기"를 누르면 브리프와 프리셋을 바탕으로 방향과 프롬프트를 작성합니다. 이 단계에서는 이미지가 생성되지 않습니다.</div>');
+}
+
+function sectionTabs() {
+  const secs = S.cur.board.sections;
+  return '<div class="row">' + secs.map((s, i) => '<button class="chip' + (i === S.sec ? " on" : "") + '" data-act="sec" data-i="' + i + '">' + esc(s.heading || "섹션 " + (i + 1)) + "</button>").join("") +
+    '<button class="chip" data-act="addSec">+ 섹션 추가</button></div>';
+}
+
+function tabBoard() {
+  const b = S.cur.board, base = "board.sections." + S.sec, sec = b.sections[S.sec];
+  const tpl = '<select data-bind="board.template">' + S.presets.templates.map((t) => "<option" + (b.template === t ? " selected" : "") + ">" + esc(t) + "</option>").join("") + "</select>";
+  const total = sec.cuts.reduce((a, c) => a + (Number(c.seconds) || 0), 0);
+  const cuts = sec.cuts.map((c, i) => {
+    const p = base + ".cuts." + i;
+    return '<div class="card cut"><div><div class="num"><span>컷 ' + (i + 1) + '</span><span>' + (c.imageTool ? esc(c.imageTool) : "") + "</span></div>" +
+      '<div class="shot" data-drop="cutImg:' + c.id + '" data-act="openImage" data-path="' + esc(c.imageInfo ? c.imageInfo.path : "") + '">' + (c.imageInfo ? '<img src="' + esc(c.imageInfo.url) + '" alt="">' : "이미지 없음 · 끌어다 놓기") + "</div>" +
+      '<div class="row"><button class="btn small primary" data-act="genCut" data-id="' + c.id + '">생성</button><button class="btn small" data-act="pickCut" data-id="' + c.id + '">파일 넣기</button>' +
+      (S.cur.artworks.length ? '<button class="btn small" data-act="cropCut" data-id="' + c.id + '">아트워크에서 잘라오기</button>' : "") +
+      '<button class="btn small" data-act="moveCut" data-i="' + i + '" data-d="-1"' + (i === 0 ? " disabled" : "") + '>▲</button><button class="btn small" data-act="moveCut" data-i="' + i + '" data-d="1"' + (i === sec.cuts.length - 1 ? " disabled" : "") + '>▼</button>' +
+      '<button class="btn small danger" data-act="delCut" data-i="' + i + '">삭제</button></div></div>' +
+      '<div><div class="cols">' + field("컷 제목", p + ".title") + field("길이 (초)", p + ".seconds", "number", 'min="1"') + "</div>" +
+      '<div class="cols">' + field("장면 설명", p + ".description", "area") + field("카메라·움직임", p + ".camera", "area") + "</div>" +
+      field("이미지 프롬프트 (영어)", p + ".prompt", "area", 'rows="3"') +
+      (c.artRegion ? '<div class="muted">아트워크 구간: ' + esc(c.artRegion.artwork) + " · " + Math.round(c.artRegion.from * 100) + "–" + Math.round(c.artRegion.to * 100) + "%</div>" : "") + "</div></div>";
+  }).join("");
+  return '<div class="card"><div class="cols">' + field("문서 제목", "board.title") + field("영문 제목", "board.subtitle") + field("행사명", "board.event") + field("날짜", "board.date") +
+    '<label class="f"><span>PPT 양식</span>' + (S.presets.templates.length ? tpl : '<span class="muted">양식 없음</span>') + "</label></div>" +
+    '<div class="row spread"><span class="muted">PPT는 팀 양식 파일에 글과 이미지만 채워 넣습니다. PowerPoint가 설치되어 있어야 합니다.</span><button class="btn primary" data-act="exportPpt">스토리보드 PPT 내보내기</button></div></div>' +
+    "<h2>섹션</h2>" + sectionTabs() +
+    '<div class="card" style-slot><div class="cols">' + field("머리글 (예: 1일차 [목포의 찬가])", base + ".heading") + field("프로그램명", base + ".program") + "</div>" + field("설명", base + ".description", "area") + "</div>" +
+    '<div class="row spread"><h2>컷 ' + sec.cuts.length + "개 · 합계 " + total + "초 (목표 " + esc(S.cur.project.seconds) + '초)</h2><div class="row">' + (S.cur.artworks.length ? '<button class="btn" data-act="splitArt">아트워크 나눠서 컷 만들기</button>' : "") + '<button class="btn" data-act="suggestCuts">컷 구성 제안받기</button><button class="btn" data-act="addCut">빈 컷 추가</button><button class="btn primary" data-act="genAllCuts">이미지 없는 컷 모두 생성</button></div></div>' +
+    (cuts || '<div class="card muted">컷이 없습니다. "컷 구성 제안받기"를 누르면 브리프, 장르 프리셋, 원본 아트워크, 확정 시안을 바탕으로 컷 목록과 프롬프트를 작성합니다. 원본 아트워크가 있으면 "아트워크 나눠서 컷 만들기"로 생성 없이 바로 컷을 채울 수도 있습니다. 이 단계에서는 이미지가 생성되지 않습니다.</div>');
+}
+
+function tabVideo() {
+  const base = "board.sections." + S.sec, sec = S.cur.board.sections[S.sec];
+  const rows = sec.cuts.map((c, i) => {
+    const p = base + ".cuts." + i;
+    return '<div class="card cut"><div><div class="num"><span>컷 ' + (i + 1) + " · " + esc(c.title || "") + "</span><span>" + (c.videoTool ? esc(c.videoTool) : "") + "</span></div>" +
+      (c.videoInfo ? '<video class="shot" controls preload="metadata" src="' + esc(c.videoInfo.url) + '"></video>'
+        : '<div class="shot" data-drop="cutVid:' + c.id + '">' + (c.imageInfo ? '<img src="' + esc(c.imageInfo.url) + '" alt="">' : "컷 이미지 없음") + "</div>") +
+      '<div class="row"><button class="btn small primary" data-act="genVideo" data-id="' + c.id + '"' + (c.imageInfo ? "" : " disabled") + '>영상 생성</button><button class="btn small" data-act="pickVideo" data-id="' + c.id + '">파일 넣기</button></div></div>' +
+      "<div>" + field("영상 프롬프트 (영어, 카메라와 움직임)", p + ".videoPrompt", "area", 'rows="4"') + '<div class="cols">' + field("길이 (초)", p + ".seconds", "number", 'min="3" max="15"') + "</div>" +
+      '<div class="muted">카메라 메모: ' + esc(c.camera || "없음") + "</div></div></div>";
+  }).join("");
+  return '<div class="note">컷 이미지를 시작 장면으로 삼아 컷별 영상 클립을 만듭니다. 결과는 사전 시각화(프리비즈) 수준이며, 클립을 하나로 이어 붙이는 기능은 아직 없습니다. 클립은 프로젝트의 03_영상 폴더에 저장됩니다.</div>' +
+    sectionTabs() + '<div class="row spread"><h2>컷 영상</h2><button class="btn primary" data-act="genAllVideos">영상 없는 컷 모두 생성</button></div>' +
+    (rows || '<div class="card muted">스토리보드에 컷이 없습니다.</div>');
+}
+
+function viewPresets() {
+  const tabs = [["styles", "스타일"], ["genres", "장르"], ["ppt", "PPT 양식"]];
+  let body = "";
+  if (S.presetTab === "ppt") {
+    body = '<div class="card">' + (S.presets.templates.length ? S.presets.templates.map((t) => '<div class="row spread"><b>' + esc(t) + '</b><span class="muted">template.pptx</span></div>').join("") : '<span class="muted">등록된 양식이 없습니다.</span>') +
+      '<p class="muted">양식은 팀의 원본 PPT 파일을 그대로 씁니다. 작업 폴더의 프리셋/PPT양식/이름/template.pptx 를 PowerPoint에서 직접 고치면 모양이 바뀝니다. 새 양식 등록은 슬라이드 구성을 맞춰야 해서 아직 프로그램 안에서 지원하지 않습니다.</p></div>';
+  } else {
+    const list = S.presetTab === "styles" ? S.presets.styles : S.presets.genres;
+    const sel = list.find((x) => x.name === S.presetSel) || list[0];
+    const names = list.map((x) => '<button class="chip' + (sel && sel.name === x.name ? " on" : "") + '" data-act="presetSel" data-name="' + esc(x.name) + '">' + esc(x.name) + "</button>").join("");
+    body = '<div class="row">' + names + '<button class="chip" data-act="presetNew">+ 새로 만들기</button></div>' +
+      (sel ? '<div class="card" id="presetEdit" data-name="' + esc(sel.name) + '"><h2>' + esc(sel.name) + '</h2><textarea id="presetText" rows="14">' + esc(sel.text) + '</textarea><div class="row end"><button class="btn primary" data-act="presetSave">저장</button></div>' +
+        (S.presetTab === "styles" ? '<h2>레퍼런스 이미지</h2><div class="drop" data-drop="styleRefs:' + esc(sel.name) + '"><div class="row spread"><span class="hint">이미지를 여기로 끌어다 놓거나, 복사한 뒤 여기에 마우스를 올리고 붙여넣으세요(Ctrl+V · 맥 ⌘V). 이 스타일을 쓰는 모든 프로젝트의 생성에 참조됩니다.</span><button class="btn small" data-act="pickStyleRefs" data-name="' + esc(sel.name) + '">파일 선택</button></div><div class="thumbs">' +
+          sel.refs.map((r) => '<div class="t"><img src="' + esc(r.url) + '" alt=""><button data-act="removeFile" data-path="' + esc(r.path) + '" title="삭제">×</button></div>').join("") + "</div></div>" : "") + "</div>"
+        : '<div class="card muted">프리셋이 없습니다.</div>');
+  }
+  return '<h1>프리셋</h1><p class="sub">장르와 스타일 카테고리, 레퍼런스 이미지, PPT 양식을 관리합니다.</p><div class="tabs">' +
+    tabs.map((t) => '<button data-act="presetTab" data-tab="' + t[0] + '" class="' + (S.presetTab === t[0] ? "on" : "") + '">' + t[1] + "</button>").join("") + "</div>" + body;
+}
+
+function viewSettings() {
+  const s = S.settings;
+  const keyRow = (name, label, tool, help) => '<div class="card"><div class="row spread"><b>' + label + '</b><span class="' + (s.keys[name] ? "okc" : "noc") + '">' + (s.keys[name] ? "키 저장됨" : "키 없음") + "</span></div>" +
+    '<p class="muted">' + help + '</p><div class="row"><div class="grow"><input type="password" id="key_' + name + '" placeholder="' + (s.keys[name] ? "새 키를 넣으면 교체됩니다" : "API 키 붙여넣기") + '" autocomplete="off"></div>' +
+    '<button class="btn" data-act="saveKey" data-name="' + name + '">저장</button>' + (tool ? '<button class="btn" data-act="testKey" data-tool="' + tool + '">연결 확인</button>' : "") +
+    '<button class="btn danger" data-act="clearKey" data-name="' + name + '">삭제</button></div></div>';
+  const toolOpt = (cur, kind) => '<option value="ask"' + (cur === "ask" ? " selected" : "") + ">매번 묻기</option>" + S.tools.filter((t) => t.supports[kind]).map((t) => '<option value="' + t.id + '"' + (cur === t.id ? " selected" : "") + ">" + esc(t.label) + "</option>").join("");
+  return "<h1>설정</h1>" + (window.teamSettingsHtml ? teamSettingsHtml() : "") +
+    '<h2>작업 폴더</h2><div class="card row spread"><span>' + esc(s.workspace) + '</span><button class="btn" data-act="chooseWorkspace">변경</button></div>' +
+    '<h2>기본 AI 도구</h2><div class="card cols">' +
+    '<label class="f"><span>이미지 생성</span><select data-set="imageTool">' + toolOpt(s.imageTool, "image") + "</select></label>" +
+    '<label class="f"><span>영상 생성</span><select data-set="videoTool">' + toolOpt(s.videoTool, "video") + "</select></label>" +
+    '<label class="f"><span>글 작성 (시안 방향, 컷 구성, 프롬프트)</span><select data-set="textTool"><option value="auto"' + (s.textTool === "auto" ? " selected" : "") + ">자동 (Claude Code 우선 · API 요금 없음)</option>" +
+    S.tools.filter((t) => t.supports.text).map((t) => '<option value="' + t.id + '"' + (s.textTool === t.id ? " selected" : "") + ">" + esc(t.label) + "</option>").join("") + "</select></label></div>" +
+    '<p class="muted">어떤 값을 골라도 생성 직전에 도구와 개수를 확인하는 창이 항상 뜹니다.</p>' +
+    "<h2>API 키 (선택)</h2>" +
+    '<div class="note"><div>키가 없어도 됩니다. 글 작성은 PC의 Claude Code(내 Claude 구독)가, 이미지는 Google Flow 창이 맡습니다. 아래 키는 유료 API를 따로 쓰고 싶을 때만 넣으세요.</div></div>' +
+    '<div class="note">API 키는 각 서비스의 개발자 페이지에서 발급받으며, 웹 구독 요금제와 별도로 사용량만큼 과금됩니다. 키는 이 PC의 Windows 사용자 폴더(AppData\\Roaming\\HyperStudio)에만 저장하고 화면에 다시 표시하지 않습니다. 작업 폴더에는 저장되지 않습니다.</div>' +
+    '<div class="grid">' +
+    keyRow("anthropic", "Claude (Anthropic)", "anthropic", "글 작성용. console.anthropic.com 에서 발급") +
+    keyRow("openai", "ChatGPT (OpenAI)", "openai", "글 작성과 이미지 생성. platform.openai.com 에서 발급. 영상 생성 API는 OpenAI가 종료해 쓸 수 없습니다.") +
+    keyRow("google", "Flow (Google)", "google", "글 작성, 이미지, 영상. Flow 자체는 API가 없어 같은 계열 모델을 Gemini API로 씁니다. aistudio.google.com 에서 발급") +
+    keyRow("higgsfieldKey", "Higgsfield 키 (ID)", "higgsfield", "이미지와 영상. Higgsfield API는 웹 구독 크레딧과 별도인 달러 잔액을 씁니다. 키를 하나만 받았다면 여기에만 넣으세요.") +
+    keyRow("higgsfieldSecret", "Higgsfield 시크릿", "", "키 ID와 시크릿을 따로 받은 경우에만 넣습니다.") +
+    "</div>";
+}
+
+// ---------- actions ----------
+const newId = () => Math.random().toString(36).slice(2, 8);
+const curSec = () => S.cur.board.sections[S.sec];
+const allCuts = () => S.cur.board.sections.flatMap((s) => s.cuts);
+
+// What the writer AI looks at: artworks first, then the approved concept and a few references
+async function writerLook(withConcept) {
+  const e = await call("look:entries", { id: S.cur.id, withConcept });
+  const look = await IMGT.forWriter(e.entries, 10);
+  look.artworks = e.artworks;
+  return look;
+}
+// checked references -> shrunk (and for wide artworks, cropped to the cut) -> uploaded paths
+async function prepareRefs(refs, region) {
+  const out = [];
+  for (const r of refs || []) {
+    const reg = region && r.group === "원본 아트워크" && region.artwork === r.name ? region : null;
+    out.push(await upload(await IMGT.forTool(r.url, reg), "ref.png"));
+  }
+  return out;
+}
+
+async function generateImages(kind, targets) {
+  // targets: [{id, title, prompt}]
+  const missing = targets.filter((t) => !t.prompt || !t.prompt.trim());
+  if (missing.length) return toast("프롬프트가 비어 있는 항목이 있습니다: " + missing.map((t) => t.title || "제목 없음").join(", "), true);
+  if (!targets.length) return toast("생성할 항목이 없습니다.");
+  await (kind === "concept" ? saveConcepts() : saveBoard());
+  const ok = await confirmGenerate("image", targets.map((t) => ({ title: t.title || "제목 없음", prompt: t.prompt })), kind);
+  if (!ok) return;
+  let done = 0;
+  await busy("이미지 생성 준비 중입니다.", async () => {
+    for (const t of targets) {
+      try {
+        const refs = await prepareRefs(ok.refs, kind === "cut" ? t.artRegion : null);
+        await call("gen:image", { id: S.cur.id, kind, targetId: t.id, tool: ok.tool, prompt: t.prompt, refs, approved: true });
+        done++;
+      } catch { break; } // the error is already shown; stop so a failing tool does not keep charging
+    }
+  });
+  toast(done + "개 생성 완료" + (done < targets.length ? " (" + (targets.length - done) + "개는 중단됨)" : ""), done < targets.length);
+  await reloadProject();
+}
+
+async function generateVideos(cuts) {
+  if (!cuts.length) return toast("생성할 컷이 없습니다.");
+  await saveBoard();
+  const ok = await confirmGenerate("video", cuts.map((c) => ({ title: (c.title || "컷") + " · " + (c.seconds || 5) + "초", prompt: c.videoPrompt || "" })), "");
+  if (!ok) return;
+  const tool = ok.tool;
+  let done = 0;
+  await busy("영상 생성 준비 중입니다.", async () => {
+    for (const c of cuts) {
+      try {
+        await call("gen:video", { id: S.cur.id, cutId: c.id, tool, prompt: c.videoPrompt || "", seconds: Number(c.seconds) || 5, approved: true });
+        done++;
+      } catch { break; }
+    }
+  });
+  toast(done + "개 생성 완료" + (done < cuts.length ? " (" + (cuts.length - done) + "개는 중단됨)" : ""), done < cuts.length);
+  await reloadProject();
+}
+
+function newProjectDialog() {
+  const m = dialogBox('<h3>새 프로젝트</h3><label class="f"><span>프로젝트 이름</span><input type="text" id="npName" placeholder="예: 목포 문화유산 야행"></label>' +
+    '<label class="f"><span>장르</span><select id="npGenre"><option value="">선택 안 함</option>' + S.presets.genres.map((g) => "<option>" + esc(g.name) + "</option>").join("") + "</select></label>" +
+    '<div class="row end"><button class="btn" id="npNo">취소</button><button class="btn primary" id="npYes">만들기</button></div>');
+  $("#npNo", m).onclick = closeDialog;
+  $("#npYes", m).onclick = async () => {
+    const name = $("#npName", m).value.trim();
+    if (!name) return toast("프로젝트 이름을 입력하세요.", true);
+    const id = await call("project:create", { data: { name, genre: $("#npGenre", m).value, styles: [], seconds: 30, ratio: "16:9" } });
+    closeDialog();
+    S.projects = await call("projects:list");
+    S.tab = "dash";
+    await openProject(id);
+  };
+  $("#npName", m).focus();
+}
+
+function presetNewDialog() {
+  const isStyle = S.presetTab === "styles";
+  const m = dialogBox("<h3>새 " + (isStyle ? "스타일" : "장르") + '</h3><label class="f"><span>이름</span><input type="text" id="pnName"></label><div class="row end"><button class="btn" id="pnNo">취소</button><button class="btn primary" id="pnYes">만들기</button></div>');
+  $("#pnNo", m).onclick = closeDialog;
+  $("#pnYes", m).onclick = async () => {
+    const name = $("#pnName", m).value.trim();
+    if (!name) return;
+    const text = isStyle ? "# " + name + "\n\n- **분위기**: \n- **색**: \n- **빛**: \n- **구도·카메라**: \n- **프롬프트 키워드**: \n- **피할 것**: \n" : "# " + name + "\n\n- **용도**: \n- **화면**: \n- **연출 포인트**: \n- **컷 구성 기본값**: \n- **프롬프트 키워드**: \n- **피할 것**: \n";
+    S.presetSel = await call(isStyle ? "style:save" : "genre:save", { name, text });
+    closeDialog();
+    S.presets = await call("presets:get");
+    render();
+  };
+  $("#pnName", m).focus();
+}
+
+// ---------- artwork tools (local, nothing is generated) ----------
+const ratioOf = (r) => { const m = String(r || "16:9").split(":").map(Number); return m[0] > 0 && m[1] > 0 ? m[0] / m[1] : 16 / 9; };
+const loadImg = (url) => new Promise((ok, bad) => { const i = new Image(); i.onload = () => ok(i); i.onerror = () => bad(new Error("이미지를 불러오지 못했습니다")); i.src = url; });
+
+function cropDialog(cut) {
+  const arts = S.cur.artworks;
+  let art = (cut.artRegion && arts.find((a) => a.name === cut.artRegion.artwork)) || arts[0];
+  const ratio = ratioOf(S.cur.project.ratio);
+  const m = dialogBox("<h3>" + esc(cut.title || "컷") + " · 아트워크에서 잘라오기</h3>" +
+    '<div class="row"><label class="f grow"><span>아트워크</span><select id="cArt">' + arts.map((a) => "<option" + (a === art ? " selected" : "") + ">" + esc(a.name) + "</option>").join("") + "</select></label>" +
+    '<label class="chk"><input type="checkbox" id="cLock" checked> 화면 비율 ' + esc(S.cur.project.ratio || "16:9") + " 고정</label></div>" +
+    '<div class="cropwrap"><div class="cropstage" id="cStage"><img id="cImg" alt="" draggable="false"><div class="shade"></div><div class="shade"></div><div class="shade"></div><div class="shade"></div><div class="cropbox" id="cBox"><div class="handle" id="cHandle"></div></div></div></div>' +
+    '<div class="row spread"><span class="muted" id="cInfo"></span><span class="muted">상자를 끌어 옮기고, 오른쪽 아래 모서리로 크기를 바꿉니다.</span></div>' +
+    '<div class="row end"><button class="btn" id="cNo">취소</button><button class="btn primary" id="cYes">이 부분을 컷 이미지로</button></div>', "wide");
+  const img = $("#cImg", m), stage = $("#cStage", m), box = $("#cBox", m), info = $("#cInfo", m);
+  let W = 0, H = 0, k = 1, r = { x: 0, y: 0, width: 0, height: 0 };
+  const lock = () => $("#cLock", m).checked;
+  // largest box of the project ratio with width <= w, centred on cx/cy, kept inside the image
+  const fitRatio = (cx, cy, w) => {
+    w = Math.min(w, W, H * ratio); const h = w / ratio;
+    return { x: Math.max(0, Math.min(W - w, cx - w / 2)), y: Math.max(0, Math.min(H - h, cy - h / 2)), width: w, height: h };
+  };
+  const draw = () => {
+    Object.assign(box.style, { left: r.x * k + "px", top: r.y * k + "px", width: r.width * k + "px", height: r.height * k + "px" });
+    // dim everything outside the box: top, bottom, left, right strips
+    const [t, bt, l, rt] = stage.querySelectorAll(".shade");
+    const px = (v) => v * k + "px";
+    Object.assign(t.style, { left: 0, top: 0, width: px(W), height: px(r.y) });
+    Object.assign(bt.style, { left: 0, top: px(r.y + r.height), width: px(W), height: px(H - r.y - r.height) });
+    Object.assign(l.style, { left: 0, top: px(r.y), width: px(r.x), height: px(r.height) });
+    Object.assign(rt.style, { left: px(r.x + r.width), top: px(r.y), width: px(W - r.x - r.width), height: px(r.height) });
+    const low = r.width < 1280 ? " · 영상용으로는 해상도가 낮습니다 (가로 1280 미만)" : "";
+    info.textContent = "원본 " + W + "×" + H + " px · 선택 " + Math.round(r.width) + "×" + Math.round(r.height) + " px" + low;
+  };
+  const load = async () => {
+    const i = await loadImg(art.url);
+    W = i.naturalWidth; H = i.naturalHeight;
+    img.src = art.url;
+    // wide artworks scroll sideways at a readable height; others fit the dialog
+    k = W / H > 3 ? Math.min(1, 320 / H) : Math.min(1, 900 / W, 460 / H);
+    stage.style.width = W * k + "px"; stage.style.height = H * k + "px";
+    const reg = cut.artRegion && cut.artRegion.artwork === art.name ? cut.artRegion : null;
+    if (reg && reg.rect) r = Object.assign({}, reg.rect);
+    else if (reg) r = fitRatio(((reg.from + reg.to) / 2) * W, H / 2, (reg.to - reg.from) * W);
+    else r = fitRatio(W / 2, H / 2, W);
+    draw();
+    stage.parentElement.scrollLeft = r.x * k - 40;
+  };
+  let drag = null;
+  box.onmousedown = (e) => { e.preventDefault(); drag = { mode: e.target.id === "cHandle" ? "size" : "move", sx: e.clientX, sy: e.clientY, r0: Object.assign({}, r) }; };
+  const onMove = (e) => {
+    if (!drag) return;
+    const dx = (e.clientX - drag.sx) / k, dy = (e.clientY - drag.sy) / k, r0 = drag.r0;
+    if (drag.mode === "move") {
+      r.x = Math.max(0, Math.min(W - r.width, r0.x + dx)); r.y = Math.max(0, Math.min(H - r.height, r0.y + dy));
+    } else if (lock()) {
+      const w = Math.min(Math.max(32, r0.width + dx), W - r0.x, (H - r0.y) * ratio);
+      r.width = w; r.height = w / ratio;
+    } else {
+      r.width = Math.max(32, Math.min(W - r0.x, r0.width + dx)); r.height = Math.max(32, Math.min(H - r0.y, r0.height + dy));
+    }
+    draw();
+  };
+  const onUp = () => { drag = null; };
+  window.addEventListener("mousemove", onMove); window.addEventListener("mouseup", onUp);
+  const done = () => { window.removeEventListener("mousemove", onMove); window.removeEventListener("mouseup", onUp); closeDialog(); };
+  $("#cLock", m).onchange = () => { if (lock()) r = fitRatio(r.x + r.width / 2, r.y + r.height / 2, r.width); draw(); };
+  $("#cArt", m).onchange = (e) => { art = arts.find((a) => a.name === e.target.value); load().catch((err) => toast(err.message, true)); };
+  $("#cNo", m).onclick = done;
+  $("#cYes", m).onclick = async () => {
+    const rect = { x: Math.round(r.x), y: Math.round(r.y), width: Math.round(r.width), height: Math.round(r.height) };
+    done();
+    await busy("잘라낸 이미지를 저장하는 중입니다.", async () => {
+      const file = await upload(await IMGT.crop(art.url, rect), "crop.png");
+      await call("cut:fromArtwork", { id: S.cur.id, cutId: cut.id, artwork: art.name, rect, width: W, file });
+    });
+    await reloadProject();
+    toast("컷 이미지를 아트워크에서 잘라 넣었습니다. (생성 비용 없음)");
+  };
+  load().catch((err) => toast(err.message, true));
+}
+
+function splitDialog() {
+  const arts = S.cur.artworks;
+  let art = arts[0];
+  const ratio = ratioOf(S.cur.project.ratio);
+  const m = dialogBox('<h3>아트워크 나눠서 컷 만들기</h3><p class="muted">아트워크를 왼쪽부터 같은 너비로 나눠, 조각마다 컷을 하나씩 이 섹션 끝에 추가합니다. AI 생성은 하지 않습니다.</p>' +
+    '<div class="cols"><label class="f"><span>아트워크</span><select id="sArt">' + arts.map((a) => "<option>" + esc(a.name) + "</option>").join("") + "</select></label>" +
+    '<label class="f"><span>조각 수</span><input type="number" id="sN" min="1" max="48" value="4"></label>' +
+    '<label class="f"><span>컷 하나 길이 (초)</span><input type="number" id="sSec" min="1" value="5"></label></div>' +
+    '<div class="splitprev" id="sPrev"><img id="sImg" alt=""></div><div class="muted" id="sInfo"></div>' +
+    '<div class="row end"><button class="btn" id="sNo">취소</button><button class="btn primary" id="sYes">컷 만들기</button></div>', "wide");
+  let W = 0, H = 0;
+  const n = () => Math.max(1, Math.min(48, Math.round(Number($("#sN", m).value) || 1)));
+  const draw = () => {
+    const prev = $("#sPrev", m);
+    prev.querySelectorAll(".cutline").forEach((x) => x.remove());
+    for (let i = 1; i < n(); i++) { const l = document.createElement("div"); l.className = "cutline"; l.style.left = (100 * i) / n() + "%"; prev.appendChild(l); }
+    const w = Math.round(W / n()), rr = w / H;
+    $("#sInfo", m).textContent = "조각 " + n() + "개 · 각 약 " + w + "×" + H + " px (가로:세로 " + rr.toFixed(2) + ":1) · 화면 비율 " + (S.cur.project.ratio || "16:9") + "에 맞추려면 " + Math.max(1, Math.round(W / (H * ratio))) + "개" +
+      (Math.abs(rr - ratio) / ratio > 0.15 ? " · 지금은 비율이 달라 PPT·영상에서 여백이나 잘림이 생길 수 있습니다" : "");
+  };
+  const load = async () => {
+    const i = await loadImg(art.url); W = i.naturalWidth; H = i.naturalHeight;
+    $("#sImg", m).src = art.url;
+    $("#sN", m).value = Math.max(1, Math.min(48, Math.round(W / (H * ratio))));
+    draw();
+  };
+  $("#sN", m).oninput = draw;
+  $("#sArt", m).onchange = (e) => { art = arts.find((a) => a.name === e.target.value); load().catch((err) => toast(err.message, true)); };
+  $("#sNo", m).onclick = closeDialog;
+  $("#sYes", m).onclick = async () => {
+    const count = n(), seconds = Number($("#sSec", m).value) || 5;
+    closeDialog();
+    const made = await busy("아트워크를 나누는 중입니다.", async () => {
+      const sp = await IMGT.split(art.url, count);
+      const slices = [];
+      for (const sl of sp.slices) slices.push({ file: await upload(sl.blob, "slice.png"), rect: sl.rect });
+      return call("board:splitArtwork", { id: S.cur.id, sectionIndex: S.sec, artwork: art.name, width: sp.width, seconds, slices });
+    });
+    await reloadProject();
+    toast("컷 " + made + "개를 만들었습니다. 장면 설명과 카메라는 직접 쓰거나 \"컷 구성 제안받기\"로 채우세요.");
+  };
+  load().catch((err) => toast(err.message, true));
+}
+
+const ACT = {
+  chooseWorkspace() {
+    const mac = /Mac/i.test(navigator.platform || "");
+    const m = dialogBox('<h3>작업 폴더</h3><p class="muted">프리셋과 프로젝트가 들어 있는 폴더를 고르세요. [폴더 고르기]를 누르거나 전체 경로를 붙여 넣으면 됩니다.</p>' +
+      '<label class="f"><span>폴더 경로</span><div class="row"><input id="wsPath" class="grow" value="' + esc(S.settings.workspace || "") + '" placeholder="' + (mac ? "/Users/.../Claude" : "C:\\Users\\...\\Claude") + '"><button class="btn" id="wsPick">폴더 고르기</button></div></label>' +
+      '<div class="row end"><button class="btn" id="wsNo">취소</button><button class="btn primary" id="wsYes">적용</button></div>');
+    $("#wsPick", m).onclick = async () => { const f = await call("dialog:pickFolder"); if (f) $("#wsPath", m).value = f; else if (f == null) toast("폴더 고르기는 설치한 앱에서만 됩니다. 경로를 붙여 넣어 주세요.", true); };
+    $("#wsNo", m).onclick = closeDialog;
+    $("#wsYes", m).onclick = async () => {
+      S.settings = await call("settings:setWorkspace", { folder: $("#wsPath", m).value });
+      closeDialog(); await refreshAll(); if (S.settings.setupDone && S.view !== "start") S.view = "projects"; render();
+    };
+  },
+  newProject: newProjectDialog,
+  open: (d) => { S.tab = "dash"; S.sec = 0; return openProject(d.id); },
+  async back() { S.projects = await call("projects:list"); S.view = "projects"; render(); },
+  tab: (d) => { S.tab = d.tab; if (d.sec) GEN.sec = d.sec; render(); main.scrollTop = 0; },
+  navMore: () => { S.moreOpen = !S.moreOpen; render(); },
+  openFolder: () => call("shell:open", { target: S.cur.dir }),
+  openImage: (d) => { if (d.path) call("shell:open", { target: d.path }); },
+  async toggleStyle(d) {
+    const st = S.cur.project.styles || (S.cur.project.styles = []);
+    const i = st.indexOf(d.name);
+    if (i >= 0) st.splice(i, 1); else st.push(d.name);
+    await saveProject(); render();
+  },
+  async pickArtworks() { const files = await pickUpload(IMAGE_TYPES, true); if (files.length) { await call("project:addArtworks", { id: S.cur.id, files }); await reloadProject(); } },
+  async artToConcept(d) { await saveConcepts(); await call("concept:fromArtwork", { id: S.cur.id, artwork: d.name }); await reloadProject(); toast("아트워크를 시안으로 추가했습니다. 확정하면 컷 생성 때 기준 톤이 됩니다."); },
+  async cropCut(d) { await saveBoard(); const cut = allCuts().find((c) => c.id === d.id); if (cut) cropDialog(cut); },
+  async splitArt() { await saveBoard(); splitDialog(); },
+  async pickProjectRefs() { const files = await pickUpload(IMAGE_TYPES, true); if (files.length) { await call("project:addRefs", { id: S.cur.id, files }); await reloadProject(); } },
+  async removeFile(d) { await call("file:remove", { target: d.path }); if (S.view === "project") await reloadProject(); else { S.presets = await call("presets:get"); render(); } },
+
+  // concepts
+  async suggestConcepts() {
+    await saveProject();
+    const list = await busy("시안 방향을 작성하는 중입니다.", async () => call("brain:concepts", { id: S.cur.id, look: await writerLook(false) }));
+    for (const c of list) S.cur.concepts.push({ id: newId(), title: c.title, note: c.note, prompt: c.prompt, file: "", selected: false });
+    await saveConcepts(); await reloadProject();
+    toast("시안 방향 " + list.length + "개를 작성했습니다. 이미지는 아직 생성되지 않았습니다.");
+  },
+  async addConcept() { S.cur.concepts.push({ id: newId(), title: "새 시안", prompt: "", file: "", selected: false }); await saveConcepts(); await reloadProject(); },
+  async delConcept(d) { S.cur.concepts = S.cur.concepts.filter((c) => c.id !== d.id); await saveConcepts(); render(); },
+  async selConcept(d) { for (const c of S.cur.concepts) c.selected = c.id === d.id; S.cur.project.status = "시안 확정"; await saveConcepts(); await saveProject(); render(); },
+  genConcept: (d) => generateImages("concept", S.cur.concepts.filter((c) => c.id === d.id)),
+  genAllConcepts: () => generateImages("concept", S.cur.concepts.filter((c) => !c.image)),
+  async pickConcept(d) { const f = await pickUpload(IMAGE_TYPES, false); if (f[0]) { await saveConcepts(); await call("concept:import", { id: S.cur.id, conceptId: d.id, file: f[0] }); await reloadProject(); } },
+
+  // storyboard
+  sec: (d) => { S.sec = Number(d.i); render(); },
+  async addSec() { S.cur.board.sections.push({ heading: "", program: "", description: "", cuts: [] }); S.sec = S.cur.board.sections.length - 1; await saveBoard(); render(); },
+  async suggestCuts() {
+    if (curSec().cuts.length && !window.confirm("이 섹션의 기존 컷 뒤에 새 컷 목록을 추가합니다. 계속할까요?")) return;
+    await saveProject(); await saveBoard();
+    const list = await busy("컷 구성을 작성하는 중입니다.", async () => call("brain:cuts", { id: S.cur.id, sectionIndex: S.sec, look: await writerLook(true) }));
+    for (const c of list) curSec().cuts.push(Object.assign({ id: newId(), image: "", video: "" }, c));
+    await saveBoard(); await reloadProject();
+    toast("컷 " + list.length + "개를 작성했습니다. 이미지는 아직 생성되지 않았습니다.");
+  },
+  async addCut() { curSec().cuts.push({ id: newId(), title: curSec().cuts.length + 1 + ".", seconds: 5, description: "", camera: "", prompt: "", videoPrompt: "", image: "", video: "" }); await saveBoard(); await reloadProject(); },
+  async delCut(d) { curSec().cuts.splice(Number(d.i), 1); await saveBoard(); render(); },
+  async moveCut(d) { const a = curSec().cuts, i = Number(d.i), j = i + Number(d.d); if (j < 0 || j >= a.length) return; [a[i], a[j]] = [a[j], a[i]]; await saveBoard(); render(); },
+  genCut: (d) => generateImages("cut", allCuts().filter((c) => c.id === d.id)),
+  genAllCuts: () => generateImages("cut", curSec().cuts.filter((c) => !c.imageInfo)),
+  async pickCut(d) { const f = await pickUpload(IMAGE_TYPES, false); if (f[0]) { await saveBoard(); await call("cut:importImage", { id: S.cur.id, cutId: d.id, file: f[0] }); await reloadProject(); } },
+  async exportPpt() {
+    await saveBoard();
+    const r = await busy("PowerPoint로 스토리보드 PPT를 만드는 중입니다.", () => call("ppt:export", { id: S.cur.id, template: S.cur.board.template }));
+    S.cur.project.status = "스토리보드 완료"; await saveProject();
+    toast("PPT 저장 완료" + (r.warnings.length ? " · 확인 필요: " + r.warnings.join(", ") : ""), r.warnings.length > 0);
+    call("shell:show", { target: r.outPath });
+  },
+
+  // video
+  genVideo: (d) => generateVideos(allCuts().filter((c) => c.id === d.id)),
+  genAllVideos: () => generateVideos(curSec().cuts.filter((c) => c.imageInfo && !c.videoInfo)),
+  async pickVideo(d) { const [f] = await pickUpload(VIDEO_TYPES, false); if (f) { await saveBoard(); await call("cut:importVideo", { id: S.cur.id, cutId: d.id, file: f }); await reloadProject(); } },
+
+  // presets
+  presetTab: (d) => { S.presetTab = d.tab; S.presetSel = ""; render(); },
+  presetSel: (d) => { S.presetSel = d.name; render(); },
+  presetNew: presetNewDialog,
+  async presetSave() {
+    const name = $("#presetEdit").dataset.name;
+    await call(S.presetTab === "styles" ? "style:save" : "genre:save", { name, text: $("#presetText").value });
+    S.presets = await call("presets:get"); S.presetSel = name; render(); toast("저장했습니다.");
+  },
+  async pickStyleRefs(d) { const files = await pickUpload(IMAGE_TYPES, true); if (files.length) { await call("style:addRefs", { name: d.name, files }); S.presets = await call("presets:get"); S.presetSel = d.name; render(); } },
+
+  // settings
+  async saveKey(d) {
+    const input = $("#key_" + d.name);
+    if (!input.value.trim()) return toast("키를 입력하세요.", true);
+    S.settings = await call("settings:setKey", { name: d.name, value: input.value });
+    S.tools = await call("tools:list"); render(); toast("키를 저장했습니다.");
+  },
+  async clearKey(d) { S.settings = await call("settings:setKey", { name: d.name, value: "" }); S.tools = await call("tools:list"); render(); },
+  async testKey(d) { const r = await busy("연결을 확인하는 중입니다.", () => call("settings:test", { tool: d.tool })); toast(r); },
+};
+ACT.arcadeToggle = () => { try { localStorage.setItem("hsArcade", arcadeOn() ? "off" : "on"); } catch {} render(); };
+
+// ---------- events ----------
+document.addEventListener("click", (e) => {
+  const nav = e.target.closest("[data-nav]");
+  if (nav) { S.view = nav.dataset.nav; if (S.view === "library" && typeof LIB !== "undefined") LIB.items = null; if (S.settings.workspace) refreshAll().then(render).catch(render); else render(); return; }
+  const el = e.target.closest("[data-act]");
+  if (!el || el.disabled) return;
+  // a remove button sits inside a clickable thumbnail: only the innermost action runs
+  e.stopPropagation();
+  const fn = ACT[el.dataset.act];
+  if (fn) Promise.resolve(fn(el.dataset)).catch(() => {});
+});
+
+// keep state in step with typing; save when the field loses focus
+document.addEventListener("input", (e) => {
+  const path = e.target.dataset.bind;
+  if (path && S.cur) setPath(S.cur, path, e.target.type === "number" ? Number(e.target.value) : e.target.value);
+});
+document.addEventListener("change", (e) => {
+  const path = e.target.dataset.bind;
+  if (path && S.cur) {
+    setPath(S.cur, path, e.target.type === "number" ? Number(e.target.value) : e.target.value);
+    Promise.resolve(saveFor(path)).catch(() => {});
+    if (e.target.dataset.rerender) render(); // e.g. a status change updates the list summary
+    return;
+  }
+  const key = e.target.dataset.set;
+  if (key) call("settings:update", { [key]: e.target.value }).then((s) => { S.settings = s; }).catch(() => {});
+});
+
+// drag and drop of files onto reference areas, concept shots and cut shots
+document.addEventListener("dragover", (e) => { const z = e.target.closest("[data-drop]"); if (z) { e.preventDefault(); z.classList.add("over"); } });
+document.addEventListener("dragleave", (e) => { const z = e.target.closest("[data-drop]"); if (z) z.classList.remove("over"); });
+document.addEventListener("drop", async (e) => {
+  e.preventDefault();
+  const z = e.target.closest("[data-drop]");
+  if (!z) return;
+  z.classList.remove("over");
+  const dropped = Array.from(e.dataTransfer.files);
+  if (!dropped.length) return;
+  const [kind, arg] = z.dataset.drop.split(":");
+  try {
+    const files = await busy("파일을 올리는 중입니다.", () => Promise.all(dropped.map((f) => upload(f))));
+    if (kind === "materials") { await call("materials:add", { id: S.cur.id, files }); await reloadProject(); }
+    else if (kind === "artworks") { await call("project:addArtworks", { id: S.cur.id, files }); await reloadProject(); }
+    else if (kind === "projectRefs") { await call("project:addRefs", { id: S.cur.id, files }); await reloadProject(); }
+    else if (kind === "styleRefs") { await call("style:addRefs", { name: arg, files }); S.presets = await call("presets:get"); S.presetSel = arg; render(); }
+    else if (kind === "conceptImg") { await saveConcepts(); await call("concept:import", { id: S.cur.id, conceptId: arg, file: files[0] }); await reloadProject(); }
+    else if (kind === "cutImg") { await saveBoard(); await call("cut:importImage", { id: S.cur.id, cutId: arg, file: files[0] }); await reloadProject(); }
+    else if (kind === "cutVid") { await saveBoard(); await call("cut:importVideo", { id: S.cur.id, cutId: arg, file: files[0] }); await reloadProject(); }
+  } catch { /* already shown */ }
+});
+
+// wait until every script (gen.js, start.js …) is loaded before the first render
+if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", () => boot()); else boot();

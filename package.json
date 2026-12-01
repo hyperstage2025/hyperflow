@@ -1,0 +1,122 @@
+{
+  "name": "hyperstudio",
+  "productName": "HyperStudio",
+  "version": "1.9.0",
+  "description": "HYPERSTAGE 공연·영상 제작 자동화",
+  "author": "HYPERSTAGE",
+  "private": true,
+  "main": "electron/main.js",
+  "scripts": {
+    "start": "electron .",
+    "server": "node src/server.js",
+    "dist": "electron-builder --win nsis --x64",
+    "dist:mac": "electron-builder --mac dmg --arm64 --x64 -c.mac.identity=-",
+    "dist:win-nowine": "electron-builder --win dir --x64 && cd build/nsis && LC_ALL=C.UTF-8 makensis -DVERSION=%npm_package_version% installer.nsi"
+  },
+  "dependencies": {
+    "@anthropic-ai/sdk": "*",
+    "web-push": "^3.6.7",
+    "ws": "^8.23.1"
+  },
+  "devDependencies": {
+    "electron": "39.8.10",
+    "electron-builder": "26.18.0"
+  },
+  "build": {
+    "appId": "kr.hyperstage.hyperstudio",
+    "productName": "HyperFlow",
+    "copyright": "HYPERSTAGE",
+    "directories": {
+      "output": "dist",
+      "buildResources": "build"
+    },
+    "files": [
+      "electron/**/*",
+      "src/**/*",
+      "build/icon.png",
+      "package.json"
+    ],
+    "extraResources": [
+      {
+        "from": "resources",
+        "to": "resources"
+      }
+    ],
+    "asar": true,
+    "win": {
+      "target": [
+        {
+          "target": "nsis",
+          "arch": [
+            "x64"
+          ]
+        }
+      ],
+      "icon": "build/icon.ico",
+      "signExecutable": false,
+      "artifactName": "HyperFlow-Setup-${version}.${ext}"
+    },
+    "nsis": {
+      "oneClick": false,
+      "perMachine": true,
+      "allowElevation": true,
+      "allowToChangeInstallationDirectory": true,
+      "createDesktopShortcut": true,
+      "createStartMenuShortcut": true,
+      "shortcutName": "하이퍼스튜디오",
+      "uninstallDisplayName": "하이퍼스튜디오",
+      "installerIcon": "build/icon.ico",
+      "uninstallerIcon": "build/icon.ico",
+      "language": "1042",
+      "installerLanguages": [
+        "ko_KR"
+      ],
+      "runAfterFinish": true,
+      "deleteAppDataOnUninstall": false
+    },
+    "publish": null,
+    "mac": {
+      "target": [
+        {
+          "target": "dmg",
+          "arch": [
+            "arm64",
+            "x64"
+          ]
+        }
+      ],
+      "icon": "build/icon.png",
+      "category": "public.app-category.graphics-design",
+      "identity": null,
+      "hardenedRuntime": false,
+      "gatekeeperAssess": false,
+      "artifactName": "HyperFlow-mac-${arch}-${version}.${ext}",
+      "darkModeSupport": true,
+      "extendInfo": {
+        "CFBundleDisplayName": "HyperStudio",
+        "NSHumanReadableCopyright": "HYPERSTAGE"
+      }
+    },
+    "executableName": "HyperStudio",
+    "dmg": {
+      "title": "하이퍼 플로우 ${version}",
+      "artifactName": "HyperFlow-mac-${arch}-${version}.${ext}",
+      "contents": [
+        {
+          "x": 150,
+          "y": 190
+        },
+        {
+          "x": 420,
+          "y": 190,
+          "type": "link",
+          "path": "/Applications"
+        }
+      ],
+      "window": {
+        "width": 570,
+        "height": 380
+      }
+    }
+  }
+}
