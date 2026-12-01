@@ -21,27 +21,14 @@ jobs:
         env:
           CSC_IDENTITY_AUTO_DISCOVERY: "false"
       # 설치 프로그램(.pkg): 설치 프로그램으로 깐 앱에는 '인터넷에서 받음' 표시가 붙지 않아 "손상되었습니다" 창이 뜨지 않는다
+      # 애플 실리콘·인텔 앱을 모두 담은 설치 프로그램 하나 (설치할 때 맥 종류에 맞는 쪽만 설치)
       - name: 설치 프로그램(.pkg) 만들기
         run: |
+          brew install cpio >/dev/null
+          export PATH="$(brew --prefix cpio)/bin:$PATH" MKBOM=/usr/bin/mkbom
           VER=$(node -p "require('./package.json').version")
-          OUT="$PWD/dist"
-          for pair in "mac-arm64:AppleSilicon" "mac:Intel"; do
-            src="dist/${pair%%:*}"; name="${pair##*:}"
-            app=$(ls -d "$src"/*.app | head -1); base=$(basename "$app")
-            work="$RUNNER_TEMP/pkg-$name"; rm -rf "$work"; mkdir -p "$work/root" "$work/scripts"
-            ditto "$app" "$work/root/$base"
-            pkgbuild --analyze --root "$work/root" "$work/comp.plist"
-            # 설치 위치를 응용 프로그램 폴더로 고정 (다른 곳의 예전 앱을 덮어쓰지 않게)
-            python3 -c "import plistlib,sys; p=sys.argv[1]; d=plistlib.load(open(p,'rb')); [x.update(BundleIsRelocatable=False, BundleOverwriteAction='upgrade') for x in d]; plistlib.dump(d, open(p,'wb'))" "$work/comp.plist"
-            printf '#!/bin/sh\npkill -x HyperStudio 2>/dev/null\nrm -rf "/Applications/%s"\nexit 0\n' "$base" > "$work/scripts/preinstall"
-            chmod +x "$work/scripts/preinstall"
-            mkbom "$work/root" "$RUNNER_TEMP/test.bom" || { echo "mkbom 실패 — 점검:"; find "$work/root" ! -perm -u+r | head; find "$work/root" -name "*[! -~]*" | head -5; }
-            sudo chown -R "$(id -u):staff" "$work/root"; chmod -R u+rwX,go+rX "$work/root"
-            pkgbuild --root "$work/root" --component-plist "$work/comp.plist" --scripts "$work/scripts" --install-location /Applications \
-              --identifier kr.hyperstage.hyperstudio --version "$VER" "$work/HyperFlow-mac-$name-$VER.pkg"
-            cp "$work/HyperFlow-mac-$name-$VER.pkg" "$OUT/"
-            (cd "$OUT" && ditto -c -k --sequesterRsrc "HyperFlow-mac-$name-$VER.pkg" "HyperFlow-mac-$name-$VER-pkg.zip")
-          done
+          python3 build/macpkg/make_pkg.py "$VER" "$(ls -d dist/mac-arm64/*.app | head -1)" "$(ls -d dist/mac/*.app | head -1)" "dist/HyperFlow-mac-$VER.pkg"
+          (cd dist && ditto -c -k --sequesterRsrc "HyperFlow-mac-$VER.pkg" "HyperFlow-mac-$VER-pkg.zip")
           ls -la dist
       - uses: actions/upload-artifact@v4
         with:
