@@ -26,10 +26,33 @@ jobs:
           for f in *-arm64-*.dmg; do mv "$f" "${f/-arm64-/-AppleSilicon-}"; done
           for f in *-x64-*.dmg; do mv "$f" "${f/-x64-/-Intel-}"; done
           ls -la
+      # 설치 프로그램(.pkg): 설치 프로그램으로 깐 앱에는 '인터넷에서 받음' 표시가 붙지 않아 "손상되었습니다" 창이 뜨지 않는다
+      - name: 설치 프로그램(.pkg) 만들기
+        run: |
+          VER=$(node -p "require('./package.json').version")
+          for pair in "mac-arm64:AppleSilicon" "mac:Intel"; do
+            src="dist/${pair%%:*}"; name="${pair##*:}"
+            app=$(ls -d "$src"/*.app | head -1)
+            root=$(mktemp -d); ditto "$app" "$root/$(basename "$app")"
+            pkgbuild --analyze --root "$root" comp.plist
+            plutil -replace 0.BundleIsRelocatable -bool NO comp.plist
+            plutil -replace 0.BundleOverwriteAction -string upgrade comp.plist
+            mkdir -p scripts
+            printf '#!/bin/sh\n# 켜져 있는 앱을 닫고, 예전 버전을 지운 뒤 새로 설치한다\npkill -x HyperStudio 2>/dev/null\nrm -rf "/Applications/%s"\nexit 0\n' "$(basename "$app")" > scripts/preinstall
+            chmod +x scripts/preinstall
+            pkgbuild --root "$root" --component-plist comp.plist --scripts scripts --install-location /Applications \
+              --identifier kr.hyperstage.hyperstudio --version "$VER" "dist/HyperFlow-mac-$name-$VER.pkg"
+            (cd dist && ditto -c -k --sequesterRsrc "HyperFlow-mac-$name-$VER.pkg" "HyperFlow-mac-$name-$VER-설치.zip")
+            rm -rf "$root" comp.plist scripts
+          done
+          ls -la dist
       - uses: actions/upload-artifact@v4
         with:
           name: HyperFlow-mac
-          path: dist/*.dmg
+          path: |
+            dist/*.dmg
+            dist/*.pkg
+            dist/*-설치.zip
           retention-days: 30
 
   win:
