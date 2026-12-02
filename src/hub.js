@@ -424,7 +424,7 @@ async function ensureCloudflared() {
   if (!isWin) try { fs.chmodSync(out, 0o755); } catch {}
   return fs.existsSync(out) ? out : "";
 }
-let quickUrl = "";
+let quickUrl = "", tunnelErr = "";
 async function startTunnel() {
   stopTunnel();
   const kind = S.cfg.tunnel;
@@ -448,11 +448,17 @@ async function startTunnel() {
       return { ok: true, url: S.cfg.publicUrl };
     }
     return new Promise((ok) => {
-      const p = spawn(exe, ["tunnel", "--no-autoupdate", "--url", "http://127.0.0.1:" + HUB_PORT], { windowsHide: true });
-      tun = p; let done = false;
-      const scan = (b) => { const m = /https:\/\/[a-z0-9-]+\.trycloudflare\.com/.exec(String(b)); if (m && !done) { done = true; quickUrl = m[0]; S.cfg.publicUrl = m[0]; save(true); announce(m[0]); ok({ ok: true, url: m[0] }); } };
+      // 사용자 폴더의 cloudflared 설정(이름 있는 터널용)이 임시 주소를 막지 않도록 빈 설정 파일을 쓴다
+      const emptyCfg = appDataDir("bin", "quick-tunnel.yml"); try { fs.writeFileSync(emptyCfg, "{}\n"); } catch {}
+      const logF = appDataDir("bin", "tunnel.log"); try { fs.writeFileSync(logF, new Date().toISOString() + " start\n"); } catch {}
+      let p;
+      try { p = spawn(exe, ["tunnel", "--no-autoupdate", "--config", emptyCfg, "--url", "http://127.0.0.1:" + HUB_PORT], { windowsHide: true }); }
+      catch (e) { tunnelErr = e.message; return ok({ ok: false, error: e.message }); }
+      tun = p; let done = false; tunnelErr = "";
+      p.on("error", (e) => { tunnelErr = e.message; try { fs.appendFileSync(logF, "spawn error: " + e.message + "\n"); } catch {} });
+      const scan = (b) => { try { fs.appendFileSync(logF, String(b)); } catch {} const m = /https:\/\/[a-z0-9-]+\.trycloudflare\.com/.exec(String(b)); if (m && !done) { done = true; quickUrl = m[0]; S.cfg.publicUrl = m[0]; save(true); announce(m[0]); ok({ ok: true, url: m[0] }); } };
       p.stdout.on("data", scan); p.stderr.on("data", scan);
-      p.on("exit", () => { if (tun === p) tun = null; if (!done) { done = true; ok({ ok: false, error: "임시 외부 주소를 만들지 못했습니다." }); } else setTimeout(() => { if (server && !tun) startTunnel().catch(() => {}); }, 15000); });
+      p.on("exit", (code) => { try { fs.appendFileSync(logF, "exit " + code + "\n"); } catch {} if (!done) tunnelErr = "터널 프로그램이 종료됨 (코드 " + code + ")"; if (tun === p) tun = null; if (!done) { done = true; ok({ ok: false, error: "임시 외부 주소를 만들지 못했습니다." }); } else setTimeout(() => { if (server && !tun) startTunnel().catch(() => {}); }, 15000); });
       setTimeout(() => { if (!done) { done = true; ok({ ok: false, error: "외부 주소를 기다리다 시간이 지났습니다." }); } }, 60000);
     });
   }
@@ -506,7 +512,7 @@ function status() {
     running: !!server, port: HUB_PORT, name: S.cfg.name, hasPass: !!S.cfg.passHash, publicUrl: S.cfg.publicUrl, tunnel: S.cfg.tunnel, hasCfToken: !!S.cfg.cfToken,
     lan: lanAddrs().map((a) => "http://" + a + ":" + HUB_PORT), users: Object.keys(S.users).length, pcSessions: Object.keys(S.pc || {}).length,
     online: new Set([...conns.values()].filter((c) => c.userId).map((c) => c.userId)).size,
-    tools: { tailscale: !!tailscaleExe(), cloudflared: !!cloudflaredExe() }, push: !!(webpush && S.vapid),
+    tools: { tailscale: !!tailscaleExe(), cloudflared: !!cloudflaredExe() }, push: !!(webpush && S.vapid), tunnelErr, tunnelOn: !!tun,
   };
 }
 function configure(p) {
