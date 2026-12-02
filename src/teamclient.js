@@ -261,8 +261,54 @@ module.exports = function teamclient({ handle, progress }) {
     await cf(cfg.cloud.token, "PUT", "/accounts/" + cfg.cloud.account + "/workers/scripts/" + script, workerForm(false), true);
     cfg.cloud.ver = WORKER_VER; saveCfg();
   }
-  const WORKER_VER = 2;
+  const WORKER_VER = 3;
   if (cfg.cloud && cfg.cloud.token && cfg.cloud.ver !== WORKER_VER) setTimeout(() => updateWorker().catch((e) => console.log("웹 팀 서버 업데이트 실패:", e.message)), 5000);
+  // ---- 터널 없이 밖에서 들어오기: 이 PC가 웹 팀 서버로 연결을 열어 두고, 휴대폰 요청을 이 연결로 받아 처리한다 ----
+  const http = require("http");
+  let rl = null, rlState = "off", rlErr = "", rlTry = 0, rlT = null;
+  const rlReq = new Map();
+  function relayStart() {
+    clearTimeout(rlT);
+    if (!cfg.cloud || !cfg.cloud.url || !cfg.pass || !cfg.hubEnabled) { rlState = "off"; return; }
+    if (rl && (rl.readyState === 0 || rl.readyState === 1)) return;
+    const u = cfg.cloud.url.replace(/^http/, "ws").replace(/\/+$/, "") + "/pc-relay";
+    let sock; try { sock = new WebSocket(u, { handshakeTimeout: 10000 }); } catch (e) { rlErr = e.message; return relayLater(); }
+    rl = sock; rlState = "connecting";
+    let ping = null;
+    sock.on("open", () => { sock.send(JSON.stringify({ t: "auth", pass: cfg.pass })); ping = setInterval(() => { try { sock.send("ping"); } catch {} }, 30000); });
+    sock.on("message", (raw) => {
+      const txt = String(raw); if (txt === "pong") return;
+      let d; try { d = JSON.parse(txt); } catch { return; }
+      if (d.t === "ok") { rlState = "on"; rlErr = ""; rlTry = 0; console.log("밖에서 들어오기 연결됨:", cfg.cloud.url + "/pc/"); return; }
+      if (d.t === "error") { rlErr = d.error || "연결 거부"; return; }
+      if (d.t === "rq") rlReq.set(d.id, { m: d.m, p: d.p, h: d.h || {}, b: [] });
+      else if (d.t === "rb") { const r = rlReq.get(d.id); if (r) r.b.push(Buffer.from(d.d, "base64")); }
+      else if (d.t === "re") { const r = rlReq.get(d.id); if (r) relayDo(sock, d.id, r); }
+      else if (d.t === "rx") { const r = rlReq.get(d.id); if (r && r.req) { try { r.req.destroy(); } catch {} } rlReq.delete(d.id); }
+    });
+    sock.on("close", () => { clearInterval(ping); if (rl === sock) rl = null; rlState = "off"; for (const r of rlReq.values()) { if (r.req) try { r.req.destroy(); } catch {} } rlReq.clear(); relayLater(); });
+    sock.on("error", (e) => { rlErr = e.message; });
+  }
+  function relayLater() { clearTimeout(rlT); if (!cfg.hubEnabled) return; rlTry = Math.min(rlTry + 1, 6); rlT = setTimeout(relayStart, 2000 * rlTry * rlTry); }
+  function relayDo(sock, id, r) {
+    const send = (o) => { try { sock.send(JSON.stringify(o)); } catch {} };
+    const body = Buffer.concat(r.b); r.b = null;
+    const h = Object.assign({}, r.h); if (body.length) h["content-length"] = String(body.length); else delete h["content-length"];
+    const port = (hub.status() || {}).port || 4180;
+    const req = http.request({ host: "127.0.0.1", port, method: r.m, path: r.p, headers: h }, (res) => {
+      const hh = []; const raw = res.rawHeaders; for (let i = 0; i < raw.length; i += 2) hh.push([raw[i], raw[i + 1]]);
+      send({ t: "sh", id, s: res.statusCode, h: hh, empty: res.headers["content-length"] === "0" });
+      res.on("data", (c) => { for (let i = 0; i < c.length; i += 384e3) send({ t: "sd", id, d: c.subarray(i, i + 384e3).toString("base64") }); });
+      res.on("end", () => { send({ t: "se", id }); rlReq.delete(id); });
+      res.on("error", () => { send({ t: "se", id }); rlReq.delete(id); });
+    });
+    r.req = req;
+    req.on("error", (e) => { send({ t: "sh", id, s: 502, h: [["content-type", "text/plain; charset=utf-8"]] }); send({ t: "sd", id, d: Buffer.from("PC 안에서 처리하지 못했어요: " + e.message).toString("base64") }); send({ t: "se", id }); rlReq.delete(id); });
+    req.end(body.length ? body : undefined);
+  }
+  process.on("hs-hub", (on) => { if (on) setTimeout(relayStart, 1500); });
+  setTimeout(relayStart, 8000);
+  handle("relay:status", () => ({ state: rlState, error: rlErr, url: cfg.cloud && cfg.cloud.url ? cfg.cloud.url + "/pc/" : "" }));
   handle("cloud:pcEntry", () => (cfg.cloud && cfg.cloud.url ? cfg.cloud.url + "/pc/" : ""));
 
   // 앱이 켜질 때

@@ -12,6 +12,8 @@ const CSP = "default-src 'self'; img-src 'self' data: blob:; connect-src 'self' 
 const json = (obj, status) => new Response(JSON.stringify(obj), { status: status || 200, headers: { "content-type": "application/json; charset=utf-8", "cache-control": "no-store", "access-control-allow-origin": "*" } });
 const rid = () => [...crypto.getRandomValues(new Uint8Array(5))].map((b) => b.toString(16).padStart(2, "0")).join("");
 async function sha(s) { const h = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(s)); return [...new Uint8Array(h)].map((b) => b.toString(16).padStart(2, "0")).join(""); }
+const b64e = (u8) => { let s = ""; for (let i = 0; i < u8.length; i += 0x8000) s += String.fromCharCode.apply(null, u8.subarray(i, i + 0x8000)); return btoa(s); };
+const b64d = (s) => Uint8Array.from(atob(s), (c) => c.charCodeAt(0));
 const hashPass = (p) => sha("hs-team:" + String(p || "").trim());
 
 function asset(pathname) {
@@ -24,14 +26,14 @@ function asset(pathname) {
   return new Response(body, { headers: h });
 }
 
-export const WORKER_VER = 2;
+const WORKER_VER = 3; // 앱(teamclient.js)의 WORKER_VER과 같게
 export default {
   async fetch(req, env) {
     const url = new URL(req.url);
     if (req.method === "OPTIONS") return new Response(null, { headers: { "access-control-allow-origin": "*", "access-control-allow-methods": "GET,POST", "access-control-allow-headers": "content-type" } });
     if (url.pathname === "/") return Response.redirect(url.origin + "/m/", 302);
     if (url.pathname === "/m" || url.pathname.startsWith("/m/")) return asset(url.pathname);
-    if (url.pathname === "/ws" || url.pathname.startsWith("/api/hub/") || url.pathname === "/pc" || url.pathname.startsWith("/pc/")) return env.HUB.get(env.HUB.idFromName("team")).fetch(req);
+    if (url.pathname === "/ws" || url.pathname === "/pc-relay" || url.pathname.startsWith("/api/hub/") || url.pathname === "/pc" || url.pathname.startsWith("/pc/")) return env.HUB.get(env.HUB.idFromName("team")).fetch(req);
     return new Response("없음", { status: 404 });
   },
 };
@@ -104,8 +106,18 @@ export class Hub extends DurableObject {
       pair[1].serializeAttachment({ userId: null, device: "pc", visible: true });
       return new Response(null, { status: 101, webSocket: pair[0] });
     }
-    // 고정 입구: 사무실 PC의 지금 외부 주소로 보내 준다 (작업 화면은 PC에서 돈다)
+    // 사무실 PC가 바깥으로 여는 연결 (터널 없이 이 연결로 작업 화면을 주고받는다)
+    if (url.pathname === "/pc-relay") {
+      if (req.headers.get("Upgrade") !== "websocket") return new Response("websocket only", { status: 426 });
+      const pair = new WebSocketPair();
+      this.ctx.acceptWebSocket(pair[1]);
+      pair[1].serializeAttachment({ relayPending: true });
+      return new Response(null, { status: 101, webSocket: pair[0] });
+    }
+    // 고정 입구: 사무실 PC의 작업 화면 (PC 연결이 있으면 그걸로, 없으면 PC의 외부 주소로 보낸다)
     if (url.pathname === "/pc" || url.pathname.startsWith("/pc/")) {
+      const relay = this.socks().find((x) => x.c.relay);
+      if (relay) return this.viaRelay(relay.ws, req, url);
       const to = this.S.cfg.pcUrl, fresh = to && Date.now() - (this.S.cfg.pcAt || 0) < 30 * 864e5;
       if (fresh) return Response.redirect(to.replace(/\/+$/, "") + (url.pathname === "/pc" ? "/pc/" : url.pathname) + url.search, 302);
       return new Response('<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><body style="margin:0;min-height:100vh;display:grid;place-items:center;background:#0b0c0e;color:#ededef;font:15px/1.6 sans-serif;padding:24px"><div><h2 style="letter-spacing:.06em">HYPER<span style="color:#e6e15a">FLOW</span></h2><p>사무실 PC의 하이퍼 플로우가 아직 외부 주소를 알려 주지 않았어요.</p><p style="color:#9a9ea7">사무실 PC에서 하이퍼 플로우가 켜져 있고, 설정 → 이 PC를 팀 서버로 쓰기가 켜져 있어야 해요. 켜지면 1분 안에 이 주소로 들어올 수 있어요.</p></div></body>', { status: 503, headers: { "content-type": "text/html; charset=utf-8", "cache-control": "no-store" } });
@@ -177,9 +189,45 @@ export class Hub extends DurableObject {
     return json({ error: "없음" }, 404);
   }
 
+  async viaRelay(ws, req, url) {
+    this.rq = this.rq || new Map();
+    const id = rid() + rid(), h = {};
+    for (const [k, v] of req.headers) if (!/^(host|cf-ray|cf-ipcountry|cdn-loop|x-real-ip|connection|upgrade)$/i.test(k)) h[k] = v;
+    h.host = url.host; h["x-forwarded-proto"] = "https";
+    let body = null;
+    if (req.method !== "GET" && req.method !== "HEAD") { body = new Uint8Array(await req.arrayBuffer()); if (body.length > 60e6) return new Response("파일이 너무 큽니다 (60MB 까지)", { status: 413 }); }
+    const head = new Promise((ok) => {
+      const t = setTimeout(() => { this.rq.delete(id); ok(new Response("사무실 PC가 응답하지 않아요. 잠시 후 다시 시도해 주세요.", { status: 504, headers: { "content-type": "text/plain; charset=utf-8" } })); }, 30000);
+      this.rq.set(id, { ok: (r) => { clearTimeout(t); ok(r); }, w: null });
+    });
+    this.send(ws, { t: "rq", id, m: req.method, p: url.pathname + url.search, h });
+    if (body) for (let i = 0; i < body.length; i += 384e3) this.send(ws, { t: "rb", id, d: b64e(body.subarray(i, i + 384e3)) });
+    this.send(ws, { t: "re", id });
+    if (req.signal) req.signal.addEventListener("abort", () => { const r = this.rq.get(id); this.send(ws, { t: "rx", id }); if (r && r.w) { try { r.w.close(); } catch {} } this.rq.delete(id); });
+    return head;
+  }
+  relayMsg(ws, d) {
+    const r = (this.rq || new Map()).get(d.id); if (!r) { if (d.t === "sd") this.send(ws, { t: "rx", id: d.id }); return; }
+    if (d.t === "sh") {
+      const ts = new TransformStream(); r.w = ts.writable.getWriter();
+      const hh = new Headers(); for (const [k, v] of d.h || []) { if (!/^(content-length|transfer-encoding|connection|keep-alive)$/i.test(k)) hh.append(k, v); }
+      const nob = d.s === 204 || d.s === 304 || (d.s >= 300 && d.s < 400 && d.empty);
+      r.ok(new Response(nob ? null : ts.readable, { status: d.s, headers: hh }));
+      if (nob) { this.rq.delete(d.id); }
+    } else if (d.t === "sd" && r.w) { r.w.write(b64d(d.d)).catch(() => { this.send(ws, { t: "rx", id: d.id }); this.rq.delete(d.id); }); }
+    else if (d.t === "se") { if (r.w) r.w.close().catch(() => {}); this.rq.delete(d.id); }
+  }
   async webSocketMessage(ws, raw) {
     let d; try { d = JSON.parse(raw); } catch { return; }
     const c = ws.deserializeAttachment() || {};
+    if (c.relayPending || c.relay) {
+      if (c.relay) return this.relayMsg(ws, d);
+      if (d.t === "auth" && (await this.passOk(d.pass))) {
+        for (const x of this.socks()) if (x.c.relay && x.ws !== ws) { try { x.ws.close(1000, "replaced"); } catch {} }
+        ws.serializeAttachment({ relay: true, at: Date.now() }); this.send(ws, { t: "ok" });
+      } else { this.send(ws, { t: "error", error: "팀 암호가 맞지 않습니다." }); try { ws.close(1008, "pass"); } catch {} }
+      return;
+    }
     if (d.t === "hello") {
       if (!(await this.passOk(d.pass))) { this.send(ws, { t: "error", code: "pass", error: "팀 암호가 맞지 않습니다." }); return; }
       const u = this.S.users[d.userId];
@@ -234,6 +282,10 @@ export class Hub extends DurableObject {
   async webSocketClose(ws) {
     const c = ws.deserializeAttachment() || {};
     try { ws.close(); } catch {}
+    if (c.relay || c.relayPending) {
+      if (this.rq && !this.socks().some((x) => x.ws !== ws && x.c.relay)) { for (const [id, r] of this.rq) { if (r.w) { try { r.w.close(); } catch {} } else r.ok(new Response("사무실 PC 연결이 끊겼어요.", { status: 502, headers: { "content-type": "text/plain; charset=utf-8" } })); } this.rq.clear(); }
+      return;
+    }
     if (c.userId && this.S.users[c.userId]) {
       this.S.users[c.userId].lastSeen = Date.now();
       const still = this.socks().some((x) => x.ws !== ws && x.c.userId === c.userId && x.c.device === "pc");
