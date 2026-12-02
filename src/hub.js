@@ -82,10 +82,15 @@ function addMessage(m) {
   if (S.messages.length > MAX_MSG) S.messages.splice(0, S.messages.length - MAX_MSG);
   save();
 }
+// 알림 서비스에 남기는 연락처: 설정값 → 팀 서버 외부 주소(https) → 휴대폰이 들어온 https 주소
+function pushContact() {
+  const ok = (u) => /^https:\/\//.test(u || "") && !/localhost|127\.0\.0\.1/.test(u);
+  return process.env.HS_PUSH_CONTACT || S.cfg.pushContact || (ok(S.cfg.publicUrl) ? S.cfg.publicUrl : ok(S.cfg.pushOrigin) ? S.cfg.pushOrigin : "https://localhost");
+}
 async function notify(uid, title, body, tag) {
   if (!webpush || !S.vapid || !S.subs[uid] || !S.subs[uid].length) return;
   if (userActive(uid) && [...conns.values()].some((c) => c.userId === uid && c.device === "mobile" && c.visible)) return; // 폰을 보고 있으면 생략
-  webpush.setVapidDetails("mailto:hyperstage2025@gmail.com", S.vapid.publicKey, S.vapid.privateKey);
+  webpush.setVapidDetails(pushContact(), S.vapid.publicKey, S.vapid.privateKey);
   const payload = JSON.stringify({ title, body, tag: tag || "hs", url: "/m/" });
   const keep = [];
   for (const sub of S.subs[uid]) {
@@ -192,6 +197,123 @@ const json = (res, code, obj) => { res.writeHead(code, { "content-type": "applic
 const MIME = { ".html": "text/html; charset=utf-8", ".js": "text/javascript; charset=utf-8", ".css": "text/css; charset=utf-8", ".json": "application/json", ".webmanifest": "application/manifest+json", ".png": "image/png", ".svg": "image/svg+xml" };
 const CSP = "default-src 'self'; img-src 'self' data: blob:; connect-src 'self' ws: wss:; style-src 'self'; script-src 'self'; manifest-src 'self'; worker-src 'self'";
 
+
+// ---------- 휴대폰에서 전체 작업 화면 (/pc/) ----------
+// 팀 암호로 한 번 들어오면 30일 동안 기억한다. 이 PC의 하이퍼 플로우 화면(127.0.0.1:4170)을 그대로 전달한다.
+const APP_PORT = Number(process.env.HS_PORT) || 4170;
+const PC_COOKIE = "hfpc";
+const PC_DAYS = 30;
+const tries = new Map(); // ip → [시각...] 암호 틀림 제한
+function cookieOf(req, k) { const m = new RegExp("(?:^|;\\s*)" + k + "=([^;]+)").exec(req.headers.cookie || ""); return m ? decodeURIComponent(m[1]) : ""; }
+function pcSession(req) {
+  const t = cookieOf(req, PC_COOKIE); if (!t) return null;
+  S.pc = S.pc || {};
+  const x = S.pc[t]; if (!x) return null;
+  if (Date.now() - x.at > PC_DAYS * 864e5) { delete S.pc[t]; save(); return null; }
+  return x;
+}
+const ipOf = (req) => String(req.headers["cf-connecting-ip"] || req.headers["x-forwarded-for"] || req.socket.remoteAddress || "").split(",")[0].trim();
+const isHttps = (req) => /https/i.test(String(req.headers["x-forwarded-proto"] || "")) || !!req.headers["cf-visitor"];
+function pcLoginPage(res, msg, code) {
+  const html = '<!doctype html><html lang="ko"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>HYPER FLOW</title>' +
+    '<style>body{margin:0;min-height:100vh;display:grid;place-items:center;background:#0b0c0e;color:#ededef;font:15px/1.5 -apple-system,"Malgun Gothic",sans-serif}form{width:min(340px,88vw);display:flex;flex-direction:column;gap:12px}' +
+    'h1{font-size:20px;letter-spacing:.08em;margin:0 0 6px}h1 span{color:#e6e15a}p{color:#9a9ea7;margin:0;font-size:13px}input{font:inherit;padding:13px 14px;border-radius:11px;border:1px solid #2a2c33;background:#131417;color:#fff}button{font:inherit;font-weight:700;padding:13px;border-radius:11px;border:0;background:#fff;color:#111}.e{color:#ff8080}</style></head>' +
+    '<body><form method="post" action="/pc/login"><h1>HYPER<span>FLOW</span></h1><p>사무실 PC의 하이퍼 플로우 작업 화면에 들어갑니다. 팀 암호를 넣어 주세요.</p>' +
+    (msg ? '<p class="e">' + msg + "</p>" : "") +
+    '<input name="pass" type="password" placeholder="팀 암호" autocomplete="current-password" autofocus required><button>들어가기</button></form></body></html>';
+  res.writeHead(code || 200, { "content-type": "text/html; charset=utf-8", "cache-control": "no-store", "content-security-policy": "default-src 'none'; style-src 'unsafe-inline'; form-action 'self'" });
+  res.end(html);
+}
+function formBody(req) {
+  return new Promise((ok) => { let n = 0; const ch = []; req.on("data", (b) => { n += b.length; if (n < 4096) ch.push(b); }); req.on("end", () => ok(new URLSearchParams(Buffer.concat(ch).toString("utf8")))); });
+}
+// 이 PC의 하이퍼 플로우로 전달 (주소 맨 앞의 /pc 는 뗀다)
+function pcProxy(req, res, pathname) {
+  const u = new URL(req.url, "http://x");
+  const headers = Object.assign({}, req.headers, { host: "localhost:" + APP_PORT });
+  delete headers.cookie; delete headers.referer;
+  if (headers.origin) headers.origin = "http://localhost:" + APP_PORT;
+  const pr = http.request({ host: "127.0.0.1", port: APP_PORT, method: req.method, path: pathname + u.search, headers }, (r) => {
+    const h = Object.assign({}, r.headers);
+    res.writeHead(r.statusCode || 502, h);
+    r.pipe(res);
+  });
+  pr.on("error", () => { if (!res.headersSent) { res.writeHead(502, { "content-type": "text/html; charset=utf-8" }); res.end("<meta name=viewport content='width=device-width'><p style='font:16px sans-serif;padding:24px'>사무실 PC의 하이퍼 플로우가 꺼져 있어요. PC에서 앱을 켜 주세요.</p>"); } });
+  req.pipe(pr);
+  res.on("close", () => pr.destroy());
+}
+async function pcRoute(req, res, u) {
+  if (PC_PWA[u.pathname]) { const x = PC_PWA[u.pathname](); res.writeHead(200, { "content-type": x.type, "cache-control": "no-cache", "service-worker-allowed": "/pc/" }); return res.end(x.body); }
+  if (u.pathname === "/pc/login" && req.method === "POST") {
+    if (!S.cfg.passHash) return pcLoginPage(res, "PC 앱에서 팀 서버 암호를 먼저 정해 주세요.", 403);
+    const ip = ipOf(req), now = Date.now(), list = (tries.get(ip) || []).filter((t) => now - t < 60000);
+    if (list.length >= 6) return pcLoginPage(res, "암호를 여러 번 틀렸어요. 1분 뒤에 다시 해 주세요.", 429);
+    const f = await formBody(req);
+    if (!passOk(f.get("pass"))) { list.push(now); tries.set(ip, list); return pcLoginPage(res, "팀 암호가 맞지 않습니다.", 403); }
+    const t = crypto.randomBytes(24).toString("hex");
+    S.pc = S.pc || {}; S.pc[t] = { at: now, ua: String(req.headers["user-agent"] || "").slice(0, 120), ip };
+    const keys = Object.keys(S.pc); if (keys.length > 60) for (const k of keys.sort((a, b) => S.pc[a].at - S.pc[b].at).slice(0, keys.length - 60)) delete S.pc[k];
+    save(true);
+    res.writeHead(302, { location: "/pc/", "set-cookie": PC_COOKIE + "=" + t + "; Path=/; HttpOnly; SameSite=Lax; Max-Age=" + PC_DAYS * 86400 + (isHttps(req) ? "; Secure" : ""), "cache-control": "no-store" });
+    return res.end();
+  }
+  if (u.pathname === "/pc/logout") {
+    const t = cookieOf(req, PC_COOKIE); if (t && S.pc) { delete S.pc[t]; save(true); }
+    res.writeHead(302, { location: "/pc/", "set-cookie": PC_COOKIE + "=; Path=/; Max-Age=0" }); return res.end();
+  }
+  if (!pcSession(req)) {
+    if (u.pathname.startsWith("/pc")) return pcLoginPage(res);
+    return json(res, 401, { ok: false, error: "다시 로그인해 주세요. (팀 암호)" });
+  }
+  // 다른 사이트에서 몰래 보내는 요청 막기
+  if (req.method === "POST" && req.headers.origin && new URL(req.headers.origin).host !== req.headers.host) return json(res, 403, { ok: false, error: "forbidden" });
+  if (u.pathname === "/pc") { res.writeHead(302, { location: "/pc/" }); return res.end(); }
+  // 알림 켜기: 이 휴대폰(로그인)의 푸시 구독 저장
+  if (u.pathname === "/pc/push-key") return json(res, 200, { key: webpush && S.vapid ? S.vapid.publicKey : "", https: isHttps(req) });
+  if (u.pathname === "/pc/push" && req.method === "POST") {
+    const d = await body(req).catch(() => ({}));
+    if (!d.sub || !d.sub.endpoint) return json(res, 400, { error: "잘못된 요청" });
+    const tok = cookieOf(req, PC_COOKIE);
+    S.pcSubs = S.pcSubs || {};
+    const arr = (S.pcSubs[tok] = (S.pcSubs[tok] || []).filter((x) => x.endpoint !== d.sub.endpoint)); arr.push(d.sub);
+    if (isHttps(req) && req.headers.host) S.cfg.pushOrigin = "https://" + req.headers.host;
+    save(true);
+    return json(res, 200, { ok: true });
+  }
+  if (u.pathname === "/pc/push-test" && req.method === "POST") { await pcPush({ title: "하이퍼 플로우", body: "알림이 잘 와요! 그리기가 끝나거나 승인이 필요하면 여기로 알려 드려요.", tag: "test" }); return json(res, 200, { ok: true }); }
+  return pcProxy(req, res, u.pathname.startsWith("/pc/") ? u.pathname.slice(3) : u.pathname);
+}
+// 홈 화면 앱(웹앱): 매니페스트·서비스 워커·아이콘은 로그인 없이 내려준다 (내용 없음)
+const PC_PWA = {
+  "/pc/manifest.webmanifest": () => ({ type: "application/manifest+json", body: JSON.stringify({ name: "하이퍼 플로우", short_name: "하이퍼 플로우", description: "HYPERSTAGE 작업 화면", start_url: "/pc/", scope: "/pc/", display: "standalone", background_color: "#0b0c0e", theme_color: "#0b0c0e", lang: "ko", icons: [{ src: "/m/icon-192.png", sizes: "192x192", type: "image/png", purpose: "any maskable" }, { src: "/m/icon-512.png", sizes: "512x512", type: "image/png", purpose: "any maskable" }] }) }),
+  "/pc/sw.js": () => ({ type: "text/javascript; charset=utf-8", body: [
+    "// 하이퍼 플로우 작업 화면 — 푸시 알림만 (화면은 항상 PC에서 새로 받는다)",
+    "self.addEventListener('install', () => self.skipWaiting());",
+    "self.addEventListener('activate', (e) => e.waitUntil(self.clients.claim()));",
+    "self.addEventListener('push', (e) => { let d = {}; try { d = e.data.json(); } catch { d = { title: '하이퍼 플로우', body: e.data ? e.data.text() : '' }; }",
+    "  e.waitUntil(self.clients.matchAll({ type: 'window', includeUncontrolled: true }).then((list) => { if (list.some((c) => c.visibilityState === 'visible' && c.url.includes('/pc/'))) return;",
+    "    return self.registration.showNotification(d.title || '하이퍼 플로우', { body: d.body || '', tag: d.tag || 'hf', icon: '/m/icon-192.png', badge: '/m/icon-192.png', data: { url: d.url || '/pc/' }, vibrate: [80, 60, 80] }); })); });",
+    "self.addEventListener('notificationclick', (e) => { e.notification.close(); const url = (e.notification.data && e.notification.data.url) || '/pc/';",
+    "  e.waitUntil(self.clients.matchAll({ type: 'window', includeUncontrolled: true }).then((list) => { for (const c of list) if (c.url.includes('/pc/') && 'focus' in c) return c.focus(); return self.clients.openWindow(url); })); });",
+  ].join("\n") }),
+};
+// 이 PC의 작업 알림(그리기 끝·승인 요청·팀 보고)을 로그인한 휴대폰들로
+async function pcPush(n) {
+  if (!webpush || !S || !S.vapid || !S.pcSubs) return;
+  webpush.setVapidDetails(pushContact(), S.vapid.publicKey, S.vapid.privateKey);
+  const payload = JSON.stringify({ title: n.title || "하이퍼 플로우", body: n.body || "", tag: n.tag || "hf", url: "/pc/" });
+  let changed = false;
+  for (const [tok, subs] of Object.entries(S.pcSubs)) {
+    if (!S.pc || !S.pc[tok]) { delete S.pcSubs[tok]; changed = true; continue; } // 로그아웃·암호 바뀜
+    const keep = [];
+    for (const sub of subs) { try { await webpush.sendNotification(sub, payload, { TTL: 3600 }); keep.push(sub); } catch (e) { if (!(e && (e.statusCode === 404 || e.statusCode === 410))) keep.push(sub); else changed = true; } }
+    S.pcSubs[tok] = keep;
+  }
+  if (changed) save();
+}
+process.on("hs-notify", (n) => { if (n && n.kind !== "chat") pcPush(n).catch(() => {}); });
+const PC_PATHS = /^\/(pc(\/|$)|api\/(?!hub\/)|file$|events$|upload$)/;
+
 async function route(req, res) {
   const u = new URL(req.url, "http://x");
   try {
@@ -206,6 +328,7 @@ async function route(req, res) {
       res.writeHead(200, head);
       return fs.createReadStream(file).pipe(res);
     }
+    if (PC_PATHS.test(u.pathname)) return pcRoute(req, res, u);
     if (u.pathname === "/api/hub/info") return json(res, 200, info());
     if (req.method !== "POST" || !u.pathname.startsWith("/api/hub/")) return json(res, 404, { error: "없음" });
     const d = await body(req);
@@ -219,7 +342,7 @@ async function route(req, res) {
     const op = u.pathname.slice(9);
     if (op === "export") return json(res, 200, exportData());
     if (op === "import") { try { return json(res, 200, Object.assign({ ok: true }, importData(d.data, d.keepPass))); } catch (e) { return json(res, 400, { error: e.message }); } }
-    if (op === "configure") { if (d.name) S.cfg.name = String(d.name).trim().slice(0, 30); if (d.newPass) S.cfg.passHash = hashPass(d.newPass); save(true); return json(res, 200, { ok: true, info: info() }); }
+    if (op === "configure") { if (d.name) S.cfg.name = String(d.name).trim().slice(0, 30); if (d.newPass) { S.cfg.passHash = hashPass(d.newPass); S.pc = {}; } save(true); return json(res, 200, { ok: true, info: info() }); }
     if (op === "removeUser") { removeUser(d.id); return json(res, 200, { ok: true }); }
     if (op === "users") return json(res, 200, { users: Object.values(S.users).map(pubUser), presence: presence() });
     if (op === "join") {
@@ -350,7 +473,7 @@ function status() {
   load();
   return {
     running: !!server, port: HUB_PORT, name: S.cfg.name, hasPass: !!S.cfg.passHash, publicUrl: S.cfg.publicUrl, tunnel: S.cfg.tunnel, hasCfToken: !!S.cfg.cfToken,
-    lan: lanAddrs().map((a) => "http://" + a + ":" + HUB_PORT), users: Object.keys(S.users).length,
+    lan: lanAddrs().map((a) => "http://" + a + ":" + HUB_PORT), users: Object.keys(S.users).length, pcSessions: Object.keys(S.pc || {}).length,
     online: new Set([...conns.values()].filter((c) => c.userId).map((c) => c.userId)).size,
     tools: { tailscale: !!tailscaleExe(), cloudflared: !!cloudflaredExe() }, push: !!(webpush && S.vapid),
   };
@@ -358,7 +481,7 @@ function status() {
 function configure(p) {
   load();
   if (p.name !== undefined) S.cfg.name = String(p.name).trim().slice(0, 30) || S.cfg.name;
-  if (p.pass) S.cfg.passHash = hashPass(p.pass);
+  if (p.pass) { S.cfg.passHash = hashPass(p.pass); S.pc = {}; }
   if (p.publicUrl !== undefined) S.cfg.publicUrl = String(p.publicUrl).trim().replace(/\/+$/, "");
   if (p.tunnel !== undefined) S.cfg.tunnel = ["none", "tailscale", "cloudflared"].includes(p.tunnel) ? p.tunnel : "none";
   if (p.cfToken) S.cfg.cfToken = String(p.cfToken).trim();

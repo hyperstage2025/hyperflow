@@ -20,6 +20,10 @@ const dec = (b64, T) => {
   return new T(u8.buffer);
 };
 let cur = null;
+// 세로로 긴 화면(휴대폰)에서는 화각을 넓혀 무대가 잘리지 않게
+const fovFor = (aspect) => (aspect < 1 ? Math.min(78, 38 / Math.max(0.35, aspect) * 0.72) : 38);
+// 휴대폰·태블릿: 실제 빛·그림자 수를 줄이고 바닥 반사는 끈다 (발열·끊김 방지)
+const LITE = (() => { try { return matchMedia("(pointer: coarse)").matches && Math.min(screen.width, screen.height) < 900; } catch { return false; } })();
 
 // ---------- 재질 ----------
 function canvasTex(w, h, draw, repeat) {
@@ -209,10 +213,10 @@ function aimFixture(c, F) {
 function rebuildLights(c) {
   for (const F of c.fx) if (F.light) { c.scene.remove(F.light); c.scene.remove(F.light.target); F.light.dispose(); F.light = null; }
   // 실제로 빛을 비추는 조명은 켜진 것 중 앞쪽 24대까지 (나머지는 빔·렌즈만), 그림자는 4대
-  const on = c.fx.filter((F) => F.f.on && F.f.int > 0).sort((a, b) => b.f.int - a.f.int).slice(0, 24);
+  const on = c.fx.filter((F) => F.f.on && F.f.int > 0).sort((a, b) => b.f.int - a.f.int).slice(0, LITE ? 8 : 24);
   on.forEach((F, i) => {
     const L = new THREE.SpotLight(0xffffff, 0, 0, 0.3, 0.5, 2);
-    if (i < 4) { L.castShadow = true; L.shadow.mapSize.set(1024, 1024); L.shadow.bias = -0.0002; L.shadow.normalBias = 0.02; L.shadow.camera.near = 0.3; }
+    if (i < (LITE ? 1 : 4)) { L.castShadow = true; L.shadow.mapSize.set(1024, 1024); L.shadow.bias = -0.0002; L.shadow.normalBias = 0.02; L.shadow.camera.near = 0.3; }
     c.scene.add(L); c.scene.add(L.target); F.light = L;
   });
   for (const F of c.fx) aimFixture(c, F);
@@ -241,7 +245,7 @@ function buildStage(c, sp) {
   }
   for (const t of c.decks) {
     const g = new THREE.ShapeGeometry(t.shape);
-    if (t === mainDeck) {
+    if (t === mainDeck && !LITE) {
       const refl = new Reflector(g.clone(), { textureWidth: 1024, textureHeight: 1024, color: 0x7a7a80, clipBias: 0.003 });
       refl.position.z = t.z + 0.001; add(refl); c.reflector = refl;
       const film = new THREE.Mesh(g, M.deckTop); film.position.z = t.z + 0.004; film.receiveShadow = true; add(film);
@@ -350,7 +354,7 @@ function mount(container, model) {
   const spec = model.spec || model;
   const W = container.clientWidth || 900, H = container.clientHeight || 520;
   const renderer = new THREE.WebGLRenderer({ antialias: true, preserveDrawingBuffer: true, powerPreference: "high-performance" });
-  renderer.setPixelRatio(Math.min(2, window.devicePixelRatio || 1));
+  renderer.setPixelRatio(Math.min(LITE ? 1.5 : 2, window.devicePixelRatio || 1));
   renderer.setSize(W, H);
   renderer.shadowMap.enabled = true; renderer.shadowMap.type = THREE.PCFShadowMap;
   renderer.toneMapping = THREE.ACESFilmicToneMapping; renderer.toneMappingExposure = 1;
@@ -373,7 +377,7 @@ function mount(container, model) {
   c.sun.shadow.mapSize.set(2048, 2048); c.sun.shadow.bias = -0.0003; c.sun.shadow.normalBias = 0.03;
   const scam = c.sun.shadow.camera; scam.left = scam.bottom = -size * 0.8; scam.right = scam.top = size * 0.8; scam.far = size * 4; scene.add(c.sun);
   // 카메라
-  const camera = new THREE.PerspectiveCamera(38, W / H, 0.05, size * 30); camera.up.set(0, 0, 1); c.camera = camera;
+  const camera = new THREE.PerspectiveCamera(fovFor(W / H), W / H, 0.05, size * 30); camera.up.set(0, 0, 1); c.camera = camera;
   const controls = new OrbitControls(camera, renderer.domElement); controls.enableDamping = true; c.controls = controls;
   const ctr = c.core.getCenter(new THREE.Vector3()); ctr.z = Math.max(1.6, (c.core.max.z || 4) * 0.42);
   controls.target.copy(ctr); c.target0 = ctr.clone();
@@ -418,7 +422,7 @@ function mount(container, model) {
   rebuildLights(c);
   views.front();
   tick();
-  const ro = new ResizeObserver(() => { const w = container.clientWidth, h = container.clientHeight; if (!w || !h) return; renderer.setSize(w, h); composer.setSize(w, h); camera.aspect = w / h; camera.updateProjectionMatrix(); });
+  const ro = new ResizeObserver(() => { const w = container.clientWidth, h = container.clientHeight; if (!w || !h) return; renderer.setSize(w, h); composer.setSize(w, h); camera.aspect = w / h; if (!c.seatMode) camera.fov = fovFor(w / h); camera.updateProjectionMatrix(); });
   ro.observe(container);
   c.ro = ro; c.stop = () => cancelAnimationFrame(raf); c.pmrem = pmrem;
   setLed(model.ledMode != null ? model.ledMode : "demo");
@@ -567,14 +571,14 @@ const views = {
   left: () => { const b = cur.core, w = Math.max(8, b.max.x - b.min.x); camPos(b.min.x - w * 0.35, b.min.y - w * 0.45, w * 0.25); },
   right: () => { const b = cur.core, w = Math.max(8, b.max.x - b.min.x); camPos(b.max.x + w * 0.35, b.min.y - w * 0.45, w * 0.25); },
 };
-function view(name) { if (!cur || !views[name]) return; cur.camera.fov = 38; cur.camera.updateProjectionMatrix(); cur.controls.target.copy(cur.target0); views[name](); cur.camera.lookAt(cur.controls.target); cur.controls.update(); }
+function view(name) { if (!cur || !views[name]) return; cur.seatMode = false; cur.camera.fov = fovFor(cur.camera.aspect); cur.camera.updateProjectionMatrix(); cur.controls.target.copy(cur.target0); views[name](); cur.camera.lookAt(cur.controls.target); cur.controls.update(); }
 // 객석 자리에서 보기: 그 자리 눈높이에서 LED 가운데를 본다
 function seatView(i) {
   const c = cur; if (!c || !c.seatPts.length) return false;
   const p = c.seatPts[Math.max(0, Math.min(c.seatPts.length - 1, i))];
   const wp = new THREE.Vector3(p[0], p[1], p[2]).applyAxisAngle(new THREE.Vector3(0, 0, 1), c.group.rotation.z);
   const L = c.leds[0]; const tg = L ? new THREE.Box3().setFromObject(L.scr).getCenter(new THREE.Vector3()) : c.target0.clone();
-  c.camera.position.copy(wp); c.controls.target.copy(tg); c.camera.fov = 50; c.camera.updateProjectionMatrix(); c.controls.update();
+  c.seatMode = true; c.camera.position.copy(wp); c.controls.target.copy(tg); c.camera.fov = Math.max(50, fovFor(c.camera.aspect)); c.camera.updateProjectionMatrix(); c.controls.update();
   return true;
 }
 function seatCount() { return cur ? cur.seatPts.length : 0; }

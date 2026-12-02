@@ -834,8 +834,9 @@ module.exports = function register({ handle, workspace, progress, settings }) {
       for (const it of cur.items) if (it.status === "생성 중") it.status = it.results.length ? "완료" : "대기";
       write(id, cur);
       event({ log: stopped ? "멈췄습니다. (" + ok + "개 장면 완료)" : "모두 끝났습니다. (" + ok + "/" + items.length + "개 장면)", done: true, changed: true });
+      try { process.emit("hs-notify", { title: "하이퍼 플로우 · 그리기 " + (stopped ? "멈춤" : "끝"), body: (stopped ? "멈췄어요. " : "다 그렸어요. ") + ok + "/" + items.length + "개 장면 — 고르기에서 확인해 주세요.", tag: "gen-" + id, kind: "gen" }); } catch {}
       setTimeout(() => refreshUsage().catch(() => {}), 1500);
-    }).catch((e) => { state.running = false; event({ log: "중단: " + e.message, error: true, done: true, changed: true }); });
+    }).catch((e) => { state.running = false; event({ log: "중단: " + e.message, error: true, done: true, changed: true }); try { process.emit("hs-notify", { title: "하이퍼 플로우 · 그리기 중단", body: String(e.message || e).slice(0, 120), tag: "gen-err", kind: "gen" }); } catch {} });
     return true;
   });
   handle("gen:stop", () => { if (state.running) { state.stop = true; event({ log: "지금 생성이 끝나면 멈춥니다." }); } return true; });
@@ -919,6 +920,7 @@ module.exports = function register({ handle, workspace, progress, settings }) {
       const stopped = vstate.stop;
       Object.assign(vstate, { running: false, stop: false, item: null, tool: "" });
       event({ log: stopped ? "영상 생성을 멈췄습니다. (" + ok + "개 완료)" : "영상 " + ok + "/" + jobs.length + "개 완료", done: true, changed: true });
+      try { process.emit("hs-notify", { title: "하이퍼 플로우 · 영상 " + (stopped ? "멈춤" : "끝"), body: "영상 " + ok + "/" + jobs.length + "개를 만들었어요.", tag: "vid", kind: "video" }); } catch {}
     })().catch((e) => { Object.assign(vstate, { running: false, stop: false, item: null }); event({ log: "영상 중단: " + e.message, error: true, done: true, changed: true }); });
     return true;
   });

@@ -1,0 +1,71 @@
+/* 휴대폰 화면 (팀 서버 /pc/ 로 들어올 때 등) — 왼쪽 메뉴는 서랍으로, 내용은 한 줄로 */
+#mbar { display: none; }
+@media (max-width: 860px) {
+  body { display: block; overflow: hidden; font-size: 14.5px; }
+  #mbar { display: flex; align-items: center; gap: 10px; position: fixed; top: 0; left: 0; right: 0; height: calc(52px + env(safe-area-inset-top)); padding: env(safe-area-inset-top) 12px 0; z-index: 30; background: rgba(14, 15, 18, 0.94); backdrop-filter: blur(10px); border-bottom: 1px solid var(--line); }
+  #mbar .mb { width: 40px; height: 40px; border: 0; border-radius: 10px; background: rgba(255, 255, 255, 0.06); color: var(--text); display: grid; place-items: center; }
+  #mbar .mb .ico { width: 20px; height: 20px; }
+  #mbar .mt { flex: 1; min-width: 0; font-weight: 700; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  #mbar .mbrand { font-weight: 800; letter-spacing: .08em; font-size: 12px; }
+  #mbar .mbrand span { color: var(--brand); }
+  #mbar .mproj { font-weight: 400; font-size: 12px; color: var(--faint); }
+  #side { position: fixed; top: 0; bottom: 0; left: 0; width: min(300px, 84vw); z-index: 40; transform: translateX(-102%); transition: transform .22s ease; padding-top: calc(18px + env(safe-area-inset-top)); box-shadow: 0 0 40px rgba(0, 0, 0, .6); }
+  body.mnav #side { transform: none; }
+  #mback { display: none; }
+  body.mnav #mback { display: block; position: fixed; inset: 0; z-index: 35; background: rgba(0, 0, 0, .55); }
+  #main { position: fixed; inset: 0; top: calc(52px + env(safe-area-inset-top)); padding: 16px 14px calc(96px + env(safe-area-inset-bottom)); -webkit-overflow-scrolling: touch; }
+  #main > *, #main.wide > * { max-width: none; }
+  h1 { font-size: 21px; }
+  .navi, .hnav { padding: 11px 10px; font-size: 15px; }
+  .btn { min-height: 38px; }
+  input, select, textarea { font-size: 16px !important; } /* 아이폰 확대 방지 */
+  .phead { flex-direction: column; align-items: stretch !important; gap: 10px; }
+  .phead > .row { flex-wrap: wrap; }
+  .row { flex-wrap: wrap; }
+  .split, .s3two, .s3spec, .dirsplit, .refcols, .s3work.panel { grid-template-columns: minmax(0, 1fr) !important; }
+  .cols { grid-template-columns: minmax(0, 1fr); }
+  .grid { grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 10px; }
+  .hcards { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) !important; gap: 10px; }
+  .hcard { min-height: 0; padding: 14px; }
+  .hcard p { display: none; }
+  .hcard .hic { margin-bottom: 10px; width: 38px; height: 38px; }
+  .hnext, .adbox, .setupgo, .s3readbox { flex-direction: column; align-items: stretch; gap: 12px; }
+  .setupgo { position: static; }
+  .adbox > .adav { display: none; }
+  .adin { flex-direction: column; }
+  .adin .btn { min-height: 46px; }
+  .adorder summary { flex-wrap: wrap; }
+  .adacts { padding-left: 16px; flex-wrap: wrap; }
+  .adbar { flex-wrap: wrap; }
+  .adbar .grow { flex: 1 1 calc(100% - 48px); }
+  .adbar .btn { flex: 1; }
+  .s3st { white-space: nowrap; flex: none; }
+  .s3bar { flex: 0 0 14px; }
+  [data-act="openFolder"], [data-act="s3Blender"] { display: none !important; }
+  .dialog, .dialog.wide { width: 100vw; max-width: 100vw; max-height: 100%; height: 100%; border-radius: 0; padding: calc(18px + env(safe-area-inset-top)) 16px calc(18px + env(safe-area-inset-bottom)); }
+  #modal { align-items: stretch; z-index: 50; }
+  #busy { z-index: 55; }
+  .fab { bottom: calc(14px + env(safe-area-inset-bottom)); right: 14px; }
+  .assist { width: 100vw !important; left: 0 !important; right: 0 !important; top: 0 !important; bottom: 0 !important; height: 100% !important; border-radius: 0 !important; z-index: 45; }
+  /* 무대 3D */
+  .s3view, .s3stage2 .s3view { height: 62vh; min-height: 320px; }
+  .s3viewsm { height: 46vh; min-height: 280px; }
+  .s3ov { position: static; flex-wrap: wrap; white-space: normal; border-radius: 0; background: rgba(12, 13, 17, .92); }
+  .s3stage { display: flex; flex-direction: column; }
+  .s3stage .s3view { order: -1; }
+  .s3help { display: none; }
+  .s3panel { max-height: none; }
+  .s3specl { position: static; }
+  .s3spt { display: block; overflow-x: auto; }
+  .s3read { columns: 1; }
+  .s3steps { overflow-x: auto; flex-wrap: nowrap; }
+  .s3under { gap: 8px; }
+  .s3seat { flex-wrap: wrap; }
+  table { max-width: 100%; }
+  .agrid, .outs, .strip { grid-template-columns: repeat(auto-fill, minmax(140px, 1fr)) !important; }
+}
+#mbBell { position: relative; }
+#mbBell .mbdot { position: absolute; top: 9px; right: 9px; width: 7px; height: 7px; border-radius: 50%; background: var(--faint); }
+#mbBell.on .mbdot { background: var(--ok); }
+.pgl { margin: 6px 0 14px; padding-left: 20px; line-height: 1.9; }
+@media (min-width: 861px) { #mbar { display: none !important; } }

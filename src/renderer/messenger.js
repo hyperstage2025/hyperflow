@@ -334,6 +334,17 @@ function teamSettingsHtml() {
     '<button class="btn ' + (c.hubEnabled ? "danger" : "primary") + '" data-act="hubToggle">' + (c.hubEnabled ? "서버 끄기" : "서버 켜기") + '</button></div><div id="thubBody"></div></div>';
 }
 window.teamSettingsHtml = teamSettingsHtml;
+// 휴대폰으로 전체 작업 화면 (팀 서버 주소 + /pc/) — 팀 암호로 들어간다
+function qrImg(url) { try { const q = qrcode(0, "M"); q.addData(url); q.make(); return '<img class="pcqr" src="' + q.createDataURL(5, 2) + '" alt="QR">'; } catch { return ""; } }
+function phoneBlock(h) {
+  const urls = [].concat(h.publicUrl ? [h.publicUrl + "/pc/"] : [], (h.lan || []).map((u) => u + "/pc/"));
+  if (!urls.length) return "";
+  const main = urls[0];
+  return '<div class="thub-addr pcbox"><b>📱 휴대폰으로 전체 작업 화면 쓰기</b>' +
+    '<div class="pcrow">' + qrImg(main) + '<div class="grow"><span class="muted">휴대폰 카메라로 QR을 찍거나 주소를 열고 <b>팀 암호</b>를 넣으면, 이 PC의 하이퍼 플로우를 휴대폰에서 그대로 써요. 생성·Flow·파일은 모두 이 PC에서 돌아가요.</span>' +
+    urls.map((u, i) => "<code>" + esc(u) + "</code>" + (i === 0 && h.publicUrl ? ' <span class="muted">밖에서도</span>' : i === (h.publicUrl ? 1 : 0) ? ' <span class="muted">같은 와이파이</span>' : "")).join("") +
+    '<span class="muted">' + (h.publicUrl ? "외부 주소는 https라서 밖에서도 안전하게 들어와요." : "밖(현장)에서도 쓰려면 아래 '외부 연결 방법'을 켜 주세요.") + " 이 PC와 하이퍼 플로우가 켜져 있어야 해요." + (h.pcSessions ? " · 로그인한 휴대폰 " + h.pcSessions + "대" : "") + "</span></div></div></div>";
+}
 async function fillHubCard() {
   const el = $("#thubBody"); if (!el) return;
   if (!TM.cfg.hubEnabled) { el.innerHTML = ""; return; }
@@ -343,6 +354,7 @@ async function fillHubCard() {
     '<div class="thub-s"><span class="okc">● 실행 중</span> 팀원 ' + h.users + "명 · 지금 접속 " + h.online + "명" + (h.push ? " · 휴대폰 알림 가능" : "") + "</div>" +
     '<div class="cols"><label class="f"><span>팀 이름</span><input id="hbName" value="' + esc(h.name) + '"></label><label class="f"><span>팀 암호 바꾸기 (비워 두면 그대로)</span><input id="hbPass" type="password" placeholder="새 암호"></label></div>' +
     '<div class="thub-addr"><b>사무실 안 주소</b>' + h.lan.map((u) => "<code>" + esc(u) + "</code>").join("") + '<span class="muted">휴대폰을 같은 와이파이에 두고 주소 뒤에 <code>/m/</code>을 붙여 열면 휴대폰 메신저가 열려요.</span></div>' +
+    phoneBlock(h) +
     '<div class="thub-addr"><b>밖(현장)에서 들어오는 외부 주소</b>' +
     '<label class="f"><span>외부 연결 방법</span><select id="hbTunnel"><option value="none"' + (h.tunnel === "none" ? " selected" : "") + '>사용 안 함 (사무실 안에서만)</option><option value="tailscale"' + (h.tunnel === "tailscale" ? " selected" : "") + ">Tailscale Funnel" + (h.tools.tailscale ? " (설치됨)" : " (설치 필요)") + '</option><option value="cloudflared"' + (h.tunnel === "cloudflared" ? " selected" : "") + ">Cloudflare 터널" + (h.tools.cloudflared ? " (설치됨)" : " (설치 필요)") + "</option></select></label>" +
     '<div id="hbCf" class="' + (h.tunnel === "cloudflared" ? "" : "hidden") + '"><label class="f"><span>Cloudflare 터널 토큰' + (h.hasCfToken ? " (저장됨)" : "") + '</span><input id="hbToken" type="password" placeholder="Cloudflare 대시보드에서 받은 토큰"></label></div>' +

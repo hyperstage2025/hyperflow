@@ -102,3 +102,7 @@
 .adbar { display: flex; align-items: center; gap: 12px; padding: 10px 14px; margin: 0 0 16px; border-radius: 12px; border: 1px solid var(--acc-line); background: var(--acc-bg); font-size: 13px; }
 .adbar.warn { border-color: rgba(232, 189, 106, 0.5); background: var(--warn-bg); }
 .adbar .muted { font-size: 11.5px; margin-left: 6px; }
+.pcbox { border: 1px solid var(--acc-line); border-radius: 12px; padding: 12px 14px; background: var(--acc-bg); }
+.pcrow { display: flex; gap: 14px; align-items: flex-start; margin-top: 6px; }
+.pcrow .grow { display: flex; flex-direction: column; gap: 4px; }
+.pcqr { width: 132px; height: 132px; border-radius: 8px; background: #fff; flex: none; image-rendering: pixelated; }

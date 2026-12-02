@@ -92,7 +92,7 @@ module.exports = function teamclient({ handle, progress }) {
         if (m && me && m.from !== me && (d.t === "knock" || d.t === "msg")) {
           const u = (welcome.users || []).find((x) => x.id === m.from) || {};
           const nm = u.name || "팀원";
-          process.emit("hs-notify", d.t === "knock" || m.kind === "knock" ? { title: "✊ " + nm + "님이 노크했어요", body: "똑똑! 메신저를 열어 보세요" } : { title: "💬 " + nm + (m.to === "all" ? " (전체방)" : ""), body: String(m.text || "").slice(0, 120) });
+          process.emit("hs-notify", Object.assign({ kind: "chat" }, d.t === "knock" || m.kind === "knock" ? { title: "✊ " + nm + "님이 노크했어요", body: "똑똑! 메신저를 열어 보세요" } : { title: "💬 " + nm + (m.to === "all" ? " (전체방)" : ""), body: String(m.text || "").slice(0, 120) }));
         }
       } catch {}
       emit({ ev: "data", data: d });
