@@ -14,6 +14,8 @@ const rid = () => [...crypto.getRandomValues(new Uint8Array(5))].map((b) => b.to
 async function sha(s) { const h = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(s)); return [...new Uint8Array(h)].map((b) => b.toString(16).padStart(2, "0")).join(""); }
 const b64e = (u8) => { let s = ""; for (let i = 0; i < u8.length; i += 0x8000) s += String.fromCharCode.apply(null, u8.subarray(i, i + 0x8000)); return btoa(s); };
 const b64d = (s) => Uint8Array.from(atob(s), (c) => c.charCodeAt(0));
+// 작업 화면이 쓰는 주소 (사무실 PC로 그대로 전달)
+const PC_ROOT = /^\/(pc(\/|$)|file$|events$|upload$|hf-version\.js$)/;
 const hashPass = (p) => sha("hs-team:" + String(p || "").trim());
 
 function asset(pathname) {
@@ -26,14 +28,14 @@ function asset(pathname) {
   return new Response(body, { headers: h });
 }
 
-const WORKER_VER = 3; // 앱(teamclient.js)의 WORKER_VER과 같게
+const WORKER_VER = 4; // 앱(teamclient.js)의 WORKER_VER과 같게
 export default {
   async fetch(req, env) {
     const url = new URL(req.url);
     if (req.method === "OPTIONS") return new Response(null, { headers: { "access-control-allow-origin": "*", "access-control-allow-methods": "GET,POST", "access-control-allow-headers": "content-type" } });
     if (url.pathname === "/") return Response.redirect(url.origin + "/m/", 302);
     if (url.pathname === "/m" || url.pathname.startsWith("/m/")) return asset(url.pathname);
-    if (url.pathname === "/ws" || url.pathname === "/pc-relay" || url.pathname.startsWith("/api/hub/") || url.pathname === "/pc" || url.pathname.startsWith("/pc/")) return env.HUB.get(env.HUB.idFromName("team")).fetch(req);
+    if (url.pathname === "/ws" || url.pathname === "/pc-relay" || url.pathname.startsWith("/api/") || PC_ROOT.test(url.pathname) || url.pathname === "/pc" || url.pathname.startsWith("/pc/")) return env.HUB.get(env.HUB.idFromName("team")).fetch(req);
     return new Response("없음", { status: 404 });
   },
 };
@@ -115,6 +117,11 @@ export class Hub extends DurableObject {
       return new Response(null, { status: 101, webSocket: pair[0] });
     }
     // 고정 입구: 사무실 PC의 작업 화면 (PC 연결이 있으면 그걸로, 없으면 PC의 외부 주소로 보낸다)
+    if ((url.pathname.startsWith("/api/") && !url.pathname.startsWith("/api/hub/")) || (PC_ROOT.test(url.pathname) && !url.pathname.startsWith("/pc"))) {
+      const relay = this.socks().find((x) => x.c.relay);
+      if (relay) return this.viaRelay(relay.ws, req, url);
+      return json({ ok: false, error: "사무실 PC가 연결되어 있지 않아요." }, 503);
+    }
     if (url.pathname === "/pc" || url.pathname.startsWith("/pc/")) {
       const relay = this.socks().find((x) => x.c.relay);
       if (relay) return this.viaRelay(relay.ws, req, url);

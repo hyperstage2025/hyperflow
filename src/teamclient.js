@@ -261,7 +261,7 @@ module.exports = function teamclient({ handle, progress }) {
     await cf(cfg.cloud.token, "PUT", "/accounts/" + cfg.cloud.account + "/workers/scripts/" + script, workerForm(false), true);
     cfg.cloud.ver = WORKER_VER; saveCfg();
   }
-  const WORKER_VER = 3;
+  const WORKER_VER = 4;
   if (cfg.cloud && cfg.cloud.token && cfg.cloud.ver !== WORKER_VER) setTimeout(() => updateWorker().catch((e) => console.log("웹 팀 서버 업데이트 실패:", e.message)), 5000);
   // ---- 터널 없이 밖에서 들어오기: 이 PC가 웹 팀 서버로 연결을 열어 두고, 휴대폰 요청을 이 연결로 받아 처리한다 ----
   const http = require("http");
