@@ -11,51 +11,12 @@ function s3Reset() {
   if (window.S3D_VIEW) window.S3D_VIEW.dispose();
   Object.assign(S3, { pid: S.cur && S.cur.id, v: null, an: null, roles: {}, params: null, crop: null, model: null, step: 0, host: null, hostModel: null, show: null, auto: false });
 }
-async function s3Load() {
-  if (S3.pid !== (S.cur && S.cur.id)) s3Reset();
-  if (S3.loading) return;
-  S3.loading = true;
-  try {
-    S3.v = await call("s3d:read", { id: S.cur.id });
-    if (S3.v.dxf && !S3.an) await s3Analyze(true);
-    if (S3.v.built && !S3.model) S3.model = await call("s3d:model", { id: S.cur.id }).catch(() => null);
-    // 예전 버전에서 세운 3D에는 조명기 위치가 없다 → 같은 설정으로 한 번 다시 세운다
-    if (S3.model && !S3.model.fixtures && S3.an) {
-      const r = await call("s3d:build", { id: S.cur.id, roles: S3.roles, params: S3.params, crop: S3.crop }).catch(() => null);
-      if (r) { S3.model = r.model; S3.v = r.view; }
-    }
-  } catch { /* 표시됨 */ }
-  finally { S3.loading = false; if (S.tab === "stage3d") render(); }
-}
 async function s3Analyze(quiet) {
   const a = await (quiet ? call("s3d:analyze", { id: S.cur.id }) : busy("도면을 읽는 중입니다.", () => call("s3d:analyze", { id: S.cur.id })));
   a.segF = s3dec(a.seg, Float32Array); a.layF = s3dec(a.lay, Uint16Array);
   S3.an = a; S3.roles = {}; for (const l of a.layers) S3.roles[l.name] = l.role;
   S3.params = Object.assign({}, a.params); S3.crop = a.crop || null;
 }
-const s3Step = () => S3.step || (!S3.v || !S3.v.dxf ? 1 : S3.model ? 3 : 2);
-
-function tabStage3d() {
-  if (S3.pid !== (S.cur && S.cur.id) || (!S3.v && !S3.loading)) { s3Load(); return '<div class="card muted">무대 3D를 불러오는 중입니다…</div>'; }
-  const v = S3.v || {}, step = s3Step();
-  setTimeout(s3AfterRender, 0);
-  const can = (n) => n === 1 || (n === 2 && v.dxf) || (n === 3 && S3.model);
-  const pills = '<div class="s3steps">' + [[1, "도면 넣기"], [2, "무대 확인"], [3, "3D · 조명"]].map(([n, t]) =>
-    '<button class="s3st' + (n === step ? " on" : "") + (n < step ? " done" : "") + '"' + (can(n) ? ' data-act="s3Go" data-n="' + n + '"' : " disabled") + '><span>' + (n < step ? "✓" : n) + "</span>" + t + "</button>").join('<i class="s3bar"></i>') + "</div>";
-  let body = "";
-  if (step === 1) body = s3Step1(v);
-  else if (step === 2) body = S3.an ? s3Step2() : '<div class="card muted">도면을 읽는 중입니다…</div>';
-  else body = s3Step3(v);
-  return pills + body;
-}
-
-function s3Step1(v) {
-  return '<div class="drop s3big" data-drop="stage3d"><div class="s3bigin">' + ico("board") +
-    "<h2>무대 도면을 여기에 끌어다 놓으세요</h2><p class=\"muted\">DWG · DXF 캐드 도면, PDF 도면, JPG · PNG 사진이나 손그림 모두 됩니다</p>" +
-    btn("도면 고르기", "s3Pick", { cls: "primary" }) +
-    (v.source ? '<p class="muted mt8">지금 도면: <b>' + esc(v.source.split(/[\\/]/).pop()) + "</b> — 다른 도면을 넣으면 바뀝니다</p>" : "") + "</div></div>";
-}
-
 function s3Step2() {
   const a = S3.an, cnt = {};
   for (const l of a.layers) if (l.segs || l.faces) cnt[S3.roles[l.name]] = (cnt[S3.roles[l.name]] || 0) + 1;
@@ -72,23 +33,6 @@ function s3Step2() {
     '<details class="s3det"' + (S3.v && S3.v.from === "pdf" ? " open" : "") + '><summary>' + (S3.v && S3.v.from === "pdf" ? "선 색깔마다 무엇인지 정하기" : "레이어 고치기") + '</summary><div class="s3tbl"><table><tbody>' + rows + "</tbody></table></div></details>" +
     '<details class="s3det"><summary>높이 고치기</summary><div class="cols s3params">' + params + "</div></details>" +
     '<div class="s3go">' + btn("3D로 세우기", "s3Build", { ic: "play", cls: "primary" }) + "</div></div></div>";
-}
-
-function s3Step3(v) {
-  const m = S3.model;
-  const tb = (act, label, on, data, title) => '<button class="s3tb' + (on ? " on" : "") + '" data-act="' + act + '"' + (data ? Object.entries(data).map(([k, x]) => " data-" + k + '="' + esc(x) + '"').join("") : "") + (title ? ' title="' + esc(title) + '"' : "") + ">" + label + "</button>";
-  const views = [["front", "객석"], ["left", "왼쪽"], ["right", "오른쪽"], ["top", "위"], ["back", "뒤"]].map(([k, l]) => tb("s3View", l, S3.viewName === k, { v: k })).join("");
-  const shows = S3_SHOWS.map(([k, l]) => tb("s3Show", l, S3.show === k, { s: k || "" })).join("");
-  const gal = [].concat((v.rendersList || []).map((o) => Object.assign({ k: "렌더" }, o)), (v.shotsList || []).map((o) => Object.assign({ k: "캡처" }, o))).slice(0, 24);
-  return '<div class="s3stage"><div class="s3view" id="s3View"></div>' +
-    '<div class="s3ov s3tl">' + views + '<i class="s3sep"></i>' + tb("s3Auto", S3.auto ? "자동 회전 중" : "자동 회전", S3.auto, null, "무대를 천천히 돌려 봅니다") + tb("s3Yaw", "무대 방향 ↻", false, null, "객석 방향이 반대면 90°씩 돌리세요") + "</div>" +
-    '<div class="s3ov s3tr">' + shows + "</div>" +
-    '<div class="s3ov s3bl">' + '<button class="s3tb' + (S3.ledSrc ? " on" : "") + '" data-act="s3LedPick" title="A컷·후보·영상을 LED에 얹어 무대와 어울리는지 봅니다">' + (S3.ledSrc ? "LED 영상 바꾸기" : "LED에 영상 얹기") + "</button>" + tb("s3Led", "LED 그린", S3.ledGreen && !S3.ledSrc) + tb("s3Walls", "벽", S3.wallsOn) + tb("s3Lines", "참고선", S3.linesOn) + "</div>" +
-    '<div class="s3ov s3br">' + tb("s3Shot", S3.show ? "조명 렌더 저장" : "사진 저장", false) + '<button class="s3tb primary" data-act="s3Render">AI 실사 렌더</button></div>' +
-    '<div class="s3help">마우스 드래그: 돌리기 · 휠: 확대 · 오른쪽 드래그: 이동</div></div>' +
-    '<div class="row spread s3under"><span class="muted">' + esc((m.size || []).map((x) => x.toFixed(1)).join(" × ")) + " m · 조명기 " + (m.fixtures || []).length + "대</span><span>" +
-    btn("블렌더로 열기", "s3Blender", { cls: "small ghost" }) + btn("스케치업 파일", "s3ShowFile", { cls: "small ghost", data: { f: "무대3D.dae" } }) + btn("도면 다시 고르기", "s3Go", { cls: "small ghost", data: { n: 2 } }) + "</span></div>" +
-    (gal.length ? '<div class="sect"><h2>저장한 이미지 <span class="muted">06_무대3D 폴더</span></h2><div class="outs">' + gal.map((o) => '<div class="out" data-act="genShow" data-path="' + esc(o.path) + '"><img src="' + esc(o.url) + '" alt=""><span>' + esc(o.k) + " · " + esc(o.name) + "</span></div>").join("") + "</div></div>" : "");
 }
 
 // 2D 도면 + 영역 드래그
@@ -134,18 +78,7 @@ function s3AfterRender() {
       render();
     };
   }
-  // 3D: 한 번 만든 화면을 그대로 다시 붙인다 (시점·조명 유지)
-  const box = document.getElementById("s3View");
-  if (box && S3.model) {
-    if (S3.host && S3.hostModel === S3.model) { if (S3.host.parentNode !== box) { box.appendChild(S3.host); window.dispatchEvent(new Event("resize")); } return; }
-    const go = () => {
-      S3.host = document.createElement("div"); S3.host.className = "s3host"; box.appendChild(S3.host); S3.hostModel = S3.model;
-      const V = window.S3D_VIEW;
-      V.mount(S3.host, S3.model); V.setLed(S3.ledGreen); V.setLines(S3.linesOn); V.setRole("wall", S3.wallsOn); V.setAutoRotate(S3.auto); V.setShow(S3.show);
-      if (S3.ledSrc && V.setLedMedia) V.setLedMedia(S3.ledSrc);
-    };
-    if (window.S3D_VIEW) go(); else window.addEventListener("s3d-ready", go, { once: true });
-  }
+  s3Mount3D();
 }
 document.addEventListener("change", (e) => {
   if (e.target.classList && e.target.classList.contains("s3role")) { S3.roles[e.target.dataset.layer] = e.target.value; const sw = e.target.closest("tr").querySelector(".s3sw"); if (sw) sw.dataset.role = e.target.value; s3DrawPlan(); }
@@ -156,8 +89,8 @@ document.addEventListener("change", (e) => {
 function s3RenderDialog(shotUrl) {
   const green = S3.ledGreen;
   const light = S3.show ? "Keep the lighting colors and beam directions from the reference." : "Dramatic stage lighting, moving head beams, light haze.";
-  const base = "Photorealistic render of this exact concert stage, same camera angle. Keep every shape, size and position of the stage, LED screens and trusses exactly as in the reference. " +
-    light + " Dark arena, audience silhouettes in front. " + (green ? "LED screens are flat pure chroma green (#00FF00), evenly lit." : "LED screens show colorful abstract visuals.") + " No text, no logos.";
+  const base = "Real photo of this exact concert stage, same camera, same layout. Keep stage, LED, truss and lights exactly. " +
+    light + " Black glossy stage floor, real haze, dark arena, audience silhouettes. " + (green ? "LED screens flat chroma green #00FF00." : "LED screens show abstract visuals.") + " No text, no logos.";
   return new Promise((resolve) => {
     const m = dialogBox('<h2>AI 실사 렌더를 만들까요?</h2><div class="vrow"><img src="' + esc(shotUrl) + '" alt=""><div class="vrowb">' +
       "<b>만드는 것</b><p class=\"muted\">지금 화면을 레퍼런스로, 같은 시점·같은 무대 모양의 실사 렌더 1장을 만듭니다. " + (S3.show ? "지금 켠 조명 색과 빔 방향을 따릅니다. " : "조명(무빙 빔·헤이즈)을 넣습니다. ") +
@@ -170,14 +103,6 @@ function s3RenderDialog(shotUrl) {
   });
 }
 
-async function s3Capture(kind, name) {
-  if (!window.S3D_VIEW || !S3.model) throw new Error("먼저 3D로 세워 주세요.");
-  const blob = await window.S3D_VIEW.capture(1920, 1080);
-  const file = await upload(blob, "shot.png");
-  const r = await call(kind === "render" ? "s3d:saveRender" : "s3d:saveShot", { id: S.cur.id, file, name });
-  S3.v = r.view;
-  return r.path;
-}
 const s3Btn = (act, on, label) => { const b = document.querySelector('[data-act="' + act + '"]'); if (b) { b.classList.toggle("on", !!on); if (label) b.textContent = label; } };
 
 Object.assign(ACT, {
@@ -190,7 +115,7 @@ Object.assign(ACT, {
     try {
       S3.v = await busy("도면을 넣는 중입니다. DWG는 변환에 1~2분 걸릴 수 있습니다.", () => call("s3d:import", { id: S.cur.id, file }));
       if (window.S3D_VIEW) window.S3D_VIEW.dispose();
-      S3.an = null; S3.model = null; S3.crop = null; S3.host = null; S3.step = 2;
+      S3.an = null; S3.model = null; S3.crop = null; S3.host = null; S3.step = "layers";
       await s3Analyze(false);
     } catch { /* 표시됨 */ }
     render();
@@ -264,7 +189,7 @@ function s3AskSize(kind, name, pages) {
 async function s3After(v) {
   S3.v = v;
   if (window.S3D_VIEW) window.S3D_VIEW.dispose();
-  S3.an = null; S3.model = null; S3.crop = null; S3.host = null; S3.step = 2;
+  S3.an = null; S3.model = null; S3.crop = null; S3.host = null; S3.step = "layers";
   await s3Analyze(false);
   render();
 }
@@ -404,4 +329,345 @@ Object.assign(ACT, {
     S3.step = 3; render();
     setTimeout(() => { if (window.S3D_VIEW && S3.host) S3D_VIEW.setLedMedia(S3.ledSrc); }, 60);
   },
+});
+
+// =====================================================================
+// 무대 3D (새 흐름): ① 도면 여러 장 → ② 치수로 만든 무대 사양(고칠 수 있음) → ③ 3D · 조명
+// =====================================================================
+const S3_SRC_ROLES = ["평면도", "입면도", "단면도", "LED 상세도", "조명 배치도", "객석 배치도", "사진·렌더", "기타"];
+const S3_SCENES = [[null, "조명 끔"], ["basic", "기본"], ["warm", "따뜻한"], ["beam", "빔 쇼"], ["red", "레드"], ["blue", "블루"]];
+const S3_FX_TYPES = [["spot", "스팟 무빙"], ["beam", "빔 무빙"], ["wash", "워시 무빙"], ["profile", "프로파일"], ["blinder", "블라인더"]];
+Object.assign(S3, { spec: null, hostSpec: null, sel: null, note: "", ledMode: "demo", saveT: 0, remountT: 0, seatI: 0, panelOpen: true });
+
+async function s3Load() {
+  if (S3.pid !== (S.cur && S.cur.id)) s3Reset();
+  if (S3.loading) return;
+  S3.loading = true;
+  try {
+    S3.v = await call("s3d:read", { id: S.cur.id });
+    S3.spec = await call("s3d:spec", { id: S.cur.id }).catch(() => null);
+    if (!S3.spec && S3.v.dxf) {
+      await s3Analyze(true).catch(() => {});
+      // 예전 버전에서 세운 무대: 같은 설정으로 한 번 다시 세워 새 3D(부품 단위)로 바꾼다
+      if (S3.v.built && S3.an) { const r = await call("s3d:build", { id: S.cur.id, roles: S3.roles, params: S3.params, crop: S3.crop }).catch(() => null); if (r) { S3.spec = r.spec; S3.v = r.view; } }
+    }
+  } catch { /* 표시됨 */ }
+  finally { S3.loading = false; if (S.tab === "stage3d") render(); }
+}
+const s3Step = () => S3.step || (S3.spec ? 3 : S3.v && S3.v.dxf && !(S3.v.sources || []).length ? "layers" : 1);
+
+function tabStage3d() {
+  if (S3.pid !== (S.cur && S.cur.id) || (!S3.v && !S3.loading)) { s3Load(); return '<div class="card muted">무대 3D를 불러오는 중입니다…</div>'; }
+  const v = S3.v || {}, step = s3Step(), n = step === "layers" ? 2 : step;
+  setTimeout(s3AfterRender, 0);
+  const can = (k) => k === 1 || (k === 2 && (S3.spec || v.dxf)) || (k === 3 && S3.spec);
+  const pills = '<div class="s3steps">' + [[1, "도면 넣기"], [2, "치수 · 무대 사양"], [3, "3D · 조명"]].map(([k, t]) =>
+    '<button class="s3st' + (k === n ? " on" : "") + (k < n ? " done" : "") + '"' + (can(k) ? ' data-act="s3Go" data-n="' + k + '"' : " disabled") + '><span>' + (k < n ? "✓" : k) + "</span>" + t + "</button>").join('<i class="s3bar"></i>') + "</div>";
+  const body = step === 1 ? s3Step1(v) : step === "layers" ? (S3.an ? s3Step2() : '<div class="card muted">도면을 읽는 중입니다…</div>') : step === 2 ? s3StepSpec() : s3Step3(v);
+  return pills + body;
+}
+
+// ---------- ① 도면 여러 장 ----------
+function s3Step1(v) {
+  const src = v.sources || [];
+  const card = (x) => '<div class="s3src"><div class="s3srct">' + (x.kind === "image" && x.url ? '<img src="' + esc(x.url) + '" alt="">' : '<b>' + (x.kind === "pdf" ? "PDF" : "CAD") + "</b>") + "</div>" +
+    '<div class="s3srcb"><div class="s3srcn" title="' + esc(x.name) + '">' + esc(x.name) + '</div><select class="s3srole" data-name="' + esc(x.name) + '"><option value="">어떤 도면?</option>' +
+    S3_SRC_ROLES.map((r) => "<option" + (x.role === r ? " selected" : "") + ">" + r + "</option>").join("") + "</select></div>" +
+    '<button class="s3srcx" data-act="s3SrcDel" data-name="' + esc(x.name) + '" title="빼기">×</button></div>';
+  const cad = src.filter((x) => x.kind === "cad");
+  return '<div class="drop s3big' + (src.length ? " s3small" : "") + '" data-drop="stage3d"><div class="s3bigin">' + ico("board") +
+    "<h2>무대 도면을 모두 끌어다 놓으세요</h2><p class=\"muted\">평면도 · 입면도 · 단면도 · LED 상세도 · 조명 배치도 — DWG · DXF · PDF · JPG · PNG 여러 장을 한 번에</p>" +
+    btn("도면 고르기 (여러 장)", "s3Pick", { cls: src.length ? "" : "primary" }) + "</div></div>" +
+    (src.length ? '<div class="s3srcs">' + src.map(card).join("") + "</div>" +
+      '<div class="card s3readbox"><div class="grow"><b>도면에 적힌 치수로 무대 세우기</b><p class="muted">기획 담당이 ' + src.length + "장을 함께 보고 무대 가로·깊이·높이, LED 크기·높이, 트러스 높이, 객석 줄 수를 읽어 사양표를 만들어요. 그림을 만드는 게 아니라 읽기만 해요(크레딧 없음). 1~3분 걸려요.</p>" +
+      '<textarea id="s3Note2" rows="2" placeholder="메모 (선택) — 예) 1번이 평면도, 2번이 정면도. LED는 P3.9, 캐비닛 500×500">' + esc(S3.note) + "</textarea></div>" +
+      '<div class="s3readgo">' + btn("치수 읽어서 무대 세우기", "s3ReadAll", { cls: "primary big", ic: "spark" }) +
+      (cad.length ? btn("캐드 레이어로 직접 세우기", "s3Layers", { cls: "ghost small", data: { name: cad[0].name }, title: "도면 한 장의 레이어마다 무대·LED·트러스를 직접 정해서 세웁니다" }) : "") +
+      (S3.spec ? btn("지금 사양 보기 →", "s3Go", { cls: "ghost small", data: { n: 2 } }) : "") + "</div></div>" : "");
+}
+
+// ---------- ② 치수 · 무대 사양 ----------
+const s3n = (v, d) => { const x = Number(v); return isFinite(x) ? x : d; };
+const s3f = (v) => (Math.round(v * 100) / 100).toString();
+function deckBox(d) { const xs = d.poly.map((q) => q[0]), ys = d.poly.map((q) => q[1]); const x0 = Math.min(...xs), x1 = Math.max(...xs), y0 = Math.min(...ys), y1 = Math.max(...ys); return { x: (x0 + x1) / 2, y: (y0 + y1) / 2, w: x1 - x0, d: y1 - y0 }; }
+function s3StepSpec() {
+  const sp = S3.spec;
+  if (!sp) return '<div class="card muted">아직 사양이 없어요. ① 도면 넣기에서 "치수 읽어서 무대 세우기"를 눌러 주세요.</div>';
+  const inp = (path, val, step, w) => '<input class="s3sp" data-p="' + path + '" type="number" step="' + (step || 0.1) + '" value="' + esc(s3f(val)) + '"' + (w ? ' style="width:' + w + 'px"' : "") + ">";
+  const txt = (path, val) => '<input class="s3sp s3spn" data-p="' + path + '" type="text" value="' + esc(val) + '">';
+  const del = (k, i) => '<button class="s3x" data-act="s3SpDel" data-k="' + k + '" data-i="' + i + '" title="빼기">×</button>';
+  const sect = (title, k, head, rows, addLabel) => '<div class="s3sec"><div class="s3sech"><b>' + title + "</b> <em>" + rows.length + "</em>" + (addLabel ? btn(addLabel, "s3SpAdd", { cls: "ghost small", data: { k } }) : "") + "</div>" +
+    (rows.length ? '<table class="s3spt"><thead><tr>' + head.map((h) => "<th>" + h + "</th>").join("") + "<th></th></tr></thead><tbody>" + rows.join("") + "</tbody></table>" : "") + "</div>";
+  const decks = sp.decks.map((d, i) => { const b = deckBox(d); return "<tr><td>" + txt("decks." + i + ".name", d.name) + "</td><td>" + inp("decks." + i + ".#w", b.w) + "</td><td>" + inp("decks." + i + ".#d", b.d) + "</td><td>" + inp("decks." + i + ".h", d.h, 0.05) + "</td><td>" + inp("decks." + i + ".z0", d.z0 || 0, 0.05) + "</td><td>" + inp("decks." + i + ".#x", b.x) + "</td><td>" + inp("decks." + i + ".#y", b.y) + "</td><td>" + del("decks", i) + "</td></tr>"; });
+  const leds = sp.leds.map((l, i) => "<tr><td>" + txt("leds." + i + ".name", l.name) + "</td><td>" + inp("leds." + i + ".w", l.w) + "</td><td>" + inp("leds." + i + ".h", l.h) + "</td><td>" + inp("leds." + i + ".bottom", l.bottom, 0.05) + "</td><td>" + inp("leds." + i + ".curve", l.curve, 1) + "</td><td>" + inp("leds." + i + ".x", l.x) + "</td><td>" + inp("leds." + i + ".y", l.y) + "</td><td>" + inp("leds." + i + ".rot", l.rot, 1) + "</td><td>" + del("leds", i) + "</td></tr>");
+  const truss = sp.truss.map((t, i) => "<tr><td>트러스 " + (i + 1) + "</td><td>" + inp("truss." + i + ".#len", Math.hypot(t.x2 - t.x1, t.y2 - t.y1)) + "</td><td>" + inp("truss." + i + ".z", t.z) + "</td><td>" + inp("truss." + i + ".size", t.size, 0.01) + "</td><td>" + inp("truss." + i + ".#cx", (t.x1 + t.x2) / 2) + "</td><td>" + inp("truss." + i + ".#cy", (t.y1 + t.y2) / 2) + "</td><td>" + del("truss", i) + "</td></tr>");
+  const towers = sp.towers.map((t, i) => "<tr><td>타워 " + (i + 1) + "</td><td>" + inp("towers." + i + ".h", t.h) + "</td><td>" + inp("towers." + i + ".x", t.x) + "</td><td>" + inp("towers." + i + ".y", t.y) + "</td><td>" + del("towers", i) + "</td></tr>");
+  const seats = sp.seats.map((b, i) => "<tr><td>" + txt("seats." + i + ".name", b.name) + "</td><td>" + inp("seats." + i + ".rows", b.rows, 1) + "</td><td>" + inp("seats." + i + ".cols", b.cols, 1) + "</td><td>" + inp("seats." + i + ".w", b.w) + "</td><td>" + inp("seats." + i + ".d", b.d) + "</td><td>" + inp("seats." + i + ".rake", b.rake, 0.01) + "</td><td>" + inp("seats." + i + ".x", b.x) + "</td><td>" + inp("seats." + i + ".y", b.y) + "</td><td>" + inp("seats." + i + ".rot", b.rot, 1) + "</td><td>" + del("seats", i) + "</td></tr>");
+  const read = (sp.read || []).length ? '<details class="s3det" open><summary>도면에서 읽은 숫자 ' + sp.read.length + "개</summary><ul class=\"s3read\">" + sp.read.map((r) => "<li><b>" + esc(r.what || "") + "</b> " + esc(r.value || "") + (r.from ? ' <span class="muted">· ' + esc(r.from) + "</span>" : "") + "</li>").join("") + "</ul></details>" : "";
+  const asm = (sp.assumed || []).length ? '<div class="s3asm"><b>도면에 없어서 추정한 것</b> — 맞는 숫자로 고쳐 주세요<ul>' + sp.assumed.map((a) => "<li>" + esc(a) + "</li>").join("") + "</ul></div>" : "";
+  return '<div class="s3spec"><div class="s3specl"><div class="s3view s3viewsm" id="s3View"></div><div class="muted s3hint2">숫자를 고치면 바로 다시 세워져요. 단위는 m · 높이는 객석 바닥 기준 · 회전은 도</div>' + read + asm + "</div>" +
+    '<div class="s3specr">' + (sp.notes ? '<div class="note">' + ico("spark") + "<div>" + esc(sp.notes) + "</div></div>" : "") +
+    sect("무대", "decks", ["이름", "가로", "깊이", "높이", "바닥", "x", "y"], decks, "+ 무대") +
+    sect("LED", "leds", ["이름", "가로", "높이", "아래 높이", "곡면°", "x", "y", "회전"], leds, "+ LED") +
+    sect("트러스", "truss", ["", "길이", "높이", "단면", "x", "y"], truss, "+ 트러스") +
+    sect("타워", "towers", ["", "높이", "x", "y"], towers, "+ 타워") +
+    sect("객석", "seats", ["이름", "줄", "좌석/줄", "가로", "깊이", "단차", "x", "y", "회전"], seats, "+ 객석") +
+    '<div class="s3sec"><div class="s3sech"><b>벽</b> <em>' + sp.walls.length + "</em> <b style=\"margin-left:14px\">조명기</b> <em>" + sp.fixtures.length + "</em>" + btn("조명 자동 배치", "s3AutoRig", { cls: "ghost small", title: "트러스를 따라 무빙 조명을 다시 배치합니다" }) + "</div></div>" +
+    '<div class="s3go">' + btn("다시 읽기", "s3Go", { cls: "ghost", data: { n: 1 } }) + btn("이대로 3D · 조명으로", "s3SpecDone", { cls: "primary", ic: "play" }) + "</div></div></div>";
+}
+function s3SpecSet(path, raw) {
+  const sp = S3.spec, [k, i, f] = path.split("."), o = sp[k][+i];
+  if (!o) return;
+  if (f === "name") { o.name = raw; return; }
+  const v = s3n(raw, 0);
+  if (k === "decks" && f[0] === "#") {
+    const b = deckBox(o);
+    if (f === "#w" && b.w > 0) o.poly = o.poly.map((q) => [b.x + (q[0] - b.x) * (v / b.w), q[1]]);
+    if (f === "#d" && b.d > 0) o.poly = o.poly.map((q) => [q[0], b.y + (q[1] - b.y) * (v / b.d)]);
+    if (f === "#x") o.poly = o.poly.map((q) => [q[0] + (v - b.x), q[1]]);
+    if (f === "#y") o.poly = o.poly.map((q) => [q[0], q[1] + (v - b.y)]);
+    return;
+  }
+  if (k === "truss" && f[0] === "#") {
+    const cx = (o.x1 + o.x2) / 2, cy = (o.y1 + o.y2) / 2, L = Math.hypot(o.x2 - o.x1, o.y2 - o.y1) || 1;
+    if (f === "#len") { const ux = (o.x2 - o.x1) / L, uy = (o.y2 - o.y1) / L; o.x1 = cx - ux * v / 2; o.x2 = cx + ux * v / 2; o.y1 = cy - uy * v / 2; o.y2 = cy + uy * v / 2; }
+    if (f === "#cx") { o.x1 += v - cx; o.x2 += v - cx; }
+    if (f === "#cy") { o.y1 += v - cy; o.y2 += v - cy; }
+    return;
+  }
+  o[f] = v;
+}
+function s3Remount(delay) {
+  clearTimeout(S3.remountT);
+  S3.remountT = setTimeout(() => { S3.hostSpec = null; s3Mount3D(true); }, delay == null ? 350 : delay);
+}
+
+// ---------- ③ 3D · 조명 ----------
+function s3Step3(v) {
+  const sp = S3.spec || {};
+  const tb = (act, label, on, data, title) => '<button class="s3tb' + (on ? " on" : "") + '" data-act="' + act + '"' + (data ? Object.entries(data).map(([k, x]) => " data-" + k + '="' + esc(x) + '"').join("") : "") + (title ? ' title="' + esc(title) + '"' : "") + ">" + label + "</button>";
+  const views = [["front", "객석"], ["left", "왼쪽"], ["right", "오른쪽"], ["top", "위"], ["back", "뒤"]].map(([k, l]) => tb("s3View", l, S3.viewName === k, { v: k })).join("");
+  const scene = sp.lightScene === undefined ? "basic" : sp.lightScene;
+  const scenes = S3_SCENES.map(([k, l]) => tb("s3Show", l, scene === k, { s: k || "" })).join("");
+  const leds = [["demo", "기본 화면"], ["green", "그린"], ["off", "끄기"]].map(([k, l]) => tb("s3LedMode", l, !S3.ledSrc && S3.ledMode === k, { m: k })).join("") + tb("s3LedPick", S3.ledSrc ? "영상 바꾸기" : "영상 얹기", !!S3.ledSrc, null, "A컷·후보·영상을 LED에 얹어 봅니다");
+  const gal = [].concat((v.rendersList || []).map((o) => Object.assign({ k: "렌더" }, o)), (v.shotsList || []).map((o) => Object.assign({ k: "캡처" }, o))).slice(0, 24);
+  const seatN = window.S3D_VIEW && S3D_VIEW.seatCount ? S3D_VIEW.seatCount() : 0;
+  return '<div class="s3work' + (S3.panelOpen ? " panel" : "") + '"><div class="s3stage s3stage2"><div class="s3view" id="s3View"></div>' +
+    '<div class="s3ov s3tl">' + views + '<i class="s3sep"></i>' + tb("s3Auto", S3.auto ? "자동 회전 중" : "자동 회전", S3.auto) + tb("s3Yaw", "방향 ↻", false, null, "객석 방향이 반대면 90°씩 돌리세요") + "</div>" +
+    '<div class="s3ov s3tr">' + scenes + "</div>" +
+    '<div class="s3ov s3bl"><span class="s3lab">LED</span>' + leds + '<i class="s3sep"></i>' + tb("s3Walls", "벽", S3.wallsOn) + tb("s3Lines", "참고선", S3.linesOn) + "</div>" +
+    '<div class="s3ov s3br">' + tb("s3Shot", "고화질 저장 (4K)", false, null, "지금 시점을 3840×2160으로 저장합니다") + '<button class="s3tb primary" data-act="s3Render">AI 실사 렌더</button></div>' +
+    '<div class="s3help">드래그: 돌리기 · 휠: 확대 · 오른쪽 드래그: 이동 · <b>조명기를 클릭하면 고르고 화살표로 옮길 수 있어요</b></div></div>' +
+    '<aside class="s3panel" id="s3Panel">' + s3PanelHtml() + "</aside></div>" +
+    '<div class="row spread s3under"><span class="muted">' + esc(s3Summary(sp)) + "</span><span>" +
+    (seatN ? '<span class="s3seat">객석에서 보기 <input id="s3SeatI" type="range" min="1" max="' + seatN + '" value="' + Math.min(seatN, S3.seatI + 1) + '"> ' + btn("가운데", "s3Seat", { cls: "small ghost", data: { w: "mid" } }) + btn("맨 뒤", "s3Seat", { cls: "small ghost", data: { w: "back" } }) + "</span>" : "") +
+    btn("사양 고치기", "s3Go", { cls: "small ghost", data: { n: 2 } }) + btn(S3.panelOpen ? "조명 패널 닫기" : "조명 패널 열기", "s3Panel", { cls: "small ghost" }) + "</span></div>" +
+    (gal.length ? '<div class="sect"><h2>저장한 이미지 <span class="muted">06_무대3D 폴더</span></h2><div class="outs">' + gal.map((o) => '<div class="out" data-act="genShow" data-path="' + esc(o.path) + '"><img src="' + esc(o.url) + '" alt=""><span>' + esc(o.k) + " · " + esc(o.name) + "</span></div>").join("") + "</div></div>" : "");
+}
+function s3Summary(sp) {
+  if (!sp || !sp.decks) return "";
+  const parts = [];
+  if (sp.decks[0]) { const b = deckBox(sp.decks[0]); parts.push("무대 " + s3f(b.w) + "×" + s3f(b.d) + "m, 높이 " + s3f(sp.decks[0].h) + "m"); }
+  if (sp.leds[0]) parts.push("LED " + sp.leds.map((l) => s3f(l.w) + "×" + s3f(l.h)).join(" + ") + "m");
+  parts.push("트러스 " + sp.truss.length + " · 조명기 " + sp.fixtures.length + "대" + (sp.seats.length ? " · 객석 " + sp.seats.reduce((n, b) => n + b.rows * b.cols, 0) + "석" : ""));
+  return parts.join(" · ");
+}
+function s3PanelHtml() {
+  const V = window.S3D_VIEW, L = (V && V.getLight && V.getLight()) || (S3.spec && S3.spec.light) || { master: 1, work: 0.1, haze: 0.35, house: 0.12 };
+  const sl = (k, label, v, max) => '<label class="s3sl"><span>' + label + "</span><input class=\"s3L\" data-k=\"" + k + '" type="range" min="0" max="' + (max || 1) + '" step="0.01" value="' + v + '"><em>' + Math.round(v * 100) + "%</em></label>";
+  const fx = (V && V.fixtures && V.fixtures()) || (S3.spec && S3.spec.fixtures) || [];
+  const f = S3.sel ? fx.find((x) => x.id === S3.sel) : null;
+  const onN = fx.filter((x) => x.on).length;
+  let sel = '<div class="s3pnone">조명기를 클릭하면 여기서 바꿀 수 있어요.</div>';
+  if (f) {
+    const fi = (k, label, v, min, max, step, unit) => '<label class="s3sl"><span>' + label + '</span><input class="s3F" data-k="' + k + '" type="range" min="' + min + '" max="' + max + '" step="' + step + '" value="' + v + '"><em>' + (Math.round(v * 10) / 10) + (unit || "") + "</em></label>";
+    sel = '<div class="s3pf"><div class="s3pfh"><b>조명기 ' + esc(f.id) + '</b><label class="s3tog"><input class="s3F" data-k="on" type="checkbox"' + (f.on ? " checked" : "") + "> 켜기</label></div>" +
+      '<div class="s3pfr"><select class="s3F" data-k="type">' + S3_FX_TYPES.map(([k, l]) => '<option value="' + k + '"' + (f.type === k ? " selected" : "") + ">" + l + "</option>").join("") + '</select><input class="s3F" data-k="color" type="color" value="' + esc(f.color) + '"></div>' +
+      fi("int", "밝기", f.int, 0, 2, 0.01) + fi("zoom", "빔 각도", f.zoom, 2, 60, 0.5, "°") + fi("pan", "팬 (좌우)", f.pan, -180, 180, 1, "°") + fi("tilt", "틸트 (아래로)", f.tilt, -90, 90, 1, "°") +
+      '<div class="s3xyz">' + ["x", "y", "z"].map((k) => '<label><span>' + k + '</span><input class="s3F" data-k="' + k + '" type="number" step="0.1" value="' + (Math.round(f[k] * 100) / 100) + '"></label>').join("") + "</div>" +
+      '<div class="s3pfa">' + btn("복제", "s3FxDup", { cls: "small ghost" }) + btn("삭제", "s3FxDel", { cls: "small ghost danger" }) + btn("고르기 해제", "s3FxNone", { cls: "small ghost" }) + "</div></div>";
+  }
+  return '<div class="s3ph"><b>조명</b><span class="s3save" id="s3Save">' + (S3.saveState || "") + "</span></div>" +
+    sl("master", "전체 밝기", L.master, 1.5) + sl("work", "작업등", L.work) + sl("haze", "헤이즈", L.haze) + sl("house", "장내등", L.house) +
+    '<div class="s3pall"><span>조명기 ' + fx.length + "대 · 켜짐 " + onN + "</span>" + btn("모두 켜기", "s3FxAll", { cls: "small ghost", data: { on: "1" } }) + btn("모두 끄기", "s3FxAll", { cls: "small ghost", data: { on: "0" } }) + btn("+ 추가", "s3FxAdd", { cls: "small ghost" }) + "</div>" + sel;
+}
+function s3PanelPaint() { const p = document.getElementById("s3Panel"); if (p) p.innerHTML = s3PanelHtml(); }
+function s3SaveSoon() {
+  S3.saveState = "저장 대기…"; const el = document.getElementById("s3Save"); if (el) el.textContent = S3.saveState;
+  clearTimeout(S3.saveT);
+  S3.saveT = setTimeout(async () => {
+    if (!window.S3D_VIEW || !S3D_VIEW.getSpec) return;
+    const sp = S3D_VIEW.getSpec(); if (!sp) return;
+    sp.userRig = true;
+    try { S3.spec = await call("s3d:saveSpec", { id: S.cur.id, spec: sp }); S3.hostSpec = S3.spec; S3.saveState = "저장됨"; } catch { S3.saveState = "저장 실패"; }
+    const e2 = document.getElementById("s3Save"); if (e2) e2.textContent = S3.saveState;
+  }, 1200);
+}
+
+// 3D 화면: 한 번 만든 것은 그대로 다시 붙인다 (시점·조명 유지). 사양이 바뀌면 새로 세운다.
+function s3Mount3D(force) {
+  const box = document.getElementById("s3View");
+  if (!box || !S3.spec) return;
+  if (!force && S3.host && S3.hostSpec === S3.spec) { if (S3.host.parentNode !== box) { box.appendChild(S3.host); window.dispatchEvent(new Event("resize")); } return; }
+  const go = () => {
+    const V = window.S3D_VIEW;
+    if (S3.host) S3.host.remove();
+    S3.host = document.createElement("div"); S3.host.className = "s3host"; box.appendChild(S3.host); S3.hostSpec = S3.spec;
+    V.mount(S3.host, { spec: S3.spec, ledMode: S3.ledMode === "green" ? true : S3.ledMode === "off" ? "off" : "demo" });
+    V.setLines(S3.linesOn); V.setRole("wall", S3.wallsOn); V.setAutoRotate(S3.auto);
+    if (S3.ledSrc) V.setLedMedia(S3.ledSrc);
+    V.on("select", (f) => { S3.sel = f ? f.id : null; s3PanelPaint(); });
+    V.on("move", (f) => { if (S3.sel === f.id) ["x", "y", "z"].forEach((k) => { const i = document.querySelector('.s3F[data-k="' + k + '"]'); if (i) i.value = Math.round(f[k] * 100) / 100; }); });
+    V.on("change", () => s3SaveSoon());
+    s3PanelPaint();
+  };
+  if (window.S3D_VIEW && window.S3D_VIEW.on) go(); else window.addEventListener("s3d-ready", go, { once: true });
+}
+async function s3Capture(kind, name, w, h) {
+  if (!window.S3D_VIEW || !S3.spec) throw new Error("먼저 무대를 세워 주세요.");
+  const blob = await window.S3D_VIEW.capture(w || 3840, h || 2160);
+  const file = await upload(blob, "shot.png");
+  const r = await call(kind === "render" ? "s3d:saveRender" : "s3d:saveShot", { id: S.cur.id, file, name });
+  S3.v = r.view;
+  return r.path;
+}
+
+// ---------- 도면을 그림 + 글자로 (기획 담당이 읽게) ----------
+async function s3CadPage(x) {
+  const d = await call("s3d:cadData", { id: S.cur.id, name: x.name });
+  const seg = s3dec(d.seg, Float32Array), [x0, y0, x1, y1] = d.bbox, bw = Math.max(1e-9, x1 - x0), bh = Math.max(1e-9, y1 - y0);
+  const W = 2400, H = Math.max(600, Math.min(2400, Math.round((W * bh) / bw))), pad = 40, sc = Math.min((W - pad * 2) / bw, (H - pad * 2) / bh);
+  const c = document.createElement("canvas"); c.width = W; c.height = H; const g = c.getContext("2d");
+  g.fillStyle = "#fff"; g.fillRect(0, 0, W, H); g.strokeStyle = "#111"; g.lineWidth = 1; g.beginPath();
+  const P = (x, y) => [pad + (x - x0) * sc, H - pad - (y - y0) * sc];
+  for (let i = 0; i < seg.length; i += 4) { const a = P(seg[i], seg[i + 1]), b = P(seg[i + 2], seg[i + 3]); g.moveTo(a[0], a[1]); g.lineTo(b[0], b[1]); }
+  g.stroke();
+  g.fillStyle = "#c00"; g.font = "14px sans-serif";
+  for (const t of d.texts.slice(0, 1500)) { const p = P(t.x, t.y); g.fillText(t.text, p[0], p[1]); }
+  const s = d.scale || 0.001;
+  const texts = d.texts.slice(0, 600).map((t) => ({ text: t.text, x: +(t.x * s).toFixed(2), y: +(t.y * s).toFixed(2), dim: !!t.dim, len: t.from ? +(Math.hypot(t.to[0] - t.from[0], t.to[1] - t.from[1]) * s).toFixed(3) : null, layer: t.layer }));
+  return { name: x.name, role: x.role, png: c.toDataURL("image/png"), texts, scale: true, widthM: +(bw * s).toFixed(2), pxW: W, note: "도면 단위 " + d.units };
+}
+async function s3PdfPages(x) {
+  const P = await s3Pdf();
+  const buf = await (await fetch(x.url)).arrayBuffer();
+  const doc = await P.getDocument({ data: new Uint8Array(buf), isEvalSupported: false }).promise;
+  const out = [];
+  for (let n = 1; n <= Math.min(doc.numPages, 4); n++) {
+    const page = await doc.getPage(n);
+    const vp0 = page.getViewport({ scale: 1 }), sc = Math.min(4, 2400 / Math.max(vp0.width, vp0.height)), vp = page.getViewport({ scale: sc });
+    const c = document.createElement("canvas"); c.width = vp.width; c.height = vp.height; const g = c.getContext("2d"); g.fillStyle = "#fff"; g.fillRect(0, 0, c.width, c.height);
+    await page.render({ canvasContext: g, viewport: vp }).promise;
+    let texts = [];
+    try { const tc = await page.getTextContent(); texts = tc.items.filter((i) => String(i.str || "").trim()).slice(0, 500).map((i) => ({ text: i.str.trim(), x: Math.round(i.transform[4]), y: Math.round(i.transform[5]) })); } catch {}
+    out.push({ name: x.name + (doc.numPages > 1 ? " p" + n : ""), role: x.role, png: c.toDataURL("image/png"), texts });
+  }
+  return out;
+}
+
+Object.assign(ACT, {
+  s3Go(d) { const n = Number(d.n); S3.step = n === 2 && !S3.spec ? (S3.v && S3.v.dxf ? "layers" : 1) : n === 3 && !S3.spec ? 1 : n; render(); },
+  async s3Pick() { const files = await pickUpload(".dxf,.dwg,.pdf,.png,.jpg,.jpeg,.webp", true); if (files.length) await ACT.s3AddFiles(files); },
+  async s3AddFiles(files) {
+    try { S3.v = await busy("도면을 넣는 중입니다. DWG는 변환에 1~2분 걸릴 수 있습니다.", () => call("s3d:addSources", { id: S.cur.id, files })); } catch { /* 표시됨 */ }
+    S3.step = 1; render();
+  },
+  async s3Import(file) { return ACT.s3AddFiles([file]); },
+  async s3SrcDel(d) { S3.v = await call("s3d:removeSource", { id: S.cur.id, name: d.name }); render(); },
+  async s3Layers(d) {
+    const x = (S3.v.sources || []).find((y) => y.name === d.name); if (!x) return;
+    try { S3.v = await busy("도면을 읽는 중입니다.", () => call("s3d:import", { id: S.cur.id, file: x.path })); S3.an = null; S3.crop = null; await s3Analyze(false); S3.step = "layers"; } catch { /* 표시됨 */ }
+    render();
+  },
+  async s3ReadAll() {
+    const ta = document.getElementById("s3Note2"); if (ta) S3.note = ta.value.trim();
+    const src = S3.v.sources || [];
+    let pages = [];
+    try {
+      pages = await busy("도면을 그림으로 정리하는 중입니다.", async () => {
+        const out = [];
+        for (const x of src) { if (x.kind === "cad") out.push(await s3CadPage(x)); else if (x.kind === "pdf") out.push(...(await s3PdfPages(x))); }
+        return out;
+      });
+    } catch (e) { return toast("도면을 정리하지 못했습니다: " + (e.message || e), true); }
+    try {
+      const r = await busy("기획 담당이 도면 " + src.length + "장의 치수를 읽고 있어요. 1~3분 걸려요.", () => call("s3d:readSpec", { id: S.cur.id, pages, note: S3.note }));
+      S3.spec = r.spec; S3.v = r.view; S3.hostSpec = null; S3.step = 2; S3.sel = null;
+      toast("도면을 읽었어요. 숫자가 맞는지 확인하고, 틀린 건 바로 고쳐 주세요.");
+    } catch { /* 표시됨 */ }
+    render();
+  },
+  async s3Build() {
+    const r = await busy("3D로 세우는 중입니다.", () => call("s3d:build", { id: S.cur.id, roles: S3.roles, params: S3.params, crop: S3.crop }));
+    S3.spec = r.spec; S3.v = r.view; S3.hostSpec = null; S3.step = 2;
+    render(); toast("레이어로 세웠어요. 숫자를 확인한 뒤 '이대로 3D · 조명으로'를 눌러 주세요.");
+  },
+  s3SpDel(d) { S3.spec[d.k].splice(+d.i, 1); render(); s3Remount(0); },
+  s3SpAdd(d) {
+    const sp = S3.spec, b = sp.decks[0] ? deckBox(sp.decks[0]) : { x: 0, y: 4, w: 12, d: 8 }, top = sp.decks[0] ? (sp.decks[0].z0 || 0) + sp.decks[0].h : 1;
+    const add = {
+      decks: { name: "무대 " + (sp.decks.length + 1), poly: [[-2, -3], [2, -3], [2, 0], [-2, 0]], h: top, z0: 0 },
+      leds: { name: "LED " + (sp.leds.length + 1), x: 0, y: b.y + b.d / 2 - 0.5, w: Math.min(12, b.w * 0.7), h: 4, bottom: top, rot: 0, curve: 0, cab: [0.5, 0.5] },
+      truss: { x1: b.x - b.w / 2, y1: b.y, x2: b.x + b.w / 2, y2: b.y, z: 8, size: 0.4 },
+      towers: { x: b.x - b.w / 2, y: b.y, h: 8, size: 0.4 },
+      seats: { name: "객석 " + (sp.seats.length + 1), x: 0, y: b.y - b.d / 2 - 8, w: 12, d: 10, rot: 0, rows: 11, cols: 22, rake: 0, z0: 0 },
+    }[d.k];
+    sp[d.k].push(add); render(); s3Remount(0);
+  },
+  async s3AutoRig() { const sp = Object.assign({}, S3.spec, { fixtures: [], userRig: false, lightScene: undefined }); S3.spec = await call("s3d:saveSpec", { id: S.cur.id, spec: sp }); S3.hostSpec = null; render(); toast("트러스를 따라 조명기를 다시 배치했어요."); },
+  async s3SpecDone() { S3.spec = await busy("저장하는 중입니다.", () => call("s3d:saveSpec", { id: S.cur.id, spec: S3.spec })); S3.hostSpec = null; S3.step = 3; render(); },
+  s3Show(d) {
+    const s = d.s || null;
+    if (window.S3D_VIEW) S3D_VIEW.setShow(s);
+    if (S3.spec) S3.spec.lightScene = s;
+    document.querySelectorAll('[data-act="s3Show"]').forEach((b) => b.classList.toggle("on", (b.dataset.s || null) === s));
+    s3PanelPaint(); s3SaveSoon();
+  },
+  s3LedMode(d) { S3.ledMode = d.m; S3.ledSrc = null; if (window.S3D_VIEW) { S3D_VIEW.setLedMedia(null); S3D_VIEW.setLed(d.m === "green" ? true : d.m === "off" ? "off" : "demo"); } render(); },
+  s3Led() { ACT.s3LedMode({ m: S3.ledMode === "green" ? "demo" : "green" }); },
+  s3Yaw() { const sp = S3.spec; const y = (((sp && sp.yaw) || 0) + 90) % 360; if (window.S3D_VIEW) S3D_VIEW.setYaw(y); if (sp) sp.yaw = y; s3SaveSoon(); },
+  async s3Shot() { await busy("4K로 저장하는 중입니다.", () => s3Capture("render", "무대_" + ((S3.spec && S3.spec.lightScene) || "작업등") + "_" + S3.viewName)); toast("06_무대3D/렌더에 4K로 저장했습니다."); render(); },
+  s3Panel() { S3.panelOpen = !S3.panelOpen; render(); setTimeout(() => window.dispatchEvent(new Event("resize")), 50); },
+  s3Seat(d) { const n = S3D_VIEW.seatCount(); if (!n) return; S3.seatI = d.w === "back" ? n - 1 : Math.floor(n / 2); S3D_VIEW.seatView(S3.seatI); const r = document.getElementById("s3SeatI"); if (r) r.value = S3.seatI + 1; },
+  s3FxAll(d) { if (!window.S3D_VIEW) return; S3D_VIEW.setAll({ on: d.on === "1" }); s3PanelPaint(); s3SaveSoon(); },
+  s3FxAdd() { const f = S3D_VIEW.addFixture(); if (f) { S3.sel = f.id; s3PanelPaint(); s3SaveSoon(); } },
+  s3FxDup() { const f = S3D_VIEW.addFixture(); if (f) { S3.sel = f.id; s3PanelPaint(); s3SaveSoon(); } },
+  s3FxDel() { if (!S3.sel) return; S3D_VIEW.removeFixture(S3.sel); S3.sel = null; s3PanelPaint(); s3SaveSoon(); },
+  s3FxNone() { S3D_VIEW.select(null); S3.sel = null; s3PanelPaint(); },
+  async s3OnLed(d) {
+    S3.ledSrc = d.url || null;
+    if (S.tab !== "stage3d") { S.tab = "stage3d"; S.navKey = "stage3d"; if (S3.pid !== S.cur.id || !S3.v) { render(); return; } }
+    if (!S3.spec) { S3.step = 1; render(); return toast("무대를 먼저 세워 주세요. 세우면 이 그림을 LED에 바로 얹어 드려요.", true); }
+    S3.step = 3; render();
+    setTimeout(() => { if (window.S3D_VIEW && S3.host) S3D_VIEW.setLedMedia(S3.ledSrc); }, 80);
+  },
+  async s3Render() {
+    const shot = await busy("화면을 캡처하는 중입니다.", () => s3Capture("shot", "AI용_" + S3.viewName, 1920, 1080));
+    const last = (S3.v.shotsList || [])[0];
+    S3.show = S3.spec && S3.spec.lightScene; S3.ledGreen = S3.ledMode === "green" && !S3.ledSrc;
+    const prompt = await s3RenderDialog(last ? last.url : "");
+    if (!prompt) return render();
+    try { S3.v = await busy("Flow에서 렌더하는 중입니다. 1~2분 걸립니다.", () => call("s3d:render", { id: S.cur.id, shot, prompt, approved: true, tool: "flow" })); toast("AI 렌더를 06_무대3D/렌더에 저장했습니다."); } catch { /* 표시됨 */ }
+    render();
+  },
+});
+// 입력: 사양표 · 조명 패널 · 도면 종류
+document.addEventListener("input", (e) => {
+  const t = e.target; if (!t || !t.classList) return;
+  if (t.classList.contains("s3sp")) { s3SpecSet(t.dataset.p, t.value); s3Remount(); }
+  if (t.classList.contains("s3L") && window.S3D_VIEW) { const v = Number(t.value); S3D_VIEW.setLight({ [t.dataset.k]: v }); const em = t.parentNode.querySelector("em"); if (em) em.textContent = Math.round(v * 100) + "%"; s3SaveSoon(); }
+  if (t.classList.contains("s3F") && window.S3D_VIEW && S3.sel && t.type !== "checkbox" && t.tagName !== "SELECT") {
+    const k = t.dataset.k, v = k === "color" ? t.value : Number(t.value);
+    S3D_VIEW.updateFixture(S3.sel, { [k]: v });
+    const em = t.parentNode.querySelector("em"); if (em) em.textContent = (Math.round(v * 10) / 10) + (k === "zoom" || k === "pan" || k === "tilt" ? "°" : "");
+    s3SaveSoon();
+  }
+  if (t.id === "s3SeatI" && window.S3D_VIEW) { S3.seatI = Number(t.value) - 1; S3D_VIEW.seatView(S3.seatI); }
+});
+document.addEventListener("change", (e) => {
+  const t = e.target; if (!t || !t.classList) return;
+  if (t.classList.contains("s3srole")) call("s3d:setSourceRole", { id: S.cur.id, name: t.dataset.name, role: t.value }).then((v) => { S3.v = v; }).catch(() => {});
+  if (t.classList.contains("s3F") && window.S3D_VIEW && S3.sel && (t.type === "checkbox" || t.tagName === "SELECT")) {
+    S3D_VIEW.updateFixture(S3.sel, { [t.dataset.k]: t.type === "checkbox" ? t.checked : t.value }); s3PanelPaint(); s3SaveSoon();
+  }
 });

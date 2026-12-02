@@ -793,7 +793,7 @@ document.addEventListener("drop", async (e) => {
     else if (kind === "styleRefs") { await call("style:addRefs", { name: arg, files }); S.presets = await call("presets:get"); S.presetSel = arg; render(); }
     else if (kind === "conceptImg") { await saveConcepts(); await call("concept:import", { id: S.cur.id, conceptId: arg, file: files[0] }); await reloadProject(); }
     else if (kind === "cutImg") { await saveBoard(); await call("cut:importImage", { id: S.cur.id, cutId: arg, file: files[0] }); await reloadProject(); }
-    else if (kind === "stage3d") { await ACT.s3Import(files[0]); }
+    else if (kind === "stage3d") { await ACT.s3AddFiles(files); }
     else if (kind === "stageDesign") { GEN.stage = Object.assign(await call("stage:add", { id: S.cur.id, files }), { pid: S.cur.id }); render(); }
     else if (kind === "cutVid") { await saveBoard(); await call("cut:importVideo", { id: S.cur.id, cutId: arg, file: files[0] }); await reloadProject(); }
   } catch { /* already shown */ }

@@ -173,14 +173,37 @@ function flatten(dxf, limit) {
           }
           break;
         }
+        case "TEXT": case "MTEXT": case "ATTRIB": {
+          if (texts.length >= 4000) break;
+          let t = e.codes.filter((c) => c[0] === 3 || c[0] === 1).map((c) => c[1]).join("");
+          t = cleanText(t);
+          if (t) { const p = T([gn(10, 0), gn(20, 0), 0]); texts.push({ layer, text: t, x: p[0], y: p[1], h: gn(40, 0) }); }
+          break;
+        }
+        case "DIMENSION": {
+          if (texts.length >= 4000) break;
+          const meas = gn(42, NaN); let t = cleanText(g(1) || "");
+          if (!t || t === "<>") t = isNaN(meas) ? "" : String(+meas.toFixed(3)); else if (t.includes("<>") && !isNaN(meas)) t = t.replace("<>", String(+meas.toFixed(3)));
+          const a = T([gn(13, 0), gn(23, 0), 0]), b = T([gn(14, 0), gn(24, 0), 0]), mid = T([gn(11, 0), gn(21, 0), 0]);
+          if (t) texts.push({ layer, text: t, x: mid[0], y: mid[1], dim: true, from: [a[0], a[1]], to: [b[0], b[1]], value: isNaN(meas) ? null : meas });
+          break;
+        }
         default: skipped[e.type] = (skipped[e.type] || 0) + 1;
       }
     }
   };
+  const texts = [];
   walk(groupPolylines(dxf.entities), IDT, null, 0);
-  return { layers: [...layers.values()], skipped, truncated: stop };
+  return { layers: [...layers.values()], skipped, truncated: stop, texts };
 }
 
+// 캐드 글자: \U+XXXX 한글, MTEXT 서식 코드 지우기
+function cleanText(t) {
+  return String(t || "")
+    .replace(/\\U\+([0-9A-Fa-f]{4})/g, (m, h) => String.fromCharCode(parseInt(h, 16)))
+    .replace(/\\P/g, " ").replace(/\\[A-Za-z][^;\\{}]*;/g, "").replace(/[{}]/g, "").replace(/%%[cC]/g, "Ø").replace(/%%[dD]/g, "°").replace(/%%[pP]/g, "±")
+    .replace(/\s+/g, " ").trim();
+}
 function unitScale(header, w) {
   const u = parseInt(header.$INSUNITS, 10);
   const map = { 1: 0.0254, 2: 0.3048, 4: 0.001, 5: 0.01, 6: 1 };
@@ -281,6 +304,12 @@ function build(flat, opts) {
   const stageBB = { x0: Infinity, y0: Infinity, x1: -Infinity, y1: -Infinity };
   const alongSeg = (a, b, z) => { const len = Math.hypot(b[0] - a[0], b[1] - a[1]); const n = Math.max(1, Math.round(len / Math.max(0.5, p.fixtureGap))); for (let k = 0; k < n; k++) { const t = (k + 0.5) / n; fixtures.push([a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, z]); } };
   let used = 0;
+  const SP = { decks: [], leds: [], truss: [], walls: [], seatPts: [] }; // 부품 단위 사양 (새 3D 화면이 이걸로 그린다)
+  const ledOf = (a, b, lb, lh) => {
+    const dx = b[0] - a[0], dy = b[1] - a[1], w = Math.hypot(dx, dy); if (w < 0.2) return;
+    let rot = (Math.atan2(dy, dx) * 180) / Math.PI; const ny = -Math.cos((rot * Math.PI) / 180); if (ny > 0.01) rot += 180;
+    SP.leds.push({ x: (a[0] + b[0]) / 2, y: (a[1] + b[1]) / 2, w: +w.toFixed(3), h: lh, bottom: lb, rot: +(((rot % 360) + 360) % 360).toFixed(2) });
+  };
   for (const l of flat.layers) {
     const role = roles[l.name] || guessRole(l.name);
     if (role === "ignore") continue;
@@ -293,6 +322,12 @@ function build(flat, opts) {
       if (role === "line") { for (const [a, b] of segs) lines.push(a[0], a[1], b[0], b[1]); continue; }
       if (role === "stage") { for (const q of pts) { stageBB.x0 = Math.min(stageBB.x0, q[0]); stageBB.y0 = Math.min(stageBB.y0, q[1]); stageBB.x1 = Math.max(stageBB.x1, q[0]); stageBB.y1 = Math.max(stageBB.y1, q[1]); } }
       const z0o = pl.z0 != null ? +pl.z0 : null, ho = pl.h != null ? +pl.h : null;
+      if (role === "stage" && pl.closed) SP.decks.push({ poly: pts.map((q) => [+q[0].toFixed(3), +q[1].toFixed(3)]), h: ho != null ? ho : p.stageH, z0: z0o || 0 });
+      else if (role === "led") { const lb = z0o != null ? z0o : p.ledBottom, lh = ho != null ? ho : p.ledH;
+        if (pl.closed) { let best = null; for (const [a, b] of segs) { const L2 = Math.hypot(b[0] - a[0], b[1] - a[1]); if (!best || L2 > best[2]) best = [a, b, L2]; } if (best) ledOf(best[0], best[1], lb, lh); }
+        else for (const [a, b] of segs) ledOf(a, b, lb, lh); }
+      else if (role === "truss") for (const [a, b] of segs) { if (Math.hypot(b[0] - a[0], b[1] - a[1]) > 0.3) SP.truss.push({ x1: a[0], y1: a[1], x2: b[0], y2: b[1], z: p.trussH, size: p.trussS }); }
+      else if (role === "wall") for (const [a, b] of segs) { if (Math.hypot(b[0] - a[0], b[1] - a[1]) > 0.2) SP.walls.push({ x1: a[0], y1: a[1], x2: b[0], y2: b[1], h: p.wallH, t: p.wallT }); }
       if (role === "stage" && pl.closed && ho != null) { m.extrude(pts, z0o || 0, (z0o || 0) + ho); continue; }
       if (role === "stage") { if (pl.closed) m.extrude(pts, 0, p.stageH); else for (const [a, b] of segs) lines.push(a[0], a[1], b[0], b[1]); }
       else if (role === "led") { const lb = z0o != null ? z0o : p.ledBottom, lh = ho != null ? ho : p.ledH; if (pl.closed) m.extrude(pts, lb, lb + lh); else for (const [a, b] of segs) m.segBox(a, b, lb, lb + lh, p.ledT); }
@@ -319,7 +354,10 @@ function build(flat, opts) {
     alongSeg([b.x0, b.y0 + (b.y1 - b.y0) * 0.15], [b.x1, b.y0 + (b.y1 - b.y0) * 0.15], z);
     alongSeg([b.x0, b.y0 + (b.y1 - b.y0) * 0.75], [b.x1, b.y0 + (b.y1 - b.y0) * 0.75], z);
   }
-  const out = { at: now(), seats: b64(new Float32Array(seats)), seatCount: seats.length / 3, fixtures: fixtures.slice(0, 160), stageBox: isFinite(stageBB.x0) ? [stageBB.x0, stageBB.y0, stageBB.x1, stageBB.y1] : null, units: u.name, scale: s, size: [(bb.x1 - bb.x0) * s, (bb.y1 - bb.y0) * s], crop: [bb.x0, bb.y0, bb.x1, bb.y1], params: p, used, meshes: {}, lines: b64(new Float32Array(lines)) };
+  for (let k = 0; k < seats.length && SP.seatPts.length < 20000; k += 3) SP.seatPts.push([+seats[k].toFixed(3), +seats[k + 1].toFixed(3), +(seats[k + 2] - p.seatH).toFixed(3)]);
+  const spec = normalizeSpec(Object.assign(SP, { from: "layers", yaw: p.yaw || 0, lines: b64(new Float32Array(lines)),
+    fixtures: fixtures.slice(0, 64).map((f, k) => ({ x: f[0], y: f[1], z: f[2], type: k % 2 ? "wash" : "spot" })) }));
+  const out = { at: now(), spec, seats: b64(new Float32Array(seats)), seatCount: seats.length / 3, fixtures: fixtures.slice(0, 160), stageBox: isFinite(stageBB.x0) ? [stageBB.x0, stageBB.y0, stageBB.x1, stageBB.y1] : null, units: u.name, scale: s, size: [(bb.x1 - bb.x0) * s, (bb.y1 - bb.y0) * s], crop: [bb.x0, bb.y0, bb.x1, bb.y1], params: p, used, meshes: {}, lines: b64(new Float32Array(lines)) };
   let tris = 0;
   for (const r of ROLES) { const m = meshes[r]; if (!m.f.length) continue; out.meshes[r] = { v: b64(new Float32Array(m.v)), f: b64(new Uint32Array(m.f)), tris: m.tris }; tris += m.tris; }
   out.tris = tris;
@@ -470,6 +508,60 @@ bpy.ops.wm.save_as_mainfile(filepath=out)
 `;
 
 
+
+// ======================= 무대 사양 (부품 단위) =======================
+// 좌표: 미터, Z 위. 무대 앞 가운데 근처가 원점, x 오른쪽(객석에서 볼 때), y 무대 안쪽, 객석은 -y.
+const num = (v, d) => { const n = Number(v); return isFinite(n) ? n : d; };
+function autoRig(sp) {
+  const out = [];
+  const add = (x, y, z, type, tilt) => out.push({ x, y, z, type, pan: 0, tilt: tilt == null ? 35 : tilt, color: "#ffffff", int: 1, on: true, zoom: type === "beam" ? 4 : type === "wash" ? 28 : 16 });
+  for (const t of sp.truss) {
+    const len = Math.hypot(t.x2 - t.x1, t.y2 - t.y1), n = Math.max(1, Math.min(14, Math.round(len / 2)));
+    for (let k = 0; k < n; k++) { const u = (k + 0.5) / n; add(t.x1 + (t.x2 - t.x1) * u, t.y1 + (t.y2 - t.y1) * u, t.z - 0.45, ["spot", "wash", "beam"][k % 3], 30); }
+    if (out.length > 60) break;
+  }
+  if (!out.length) {
+    // 트러스가 없으면 무대 앞 바닥에 업라이트 + 무대 뒤 바닥에 빔
+    const d = sp.decks[0]; let x0 = -6, x1 = 6, y0 = 0, y1 = 6;
+    if (d) { const xs = (d.poly || []).map((q) => q[0]), ys = (d.poly || []).map((q) => q[1]); if (xs.length) { x0 = Math.min(...xs); x1 = Math.max(...xs); y0 = Math.min(...ys); y1 = Math.max(...ys); } }
+    const z = d ? num(d.z0, 0) + num(d.h, 1) : 0;
+    for (let k = 0; k < 8; k++) { const x = x0 + ((x1 - x0) * (k + 0.5)) / 8; add(x, y1 - 0.6, z + 0.2, "beam", -60); add(x, y0 + 0.4, z + 0.2, "wash", -70); }
+  }
+  return out.slice(0, 64).map((f, i) => Object.assign({ id: "f" + (i + 1) }, f));
+}
+function normalizeSpec(sp) {
+  sp = sp || {};
+  const o = { v: 2, from: sp.from || "ai", yaw: num(sp.yaw, 0), notes: String(sp.notes || ""), read: Array.isArray(sp.read) ? sp.read.slice(0, 80) : [], assumed: Array.isArray(sp.assumed) ? sp.assumed.slice(0, 40).map(String) : [], lines: sp.lines || "" };
+  const rectPoly = (x, y, w, d, rot) => { const c = Math.cos(deg(rot || 0)), s2 = Math.sin(deg(rot || 0)), hw = w / 2, hd = d / 2; return [[-hw, -hd], [hw, -hd], [hw, hd], [-hw, hd]].map(([a, b]) => [+(x + a * c - b * s2).toFixed(3), +(y + a * s2 + b * c).toFixed(3)]); };
+  o.decks = (sp.decks || []).slice(0, 60).map((d, i) => ({ name: String(d.name || "무대 " + (i + 1)), poly: Array.isArray(d.poly) && d.poly.length >= 3 ? d.poly.map((q) => [num(q[0], 0), num(q[1], 0)]) : rectPoly(num(d.x, 0), num(d.y, 0), Math.max(0.2, num(d.w, 8)), Math.max(0.2, num(d.d, 6)), num(d.rot, 0)), h: Math.max(0, num(d.h, 1)), z0: num(d.z0, 0) }));
+  o.leds = (sp.leds || []).slice(0, 40).map((l, i) => ({ name: String(l.name || "LED " + (i + 1)), x: num(l.x, 0), y: num(l.y, 0), w: Math.max(0.2, num(l.w, 10)), h: Math.max(0.2, num(l.h, 4)), bottom: num(l.bottom, 1), rot: num(l.rot, 0), curve: Math.max(-180, Math.min(180, num(l.curve, 0))), cab: Array.isArray(l.cab) ? [Math.max(0.25, num(l.cab[0], 0.5)), Math.max(0.25, num(l.cab[1], 0.5))] : [0.5, 0.5] }));
+  o.truss = (sp.truss || []).slice(0, 80).map((t) => ({ x1: num(t.x1, -6), y1: num(t.y1, 2), x2: num(t.x2, 6), y2: num(t.y2, 2), z: Math.max(0.5, num(t.z, 7)), size: Math.max(0.2, Math.min(1, num(t.size, 0.4))) })).filter((t) => Math.hypot(t.x2 - t.x1, t.y2 - t.y1) > 0.2);
+  o.towers = (sp.towers || []).slice(0, 40).map((t) => ({ x: num(t.x, 0), y: num(t.y, 0), h: Math.max(0.5, num(t.h, 7)), size: Math.max(0.2, Math.min(1, num(t.size, 0.4))) }));
+  o.walls = (sp.walls || []).slice(0, 400).map((w) => ({ x1: num(w.x1, 0), y1: num(w.y1, 0), x2: num(w.x2, 0), y2: num(w.y2, 0), h: Math.max(0.2, num(w.h, 8)), t: Math.max(0.05, num(w.t, 0.25)) })).filter((w) => Math.hypot(w.x2 - w.x1, w.y2 - w.y1) > 0.1);
+  o.seats = (sp.seats || []).slice(0, 60).map((b, i) => ({ name: String(b.name || "객석 " + (i + 1)), x: num(b.x, 0), y: num(b.y, -10), w: Math.max(0.5, num(b.w, 10)), d: Math.max(0.5, num(b.d, 8)), rot: num(b.rot, 0), rows: Math.max(1, Math.min(80, Math.round(num(b.rows, 0)) || Math.round(Math.max(0.5, num(b.d, 8)) / 0.9))), cols: Math.max(1, Math.min(120, Math.round(num(b.cols, 0)) || Math.round(Math.max(0.5, num(b.w, 10)) / 0.55))), rake: Math.max(0, Math.min(0.6, num(b.rake, 0))), z0: num(b.z0, 0) }));
+  o.seatPts = Array.isArray(sp.seatPts) ? sp.seatPts.slice(0, 20000) : [];
+  const fx = (sp.fixtures || []).slice(0, 96).map((f, i) => ({ id: String(f.id || "f" + (i + 1)), type: ["spot", "wash", "beam", "profile", "blinder"].includes(f.type) ? f.type : "spot", x: num(f.x, 0), y: num(f.y, 0), z: num(f.z, 6), pan: num(f.pan, 0), tilt: num(f.tilt, 35), color: /^#[0-9a-f]{6}$/i.test(f.color || "") ? f.color : "#ffffff", int: Math.max(0, Math.min(2, num(f.int, 1))), on: f.on !== false, zoom: Math.max(2, Math.min(60, num(f.zoom, f.type === "beam" ? 4 : f.type === "wash" ? 28 : 16))) }));
+  o.fixtures = fx.length ? fx : autoRig(o);
+  o.light = Object.assign({ master: 1, work: 0.35, haze: 0.5, house: 0.15 }, sp.light || {});
+  return o;
+}
+const SPEC_RULES = [
+  "너는 공연 무대 도면을 읽는 무대 디자이너다. 첨부한 도면들(평면도·입면도·단면도·상세도·사진이 섞여 있을 수 있음)과 도면에서 뽑은 글자·치수 목록을 함께 보고, 무대를 3D로 세울 수 있는 '무대 사양'을 숫자로 만든다.",
+  "가장 중요: 도면에 적힌 치수 숫자를 그대로 쓴다. 치수는 보통 mm다(12000 = 12m). 평면도에서 가로·깊이, 입면도·단면도에서 높이(무대 높이, LED 아래·위 높이, 트러스 높이 EL·FL·GL 표기)를 읽는다. 여러 도면의 숫자가 서로 맞는지 확인한다.",
+  "답은 JSON 하나만. 설명·코드 블록 표시 없이.",
+  "좌표는 미터. 원점은 메인 무대 앞 가장자리 가운데. x는 객석에서 볼 때 오른쪽 +, y는 무대 안쪽(뒤) +, 객석은 y가 -. 높이는 객석 바닥(GL)=0 기준.",
+  "형식:",
+  "{\"decks\":[{\"name\":\"메인 무대\",\"x\":중심x,\"y\":중심y,\"w\":가로,\"d\":깊이,\"h\":높이,\"rot\":회전도}] (사각형이 아니면 x,y,w,d 대신 \"poly\":[[x,y],...]; 단차가 있으면 z0=바닥 높이),",
+  " \"leds\":[{\"name\":\"메인 LED\",\"x\":아래 가운데 x,\"y\":y,\"w\":가로,\"h\":높이,\"bottom\":바닥에서 LED 아래까지 높이,\"rot\":0(객석을 봄),\"curve\":곡면이면 전체 휜 각도(도) 아니면 0,\"cab\":[캐비닛 가로,세로](모르면 [0.5,0.5])}],",
+  " \"truss\":[{\"x1\":,\"y1\":,\"x2\":,\"y2\":,\"z\":트러스 아래 높이,\"size\":단면 크기(보통 0.3~0.52)}], \"towers\":[{\"x\":,\"y\":,\"h\":,\"size\":}],",
+  " \"fixtures\":[{\"type\":\"spot|wash|beam|profile|blinder\",\"x\":,\"y\":,\"z\":,\"pan\":좌우 방향(0=객석 쪽, 오른쪽 +),\"tilt\":수평에서 아래로 기운 각도(바로 아래 90, 위로 쏘면 음수),\"color\":\"#ffffff\"}] (도면에 조명 배치가 있을 때만, 없으면 빈 배열),",
+  " \"seats\":[{\"name\":\"1층 A블록\",\"x\":중심x,\"y\":중심y,\"w\":가로,\"d\":깊이,\"rot\":회전도(무대를 보게),\"rows\":줄 수,\"cols\":한 줄 좌석 수,\"rake\":뒤로 갈수록 한 줄당 높아지는 높이(평지면 0),\"z0\":시작 높이}],",
+  " \"walls\":[{\"x1\":,\"y1\":,\"x2\":,\"y2\":,\"h\":}],",
+  " \"read\":[{\"what\":\"무대 가로\",\"value\":\"12,000mm\",\"from\":\"평면도 치수\"}] (도면에서 실제로 읽은 숫자 — 모두 적는다),",
+  " \"assumed\":[\"도면에 없어서 추정한 것\"], \"notes\":\"한 줄 요약(한국어)\"}",
+  "규칙: 도면에 없는 것은 만들지 않는다(객석이 안 그려져 있으면 seats는 빈 배열). 크기를 추정했으면 assumed에 꼭 적는다. 글자·치수선·도곽·해치는 무시한다.",
+].join("\n");
+
 // ======================= PDF·이미지 도면 → DXF =======================
 // 모든 입력을 같은 DXF로 바꿔 두면 레이어 역할·높이·3D 세우기를 그대로 쓴다. 좌표는 mm.
 function writePlanDxf(file, layers) {
@@ -551,7 +643,8 @@ module.exports = function register({ handle, workspace, progress, invoke }) {
     const st = readState(id), dir = path.join(projDir(id), DIR);
     const listImg = (sub) => { const d = path.join(dir, sub); return fs.existsSync(d) ? fs.readdirSync(d).filter((f) => /\.(png|jpe?g|webp)$/i.test(f)).sort().reverse().map((f) => ({ name: f, url: fileUrl(path.join(d, f)), path: path.join(d, f) })) : []; };
     const files = ["무대3D.obj", "무대3D.dae", "무대3D.blend"].filter((f) => fs.existsSync(path.join(dir, f))).map((f) => ({ name: f, path: path.join(dir, f) }));
-    return Object.assign({}, st, { shotsList: listImg("캡처"), rendersList: listImg("렌더"), files, dir, roleNames: ROLE_KO, blender: !!findBlender(), oda: !!(bundledDwg2Dxf() || findOda()) });
+    const sources = (st.sources || []).map((x) => { const abs = path.join(projDir(id), x.file); return Object.assign({}, x, { url: fs.existsSync(abs) ? fileUrl(abs) : "", path: abs }); });
+    return Object.assign({}, st, { sources, hasSpec: fs.existsSync(path.join(dir, "spec.json")), shotsList: listImg("캡처"), rendersList: listImg("렌더"), files, dir, roleNames: ROLE_KO, blender: !!findBlender(), oda: !!(bundledDwg2Dxf() || findOda()) });
   }
 
   handle("s3d:read", ({ id }) => view(id));
@@ -668,9 +761,92 @@ module.exports = function register({ handle, workspace, progress, invoke }) {
     fs.writeFileSync(path.join(dir, "model.json"), JSON.stringify(model), "utf8");
     writeObj(path.join(dir, "무대3D.obj"), meshes);
     writeDae(path.join(dir, "무대3D.dae"), meshes);
-    Object.assign(st, { roles, params: model.params, crop: model.crop, built: { at: model.at, tris: model.tris, size: model.size, units: model.units } });
+    // 예전 조명 배치는 그대로 이어 쓴다
+    const old = readJson(path.join(dir, "spec.json"), null);
+    if (old && old.from === "layers" && Array.isArray(old.fixtures) && old.fixtures.length && old.userRig) { model.spec.fixtures = old.fixtures; model.spec.light = old.light; model.spec.userRig = true; }
+    writeSpec(id, model.spec);
+    Object.assign(st, { roles, params: model.params, crop: model.crop, built: { at: model.at, tris: model.tris, size: model.size, units: model.units }, specAt: now() });
     writeState(id, st);
-    return { model, view: view(id) };
+    return { model, spec: model.spec, view: view(id) };
+  });
+
+  // ---------- 도면 여러 장 → 치수 읽기 → 무대 사양 ----------
+  const specFile = (id) => path.join(sDir(id), "spec.json");
+  function writeSpec(id, sp) {
+    const f = specFile(id);
+    if (fs.existsSync(f)) { const bdir = sDir(id, "사양_이전"); try { fs.copyFileSync(f, path.join(bdir, "spec_" + new Date().toISOString().replace(/[:.]/g, "-") + ".json")); const all = fs.readdirSync(bdir).sort(); for (const x of all.slice(0, Math.max(0, all.length - 20))) fs.unlinkSync(path.join(bdir, x)); } catch {} }
+    fs.writeFileSync(f, JSON.stringify(sp, null, 2), "utf8");
+  }
+  handle("s3d:spec", ({ id }) => readJson(specFile(id), null));
+  handle("s3d:saveSpec", ({ id, spec }) => { const sp = normalizeSpec(Object.assign({}, spec, { fixtures: (spec && spec.fixtures) || [] })); sp.userRig = !!(spec && spec.userRig); sp.from = (spec && spec.from) || sp.from; writeSpec(id, sp); const st = readState(id); st.specAt = now(); writeState(id, st); return sp; });
+
+  // 도면 목록에 여러 장 넣기 (DWG는 DXF로 바꿔 둔다)
+  handle("s3d:addSources", async ({ id, files }) => {
+    const odir = sDir(id, "원본"), st = readState(id);
+    st.sources = st.sources || [];
+    for (const f of files || []) {
+      const up = path.resolve(String(f)); if (!fs.existsSync(up)) continue;
+      const ext = path.extname(up).toLowerCase();
+      if (![".dxf", ".dwg", ".pdf", ".png", ".jpg", ".jpeg", ".webp"].includes(ext)) continue;
+      const name = unique(odir, path.basename(up, ext).replace(/[\\/:*?"<>|]/g, "_"), ext);
+      fs.copyFileSync(up, path.join(odir, name));
+      let dxf = "";
+      if (ext === ".dwg") { progress("DWG를 DXF로 바꾸는 중입니다… (" + name + ")"); dxf = path.relative(projDir(id), await dwgToDxf(path.join(odir, name), odir)); }
+      else if (ext === ".dxf") dxf = path.join(DIR, "원본", name);
+      st.sources.push({ name, file: path.join(DIR, "원본", name), dxf, kind: ext === ".pdf" ? "pdf" : [".dxf", ".dwg"].includes(ext) ? "cad" : "image", at: now(), role: "" });
+    }
+    writeState(id, st);
+    return view(id);
+  });
+  handle("s3d:removeSource", ({ id, name }) => { const st = readState(id); st.sources = (st.sources || []).filter((x) => x.name !== name); writeState(id, st); return view(id); });
+  handle("s3d:setSourceRole", ({ id, name, role }) => { const st = readState(id); const x = (st.sources || []).find((y) => y.name === name); if (x) x.role = String(role || ""); writeState(id, st); return view(id); });
+
+  // 캐드 도면 한 장: 미리보기 선 + 글자·치수 (화면이 그림으로 바꿔 AI에게 보여 준다)
+  handle("s3d:cadData", ({ id, name }) => {
+    const st = readState(id), x = (st.sources || []).find((y) => y.name === name);
+    if (!x || !x.dxf) throw new Error("캐드 도면이 아닙니다.");
+    const { flat, header } = load(path.join(projDir(id), x.dxf));
+    const bb = { x0: Infinity, y0: Infinity, x1: -Infinity, y1: -Infinity };
+    for (const l of flat.layers) if (guessRole(l.name) !== "ignore") for (const pl of l.polys) for (const q of pl.pts) { bb.x0 = Math.min(bb.x0, q[0]); bb.y0 = Math.min(bb.y0, q[1]); bb.x1 = Math.max(bb.x1, q[0]); bb.y1 = Math.max(bb.y1, q[1]); }
+    const total = flat.layers.reduce((n, l) => n + l.polys.reduce((m, pl) => m + pl.pts.length, 0), 0), step = Math.max(1, Math.ceil(total / 200000));
+    const seg = []; let k = 0;
+    for (const l of flat.layers) { if (guessRole(l.name) === "ignore") continue; for (const pl of l.polys) { const n = pl.pts.length; for (let j = 0; j < n - 1 + (pl.closed ? 1 : 0); j++) { if (k++ % step) continue; const a = pl.pts[j], b = pl.pts[(j + 1) % n]; seg.push(a[0], a[1], b[0], b[1]); } } }
+    const u = unitScale(header, bb.x1 - bb.x0);
+    return { bbox: [bb.x0, bb.y0, bb.x1, bb.y1], seg: b64(new Float32Array(seg)), texts: (flat.texts || []).slice(0, 3000), units: u.name, scale: u.scale, layers: flat.layers.map((l) => l.name) };
+  });
+
+  // 모든 도면을 함께 읽어 무대 사양을 만든다 (기획 엔진이 그림·치수를 본다 — 생성 아님)
+  handle("s3d:readSpec", async ({ id, pages, note }) => {
+    if (!invoke) throw new Error("이 버전에서는 도면을 읽을 수 없습니다.");
+    const st = readState(id), srcs = st.sources || [];
+    if (!srcs.length) throw new Error("도면을 먼저 넣어 주세요.");
+    const rdir = sDir(id, "원본/_읽기");
+    const images = [], lines = [];
+    for (const pg of pages || []) {
+      if (!pg || !pg.png) continue;
+      const f = unique(rdir, String(pg.name || "도면").replace(/\.[^.]+$/, "").replace(/[\\/:*?"<>|]/g, "_"), ".png");
+      fs.writeFileSync(path.join(rdir, f), Buffer.from(String(pg.png).replace(/^data:image\/\w+;base64,/, ""), "base64"));
+      images.push(path.join(rdir, f));
+      lines.push("### " + pg.name + (pg.role ? " (" + pg.role + ")" : "") + " → 그림: " + path.relative(projDir(id), path.join(rdir, f)).replace(/\\/g, "/"));
+      if (pg.scale) lines.push("- 이 그림의 축척: 가로 " + pg.widthM + "m (그림 가로 " + pg.pxW + "px)");
+      if (Array.isArray(pg.texts) && pg.texts.length) {
+        lines.push("- 도면에서 뽑은 글자·치수 (좌표는 미터, 도면 원래 위치):");
+        for (const t of pg.texts.slice(0, 600)) lines.push("  · " + (t.dim ? "[치수] " : "") + t.text + " @(" + t.x + ", " + t.y + ")" + (t.len != null ? " 길이 " + t.len + "m" : "") + (t.layer ? " [" + t.layer + "]" : ""));
+      }
+    }
+    for (const x of srcs.filter((y) => y.kind === "image")) { const abs = path.join(projDir(id), x.file); if (fs.existsSync(abs) && !images.includes(abs)) { images.push(abs); lines.push("### " + x.name + (x.role ? " (" + x.role + ")" : "") + " → 그림: " + x.file.replace(/\\/g, "/")); } }
+    if (!images.length) throw new Error("읽을 도면 그림이 없습니다.");
+    progress("도면 " + images.length + "장을 읽고 치수를 맞추는 중입니다… (보통 1~3분)");
+    const prompt = "# 도면 " + images.length + "장 (프로젝트 폴더 기준 경로 — 하나씩 직접 열어 볼 것)\n" + lines.join("\n") + (note ? "\n\n# 사용자 메모\n" + note : "") + "\n\n위 도면들의 치수를 읽어 무대 사양 JSON을 만들어 줘.";
+    const r = await invoke("planner:ask", { id, rules: SPEC_RULES, images: images.slice(0, 10), prompt });
+    let raw;
+    try { const t = String(r.text || ""); const m = /```(?:json)?\s*([\s\S]*?)```/.exec(t); raw = JSON.parse(m ? m[1] : t.slice(t.indexOf("{"), t.lastIndexOf("}") + 1)); }
+    catch { throw new Error("도면을 사양으로 옮기지 못했습니다. 메모에 무대·LED 크기를 적어 다시 해 보세요."); }
+    const sp = normalizeSpec(Object.assign(raw, { from: "ai", fixtures: raw.fixtures || [] }));
+    if (!sp.decks.length && !sp.leds.length) throw new Error("도면에서 무대나 LED를 찾지 못했습니다. 메모에 무엇이 어디 있는지 적어 주세요.");
+    writeSpec(id, sp);
+    st.specAt = now(); writeState(id, st);
+    return { spec: sp, view: view(id) };
   });
   handle("s3d:model", ({ id }) => readJson(path.join(projDir(id), DIR, "model.json"), null));
 
