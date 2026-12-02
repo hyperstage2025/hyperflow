@@ -1,0 +1,226 @@
+// 편집 방식 — AI로 끝내지 않고 우리 손으로 고치기 쉽게 넘긴다.
+//   포토샵: A컷을 '피사체(레이어 마스크) · 배경(빈 자리 채움) · 원본' 레이어 PSD로 나눈다 (픽셀을 자르지 않고 마스크로)
+//   애프터 이펙트: 레이어 PSD를 컴프로 불러와 깊이감(2.5D) 카메라 움직임을 넣은 .aep 를 만든다 (렌더는 걸지 않는다)
+//   프리미어: 장면 순서대로 영상·컷을 이어 붙인 시퀀스(XML)를 만든다 — 프리미어에서 가져오기만 하면 된다
+// 결과는 프로젝트의 05_납품/편집 폴더에 쌓이고, 기존 파일은 덮어쓰지 않는다.
+const fs = require("fs");
+const path = require("path");
+const os = require("os");
+const { spawn, spawnSync } = require("child_process");
+
+const EDIT_DIR = path.join("05_납품", "편집");
+const isWin = process.platform === "win32", isMac = process.platform === "darwin";
+const now = () => new Date().toLocaleString("ko-KR", { hour12: false });
+const unique = (dir, base, ext) => { let n = base + ext, k = 1; while (fs.existsSync(path.join(dir, n))) n = base + "_v" + ++k + ext; return n; };
+const safe = (s) => String(s || "장면").replace(/[\\/:*?"<>|]/g, "_").slice(0, 60);
+const jsStr = (s) => JSON.stringify(String(s).replace(/\\/g, "/"));
+
+// ---------- 어도비 프로그램 찾기 ----------
+function adobeDirs() {
+  const out = [];
+  if (isWin) for (const b of [process.env.ProgramFiles, process.env["ProgramFiles(x86)"]]) { const d = b && path.join(b, "Adobe"); if (d && fs.existsSync(d)) for (const n of fs.readdirSync(d)) out.push(path.join(d, n)); }
+  if (isMac && fs.existsSync("/Applications")) for (const n of fs.readdirSync("/Applications")) if (/^Adobe /.test(n)) out.push(path.join("/Applications", n));
+  return out.sort().reverse(); // 최신 버전 먼저
+}
+function findApp(kind) {
+  for (const d of adobeDirs()) {
+    const n = path.basename(d);
+    if (kind === "ps" && /^Adobe Photoshop( 20\d\d)?( \(Beta\))?$/i.test(n)) { const f = isWin ? path.join(d, "Photoshop.exe") : fs.readdirSync(d).find((x) => /\.app$/.test(x)); if (f && (isWin ? fs.existsSync(f) : true)) return { name: n, path: isWin ? f : path.join(d, f) }; }
+    if (kind === "ae" && /^Adobe After Effects( 20\d\d)?( \(Beta\))?$/i.test(n)) { const f = isWin ? path.join(d, "Support Files", "AfterFX.exe") : fs.readdirSync(d).find((x) => /\.app$/.test(x)); if (f && (isWin ? fs.existsSync(f) : true)) return { name: n, path: isWin ? f : path.join(d, f) }; }
+    if (kind === "pr" && /^Adobe Premiere Pro( 20\d\d)?( \(Beta\))?$/i.test(n)) { const f = isWin ? path.join(d, "Adobe Premiere Pro.exe") : fs.readdirSync(d).find((x) => /\.app$/.test(x)); if (f) return { name: n, path: isWin ? f : path.join(d, f) }; }
+  }
+  return null;
+}
+
+// ---------- 스크립트 실행 ----------
+const tmpDir = () => { const d = path.join(os.tmpdir(), "hyperstudio", "adobe"); fs.mkdirSync(d, { recursive: true }); return d; };
+function runPs(jsx) {
+  const f = path.join(tmpDir(), "ps_" + Date.now() + ".jsx"); fs.writeFileSync(f, jsx, "utf8");
+  if (isWin) {
+    // 포토샵 자동화(COM)로 스크립트를 실행한다 — 확인창 없이, 끝날 때까지 기다린다
+    const vbs = path.join(tmpDir(), "ps_" + Date.now() + ".vbs");
+    fs.writeFileSync(vbs, 'Set ps = CreateObject("Photoshop.Application")\r\nps.DoJavaScriptFile "' + f.replace(/"/g, '""') + '"\r\n', "utf8");
+    return new Promise((ok, bad) => { const p = spawn("cscript", ["//nologo", vbs], { windowsHide: true }); let err = ""; p.stderr.on("data", (b) => (err += b)); p.on("close", (c) => (c === 0 ? ok() : bad(new Error("포토샵 스크립트 실패: " + err.slice(0, 200))))); });
+  }
+  if (isMac) return new Promise((ok, bad) => { const p = spawn("osascript", ["-e", 'tell application id "com.adobe.Photoshop" to do javascript file (POSIX file "' + f + '")']); let err = ""; p.stderr.on("data", (b) => (err += b)); p.on("close", (c) => (c === 0 ? ok() : bad(new Error("포토샵 스크립트 실패: " + err.slice(0, 200))))); });
+  return Promise.reject(new Error("이 컴퓨터에서는 포토샵을 자동으로 실행할 수 없습니다."));
+}
+function runAe(app, jsx) {
+  const f = path.join(tmpDir(), "ae_" + Date.now() + ".jsx"); fs.writeFileSync(f, jsx, "utf8");
+  if (isWin) { const p = spawn(app.path, ["-r", f], { detached: true, stdio: "ignore", windowsHide: false }); p.unref(); return; }
+  if (isMac) { spawn("osascript", ["-e", 'tell application "' + app.name + '" to DoScriptFile "' + f + '"'], { detached: true, stdio: "ignore" }).unref(); return; }
+  throw new Error("이 컴퓨터에서는 애프터 이펙트를 자동으로 실행할 수 없습니다.");
+}
+const waitFile = (f, ms) => new Promise((ok, bad) => { const t0 = Date.now(); const tick = () => { if (fs.existsSync(f)) return ok(); if (Date.now() - t0 > ms) return bad(new Error("시간이 너무 오래 걸립니다. 프로그램 창에 확인 메시지가 떠 있는지 봐 주세요.")); setTimeout(tick, 1500); }; tick(); });
+
+// ---------- 포토샵: 레이어 분리 PSD ----------
+function psJsx(jobs, done) {
+  return `#target photoshop
+app.displayDialogs = DialogModes.NO;
+var jobs = ${JSON.stringify(jobs.map((j) => ({ src: j.src.replace(/\\/g, "/"), out: j.out.replace(/\\/g, "/") })))};
+var log = [];
+function sid(s){ return stringIDToTypeID(s); } function cid(s){ return charIDToTypeID(s); }
+for (var i = 0; i < jobs.length; i++) {
+  var j = jobs[i], note = "";
+  try {
+    var doc = app.open(File(j.src));
+    if (doc.mode !== DocumentMode.RGB) doc.changeMode(ChangeMode.RGB);
+    var base = doc.activeLayer;
+    if (base.isBackgroundLayer) base.isBackgroundLayer = false;
+    base.name = "원본";
+    var plate = base.duplicate(); plate.name = "배경 (빈 자리 채움)";
+    var subj = base.duplicate(); subj.name = "피사체 (마스크로 고치기)";
+    doc.activeLayer = subj;
+    var got = false;
+    try { var d = new ActionDescriptor(); d.putBoolean(sid("sampleAllLayers"), false); executeAction(sid("autoCutout"), d, DialogModes.NO); got = true; } catch (e) { note = "피사체를 자동으로 찾지 못했어요 — 마스크를 직접 그려 주세요"; }
+    if (got) {
+      // 넉넉하게 + 페더 (나중에 마스크로 고치기 쉽게)
+      doc.selection.expand(new UnitValue(Math.max(6, Math.round(doc.width.as("px") / 300)), "px"));
+      doc.selection.feather(new UnitValue(Math.max(3, Math.round(doc.width.as("px") / 600)), "px"));
+      var ch = doc.channels.add(); ch.name = "피사체 영역"; doc.selection.store(ch); doc.activeChannels = doc.componentChannels;
+      // 피사체 레이어에 레이어 마스크
+      var m = new ActionDescriptor(); m.putClass(cid("Nw  "), cid("Chnl"));
+      var r = new ActionReference(); r.putEnumerated(cid("Chnl"), cid("Chnl"), cid("Msk ")); m.putReference(cid("At  "), r);
+      m.putEnumerated(cid("Usng"), cid("UsrM"), cid("RvlS")); executeAction(cid("Mk  "), m, DialogModes.NO);
+      // 배경: 피사체 자리를 주변으로 채운다 (내용 인식 채우기)
+      doc.activeLayer = plate; doc.selection.load(ch); doc.selection.expand(new UnitValue(8, "px"));
+      try { var f = new ActionDescriptor(); f.putEnumerated(cid("Usng"), cid("FlCn"), sid("contentAware")); f.putUnitDouble(cid("Opct"), cid("#Prc"), 100); f.putEnumerated(cid("Md  "), cid("BlnM"), cid("Nrml")); executeAction(cid("Fl  "), f, DialogModes.NO); } catch (e2) { note = "배경 채우기를 못 했어요 — 배경 레이어는 원본과 같아요"; }
+      doc.selection.deselect();
+    }
+    base.visible = false;
+    // 폴더를 접어 둔 것처럼 깔끔하게: 위에서부터 피사체 · 배경 · 원본(숨김)
+    var o = new PhotoshopSaveOptions(); o.layers = true; o.alphaChannels = true;
+    doc.saveAs(File(j.out), o, true);
+    doc.close(SaveOptions.DONOTSAVECHANGES);
+    log.push({ out: j.out, ok: true, note: note });
+  } catch (e) { log.push({ out: j.out, ok: false, note: String(e) }); try { app.activeDocument.close(SaveOptions.DONOTSAVECHANGES); } catch (e3) {} }
+}
+var lf = File(${jsStr(done)}); lf.encoding = "UTF-8"; lf.open("w"); lf.write(log.toSource ? log.toSource() : String(log)); lf.close();
+`;
+}
+
+// ---------- 애프터 이펙트: PSD → 컴프 + 깊이감 카메라 ----------
+function aeJsx(jobs, aep, secs, fps) {
+  return `app.beginSuppressDialogs();
+var jobs = ${JSON.stringify(jobs.map((j) => ({ psd: j.psd.replace(/\\/g, "/"), name: j.name })))};
+var proj = app.project;
+if (proj.numItems > 0 || proj.file !== null) { app.newProject(); proj = app.project; }
+var folder = proj.items.addFolder("하이퍼 플로우 장면");
+for (var i = 0; i < jobs.length; i++) {
+  try {
+    var io = new ImportOptions(File(jobs[i].psd)); io.importAs = ImportAsType.COMP;
+    var comp = proj.importFile(io); comp.name = jobs[i].name; comp.parentFolder = folder;
+    comp.duration = ${Number(secs) || 10}; comp.frameRate = ${Number(fps) || 30};
+    var W = comp.width, H = comp.height;
+    var cam = comp.layers.addCamera("카메라 (천천히 다가가기)", [W / 2, H / 2]);
+    var zoom = cam.property("ADBE Camera Options Group").property("ADBE Camera Zoom").value;
+    for (var k = 1; k <= comp.numLayers; k++) {
+      var L = comp.layer(k); if (L === cam) continue;
+      L.inPoint = 0; L.outPoint = comp.duration;
+      if (L.name.indexOf("원본") === 0) { L.enabled = false; continue; }
+      L.threeDLayer = true;
+      var z = L.name.indexOf("배경") === 0 ? zoom * 0.6 : 0;
+      var p = L.property("ADBE Transform Group").property("ADBE Position"); var v = p.value; p.setValue([v[0], v[1], z]);
+      var s = (100 * (zoom + z) / zoom) * 1.06; L.property("ADBE Transform Group").property("ADBE Scale").setValue([s, s, s]);
+    }
+    var cp = cam.property("ADBE Transform Group").property("ADBE Position");
+    cp.setValueAtTime(0, [W / 2, H / 2, -zoom]); cp.setValueAtTime(comp.duration, [W / 2, H / 2, -zoom * 0.9]);
+    var ease = new KeyframeEase(0, 40); cp.setTemporalEaseAtKey(1, [ease], [ease]); cp.setTemporalEaseAtKey(2, [ease], [ease]);
+  } catch (e) { }
+}
+proj.save(File(${jsStr(aep)}));
+app.endSuppressDialogs(false);
+`;
+}
+
+// ---------- 프리미어: 시퀀스 XML (FCP 7 XML — 프리미어 '가져오기'로 열림) ----------
+function premiereXml(name, clips, fps, w, h) {
+  const esc = (s) => String(s).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
+  const url = (f) => "file://localhost/" + encodeURI(f.replace(/\\/g, "/").replace(/^\//, "")).replace(/#/g, "%23");
+  const tb = Math.round(fps);
+  let t = 0;
+  const items = clips.map((c, i) => {
+    const d = Math.max(1, Math.round(c.sec * tb)), x = `<clipitem id="c${i + 1}"><name>${esc(c.name)}</name><duration>${d}</duration><rate><timebase>${tb}</timebase></rate><start>${t}</start><end>${t + d}</end><in>0</in><out>${d}</out>` +
+      `<file id="f${i + 1}"><name>${esc(path.basename(c.file))}</name><pathurl>${esc(url(c.file))}</pathurl><rate><timebase>${tb}</timebase></rate><duration>${d}</duration><media><video><samplecharacteristics><width>${w}</width><height>${h}</height></samplecharacteristics></video></media></file></clipitem>`;
+    t += d; return x;
+  }).join("");
+  return `<?xml version="1.0" encoding="UTF-8"?>\n<!DOCTYPE xmeml>\n<xmeml version="4"><sequence id="seq1"><name>${esc(name)}</name><duration>${t}</duration><rate><timebase>${tb}</timebase></rate>` +
+    `<media><video><format><samplecharacteristics><width>${w}</width><height>${h}</height><rate><timebase>${tb}</timebase></rate></samplecharacteristics></format><track>${items}</track></video><audio><track/></audio></media></sequence></xmeml>\n`;
+}
+
+module.exports = function ({ handle, workspace, invoke, progress }) {
+  const projDir = (id) => workspace().projDir(id);
+  const outDir = (id) => { const d = path.join(projDir(id), EDIT_DIR); fs.mkdirSync(d, { recursive: true }); return d; };
+  const fileUrl = (p) => "/file?p=" + encodeURIComponent(p) + "&t=" + Math.floor(fs.statSync(p).mtimeMs);
+
+  // 쓸 수 있는 재료: A컷 이미지 · 영상 (장면 순서대로)
+  async function sources(id) {
+    const g = await invoke("gen:read", { id });
+    const dir = projDir(id), out = [];
+    (g.items || []).forEach((it, idx) => {
+      for (const r of it.results || []) if (r.aFile) { const f = path.join(dir, "01_시안", r.aFile); if (fs.existsSync(f)) out.push({ kind: "image", scene: it.title, order: idx, file: f, url: fileUrl(f), name: r.aFile, key: "i:" + r.aFile }); }
+      for (const v of it.videos || []) { const fn = v.aFile || (v.liked ? v.file : ""); if (!fn) continue; const f = path.join(dir, "03_영상", fn); if (fs.existsSync(f)) out.push({ kind: "video", scene: it.title, order: idx, file: f, url: fileUrl(f), name: fn, key: "v:" + fn, a: !!v.aFile }); }
+    });
+    return out;
+  }
+  function listOut(id) {
+    const d = path.join(projDir(id), EDIT_DIR);
+    if (!fs.existsSync(d)) return [];
+    return fs.readdirSync(d).filter((f) => /\.(psd|aep|xml)$/i.test(f)).map((f) => { const p = path.join(d, f), st = fs.statSync(p); return { name: f, path: p, kind: /\.psd$/i.test(f) ? "ps" : /\.aep$/i.test(f) ? "ae" : "pr", at: st.mtimeMs }; }).sort((a, b) => b.at - a.at);
+  }
+
+  handle("edit:status", async ({ id }) => ({ ps: findApp("ps"), ae: findApp("ae"), pr: findApp("pr"), sources: id ? await sources(id) : [], outputs: id ? listOut(id) : [], dir: id ? path.join(projDir(id), EDIT_DIR) : "" }));
+
+  handle("edit:psd", async ({ id, keys }) => {
+    const ps = findApp("ps"); if (!ps) throw new Error("이 PC에서 포토샵을 찾지 못했습니다.");
+    const src = (await sources(id)).filter((x) => x.kind === "image" && (!keys || keys.includes(x.key)));
+    if (!src.length) throw new Error("레이어로 나눌 A컷 이미지를 골라 주세요.");
+    const od = outDir(id), jobs = src.map((x) => ({ src: x.file, out: path.join(od, unique(od, safe(x.scene) + "_레이어", ".psd")) }));
+    const done = path.join(tmpDir(), "ps_done_" + Date.now() + ".txt");
+    progress("포토샵에서 레이어를 나누는 중입니다… (" + jobs.length + "장)");
+    await runPs(psJsx(jobs, done));
+    await waitFile(done, 10 * 60000).catch(() => {});
+    const made = jobs.filter((j) => fs.existsSync(j.out));
+    let notes = ""; try { notes = fs.readFileSync(done, "utf8"); } catch {}
+    try { process.emit("hs-notify", { title: "하이퍼 플로우 · 포토샵 레이어", body: "PSD " + made.length + "개를 만들었어요. 05_납품/편집 폴더", tag: "edit-ps", kind: "edit" }); } catch {}
+    return { made: made.map((j) => j.out), notes: /피사체를 자동으로|배경 채우기를/.test(notes) ? "일부 장면은 자동 분리가 덜 됐어요. PSD를 열어 마스크를 확인해 주세요." : "", outputs: listOut(id) };
+  });
+
+  handle("edit:ae", async ({ id, psds, secs, fps }) => {
+    const ae = findApp("ae"); if (!ae) throw new Error("이 PC에서 애프터 이펙트를 찾지 못했습니다.");
+    const list = (psds && psds.length ? psds : listOut(id).filter((x) => x.kind === "ps").map((x) => x.path)).filter((f) => fs.existsSync(f));
+    if (!list.length) throw new Error("먼저 포토샵 레이어 PSD를 만들어 주세요.");
+    const od = outDir(id), aep = path.join(od, unique(od, "하이퍼플로우_장면", ".aep"));
+    const jobs = list.map((f) => ({ psd: f, name: path.basename(f, ".psd") }));
+    progress("애프터 이펙트에서 컴프를 만드는 중입니다… (렌더는 하지 않아요)");
+    runAe(ae, aeJsx(jobs, aep, secs, fps));
+    await waitFile(aep, 10 * 60000);
+    try { process.emit("hs-notify", { title: "하이퍼 플로우 · 애프터 이펙트", body: "컴프 " + jobs.length + "개를 담은 프로젝트를 만들었어요. 렌더는 확인 후에 걸어 주세요.", tag: "edit-ae", kind: "edit" }); } catch {}
+    return { aep, outputs: listOut(id) };
+  });
+
+  handle("edit:premiere", async ({ id, keys, stillSec, videoSec, fps, size }) => {
+    let src = await sources(id);
+    if (keys && keys.length) src = keys.map((k) => src.find((x) => x.key === k)).filter(Boolean);
+    else { // 장면마다 A컷 영상이 있으면 영상, 없으면 A컷 이미지
+      const by = new Map(); for (const x of src) { const cur = by.get(x.order); if (!cur || (x.kind === "video" && (cur.kind !== "video" || x.a))) by.set(x.order, x); }
+      src = [...by.values()].sort((a, b) => a.order - b.order);
+    }
+    if (!src.length) throw new Error("이어 붙일 A컷이나 영상이 없습니다.");
+    let pj = {}; try { pj = JSON.parse(fs.readFileSync(path.join(projDir(id), "project.json"), "utf8")); } catch {}
+    const m = /^(\d+)\s*[x×]\s*(\d+)$/.exec(String(size || pj.screen || "1920x1080")) || [0, 1920, 1080];
+    const clips = src.map((x) => ({ name: x.scene, file: x.file, sec: x.kind === "video" ? Number(videoSec) || 8 : Number(stillSec) || 5 }));
+    const od = outDir(id), name = unique(od, safe(pj.name || "시퀀스") + "_프리미어", ".xml");
+    fs.writeFileSync(path.join(od, name), premiereXml((pj.name || "하이퍼 플로우") + " 시퀀스", clips, Number(fps) || 30, +m[1], +m[2]), "utf8");
+    return { xml: path.join(od, name), clips: clips.length, total: clips.reduce((n, c) => n + c.sec, 0), outputs: listOut(id) };
+  });
+
+  // 결과 파일을 그 프로그램으로 열기 (프리미어는 XML을 '가져오기')
+  handle("edit:open", ({ file }) => {
+    const f = path.resolve(String(file || "")); if (!fs.existsSync(f)) throw new Error("파일을 찾을 수 없습니다.");
+    const kind = /\.psd$/i.test(f) ? "ps" : /\.aep$/i.test(f) ? "ae" : "pr", app = findApp(kind);
+    if (isMac) { spawn("open", app ? ["-a", app.path, f] : [f], { detached: true, stdio: "ignore" }).unref(); return true; }
+    if (app) { spawn(app.path, [f], { detached: true, stdio: "ignore" }).unref(); return true; }
+    require("./platform").openUrl(f); return true;
+  });
+};

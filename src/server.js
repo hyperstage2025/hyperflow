@@ -407,6 +407,8 @@ require("./teamclient")({ handle, progress });
 const invoke = async (ch, a) => { const f = handlers.get(ch); if (!f) throw new Error("없는 기능: " + ch); return f(a || {}); };
 require("./stage3d")({ handle, workspace, progress, invoke });
 require("./director")({ handle, workspace, progress, invoke });
+require("./edit")({ handle, workspace, progress, invoke });
+handle("suggest:notify", ({ title, body }) => { try { process.emit("hs-notify", { title: String(title || "하이퍼 플로우 · 제안").slice(0, 80), body: String(body || "").slice(0, 200), tag: "suggest", kind: "suggest" }); } catch {} return true; });
 
 // ---------- http ----------
 const MIME = { ".html": "text/html; charset=utf-8", ".js": "text/javascript; charset=utf-8", ".mjs": "text/javascript; charset=utf-8", ".css": "text/css; charset=utf-8", ".png": "image/png", ".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".webp": "image/webp", ".mp4": "video/mp4", ".mov": "video/quicktime", ".webm": "video/webm", ".json": "application/json", ".woff2": "font/woff2", ".svg": "image/svg+xml" };

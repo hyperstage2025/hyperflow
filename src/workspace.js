@@ -109,7 +109,7 @@ class Workspace {
     return fs.readdirSync(base, { withFileTypes: true }).filter((d) => d.isDirectory()).map((d) => {
       const pr = this.readProjectMeta(d.name);
       const thumbs = listFiles(path.join(base, d.name, D.concept), IMG);
-      return { id: d.name, name: pr.name, genre: pr.genre, styles: pr.styles, status: pr.status, thumb: thumbs.length ? fileInfo(thumbs[thumbs.length - 1]).url : "" };
+      return { id: d.name, name: pr.name, genre: pr.genre, styles: pr.styles, status: pr.status, mode: pr.mode || "", method: pr.method || "", thumb: thumbs.length ? fileInfo(thumbs[thumbs.length - 1]).url : "" };
     }).sort((a, b) => b.id.localeCompare(a.id));
   }
 

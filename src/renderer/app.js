@@ -255,7 +255,7 @@ const field = (label, path, type, extra) => '<label class="f"><span>' + label + 
   (type === "area" ? '<textarea data-bind="' + path + '" ' + (extra || "") + ">" + esc(getPath(S.cur, path)) + "</textarea>"
     : '<input type="' + (type || "text") + '" data-bind="' + path + '" value="' + esc(getPath(S.cur, path)) + '" ' + (extra || "") + ">") + "</label>";
 
-const TAB_TITLE = { setup: "① 방향 잡기", pick: "④ 고르기", dash: "홈 · 우리 팀", direct: "디렉팅", plan: "자료·제작 리스트", brief: "브리프", bible: "스타일 바이블", scenes: "② 장면", queue: "③ 그리기", cands: "후보", acuts: "A컷", concept: "시안", board: "스토리보드", video: "영상", stage3d: "무대 3D", deliver: "⑤ 납품" };
+const TAB_TITLE = { setup: "① 방향 잡기", pick: "④ 고르기", dash: "홈 · 우리 팀", direct: "디렉팅", plan: "자료·제작 리스트", brief: "브리프", bible: "스타일 바이블", scenes: "② 장면", queue: "③ 그리기", cands: "후보", acuts: "A컷", concept: "시안", board: "스토리보드", video: "영상", stage3d: "무대 3D", deliver: "⑤ 납품", edit: "편집 방식" };
 const TAB_SUB = {
   dash: "네 친구가 순서대로 일을 맡아요. 지금 누구 차례인지, 다음에 뭘 하면 되는지 여기서 보면 됩니다.",
   setup: "공연 정보와 참고 이미지를 넣고 스타일을 정합니다. 위에서부터 차례로 채우면 돼요. 대본과 방향 바꾸기는 필요할 때만.",
@@ -274,11 +274,12 @@ const TAB_SUB = {
 function viewProject() {
   const pages = { setup: () => tabSetup(), pick: () => tabPick(), direct: () => tabDirect(), dash: tabDash, plan: tabPlan, brief: tabBrief, bible: tabBible, scenes: tabScenes, queue: tabQueue, cands: tabCands, acuts: tabAcuts, concept: tabConcept, board: tabBoard, video: tabVideo, stage3d: () => tabStage3d(), deliver: tabDeliver };
   pages.home = () => tabHome();
+  if (window.tabEdit) pages.edit = () => tabEdit();
   if (!pages[S.tab]) S.tab = "home";
   if (S.tab === "home") return tabHome();
-  const head = '<header class="phead"><div><div class="crumb">' + esc(S.cur.project.name) + "</div><h1>" + TAB_TITLE[S.tab] + "</h1>" + (TAB_SUB[S.tab] ? '<p class="sub">' + TAB_SUB[S.tab] + "</p>" : "") + "</div>" +
+  const head = '<header class="phead"><div><div class="crumb">' + esc(S.cur.project.name) + "</div><h1>" + (window.modeTitle ? modeTitle(S.tab) : TAB_TITLE[S.tab]) + "</h1>" + (TAB_SUB[S.tab] ? '<p class="sub">' + TAB_SUB[S.tab] + "</p>" : "") + "</div>" +
     '<div class="row">' + (S.tab === "pick" && window.simpleActions ? simpleActions("pick") : typeof pageActions === "function" ? pageActions(S.tab) : "") + '<button class="btn ghost" data-act="openFolder">' + ico("folder") + "폴더</button></div></header>";
-  return head + (window.adBanner ? adBanner() : "") + pages[S.tab]();
+  return head + (window.adBanner ? adBanner() : "") + (window.suggestBar ? suggestBar() : "") + pages[S.tab]() + (window.modeNextBar ? modeNextBar() : "");
 }
 
 function toolSelect(path, kind) {
