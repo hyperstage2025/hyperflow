@@ -469,7 +469,67 @@ bpy.ops.object.light_add(type='SUN', location=(0, 0, 20))
 bpy.ops.wm.save_as_mainfile(filepath=out)
 `;
 
-module.exports = function register({ handle, workspace, progress }) {
+
+// ======================= PDF·이미지 도면 → DXF =======================
+// 모든 입력을 같은 DXF로 바꿔 두면 레이어 역할·높이·3D 세우기를 그대로 쓴다. 좌표는 mm.
+function writePlanDxf(file, layers) {
+  const out = ["0", "SECTION", "2", "HEADER", "9", "$INSUNITS", "70", "4", "0", "ENDSEC", "0", "SECTION", "2", "ENTITIES"];
+  for (const [name, polys] of Object.entries(layers)) {
+    const ln = String(name).replace(/[<>\/\\":;?*|=,]/g, "_").slice(0, 60) || "0";
+    for (const pl of polys) {
+      if (!pl.pts || pl.pts.length < 2) continue;
+      out.push("0", "LWPOLYLINE", "8", ln, "90", String(pl.pts.length), "70", pl.closed ? "1" : "0");
+      for (const q of pl.pts) out.push("10", q[0].toFixed(2), "20", q[1].toFixed(2));
+    }
+  }
+  out.push("0", "ENDSEC", "0", "EOF");
+  fs.writeFileSync(file, out.join("\r\n"), "utf8");
+}
+// 중심 (x,y), 크기 w×d, 회전 rot(도) 사각형 — m 단위 → mm
+function rectMm(x, y, w, d, rot) {
+  const c = Math.cos(deg(rot || 0)), s = Math.sin(deg(rot || 0)), hw = w / 2, hd = d / 2;
+  return [[-hw, -hd], [hw, -hd], [hw, hd], [-hw, hd]].map(([a, b]) => [(x + a * c - b * s) * 1000, (y + a * s + b * c) * 1000]);
+}
+const PLAN_LAYER = { stage: "STAGE 무대", led: "LED 스크린", truss: "TRUSS 트러스", seat: "SEAT 객석", wall: "WALL 벽", line: "참고선" };
+// AI가 읽은 평면 → 레이어별 다각형. 객석 덩어리는 의자 하나하나로 나눠 객석 시점을 고를 수 있게 한다
+function planToLayers(plan) {
+  const L = {}; let seatN = 0;
+  const add = (role, pts, closed) => { const k = PLAN_LAYER[role] || PLAN_LAYER.line; (L[k] = L[k] || []).push({ pts, closed: closed !== false }); };
+  for (const it of plan.items || []) {
+    const t = PLAN_LAYER[it.type] ? it.type : "line";
+    const x = +it.x || 0, y = +it.y || 0, w = Math.max(0.05, +it.w || 0.3), d = Math.max(0.05, +it.d || 0.3), rot = +it.rot || 0;
+    const loop = (pts) => pts.concat([pts[0]]); // 큰 벽은 속이 꽉 찬 덩어리가 아니라 둘레 벽으로
+    if (Array.isArray(it.poly) && it.poly.length >= 3) {
+      const pts = it.poly.map((q) => [(+q[0] || 0) * 1000, (+q[1] || 0) * 1000]);
+      if (t === "wall") add(t, loop(pts), false); else add(t, pts, true);
+      continue;
+    }
+    if (t === "wall" && w * d > 4) { add(t, loop(rectMm(x, y, w, d, rot)), false); continue; }
+    if (t === "seat" && w * d > 1.2 && seatN < 6000) {
+      add("line", rectMm(x, y, w, d, rot), true); // 객석 구역 테두리
+      const pw = +it.seatW || 0.55, pd = +it.rowGap || 0.9, cols = Math.max(1, Math.floor(w / pw)), rows = Math.max(1, Math.floor(d / pd));
+      const c = Math.cos(deg(rot)), s = Math.sin(deg(rot));
+      for (let r = 0; r < rows && seatN < 6000; r++) for (let k = 0; k < cols && seatN < 6000; k++) {
+        const lx = -w / 2 + pw * (k + 0.5), ly = -d / 2 + pd * (r + 0.5);
+        add("seat", rectMm(x + lx * c - ly * s, y + lx * s + ly * c, pw * 0.82, pd * 0.5, rot), true); seatN++;
+      }
+      continue;
+    }
+    add(t, rectMm(x, y, w, d, rot), t !== "line" || !it.open);
+  }
+  return L;
+}
+const PLAN_RULES = [
+  "너는 공연장·무대 도면을 읽는 무대 디자이너다. 첨부한 도면 이미지(평면도, 손그림일 수도 있음)를 보고 무대 배치를 숫자로 옮긴다.",
+  "답은 JSON 하나만. 설명이나 코드 블록 표시 없이.",
+  "좌표는 미터. 무대 앞 가운데가 (0,0). x는 오른쪽(객석에서 볼 때)이 +, y는 무대 안쪽(뒤)이 +, 객석은 y가 -.",
+  "형식: {\"width\":전체 가로(m),\"depth\":전체 세로(m),\"items\":[{\"type\":\"stage|led|truss|seat|wall|line\",\"label\":\"이름\",\"x\":중심x,\"y\":중심y,\"w\":가로,\"d\":세로,\"rot\":회전(도)}],\"notes\":\"읽으면서 추정한 것(한국어)\"}",
+  "stage=무대·단상·런웨이, led=LED·스크린(얇게, d 0.2~0.4), truss=트러스·조명 바(얇게, d 0.4), seat=객석 구역(의자 하나가 아니라 구역 덩어리로), wall=벽·기둥, line=그 밖의 참고선.",
+  "모양이 사각형이 아니면 x,y,w,d 대신 \"poly\":[[x,y],...] 로 꼭짓점을 준다. 치수 글자가 있으면 그 치수를 따르고, 없으면 일반적인 공연장 크기로 추정해 notes에 적는다.",
+  "글자·치수선·도곽은 넣지 않는다.",
+].join("\n");
+
+module.exports = function register({ handle, workspace, progress, invoke }) {
   const projDir = (id) => workspace().projDir(id);
   const sDir = (id, sub) => { const d = path.join(projDir(id), DIR, sub || ""); fs.mkdirSync(d, { recursive: true }); return d; };
   const stateFile = (id) => path.join(sDir(id), "무대3D.json");
@@ -501,7 +561,7 @@ module.exports = function register({ handle, workspace, progress }) {
     const up = path.resolve(String(file || ""));
     if (!fs.existsSync(up)) throw new Error("올린 파일을 찾을 수 없습니다.");
     const ext = path.extname(up).toLowerCase();
-    if (![".dxf", ".dwg"].includes(ext)) throw new Error("지금은 DXF·DWG 도면만 3D로 세울 수 있습니다. (PDF·이미지·손그림·SKP는 다음 단계에서 지원)");
+    if (![".dxf", ".dwg"].includes(ext)) throw new Error("DXF·DWG는 여기로, PDF·JPG·PNG는 화면의 '도면 고르기'로 넣어 주세요.");
     const odir = sDir(id, "원본");
     const name = unique(odir, path.basename(up, ext).replace(/[\\/:*?"<>|]/g, "_"), ext);
     fs.copyFileSync(up, path.join(odir, name));
@@ -513,6 +573,59 @@ module.exports = function register({ handle, workspace, progress }) {
     return view(id);
   });
 
+
+  // PDF 벡터 도면: 화면(pdf.js)에서 뽑은 선 → DXF (가로 실제 길이로 크기를 맞춘다)
+  handle("s3d:importVector", ({ id, file, name, layers, widthM }) => {
+    const all = Object.values(layers || {}).flat();
+    if (!all.length) throw new Error("PDF에서 선을 찾지 못했습니다.");
+    let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
+    for (const pl of all) for (const q of pl.pts) { x0 = Math.min(x0, q[0]); y0 = Math.min(y0, q[1]); x1 = Math.max(x1, q[0]); y1 = Math.max(y1, q[1]); }
+    const k = ((Number(widthM) > 0 ? Number(widthM) : 30) * 1000) / Math.max(1e-6, x1 - x0);
+    const scaled = {};
+    for (const [ln, polys] of Object.entries(layers)) scaled[ln] = polys.map((pl) => ({ closed: !!pl.closed, pts: pl.pts.map((q) => [(q[0] - x0) * k, (q[1] - y0) * k]) }));
+    const odir = sDir(id, "원본");
+    const base = String(name || "도면").replace(/\.[^.]+$/, "").replace(/[\\/:*?"<>|]/g, "_");
+    let src = "";
+    if (file && fs.existsSync(file)) { const ext = path.extname(file).toLowerCase(); src = unique(odir, base, ext); fs.copyFileSync(file, path.join(odir, src)); }
+    const dxfName = unique(odir, base + "_PDF선", ".dxf");
+    writePlanDxf(path.join(odir, dxfName), scaled);
+    const st = readState(id);
+    Object.assign(st, { source: path.join(DIR, "원본", src || dxfName), dxf: path.join(DIR, "원본", dxfName), roles: {}, crop: null, built: null, params: Object.assign({}, DEF_PARAMS, st.params || {}, { units: "mm" }), from: "pdf" });
+    writeState(id, st);
+    return view(id);
+  });
+
+  // JPG·PNG·스캔 PDF·손그림: 기획 엔진(Claude/ChatGPT/Gemini)이 그림을 읽어 배치를 숫자로 → DXF
+  handle("s3d:importImage", async ({ id, file, png, name, widthM, note }) => {
+    if (!invoke) throw new Error("이 버전에서는 이미지 도면을 읽을 수 없습니다.");
+    const odir = sDir(id, "원본");
+    const base = String(name || "도면").replace(/\.[^.]+$/, "").replace(/[\\/:*?"<>|]/g, "_");
+    let img;
+    if (png) { img = unique(odir, base + "_페이지", ".png"); fs.writeFileSync(path.join(odir, img), Buffer.from(String(png).replace(/^data:image\/\w+;base64,/, ""), "base64")); }
+    else {
+      const up = path.resolve(String(file || ""));
+      if (!fs.existsSync(up)) throw new Error("올린 파일을 찾을 수 없습니다.");
+      const ext = path.extname(up).toLowerCase();
+      if (![".png", ".jpg", ".jpeg", ".webp"].includes(ext)) throw new Error("PNG·JPG 이미지만 읽을 수 있습니다.");
+      img = unique(odir, base, ext); fs.copyFileSync(up, path.join(odir, img));
+    }
+    const abs = path.join(odir, img), rel = path.relative(projDir(id), abs).replace(/\\/g, "/");
+    progress("기획 담당이 도면 그림을 읽는 중입니다… (보통 30초~2분)");
+    const hint = (Number(widthM) > 0 ? "전체 가로 실제 길이는 약 " + Number(widthM) + "m 이다.\n" : "") + (note ? "사용자 메모: " + note + "\n" : "");
+    const r = await invoke("planner:ask", { id, rules: PLAN_RULES, images: [abs], prompt: "도면 이미지 파일: " + rel + " (프로젝트 폴더 기준 경로 — 직접 열어 볼 것)\n" + hint + "이 도면의 무대 배치를 JSON으로 옮겨 줘." });
+    let plan;
+    try { const t = String(r.text || ""); const m = /```(?:json)?\s*([\s\S]*?)```/.exec(t); plan = JSON.parse(m ? m[1] : t.slice(t.indexOf("{"), t.lastIndexOf("}") + 1)); }
+    catch { throw new Error("도면을 숫자로 옮기지 못했습니다. 조금 더 선명한 그림으로 다시 해 보거나, 메모에 무대·LED 위치를 적어 주세요."); }
+    if (!Array.isArray(plan.items) || !plan.items.length) throw new Error("도면에서 무대 요소를 찾지 못했습니다. 메모에 무엇이 어디 있는지 적어 주세요.");
+    const layers = planToLayers(plan);
+    const dxfName = unique(odir, base + "_AI읽기", ".dxf");
+    writePlanDxf(path.join(odir, dxfName), layers);
+    fs.writeFileSync(path.join(odir, dxfName.replace(/\.dxf$/, ".json")), JSON.stringify(plan, null, 2), "utf8");
+    const st = readState(id);
+    Object.assign(st, { source: path.join(DIR, "원본", img), dxf: path.join(DIR, "원본", dxfName), roles: {}, crop: null, built: null, params: Object.assign({}, DEF_PARAMS, st.params || {}, { units: "mm" }), from: "image", planNotes: plan.notes || "" });
+    writeState(id, st);
+    return view(id);
+  });
   // 레이어 목록 + 2D 미리보기 선 (화면에서 영역 고르기·역할 정하기용)
   handle("s3d:analyze", ({ id }) => {
     const st = readState(id);

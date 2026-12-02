@@ -51,7 +51,7 @@ function tabStage3d() {
 
 function s3Step1(v) {
   return '<div class="drop s3big" data-drop="stage3d"><div class="s3bigin">' + ico("board") +
-    "<h2>무대 도면을 여기에 끌어다 놓으세요</h2><p class=\"muted\">DWG · DXF 캐드 도면을 그대로 넣으면 됩니다</p>" +
+    "<h2>무대 도면을 여기에 끌어다 놓으세요</h2><p class=\"muted\">DWG · DXF 캐드 도면, PDF 도면, JPG · PNG 사진이나 손그림 모두 됩니다</p>" +
     btn("도면 고르기", "s3Pick", { cls: "primary" }) +
     (v.source ? '<p class="muted mt8">지금 도면: <b>' + esc(v.source.split(/[\\/]/).pop()) + "</b> — 다른 도면을 넣으면 바뀝니다</p>" : "") + "</div></div>";
 }
@@ -69,7 +69,7 @@ function s3Step2() {
     '<div class="muted">' + (S3.crop ? "영역을 골랐습니다" : "지금: 도면 전체") + (a.truncated ? " · 도형이 너무 많아 일부만 읽었습니다" : "") + "</div></div>" +
     '<div class="card s3side"><h3>찾은 것</h3><div class="s3chips">' + found + "</div>" +
     '<p class="muted">레이어 이름으로 자동으로 골랐어요. 도면의 색이 틀린 부분만 고치면 됩니다.</p>' +
-    '<details class="s3det"><summary>레이어 고치기</summary><div class="s3tbl"><table><tbody>' + rows + "</tbody></table></div></details>" +
+    '<details class="s3det"' + (S3.v && S3.v.from === "pdf" ? " open" : "") + '><summary>' + (S3.v && S3.v.from === "pdf" ? "선 색깔마다 무엇인지 정하기" : "레이어 고치기") + '</summary><div class="s3tbl"><table><tbody>' + rows + "</tbody></table></div></details>" +
     '<details class="s3det"><summary>높이 고치기</summary><div class="cols s3params">' + params + "</div></details>" +
     '<div class="s3go">' + btn("3D로 세우기", "s3Build", { ic: "play", cls: "primary" }) + "</div></div></div>";
 }
@@ -181,8 +181,11 @@ const s3Btn = (act, on, label) => { const b = document.querySelector('[data-act=
 
 Object.assign(ACT, {
   s3Go(d) { S3.step = Number(d.n); if (S3.step === 3 && !S3.model) S3.step = 2; render(); },
-  async s3Pick() { const files = await pickUpload(".dxf,.dwg", false); if (files.length) await ACT.s3Import(files[0]); },
+  async s3Pick() { const files = await pickUpload(".dxf,.dwg,.pdf,.png,.jpg,.jpeg,.webp", false); if (files.length) await ACT.s3Import(files[0]); },
   async s3Import(file) {
+    const ext = String(file).toLowerCase().split(".").pop();
+    if (ext === "pdf") return s3FromPdf(file);
+    if (["png", "jpg", "jpeg", "webp"].includes(ext)) return s3FromImage(file);
     try {
       S3.v = await busy("도면을 넣는 중입니다. DWG는 변환에 1~2분 걸릴 수 있습니다.", () => call("s3d:import", { id: S.cur.id, file }));
       if (window.S3D_VIEW) window.S3D_VIEW.dispose();
@@ -239,3 +242,129 @@ Object.assign(ACT, {
   },
   s3ShowFile(d) { const f = (S3.v.files || []).find((x) => x.name === d.f); if (f) call("shell:show", { target: f.path }); else toast("먼저 3D로 세워 주세요.", true); },
 });
+
+
+// ---------- PDF · 이미지 도면 ----------
+// 도면의 실제 가로 길이를 물어 크기를 맞춘다. 이미지는 기획 담당이 그림을 읽어 배치를 만든다 (생성 아님 · 크레딧 없음).
+function s3AskSize(kind, name, pages) {
+  return new Promise((resolve) => {
+    const m = dialogBox("<h2>" + (kind === "pdf" ? "PDF 도면 넣기" : "이미지 도면 넣기") + "</h2>" +
+      '<p class="sub">' + esc(name) + "</p>" +
+      (kind === "image" ? '<div class="note">' + ico("spark") + "<div>기획 담당(Claude · ChatGPT · Gemini 중 설정한 것)이 그림을 보고 무대·LED·트러스·객석 위치를 숫자로 옮겨요. 그림을 만드는 게 아니라 읽기만 해서 크레딧이 들지 않아요. 1~2분 걸려요.</div></div>" : "") +
+      '<div class="cols"><label class="f"><span>도면 전체 가로 실제 길이 (m)</span><input id="s3W" type="number" min="1" step="0.5" value="' + (kind === "pdf" ? 30 : "") + '" placeholder="' + (kind === "pdf" ? "" : "모르면 비워 두세요") + '"></label>' +
+      (pages > 1 ? '<label class="f"><span>쪽 (전체 ' + pages + "쪽)</span><input id=\"s3Pg\" type=\"number\" min=\"1\" max=\"" + pages + '" value="1"></label>' : "") + "</div>" +
+      (kind === "image" ? '<label class="f"><span>메모 (선택)</span><textarea id="s3Note" rows="2" placeholder="예) 가운데 런웨이, 무대 뒤에 LED 20m, 객석은 좌우 두 블록"></textarea></label>' : "") +
+      '<p class="muted">' + (kind === "pdf" ? "PDF의 선을 그대로 가져와요. 다음 화면에서 선 색깔별로 무대·LED·객석을 정하면 됩니다. 스캔한 PDF면 자동으로 그림 읽기로 넘어가요." : "다음 화면에서 틀린 부분을 고칠 수 있어요.") + "</p>" +
+      '<div class="row end"><button class="btn" id="s3No">취소</button><button class="btn primary" id="s3Yes">넣기</button></div>');
+    $("#s3No", m).onclick = () => { closeDialog(); resolve(null); };
+    $("#s3Yes", m).onclick = () => { const r = { widthM: Number($("#s3W", m).value) || 0, page: $("#s3Pg", m) ? Number($("#s3Pg", m).value) || 1 : 1, note: $("#s3Note", m) ? $("#s3Note", m).value.trim() : "" }; closeDialog(); resolve(r); };
+  });
+}
+async function s3After(v) {
+  S3.v = v;
+  if (window.S3D_VIEW) window.S3D_VIEW.dispose();
+  S3.an = null; S3.model = null; S3.crop = null; S3.host = null; S3.step = 2;
+  await s3Analyze(false);
+  render();
+}
+async function s3FromImage(file, png, name) {
+  const nm = name || String(file).split(/[\\/]/).pop();
+  const o = await s3AskSize("image", nm, 1); if (!o) return;
+  try {
+    const v = await busy("기획 담당이 도면 그림을 읽는 중입니다. 보통 30초~2분 걸려요.", () => call("s3d:importImage", { id: S.cur.id, file, png, name: nm, widthM: o.widthM, note: o.note }));
+    await s3After(v);
+    if (S3.v.planNotes) toast("도면을 읽었어요. " + S3.v.planNotes);
+  } catch { render(); }
+}
+let s3Pdfjs = null;
+async function s3Pdf() {
+  if (!s3Pdfjs) { s3Pdfjs = await import("./vendor/pdf.min.mjs"); s3Pdfjs.GlobalWorkerOptions.workerSrc = "vendor/pdf.worker.min.mjs"; }
+  return s3Pdfjs;
+}
+const S3_COLOR_NAMES = [["검정", 0, 0, 0], ["회색", 128, 128, 128], ["빨강", 230, 30, 30], ["주황", 240, 140, 20], ["노랑", 235, 220, 30], ["초록", 30, 180, 60], ["하늘", 40, 190, 230], ["파랑", 30, 70, 220], ["보라", 140, 60, 200], ["분홍", 240, 100, 180], ["갈색", 140, 90, 40]];
+function s3ColorName(rgb) {
+  let best = S3_COLOR_NAMES[0], bd = Infinity;
+  for (const c of S3_COLOR_NAMES) { const d = (c[1] - rgb[0]) ** 2 + (c[2] - rgb[1]) ** 2 + (c[3] - rgb[2]) ** 2; if (d < bd) { bd = d; best = c; } }
+  const hex = "#" + rgb.map((x) => Math.round(x).toString(16).padStart(2, "0")).join("");
+  return "색_" + best[0] + " " + hex;
+}
+const s3Rgb = (args) => {
+  if (typeof args[0] === "string") { const h = args[0].replace("#", ""); return [parseInt(h.slice(0, 2), 16), parseInt(h.slice(2, 4), 16), parseInt(h.slice(4, 6), 16)]; }
+  const a = Array.from(args).map(Number);
+  return a.length >= 3 ? a.slice(0, 3).map((x) => (x <= 1 ? x * 255 : x)) : [(a[0] <= 1 ? a[0] * 255 : a[0]), (a[0] <= 1 ? a[0] * 255 : a[0]), (a[0] <= 1 ? a[0] * 255 : a[0])];
+};
+// 한 쪽의 선·면을 색깔별 레이어로 뽑는다 (pdf.js 4 연산 목록)
+async function s3PdfLines(page) {
+  const P = await s3Pdf(), O = P.OPS;
+  const ol = await page.getOperatorList();
+  const mul = (m, n) => [m[0] * n[0] + m[2] * n[1], m[1] * n[0] + m[3] * n[1], m[0] * n[2] + m[2] * n[3], m[1] * n[2] + m[3] * n[3], m[0] * n[4] + m[2] * n[5] + m[4], m[1] * n[4] + m[3] * n[5] + m[5]];
+  const ap = (m, x, y) => [m[0] * x + m[2] * y + m[4], m[1] * x + m[3] * y + m[5]];
+  let ctm = [1, 0, 0, 1, 0, 0], stroke = [0, 0, 0], fill = [0, 0, 0];
+  const stack = [], layers = {}; let pend = [], total = 0;
+  const flush = (useFill) => {
+    if (!pend.length) return;
+    const name = s3ColorName(useFill ? fill : stroke);
+    for (const pl of pend) if (pl.pts.length >= 2 && total < 400000) { (layers[name] = layers[name] || []).push(pl); total += pl.pts.length; }
+    pend = [];
+  };
+  for (let i = 0; i < ol.fnArray.length; i++) {
+    const fn = ol.fnArray[i], a = ol.argsArray[i];
+    if (fn === O.save) stack.push([ctm, stroke, fill]);
+    else if (fn === O.restore) { const s = stack.pop(); if (s) [ctm, stroke, fill] = s; }
+    else if (fn === O.transform) ctm = mul(ctm, a);
+    else if (fn === O.paintFormXObjectBegin) { stack.push([ctm, stroke, fill]); if (a && a[0]) ctm = mul(ctm, a[0]); }
+    else if (fn === O.paintFormXObjectEnd) { const s = stack.pop(); if (s) [ctm, stroke, fill] = s; }
+    else if (fn === O.setStrokeRGBColor || fn === O.setStrokeGray || fn === O.setStrokeColor || fn === O.setStrokeCMYKColor) { try { stroke = fn === O.setStrokeCMYKColor ? [255 * (1 - a[0]) * (1 - a[3]), 255 * (1 - a[1]) * (1 - a[3]), 255 * (1 - a[2]) * (1 - a[3])] : s3Rgb(a); } catch {} }
+    else if (fn === O.setFillRGBColor || fn === O.setFillGray || fn === O.setFillColor || fn === O.setFillCMYKColor) { try { fill = fn === O.setFillCMYKColor ? [255 * (1 - a[0]) * (1 - a[3]), 255 * (1 - a[1]) * (1 - a[3]), 255 * (1 - a[2]) * (1 - a[3])] : s3Rgb(a); } catch {} }
+    else if (fn === O.constructPath) {
+      const ops = a[0], co = a[1]; let k = 0, cur = null, last = [0, 0];
+      for (const op of ops) {
+        if (op === O.moveTo) { cur = { pts: [ap(ctm, co[k], co[k + 1])], closed: false }; pend.push(cur); last = [co[k], co[k + 1]]; k += 2; }
+        else if (op === O.lineTo) { if (!cur) { cur = { pts: [ap(ctm, last[0], last[1])], closed: false }; pend.push(cur); } cur.pts.push(ap(ctm, co[k], co[k + 1])); last = [co[k], co[k + 1]]; k += 2; }
+        else if (op === O.curveTo || op === O.curveTo2 || op === O.curveTo3) {
+          const n = op === O.curveTo ? 6 : 4;
+          const c = op === O.curveTo ? [co[k], co[k + 1], co[k + 2], co[k + 3], co[k + 4], co[k + 5]] : op === O.curveTo2 ? [last[0], last[1], co[k], co[k + 1], co[k + 2], co[k + 3]] : [co[k], co[k + 1], co[k + 2], co[k + 3], co[k + 2], co[k + 3]];
+          if (!cur) { cur = { pts: [ap(ctm, last[0], last[1])], closed: false }; pend.push(cur); }
+          for (let t = 1; t <= 6; t++) { const u = t / 6, v = 1 - u; const x = v * v * v * last[0] + 3 * v * v * u * c[0] + 3 * v * u * u * c[2] + u * u * u * c[4], y = v * v * v * last[1] + 3 * v * v * u * c[1] + 3 * v * u * u * c[3] + u * u * u * c[5]; cur.pts.push(ap(ctm, x, y)); }
+          last = [c[4], c[5]]; k += n;
+        } else if (op === O.closePath) { if (cur) cur.closed = true; }
+        else if (op === O.rectangle) { const [x, y, w, h] = [co[k], co[k + 1], co[k + 2], co[k + 3]]; pend.push({ pts: [ap(ctm, x, y), ap(ctm, x + w, y), ap(ctm, x + w, y + h), ap(ctm, x, y + h)], closed: true }); cur = null; k += 4; }
+      }
+    }
+    else if (fn === O.stroke || fn === O.closeStroke) flush(false);
+    else if (fn === O.fill || fn === O.eoFill || fn === O.fillStroke || fn === O.eoFillStroke || fn === O.closeFillStroke || fn === O.closeEOFillStroke) flush(fn === O.fill || fn === O.eoFill);
+    else if (fn === O.endPath) pend = [];
+  }
+  return { layers, total };
+}
+async function s3FromPdf(file) {
+  const name = String(file).split(/[\\/]/).pop();
+  let doc;
+  try {
+    const P = await s3Pdf();
+    const buf = await (await fetch("/file?p=" + encodeURIComponent(file))).arrayBuffer();
+    doc = await P.getDocument({ data: new Uint8Array(buf), isEvalSupported: false }).promise;
+  } catch (e) { return toast("PDF를 열지 못했습니다: " + (e.message || e), true); }
+  const o = await s3AskSize("pdf", name, doc.numPages); if (!o) return;
+  const page = await doc.getPage(Math.min(doc.numPages, Math.max(1, o.page)));
+  const got = await busy("PDF에서 선을 뽑는 중입니다.", () => s3PdfLines(page));
+  if (got.total < 12) {
+    // 스캔한 PDF: 그림으로 바꿔 기획 담당이 읽게 한다
+    toast("선이 거의 없는 PDF(스캔본)라서 그림으로 읽을게요.");
+    const vp0 = page.getViewport({ scale: 1 }), sc = Math.min(4, 2200 / Math.max(vp0.width, vp0.height)), vp = page.getViewport({ scale: sc });
+    const c = document.createElement("canvas"); c.width = vp.width; c.height = vp.height;
+    const g = c.getContext("2d"); g.fillStyle = "#fff"; g.fillRect(0, 0, c.width, c.height);
+    await page.render({ canvasContext: g, viewport: vp }).promise;
+    const png = c.toDataURL("image/png");
+    try {
+      const v = await busy("기획 담당이 도면 그림을 읽는 중입니다. 보통 30초~2분 걸려요.", () => call("s3d:importImage", { id: S.cur.id, png, name, widthM: o.widthM, note: "" }));
+      await s3After(v);
+    } catch { render(); }
+    return;
+  }
+  try {
+    const v = await busy("도면으로 바꾸는 중입니다.", () => call("s3d:importVector", { id: S.cur.id, file, name, layers: got.layers, widthM: o.widthM }));
+    await s3After(v);
+    toast("PDF 선을 색깔별로 나눴어요. '레이어 고치기'에서 색마다 무대·LED·객석을 정해 주세요.");
+  } catch { render(); }
+}

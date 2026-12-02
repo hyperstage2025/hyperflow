@@ -404,10 +404,12 @@ handle("ppt:export", async ({ id, template }) => {
 // ---------- 생성 탭: Google Flow 자동 생성 ----------
 require("./genflow")({ handle, workspace, progress, settings });
 require("./teamclient")({ handle, progress });
-require("./stage3d")({ handle, workspace, progress });
+const invoke = async (ch, a) => { const f = handlers.get(ch); if (!f) throw new Error("없는 기능: " + ch); return f(a || {}); };
+require("./stage3d")({ handle, workspace, progress, invoke });
+require("./director")({ handle, workspace, progress, invoke });
 
 // ---------- http ----------
-const MIME = { ".html": "text/html; charset=utf-8", ".js": "text/javascript; charset=utf-8", ".css": "text/css; charset=utf-8", ".png": "image/png", ".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".webp": "image/webp", ".mp4": "video/mp4", ".mov": "video/quicktime", ".webm": "video/webm", ".json": "application/json", ".woff2": "font/woff2", ".svg": "image/svg+xml" };
+const MIME = { ".html": "text/html; charset=utf-8", ".js": "text/javascript; charset=utf-8", ".mjs": "text/javascript; charset=utf-8", ".css": "text/css; charset=utf-8", ".png": "image/png", ".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".webp": "image/webp", ".mp4": "video/mp4", ".mov": "video/quicktime", ".webm": "video/webm", ".json": "application/json", ".woff2": "font/woff2", ".svg": "image/svg+xml" };
 
 // only this PC's browser, pointed at this port, may talk to the server
 function sameOrigin(req) {

@@ -695,6 +695,13 @@ module.exports = function register({ handle, workspace, progress, settings }) {
     }
     return reply;
   });
+  // 아트디렉터 등 다른 기능이 기획 엔진에 직접 묻는다 (생성 아님). 답은 글자 그대로 돌려준다.
+  handle("planner:ask", async ({ id, prompt, rules, images }) => {
+    const eng = engine(), cwd = id ? projDir(id) : os.tmpdir(), imgs = Array.isArray(images) ? images : [];
+    if (eng === "codex") return { engine: eng, text: await codex.exec((rules ? rules + "\n\n" : "") + prompt, { cwd, images: imgs }) };
+    if (eng === "gemini") return { engine: eng, text: await gemini.ask((rules ? rules + "\n\n" : "") + prompt, { images: imgs }) };
+    return { engine: eng, text: await planner.runPrompt(prompt, { cwd, rules: rules || "", timeoutMs: 300000 }) };
+  });
   handle("assist:setPrompt", ({ id, scene, prompt }) => {
     const job = read(id), it = job.items.find((x) => x.id === scene);
     if (!it) throw new Error("장면을 찾을 수 없습니다.");

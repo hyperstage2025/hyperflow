@@ -1,0 +1,245 @@
+// 아트디렉터 작업 지시 — 사용자는 아트디렉터 한 명에게만 말하고, 팀이 역할대로 이어서 진행한 뒤 보고한다.
+//   아트디렉터: 지시를 읽고 일을 나눈다 → 방향 기록 · 스타일 바이블
+//   기획 담당:  장면 만들기 · 기존 장면 프롬프트 고치기
+//   그리기 담당: 그릴 장면을 준비하고 사용자 승인을 기다린다 (승인 없이 절대 그리지 않는다)
+//   검수 담당:  그림이 다 나오면 결과·오류를 확인해 보고한다
+// 기록은 프로젝트의 04_생성/작업지시.json 에 남는다.
+const fs = require("fs");
+const path = require("path");
+
+const FILE = "작업지시.json";
+const ROLE_NAME = { direction: "아트디렉터", planning: "기획 담당", generate: "그리기 담당", review: "검수 담당" };
+const now = () => new Date().toLocaleString("ko-KR", { hour12: false });
+const newId = () => Math.random().toString(36).slice(2, 8);
+
+const RULES = [
+  "너는 공연·행사 영상 제작팀의 아트디렉터다. 사용자의 지시를 읽고 팀이 할 일을 나눈다.",
+  "팀: 아트디렉터(방향·스타일 바이블), 기획 담당(장면 리스트·장면 프롬프트), 그리기 담당(이미지 생성 — 반드시 사용자 승인 후), 검수 담당(결과 확인·보고).",
+  "답은 JSON 하나만 출력한다. 설명 문장, 코드 블록 표시 없이 JSON만.",
+  "형식: {\"reply\":\"사용자에게 하는 짧은 답(한국어, 1~2문장, 존댓말, '사장님' 같은 호칭 금지)\",",
+  " \"direction\":\"프로젝트 전체 방향으로 기록할 내용(한국어). 방향과 관계없는 지시면 빈 문자열\",",
+  " \"bible\":\"keep | make | update\" (스타일 바이블이 없거나 스타일을 바꾸라는 지시면 make/update),",
+  " \"bibleNote\":\"바이블을 만들 때 반영할 메모(한국어)\",",
+  " \"scenes\":{\"add\":새로 만들 장면 수(없으면 0, 최대 12),\"note\":\"장면 기획 메모(한국어)\"},",
+  " \"rewrite\":기존 장면 프롬프트를 이번 지시에 맞게 고쳐야 하면 true,",
+  " \"draw\":\"none | new | changed | all\" (그림을 만들어 보라는 뜻이면 new/changed/all, 아니면 none),",
+  " \"plan\":[\"역할 이름: 할 일 한 줄\", ...]}",
+  "규칙: 지시가 모호하면 가장 자연스러운 해석을 택하고 plan에 그 해석을 적는다. 이미지에 글자·로고·실존 인물 얼굴을 넣는 계획은 세우지 않는다.",
+  "장면이 하나도 없는데 그림을 원하면 scenes.add를 3~6으로 잡는다. 스타일 바이블이 고정되지 않았고 그림을 원하면 bible을 make로 한다.",
+].join("\n");
+
+module.exports = function ({ handle, invoke, workspace, progress }) {
+  const fileOf = (id, make) => { const d = path.join(workspace().projDir(id), "04_생성"); if (make) fs.mkdirSync(d, { recursive: true }); return path.join(d, FILE); };
+  const read = (id) => { try { const j = JSON.parse(fs.readFileSync(fileOf(id), "utf8")); j.orders = j.orders || []; return j; } catch { return { orders: [] }; } };
+  const live = new Set(); // 승인·그리기를 기다리는 지시가 있는 프로젝트
+  const write = (id, j) => {
+    j.orders = j.orders.slice(-50);
+    fs.writeFileSync(fileOf(id, true), JSON.stringify(j, null, 2), "utf8");
+    if (j.orders.some((o) => o.status === "승인 대기" || o.status === "그리는 중")) live.add(id); else live.delete(id);
+  };
+  const busy = new Set(); // 지금 단계를 진행 중인 프로젝트
+  const ping = (id, notify) => {
+    progress({ type: "ad", project: id });
+    if (notify) try { process.emit("hs-notify", notify); } catch {}
+  };
+
+  function update(id, orderId, fn) {
+    const j = read(id), o = j.orders.find((x) => x.id === orderId);
+    if (!o) return null;
+    fn(o); o.updatedAt = now(); write(id, j); ping(id);
+    return o;
+  }
+  const report = (o, role, text, kind) => o.reports.push({ role, text, kind: kind || "", at: now() });
+  const step = (o, key) => o.steps.find((s) => s.key === key);
+  const setStep = (id, orderId, key, status, note) => update(id, orderId, (o) => { const s = step(o, key); if (s) { s.status = status; if (note != null) s.note = note; } });
+
+  function parseJson(text) {
+    const t = String(text || "");
+    const m = /```(?:json)?\s*([\s\S]*?)```/.exec(t);
+    const body = m ? m[1] : t.slice(t.indexOf("{"), t.lastIndexOf("}") + 1);
+    return JSON.parse(body);
+  }
+
+  function context(id, g) {
+    const b = g.bible || {}, items = g.items || [];
+    const notes = ((g.direction && g.direction.notes) || []).filter((n) => n.active).map((n) => "- " + n.text).join("\n");
+    let brief = "";
+    try { const pj = JSON.parse(fs.readFileSync(path.join(workspace().projDir(id), "project.json"), "utf8")); brief = [pj.name, pj.genre, pj.ratio, pj.intent, pj.must && "필수: " + pj.must, pj.avoid && "피할 것: " + pj.avoid].filter(Boolean).join(" / "); } catch {}
+    return [
+      "## 프로젝트", brief || "(브리프 없음)",
+      "## 스타일 바이블", b.locked ? "고정됨 — " + (b.summary || "") : b.summary ? "초안만 있음 — " + b.summary : "없음",
+      "## 켜진 디렉션", notes || "없음",
+      "## 장면 " + items.length + "개",
+      items.map((it) => "- " + it.title + " · 결과 " + it.results.length + "장 · A컷 " + it.results.filter((r) => r.aFile).length).join("\n") || "없음",
+    ].join("\n");
+  }
+
+  // ---------- 단계 실행 ----------
+  async function run(id, orderId) {
+    if (busy.has(id)) return;
+    busy.add(id);
+    try {
+      let o = read(id).orders.find((x) => x.id === orderId);
+      if (!o) return;
+      const plan = o.plan || {};
+      const before = await invoke("gen:read", { id });
+      const startIds = new Set(before.items.map((x) => x.id));
+      let changed = [];
+      let noteId = null;
+
+      for (const s of o.steps) {
+        if (s.status !== "대기") continue;
+        if (s.key === "draw" || s.key === "review") break; // 여기부터는 사용자 승인·생성 뒤에
+        setStep(id, orderId, s.key, "진행 중");
+        try {
+          if (s.key === "dir") {
+            const r = await invoke("dir:add", { id, text: plan.direction });
+            noteId = r.note.id;
+            update(id, orderId, (x) => { step(x, "dir").status = "완료"; report(x, "direction", "방향을 기록했어요: " + plan.direction + " — 앞으로 모든 기획에 먼저 반영돼요."); });
+          } else if (s.key === "bible") {
+            await invoke("plan:run", { id, task: "bible", note: [plan.bibleNote, o.text].filter(Boolean).join("\n") });
+            const g = await invoke("gen:read", { id });
+            let locked = false;
+            if (String(g.bible.promptCore || "").trim()) {
+              g.bible.locked = true;
+              await invoke("gen:save", { id, job: g });
+              locked = true;
+            }
+            update(id, orderId, (x) => { step(x, "bible").status = "완료"; report(x, "direction", locked ? "스타일 바이블을 정리하고 고정했어요. " + (g.bible.summary || "") + " (바꾸려면 방향 잡기 → 스타일에서 고정 해제)" : "스타일 바이블 초안을 만들었어요. 방향 잡기에서 확인 후 고정해 주세요."); });
+          } else if (s.key === "scenes") {
+            const n = Math.max(1, Math.min(12, Number(plan.scenes && plan.scenes.add) || 4));
+            const g = await invoke("plan:run", { id, task: "scenes", note: [plan.scenes && plan.scenes.note, "이번 지시: " + o.text, "장면 수: " + n + "개"].filter(Boolean).join("\n"), count: n });
+            const add = g.items.filter((x) => !startIds.has(x.id));
+            update(id, orderId, (x) => { x.newScenes = add.map((y) => y.id); step(x, "scenes").status = "완료"; report(x, "planning", "장면 " + add.length + "개를 만들었어요: " + add.map((y) => y.title).join(", ")); });
+          } else if (s.key === "rewrite") {
+            if (!noteId) { const r = await invoke("dir:add", { id, text: o.text }); noteId = r.note.id; }
+            const prop = await invoke("dir:propose", { id, noteId });
+            if (prop.scenes.length || prop.bible.length) await invoke("dir:apply", { id, noteId, bible: prop.bible, scenes: prop.scenes.map((x) => ({ id: x.id, prompt: x.prompt, why: x.why })) });
+            changed = prop.scenes.map((x) => x.id);
+            update(id, orderId, (x) => { x.changedScenes = changed; step(x, "rewrite").status = "완료"; report(x, "planning", prop.scenes.length ? "장면 " + prop.scenes.length + "개의 프롬프트를 이번 지시에 맞게 고쳤어요. 이전 프롬프트는 기록에 남아 있어요." + (prop.summary ? " " + prop.summary : "") : "고칠 장면이 없었어요."); });
+          }
+        } catch (e) {
+          update(id, orderId, (x) => { const st = step(x, s.key); st.status = "오류"; st.note = String(e.message || e); x.status = "멈춤"; report(x, s.role, "막혔어요: " + (e.message || e), "error"); });
+          ping(id, { title: "하이퍼 플로우 · " + ROLE_NAME[s.role], body: "작업이 멈췄어요: " + String(e.message || e).slice(0, 100) });
+          return;
+        }
+      }
+
+      // 그리기: 대상 장면만 정하고 승인을 기다린다
+      o = read(id).orders.find((x) => x.id === orderId);
+      const d = step(o, "draw");
+      if (d && d.status === "대기") {
+        const g = await invoke("gen:read", { id });
+        const mode = plan.draw;
+        let ids = mode === "all" ? g.items.map((x) => x.id)
+          : mode === "changed" ? (o.changedScenes || []).concat(o.newScenes || [])
+          : (o.newScenes || []).concat(o.changedScenes || []);
+        if (!ids.length) ids = g.items.filter((x) => !x.results.length).map((x) => x.id);
+        ids = [...new Set(ids)].filter((x) => g.items.some((y) => y.id === x));
+        if (!ids.length) {
+          update(id, orderId, (x) => { step(x, "draw").status = "건너뜀"; const r = step(x, "review"); if (r) r.status = "건너뜀"; x.status = "완료"; report(x, "generate", "그릴 장면이 없어서 이번엔 그리지 않았어요."); });
+        } else {
+          const base = g.items.filter((x) => ids.includes(x.id)).reduce((n, x) => n + x.results.length, 0);
+          const titles = g.items.filter((x) => ids.includes(x.id)).map((x) => x.title);
+          update(id, orderId, (x) => { x.drawIds = ids; x.drawBase = base; step(x, "draw").status = "승인 대기"; x.status = "승인 대기";
+            report(x, "generate", "장면 " + ids.length + "개(" + titles.slice(0, 5).join(", ") + (titles.length > 5 ? " 외" : "") + ")를 그릴 준비가 됐어요. '확인하고 그리기'를 누르면 장면 설명과 프롬프트를 보여 드리고, 승인하시면 시작할게요.", "ask"); });
+          ping(id, { title: "하이퍼 플로우 · 그리기 담당", body: "장면 " + ids.length + "개를 그릴 준비가 됐어요. 승인해 주세요." });
+        }
+      } else if (!d) {
+        update(id, orderId, (x) => { x.status = "완료"; report(x, "direction", "지시하신 일을 마쳤어요.", "done"); });
+        ping(id, { title: "하이퍼 플로우 · 아트디렉터", body: "지시하신 일을 마쳤어요." });
+      }
+    } finally {
+      busy.delete(id);
+    }
+  }
+
+  // 그리기 승인 → 생성 → 끝나면 검수 보고 (몇 초마다 확인)
+  let scanned = false;
+  async function watch() {
+    if (!scanned) { scanned = true; try { for (const p of workspace().listProjects()) { const j = read(p.id); let fix = false;
+      for (const o of j.orders) if (o.status === "정리 중" || o.status === "진행 중") { fix = true; o.status = "멈춤"; for (const st of o.steps) if (st.status === "진행 중") st.status = "오류"; o.reports.push({ role: "direction", text: "프로그램이 다시 켜지면서 작업이 멈췄어요. '다시 이어서'를 누르면 이어서 할게요.", kind: "error", at: now() }); }
+      if (fix) write(p.id, j); else if (j.orders.some((o) => o.status === "승인 대기" || o.status === "그리는 중")) live.add(p.id); } } catch { scanned = false; return; } }
+    for (const id of [...live]) {
+      let j; try { j = read(id); } catch { continue; }
+      const live = j.orders.filter((o) => o.status === "승인 대기" || o.status === "그리는 중");
+      if (!live.length) continue;
+      let g; try { g = await invoke("gen:read", { id }); } catch { continue; }
+      const running = !!(g.state && g.state.running && g.state.project === id);
+      for (const o of live) {
+        const its = g.items.filter((x) => (o.drawIds || []).includes(x.id));
+        const total = its.reduce((n, x) => n + x.results.length, 0);
+        if (o.status === "승인 대기" && (running || total > (o.drawBase || 0))) {
+          update(id, o.id, (x) => { x.status = "그리는 중"; step(x, "draw").status = "진행 중"; report(x, "generate", "승인 확인했어요. 그리는 중이에요!"); });
+        } else if (o.status === "그리는 중" && !running) {
+          const got = total - (o.drawBase || 0);
+          const errs = its.filter((x) => x.error);
+          const empty = its.filter((x) => !x.results.length);
+          update(id, o.id, (x) => {
+            step(x, "draw").status = got > 0 ? "완료" : "오류";
+            const r = step(x, "review"); if (r) r.status = "완료";
+            x.status = "완료";
+            report(x, "review", got > 0
+              ? "새 후보 " + got + "장 확인했어요." + (errs.length ? " 오류 " + errs.length + "건(" + errs.map((e) => e.title).slice(0, 3).join(", ") + ")은 원인을 봐야 해요." : " 오류는 없어요.") + (empty.length ? " 아직 결과가 없는 장면: " + empty.map((e) => e.title).join(", ") + "." : "") + " 고르기에서 마음에 드는 것에 좋음·A컷을 눌러 주세요."
+              : "이번엔 새 그림이 나오지 않았어요." + (errs.length ? " 오류: " + errs.map((e) => e.title + " — " + e.error).slice(0, 2).join(" / ") : " 중지됐거나 생성이 막힌 것 같아요."), got > 0 ? "done" : "error");
+          });
+          ping(id, { title: "하이퍼 플로우 · 검수 보고", body: got > 0 ? "새 후보 " + got + "장이 나왔어요. 골라 주세요." : "그림이 나오지 않았어요. 보고를 확인해 주세요." });
+        }
+      }
+    }
+  }
+  setInterval(() => { watch().catch(() => {}); }, 5000).unref();
+
+  // ---------- 화면에서 부르는 것 ----------
+  handle("ad:list", ({ id }) => read(id).orders.slice().reverse());
+
+  handle("ad:order", async ({ id, text }) => {
+    text = String(text || "").trim();
+    if (!text) throw new Error("아트디렉터에게 할 말을 적어 주세요.");
+    if (busy.has(id)) throw new Error("아트디렉터가 앞의 지시를 처리하고 있어요. 끝나면 다시 말해 주세요.");
+    const j = read(id);
+    const o = { id: newId(), text, at: now(), status: "정리 중", steps: [{ key: "think", role: "direction", title: "지시 읽고 일 나누기", status: "진행 중" }], reports: [] };
+    j.orders.push(o); write(id, j); ping(id);
+    (async () => {
+      busy.add(id);
+      let plan;
+      try {
+        const g = await invoke("gen:read", { id });
+        const r = await invoke("planner:ask", { id, rules: RULES, prompt: context(id, g) + "\n\n## 사용자의 지시\n" + text });
+        plan = parseJson(r.text);
+        const items = g.items || [], b = g.bible || {};
+        const wantDraw = plan.draw && plan.draw !== "none";
+        const sc = Number(plan.scenes && plan.scenes.add) || 0;
+        const steps = [{ key: "think", role: "direction", title: "지시 읽고 일 나누기", status: "완료" }];
+        if (String(plan.direction || "").trim()) steps.push({ key: "dir", role: "direction", title: "방향 기록", status: "대기" });
+        if (plan.bible === "make" || plan.bible === "update" || (wantDraw && !b.locked)) steps.push({ key: "bible", role: "direction", title: "스타일 바이블", status: "대기" });
+        if (sc > 0 || (wantDraw && !items.length)) { plan.scenes = Object.assign({ note: "" }, plan.scenes, { add: sc || 4 }); steps.push({ key: "scenes", role: "planning", title: "장면 만들기", status: "대기" }); }
+        if (plan.rewrite && items.length) steps.push({ key: "rewrite", role: "planning", title: "장면 프롬프트 고치기", status: "대기" });
+        if (wantDraw) { steps.push({ key: "draw", role: "generate", title: "그리기 (승인 후)", status: "대기" }); steps.push({ key: "review", role: "review", title: "검수·보고", status: "대기" }); }
+        update(id, o.id, (x) => {
+          x.plan = plan; x.steps = steps; x.status = "진행 중";
+          report(x, "direction", (plan.reply || "알겠어요. 팀에 나눠서 진행할게요.") + (Array.isArray(plan.plan) && plan.plan.length ? "\n" + plan.plan.map((p) => "· " + p).join("\n") : ""));
+        });
+      } catch (e) {
+        update(id, o.id, (x) => { x.steps[0].status = "오류"; x.status = "멈춤"; report(x, "direction", "지시를 정리하지 못했어요: " + (e.message || e) + " (설정에서 기획 담당 연결을 확인해 주세요)", "error"); });
+        busy.delete(id);
+        return;
+      }
+      busy.delete(id);
+      run(id, o.id).catch(() => {});
+    })();
+    return read(id).orders.slice().reverse();
+  });
+
+  // 그리기 담당이 기다리는 장면 (화면의 '확인하고 그리기'가 기존 승인 창을 연다)
+  handle("ad:drawIds", ({ id, orderId }) => { const o = read(id).orders.find((x) => x.id === orderId); return (o && o.drawIds) || []; });
+  handle("ad:skip", ({ id, orderId }) => {
+    update(id, orderId, (x) => { for (const s of x.steps) if (s.status === "대기" || s.status === "승인 대기") s.status = "건너뜀"; x.status = "완료"; report(x, "generate", "이번엔 그리지 않기로 했어요. 필요하면 다시 말해 주세요."); });
+    return read(id).orders.slice().reverse();
+  });
+  handle("ad:retry", ({ id, orderId }) => {
+    update(id, orderId, (x) => { for (const s of x.steps) if (s.status === "오류" && s.key !== "think") s.status = "대기"; x.status = "진행 중"; });
+    run(id, orderId).catch(() => {});
+    return read(id).orders.slice().reverse();
+  });
+};

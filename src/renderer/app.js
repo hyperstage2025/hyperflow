@@ -63,6 +63,7 @@ try {
     if (d && typeof d === "object" && d.type === "setup") { if (window.onSetupEvent) window.onSetupEvent(d); return; }
     if (d && typeof d === "object" && d.type === "usage") { if (window.onUsageEvent) window.onUsageEvent(d.usage); return; }
     if (d && typeof d === "object" && d.type === "team") { if (window.onTeamEvent) window.onTeamEvent(d); return; }
+    if (d && typeof d === "object" && d.type === "ad") { if (window.onAdEvent) window.onAdEvent(d); return; }
     if (d && typeof d === "object" && d.type === "fun") { if (window.onFunEvent) window.onFunEvent(d); return; }
     if (d && typeof d === "object" && d.type === "taste") { if (window.TST) window.TST.v = d.taste; if (S.view === "taste") render(); return; }
     if (typeof d === "string" && window.onProgressText) window.onProgressText(d);
@@ -201,11 +202,13 @@ const ICON = {
 const ico = (k) => '<svg class="ico" viewBox="0 0 24 24" aria-hidden="true">' + (ICON[k] || "") + "</svg>";
 
 // 아케이드 모드(하이퍼 팩토리 게임 화면) 켜기/끄기 — PC마다 저장
+window.fullNavOn = () => { try { return localStorage.getItem("hfFullNav") === "on"; } catch { return false; } };
 window.arcadeOn = () => { try { return localStorage.getItem("hsArcade") !== "off"; } catch { return true; } };
 const arcadeSw = () => '<button class="arcsw' + (arcadeOn() ? " on" : "") + '" data-act="arcadeToggle" title="게임 화면(하이퍼 팩토리) 켜기/끄기"><span>🕹️ 아케이드 모드</span><i><b></b></i></button>';
 function sideHtml() {
   const brand = '<div class="brand">HYPER<span>FLOW</span>' + (window.HF_VERSION ? '<small class="ver" title="지금 켜진 버전">v' + esc(window.HF_VERSION) + "</small>" : "") + "</div>";
   const ws = S.settings && S.settings.workspace ? '<div class="side-foot" title="' + esc(S.settings.workspace) + '">' + ico("folder") + "<span>" + esc(S.settings.workspace.split(/[\\/]/).filter(Boolean).slice(-2).join(" / ")) + "</span></div>" : "";
+  if (S.view === "project" && S.cur && !fullNavOn() && window.homeSideHtml) return brand + homeSideHtml() + ws;
   if (S.view === "project" && S.cur) {
     const badges = typeof projectBadges === "function" ? projectBadges() : {};
     const moreOpen = S.moreOpen || ["concept", "board", "video", "stage3d"].includes(S.tab);
@@ -219,7 +222,8 @@ function sideHtml() {
       '<div class="navproj"><div class="pn">' + esc(S.cur.project.name) + '</div><div class="pm">' + esc([S.cur.project.genre, S.cur.project.ratio].filter(Boolean).join(" · ")) + "</div></div>" +
       '<nav class="pnav">' + groups + "</nav>" +
       '<div class="navmini"><button data-nav="library">' + ico("lib") + "라이브러리</button><button data-nav=\"settings\">" + ico("gear") + "설정</button></div>" +
-      arcadeSw() + (window.teamSideHtml ? teamSideHtml() : "") + (window.usageHtml ? usageHtml() : "") + '<button class="navguide" data-act="tourOpen">' + ico("help") + "사용 가이드</button>" + ws;
+      arcadeSw() + (window.teamSideHtml ? teamSideHtml() : "") + (window.usageHtml ? usageHtml() : "") + '<button class="navguide" data-act="tourOpen">' + ico("help") + "사용 가이드</button>" +
+      '<button class="navguide" data-act="fullNav" data-on="0">' + ico("back") + "간단한 메뉴로</button>" + ws;
   }
   const items = [["factory", arcadeOn() ? "하이퍼 팩토리" : "팀 현황", "factory"], ["projects", "프로젝트", "grid"], ["taste", "내 스타일", "spark"], ["library", "라이브러리", "lib"], ["presets", "프리셋", "preset"], ["start", "시작 준비", "check"], ["settings", "설정", "gear"]];
   return brand + '<nav class="pnav">' + items.map(([k, label, ic]) => '<button class="navi' + (S.view === k ? " on" : "") + '" data-nav="' + k + '">' + ico(ic) + "<span>" + label + "</span></button>").join("") + "</nav>" +
@@ -232,7 +236,7 @@ function render() {
   if (!S.settings.workspace || !S.settings.setupDone || S.view === "start") { main.innerHTML = viewStart(); main.classList.remove("wide"); return startTick(); }
   main.innerHTML = { factory: () => viewFactory(), projects: viewProjects, project: viewProject, library: () => viewLibrary(), presets: viewPresets, settings: viewSettings, taste: () => viewTaste() }[S.view]();
   main.classList.toggle("hf", S.view === "factory");
-  main.classList.toggle("wide", S.view === "factory" || (S.view === "project" && ["pick", "scenes", "dash", "setup", "stage3d"].includes(S.tab)));
+  main.classList.toggle("wide", S.view === "factory" || (S.view === "project" && ["pick", "scenes", "dash", "setup", "stage3d", "home"].includes(S.tab)));
   if (S.view === "factory") setTimeout(() => { if (window.renderDrawer) renderDrawer(); if (window.renderWorkCards) renderWorkCards(); }, 0);
   if (S.view === "settings" && window.fillHubCard) setTimeout(fillHubCard, 0);
   if (window.maybeTour) window.maybeTour();
@@ -264,12 +268,14 @@ const TAB_SUB = {
   queue: "Flow 창 연결·생성할 창 지정·점검, 그리고 지금 그리고 있는 작업을 봅니다.",
   cands: "생성된 후보입니다. 좋음을 누르면 다음 라운드에 반영되고, A컷으로 확정하면 2K로 받습니다.",
   acuts: "확정한 A컷. Flow 하트 + 2K 원본과 화면 비율 버전이 01_시안에 저장됩니다.",
-  concept: "시안 방향을 정리하고 확정합니다.", board: "확정한 시안으로 컷을 구성합니다.", video: "컷을 영상으로 만듭니다.", stage3d: "무대 도면(DXF·DWG)을 3D로 세우고, 원하는 시점을 AI로 조명이 들어간 무대 렌더로 만듭니다.",
+  concept: "시안 방향을 정리하고 확정합니다.", board: "확정한 시안으로 컷을 구성합니다.", video: "컷을 영상으로 만듭니다.", stage3d: "무대 도면(DWG·DXF·PDF·JPG·PNG)을 3D로 세우고, 조명을 켜서 돌려 보고 렌더까지 만듭니다.",
   deliver: "A컷을 납품 규격에 맞추거나 와이드로 이어 붙여 05_납품에 저장합니다.",
 };
 function viewProject() {
   const pages = { setup: () => tabSetup(), pick: () => tabPick(), direct: () => tabDirect(), dash: tabDash, plan: tabPlan, brief: tabBrief, bible: tabBible, scenes: tabScenes, queue: tabQueue, cands: tabCands, acuts: tabAcuts, concept: tabConcept, board: tabBoard, video: tabVideo, stage3d: () => tabStage3d(), deliver: tabDeliver };
-  if (!pages[S.tab]) S.tab = "dash";
+  pages.home = () => tabHome();
+  if (!pages[S.tab]) S.tab = "home";
+  if (S.tab === "home") return tabHome();
   const head = '<header class="phead"><div><div class="crumb">' + esc(S.cur.project.name) + "</div><h1>" + TAB_TITLE[S.tab] + "</h1>" + (TAB_SUB[S.tab] ? '<p class="sub">' + TAB_SUB[S.tab] + "</p>" : "") + "</div>" +
     '<div class="row">' + (S.tab === "pick" && window.simpleActions ? simpleActions("pick") : typeof pageActions === "function" ? pageActions(S.tab) : "") + '<button class="btn ghost" data-act="openFolder">' + ico("folder") + "폴더</button></div></header>";
   return head + pages[S.tab]();
@@ -489,7 +495,7 @@ function newProjectDialog() {
     const id = await call("project:create", { data: { name, genre: $("#npGenre", m).value, styles: [], seconds: 30, ratio: "16:9" } });
     closeDialog();
     S.projects = await call("projects:list");
-    S.tab = "dash";
+    S.tab = "home";
     await openProject(id);
   };
   $("#npName", m).focus();
@@ -651,9 +657,10 @@ const ACT = {
     };
   },
   newProject: newProjectDialog,
-  open: (d) => { S.tab = "dash"; S.sec = 0; return openProject(d.id); },
+  open: (d) => { S.tab = "home"; S.navKey = null; S.sec = 0; return openProject(d.id); },
   async back() { S.projects = await call("projects:list"); S.view = "projects"; render(); },
-  tab: (d) => { S.tab = d.tab; if (d.sec) GEN.sec = d.sec; render(); main.scrollTop = 0; },
+  tab: (d) => { S.tab = d.tab; S.navKey = d.nk || null; if (d.sec) GEN.sec = d.sec; render(); main.scrollTop = 0; },
+  fullNav: (d) => { try { localStorage.setItem("hfFullNav", d.on === "1" ? "on" : "off"); } catch {} render(); },
   navMore: () => { S.moreOpen = !S.moreOpen; render(); },
   openFolder: () => call("shell:open", { target: S.cur.dir }),
   openImage: (d) => { if (d.path) call("shell:open", { target: d.path }); },
