@@ -582,6 +582,17 @@ module.exports = function register({ handle, workspace, progress, settings }) {
   handle("flow:unpin", async () => { await flow.unpin(); return true; });
 
   // ---------- Flow window ----------
+  // ---------- 프로젝트 삭제 (휴지통으로) ----------
+  handle("project:trash", ({ id }) => {
+    if (state.project === id && (state.running || state.planning)) throw new Error("이 프로젝트에서 그리기·기획이 진행 중이에요. 끝난 뒤에 삭제해 주세요.");
+    const r = workspace().trashProject(id);
+    process.emit("hs-project-trashed", id);
+    progress({ type: "projects", changed: true });
+    return r;
+  });
+  handle("project:trashList", () => workspace().listTrash());
+  handle("project:restore", ({ key }) => { const r = workspace().restoreProject(key); progress({ type: "projects", changed: true }); return r; });
+  handle("project:purge", ({ key }) => workspace().purgeProject(key));
   handle("flow:status", async () => Object.assign(await flow.status(), { busy: state.running, pinned: await flow.pinnedInfo().catch(() => null) }));
   // ---------- 시작 준비 (도구 자동 설치 + 로그인만) ----------
   const setup = require("./setup");

@@ -189,6 +189,7 @@ module.exports = function ({ handle, invoke, workspace, progress }) {
     }
   }
   setInterval(() => { watch().catch(() => {}); }, 5000).unref();
+  process.on("hs-project-trashed", (id) => { live.delete(id); });
 
   // ---------- 화면에서 부르는 것 ----------
   handle("ad:list", ({ id }) => read(id).orders.slice().reverse());

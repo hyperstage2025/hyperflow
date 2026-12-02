@@ -106,11 +106,54 @@ class Workspace {
   listProjects() {
     const base = this.p(D.projects);
     if (!exists(base)) return [];
-    return fs.readdirSync(base, { withFileTypes: true }).filter((d) => d.isDirectory()).map((d) => {
+    return fs.readdirSync(base, { withFileTypes: true }).filter((d) => d.isDirectory() && !d.name.startsWith("_")).map((d) => {
       const pr = this.readProjectMeta(d.name);
       const thumbs = listFiles(path.join(base, d.name, D.concept), IMG);
       return { id: d.name, name: pr.name, genre: pr.genre, styles: pr.styles, status: pr.status, mode: pr.mode || "", method: pr.method || "", thumb: thumbs.length ? fileInfo(thumbs[thumbs.length - 1]).url : "" };
     }).sort((a, b) => b.id.localeCompare(a.id));
+  }
+
+  // ---------- 프로젝트 삭제: 바로 지우지 않고 프로젝트/_휴지통 으로 옮긴다 (되돌리기 가능) ----------
+  trashDir() { return this.p(D.projects, "_휴지통"); }
+  trashProject(id) {
+    const src = this.projDir(id);
+    if (!id || id.startsWith("_") || !exists(src)) throw new Error("프로젝트를 찾지 못했습니다");
+    const name = this.readProjectMeta(id).name;
+    const t = new Date(), pad = (n) => String(n).padStart(2, "0");
+    const stamp = String(t.getFullYear()).slice(2) + pad(t.getMonth() + 1) + pad(t.getDate()) + "_" + pad(t.getHours()) + pad(t.getMinutes()) + pad(t.getSeconds());
+    mk(this.trashDir());
+    const dst = path.join(this.trashDir(), safeName(id) + "__삭제_" + stamp);
+    try { fs.renameSync(src, dst); }
+    catch (e) { if (e.code === "EBUSY" || e.code === "EPERM" || e.code === "EACCES") throw new Error("프로젝트 폴더의 파일이 다른 프로그램(탐색기·포토샵·애프터이펙트 등)에서 열려 있어 옮기지 못했습니다. 닫고 다시 해 주세요."); throw e; }
+    try { fs.writeFileSync(path.join(dst, ".삭제정보.json"), JSON.stringify({ id, name, at: t.toISOString() })); } catch {}
+    return { ok: true, id, name };
+  }
+  listTrash() {
+    const base = this.trashDir(); if (!exists(base)) return [];
+    return fs.readdirSync(base, { withFileTypes: true }).filter((d) => d.isDirectory()).map((d) => {
+      let info = {}; try { info = JSON.parse(fs.readFileSync(path.join(base, d.name, ".삭제정보.json"), "utf8")); } catch {}
+      const id = info.id || d.name.replace(/__삭제_\d{6}_\d{6}$/, "");
+      return { key: d.name, id, name: info.name || id, at: info.at || "" };
+    }).sort((a, b) => String(b.at).localeCompare(String(a.at)));
+  }
+  restoreProject(key) {
+    const k = String(key || "");
+    if (!k || /[\\/]|^\.\.?$/.test(k)) throw new Error("휴지통에서 찾지 못했습니다");
+    const src = path.join(this.trashDir(), k);
+    if (!exists(src)) throw new Error("휴지통에서 찾지 못했습니다");
+    const it = this.listTrash().find((x) => x.key === key) || { id: key };
+    let id = it.id, n = 2;
+    while (exists(this.projDir(id))) id = it.id + "_복원" + (n > 2 ? n - 1 : ""), n++;
+    fs.renameSync(src, this.projDir(id));
+    try { fs.unlinkSync(path.join(this.projDir(id), ".삭제정보.json")); } catch {}
+    return { ok: true, id };
+  }
+  purgeProject(key) {
+    const k = String(key || "");
+    const src = path.join(this.trashDir(), k);
+    if (!k || /[\\/]|^\.\.?$/.test(k) || path.dirname(src) !== this.trashDir() || !exists(src)) throw new Error("휴지통에서 찾지 못했습니다");
+    fs.rmSync(src, { recursive: true, force: true });
+    return { ok: true };
   }
 
   readProjectMeta(id) {

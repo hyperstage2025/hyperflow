@@ -245,7 +245,7 @@ function render() {
 
 function viewProjects() {
   const cards = S.projects.map((p) =>
-    '<div class="card proj" data-act="open" data-id="' + esc(p.id) + '"><div class="thumb">' + (p.thumb ? '<img src="' + esc(p.thumb) + '" alt="">' : "") + '</div><div class="body"><div class="name">' + esc(p.name) + "</div>" +
+    '<div class="card proj" data-act="open" data-id="' + esc(p.id) + '">' + '<button class="pdel" data-act="projTrash" data-id="' + esc(p.id) + '" title="프로젝트 삭제 (휴지통으로)" aria-label="프로젝트 삭제"><svg class="ico" viewBox="0 0 24 24"><path d="M5 7h14M10 7V5h4v2M7 7l1 12h8l1-12"/></svg></button>' + '<div class="thumb">' + (p.thumb ? '<img src="' + esc(p.thumb) + '" alt="">' : "") + '</div><div class="body"><div class="name">' + esc(p.name) + "</div>" +
     '<span class="tag">' + esc(p.genre || "장르 없음") + "</span>" + (p.styles || []).map((s) => '<span class="tag">' + esc(s) + "</span>").join("") + '<span class="tag on">' + esc(p.status || "") + "</span></div></div>").join("");
   return '<div class="row spread"><div><h1>프로젝트</h1><p class="sub">프로젝트를 열면 대시보드가 지금 단계와 다음에 할 일을 알려 줍니다. 대본·큐시트 같은 공연 자료는 자료·제작 리스트에 넣습니다.</p></div><button class="btn primary" data-act="newProject">새 프로젝트</button></div>' +
     (cards ? '<div class="grid">' + cards + "</div>" : '<div class="card muted">아직 프로젝트가 없습니다. 오른쪽 위의 "새 프로젝트"로 시작하세요.</div>');

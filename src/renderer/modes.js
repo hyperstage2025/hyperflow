@@ -84,9 +84,9 @@ const _viewProjects = window.viewProjects;
 function modeProjects() {
   const cards = Object.entries(MODES).map(([k, x]) => '<button class="mcard" data-act="modeNew" data-m="' + k + '"><i class="hic ' + x.cls + '">' + ico(x.ic) + '</i><div><b>' + esc(x.label) + "</b><em>" + esc(x.desc) + '</em><div class="mflow">' + esc(MODE_FLOW[k]) + "</div></div></button>").join("");
   const tag = (p) => (MODES[p.mode] ? '<span class="tag on">' + esc(MODES[p.mode].label) + "</span>" : '<span class="tag">모드 고르기 전</span>');
-  const list = S.projects.map((p) => '<div class="card proj" data-act="open" data-id="' + esc(p.id) + '"><div class="thumb">' + (p.thumb ? '<img src="' + esc(p.thumb) + '" alt="">' : "") + '</div><div class="body"><div class="name">' + esc(p.name) + "</div>" + tag(p) + (p.genre ? '<span class="tag">' + esc(p.genre) + "</span>" : "") + "</div></div>").join("");
+  const list = S.projects.map((p) => '<div class="card proj" data-act="open" data-id="' + esc(p.id) + '">' + '<button class="pdel" data-act="projTrash" data-id="' + esc(p.id) + '" title="프로젝트 삭제 (휴지통으로)" aria-label="프로젝트 삭제"><svg class="ico" viewBox="0 0 24 24"><path d="M5 7h14M10 7V5h4v2M7 7l1 12h8l1-12"/></svg></button>' + '<div class="thumb">' + (p.thumb ? '<img src="' + esc(p.thumb) + '" alt="">' : "") + '</div><div class="body"><div class="name">' + esc(p.name) + "</div>" + tag(p) + (p.genre ? '<span class="tag">' + esc(p.genre) + "</span>" : "") + "</div></div>").join("");
   return '<div class="mstart"><h1 class="hh">무엇을 만들까요?</h1><p class="sub">만들 것을 고르면, 그 일에 필요한 단계만 차례대로 보여 드려요.</p><div class="mcards">' + cards + "</div>" +
-    (list ? '<h2 class="hh2">프로젝트</h2><div class="grid">' + list + "</div>" : "") + "</div>";
+    '<div class="hh2row"><h2 class="hh2">프로젝트</h2><button class="btn" data-act="trashOpen">휴지통</button></div>' + (list ? '<div class="grid">' + list + "</div>" : '<p class="muted">아직 프로젝트가 없어요.</p>') + "</div>";
 }
 window.viewProjects = modeProjects;
 /* viewProjects 는 app.js 안에서 이름으로 불린다 → 전역 함수를 바꿔 둔다 */

@@ -1,6 +1,6 @@
 /* 휴대폰 전용 화면 — 밖에서 확인·지시·승인·고르기만 빠르게.
    무거운 작업(무대 3D·편집·설정)은 PC 화면 그대로 보기로 연다. */
-/* global S, G, GEN, HM, ACT, TM, esc, ico, call, toast, openProject, refreshAll, closeDialog, toggleAssist, renderDrawer, teamPicker */
+/* global S, G, GEN, HM, ACT, TM, dialogBox, esc, ico, call, toast, openProject, refreshAll, closeDialog, toggleAssist, renderDrawer, teamPicker */
 (function () {
   const isTouch = matchMedia("(pointer: coarse)").matches;
   const narrow = matchMedia("(max-width: 860px)");
@@ -21,6 +21,7 @@
     x: '<path d="M6 6l12 12M18 6L6 18"/>', l: '<path d="M15 5l-7 7 7 7"/>', r: '<path d="M9 5l7 7-7 7"/>', pc: '<rect x="3" y="4" width="18" height="12" rx="1.5"/><path d="M8 20h8M12 16v4"/>',
     chat: '<path d="M4 6a2 2 0 0 1 2-2h12a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H9l-5 4z"/>', cube: '<path d="M12 3l8 4.5v9L12 21l-8-4.5v-9z"/><path d="M12 12l8-4.5M12 12v9M12 12L4 7.5"/>',
     cam: '<path d="M4 8h3l2-3h6l2 3h3v11H4z"/><circle cx="12" cy="13" r="3.5"/>', seat: '<path d="M6 11V6a2 2 0 0 1 2-2h8a2 2 0 0 1 2 2v5"/><path d="M4 11h16v5H4zM6 16v4M18 16v4"/>', spin: '<path d="M20 12a8 8 0 1 1-2.3-5.7"/><path d="M20 4v4h-4"/>',
+    trash: '<path d="M5 7h14M10 7V5h4v2M7 7l1 12h8l1-12"/>',
     out: '<path d="M10 4H5v16h5"/><path d="M14 8l4 4-4 4M18 12H9"/>', help: '<circle cx="12" cy="12" r="8.5"/><path d="M9.8 9.5a2.3 2.3 0 0 1 4.4 1c0 1.6-2.2 2-2.2 3.3M12 17h.01"/>',
   };
   const ic = (k) => '<svg class="pi" viewBox="0 0 24 24" aria-hidden="true">' + (I[k] || "") + "</svg>";
@@ -149,6 +150,7 @@
     return '<div class="plist">' +
       row("mBell", "bell", "알림 " + (bellOn ? "켜짐 · 시험 알림 보내기" : "켜기"), "그리기 끝·승인 요청을 휴대폰으로 알려 드려요") +
       row("mAssist", "help", "AI 도우미", "궁금한 것을 물어보세요") +
+      row("trashOpen", "trash", "프로젝트 휴지통", "삭제한 프로젝트 되돌리기 · 완전 삭제") +
       row("mFull", "pc", "PC 화면 그대로 보기", "무대 3D·편집·설정처럼 큰 작업은 이쪽에서") +
       row("mLogout", "out", "로그아웃", "이 휴대폰에서 나가기") +
       '</div><p class="pver">HYPER FLOW ' + esc(window.HF_VERSION || "") + "</p>";
@@ -173,6 +175,7 @@
     const inProj = M.tab === "proj" && M.pid;
     const title = inProj ? esc(pname(M.pid)) : M.tab === "proj" ? "프로젝트" : M.tab === "more" ? "더보기" : M.tab === "chat" ? "팀 메신저" : '<span class="pbrand">HYPER<span>FLOW</span></span>';
     const top = '<header class="ptop">' + (inProj ? '<button class="pib" data-act="mBack">' + ic("back") + "</button>" : "") + '<div class="ptt">' + title + "</div>" +
+      (inProj ? '<button class="pib" data-act="mMenu" aria-label="프로젝트 메뉴">' + ic("more") + "</button>" : "") +
       '<button class="pib" data-act="mRefresh" aria-label="새로고침"><svg class="pi" viewBox="0 0 24 24"><path d="M19 12a7 7 0 1 1-2.1-5"/><path d="M19 4v4h-4"/></svg></button></header>';
     const body = !S.settings || !S.settings.setupDone ? '<div class="pempty">사무실 PC에서 하이퍼 플로우 처음 설정을 먼저 마쳐 주세요.</div>'
       : M.tab === "proj" ? (M.pid ? projectView() : projectsView()) : M.tab === "more" ? moreView() : M.tab === "chat" ? chatView() : homeView();
@@ -233,10 +236,18 @@
     m3Seat: safe(() => { const V = window.S3D_VIEW; const n = V ? V.seatCount() : 0; if (!n) return toast("이 무대에는 객석 자리가 없어요.", true); V.seatView(Math.floor(n / 2)); M.v3 = ""; paint(); }),
     m3Shot: safe(async () => { const b = await window.S3D_VIEW.capture(1920, 1080); if (!b) return; const u = URL.createObjectURL(b); const a = document.createElement("a"); a.href = u; a.download = "무대3D_" + Date.now() + ".png"; document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(u), 30000); toast("사진을 저장했어요."); }),
     mOpen: safe(async (d) => { M.tab = "proj"; M.pid = d.pid; M.sub = "ad"; M.view = null; paint(); await useProject(d.pid); const p = (S.projects || []).find((x) => x.id === d.pid); if (p && p.mode === "stage3d" && M.spec[d.pid]) M.sub = "3d"; paint(); }),
+    mMenu: safe(() => {
+      const p = (S.projects || []).find((x) => x.id === M.pid) || { name: M.pid };
+      if (typeof dialogBox !== "function") return;
+      dialogBox('<h2>' + esc(p.name) + '</h2><div class="psheet">' +
+        '<button class="btn" data-act="mRefresh">새로 불러오기</button>' +
+        '<button class="btn danger" data-act="projTrash" data-id="' + esc(M.pid) + '">프로젝트 삭제 (휴지통으로)</button>' +
+        '<button class="btn" data-act="closeDialog">닫기</button></div>');
+    }),
     mBack: safe(() => { M.pid = null; M.view = null; paint(); }),
     mSub: safe((d) => { M.sub = d.s; paint(); }),
     mFilter: safe((d) => { M.filter = d.f; paint(); }),
-    mRefresh: safe(async () => { await loadAll(true); if (M.pid) { S.gen = await call("gen:read", { id: M.pid }).catch(() => S.gen); HM.orders = M.orders[M.pid] || HM.orders; } paint(); toast("새로 불러왔어요."); }),
+    mRefresh: safe(async () => { if (typeof closeDialog === "function") closeDialog(); await loadAll(true); if (M.pid) { S.gen = await call("gen:read", { id: M.pid }).catch(() => S.gen); HM.orders = M.orders[M.pid] || HM.orders; } paint(); toast("새로 불러왔어요."); }),
     mSend: safe(async () => { await ACT.adSend(); M.orders[M.pid] = HM.orders; paint(); }),
     mDraw: safe(async (d) => { await useProject(d.pid); await ACT.adDraw({ order: d.order }); }),
     mSkip: safe(async (d) => { await useProject(d.pid); await ACT.adSkip({ order: d.order }); M.orders[d.pid] = HM.orders; paint(); }),
