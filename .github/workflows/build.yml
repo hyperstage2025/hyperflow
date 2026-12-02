@@ -16,6 +16,25 @@ jobs:
       - uses: actions/setup-node@v4
         with: { node-version: 22, cache: npm }
       - run: npm ci
+      # DWG 변환기(LibreDWG dwg2dxf, GPLv3)를 애플 실리콘·인텔 공용으로 빌드해 앱에 넣는다
+      - name: DWG 변환기 만들기 (LibreDWG)
+        continue-on-error: true
+        run: |
+          set -e
+          V=0.15
+          curl -fsSL -o lr.tar.xz "https://github.com/LibreDWG/libredwg/releases/download/$V/libredwg-$V.tar.xz" || curl -fsSL -o lr.tar.gz "https://github.com/LibreDWG/libredwg/releases/download/$V/libredwg-$V.tar.gz"
+          mkdir lr && (tar xJf lr.tar.xz -C lr --strip-components 1 2>/dev/null || tar xzf lr.tar.gz -C lr --strip-components 1)
+          cd lr
+          ./configure --disable-dependency-tracking --disable-shared --enable-static --disable-bindings --disable-docs --disable-python \
+            CFLAGS="-O2 -arch arm64 -arch x86_64 -mmacosx-version-min=11.0" LDFLAGS="-arch arm64 -arch x86_64 -mmacosx-version-min=11.0" > ../lr-configure.log
+          make -j4 -C src > ../lr-make.log 2>&1
+          make -j4 -C programs dwg2dxf >> ../lr-make.log 2>&1
+          mkdir -p ../resources/bin/mac
+          cp programs/dwg2dxf ../resources/bin/mac/dwg2dxf
+          cp COPYING ../resources/bin/LibreDWG-COPYING.txt
+          printf 'LibreDWG %s (GNU GPLv3) — https://github.com/LibreDWG/libredwg\nSource: https://github.com/LibreDWG/libredwg/releases/tag/%s\n' "$V" "$V" > ../resources/bin/LibreDWG-README.txt
+          lipo -info ../resources/bin/mac/dwg2dxf
+          ../resources/bin/mac/dwg2dxf --version || true
       # 애플 유료 인증서 없이 '애드혹 서명'(-)을 붙인다 → 처음 한 번 [그래도 열기]만 하면 열린다
       - run: npx electron-builder --mac dir --arm64 --x64 -c.mac.identity=- -c.mac.hardenedRuntime=false --publish never
         env:
@@ -47,6 +66,22 @@ jobs:
       - uses: actions/setup-node@v4
         with: { node-version: 22, cache: npm }
       - run: npm ci
+      - name: DWG 변환기 받기 (LibreDWG win64)
+        continue-on-error: true
+        shell: bash
+        env: { GH_TOKEN: "${{ github.token }}" }
+        run: |
+          set -e
+          V=0.15
+          gh release download "$V" -R LibreDWG/libredwg --pattern "*win64*.zip" -O lr.zip || curl -fsSL -o lr.zip "https://github.com/LibreDWG/libredwg/releases/download/$V/libredwg-$V-win64.zip"
+          mkdir -p lr resources/bin/win && unzip -q lr.zip -d lr
+          f=$(find lr -iname dwg2dxf.exe | head -1); d=$(dirname "$f")
+          cp "$f" resources/bin/win/
+          cp "$d"/*.dll resources/bin/win/ 2>/dev/null || true
+          c=$(find lr -iname COPYING* | head -1); [ -n "$c" ] && cp "$c" resources/bin/LibreDWG-COPYING.txt
+          printf 'LibreDWG %s (GNU GPLv3) — https://github.com/LibreDWG/libredwg\n' "$V" > resources/bin/LibreDWG-README.txt
+          ls -la resources/bin/win
+          ./resources/bin/win/dwg2dxf.exe --version || true
       - run: npx electron-builder --win nsis --x64 --publish never
       - uses: actions/upload-artifact@v4
         with:

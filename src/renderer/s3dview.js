@@ -38,6 +38,7 @@ function mount(container, model) {
   const sc = sun.shadow.camera; sc.left = sc.bottom = -size; sc.right = sc.top = size; sc.far = size * 4;
   scene.add(sun);
 
+  const hemi = scene.children[0];
   const ground = new THREE.Mesh(new THREE.PlaneGeometry(size * 4, size * 4), new THREE.MeshStandardMaterial({ color: 0xf4f4f5, roughness: 1 }));
   ground.receiveShadow = true;
   scene.add(ground);
@@ -98,8 +99,9 @@ function mount(container, model) {
   });
   ro.observe(container);
 
+  group.rotation.z = ((model.params && model.params.yaw) || 0) * Math.PI / 180;
   cur = {
-    renderer, scene, camera, controls, ro, box, raf: () => raf, led, ledMat, ledOff, ground, group,
+    renderer, scene, camera, controls, ro, box, hemi, sun, model, size, show: null, raf: () => raf, led, ledMat, ledOff, ground, group,
     stop: () => cancelAnimationFrame(raf),
   };
   return true;
@@ -116,6 +118,68 @@ function view(name) {
   if (p) { c.camera.position.set(...p); c.camera.lookAt(t); c.controls.update(); }
 }
 function setLed(green) { if (cur && cur.led) cur.led.material = green ? cur.ledMat : cur.ledOff; }
+// ---------- 돌려 보기 ----------
+function setAutoRotate(on) { if (cur) { cur.controls.autoRotate = !!on; cur.controls.autoRotateSpeed = 1.4; } }
+function setYaw(deg) { if (cur) cur.group.rotation.z = (deg || 0) * Math.PI / 180; }
+
+// ---------- 조명 쇼 ----------
+const PRESETS = {
+  basic: { colors: [0xffffff, 0x5aa9ff], angle: 11, beam: 0.16, spot: 45, aim: "wash" },
+  beam: { colors: [0xff2bd6, 0x22e6ff, 0xffffff], angle: 3.2, beam: 0.42, spot: 40, aim: "fan" },
+  warm: { colors: [0xffb35c, 0xffd59a], angle: 20, beam: 0.09, spot: 35, aim: "wash" },
+  red: { colors: [0xff1f3d, 0xff7a1a], angle: 6, beam: 0.3, spot: 45, aim: "fan" },
+  blue: { colors: [0x2b5bff, 0x8a3dff, 0x22e6ff], angle: 6, beam: 0.3, spot: 45, aim: "fan" },
+};
+// 빔: 조명기 쪽이 밝고 끝으로 갈수록 사라지며, 가운데가 진하고 가장자리가 부드러운 빛줄기
+const beamMat = (color, opacity) => new THREE.ShaderMaterial({
+  uniforms: { uColor: { value: new THREE.Color(color) }, uOpacity: { value: opacity } },
+  vertexShader: "varying vec2 vUv; varying vec3 vN; varying vec3 vV; void main(){ vUv = uv; vec4 mv = modelViewMatrix * vec4(position,1.0); vN = normalize(normalMatrix * normal); vV = normalize(-mv.xyz); gl_Position = projectionMatrix * mv; }",
+  fragmentShader: "uniform vec3 uColor; uniform float uOpacity; varying vec2 vUv; varying vec3 vN; varying vec3 vV; void main(){ float along = pow(clamp(vUv.y,0.0,1.0), 1.6); float core = pow(abs(dot(normalize(vN), normalize(vV))), 2.0); gl_FragColor = vec4(uColor, uOpacity * along * core); }",
+  transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide,
+});
+function setShow(name) {
+  if (!cur) return;
+  const c = cur;
+  if (c.showGroup) { c.group.remove(c.showGroup); c.showGroup.traverse((o) => { if (o.geometry) o.geometry.dispose(); if (o.material) o.material.dispose(); }); c.showGroup = null; }
+  c.show = name || null;
+  const pr = PRESETS[name];
+  if (!pr) {
+    c.scene.background = new THREE.Color(0xeeeeef); c.scene.fog = null;
+    c.ground.material.color.set(0xf4f4f5); c.hemi.intensity = 1.1; c.sun.intensity = 1.6;
+    c.renderer.toneMappingExposure = 1;
+    return;
+  }
+  c.scene.background = new THREE.Color(0x040509);
+  c.scene.fog = new THREE.FogExp2(0x06070d, 0.9 / Math.max(20, c.size));
+  c.ground.material.color.set(0x16171c); c.hemi.intensity = 0.14; c.sun.intensity = 0.12;
+  c.renderer.toneMappingExposure = 1.15;
+  const g = new THREE.Group(); g.name = "show";
+  const fx = (c.model.fixtures || []);
+  const sb = c.model.stageBox || [c.box.min.x, c.box.min.y, c.box.max.x, c.box.max.y];
+  const scx = (sb[0] + sb[2]) / 2, scy = (sb[1] + sb[3]) / 2, sw = Math.max(4, sb[2] - sb[0]), sd = Math.max(4, sb[3] - sb[1]);
+  const body = new THREE.BoxGeometry(0.32, 0.32, 0.42);
+  const bodyMat = new THREE.MeshStandardMaterial({ color: 0x111114, roughness: 0.5, metalness: 0.4 });
+  fx.forEach((f, i) => {
+    const color = pr.colors[i % pr.colors.length];
+    const pos = new THREE.Vector3(f[0], f[1], f[2]);
+    let tgt;
+    if (pr.aim === "fan") {
+      const swing = Math.sin(i * 1.7) * sw * 0.45, depth = Math.cos(i * 1.3) * sd * 0.35;
+      tgt = new THREE.Vector3(f[0] * 0.3 + swing, scy + depth - sd * 0.2, 0);
+    } else tgt = new THREE.Vector3(scx + (f[0] - scx) * 0.7, scy - sd * 0.1, 0);
+    const lamp = new THREE.Mesh(body, bodyMat); lamp.position.copy(pos); lamp.lookAt(tgt); g.add(lamp);
+    const len = pos.distanceTo(tgt) + 1.5, rad = Math.tan((pr.angle * Math.PI) / 180) * len;
+    const cg = new THREE.ConeGeometry(rad, len, 28, 1, true); cg.translate(0, -len / 2, 0); cg.rotateX(-Math.PI / 2);
+    const beam = new THREE.Mesh(cg, beamMat(color, pr.beam));
+    beam.position.copy(pos); beam.lookAt(tgt); g.add(beam);
+    if (i < 12) {
+      const sp = new THREE.SpotLight(color, pr.spot, len * 1.8, ((pr.angle * 1.5) * Math.PI) / 180, 0.7, 1.0);
+      sp.position.copy(pos); sp.target.position.copy(tgt); g.add(sp); g.add(sp.target);
+    }
+  });
+  c.group.add(g); c.showGroup = g;
+}
+
 function setRole(role, on) { if (!cur) return; const o = cur.group.getObjectByName(role); if (o) o.visible = !!on; }
 function setLines(on) { if (!cur) return; const l = cur.group.getObjectByName("lines"); if (l) l.visible = !!on; }
 
@@ -140,5 +204,5 @@ function dispose() {
   cur = null;
 }
 
-window.S3D_VIEW = { mount, view, setLed, setLines, setRole, capture, dispose, ready: true };
+window.S3D_VIEW = { mount, view, setLed, setLines, setRole, setAutoRotate, setYaw, setShow, presets: Object.keys(PRESETS), capture, dispose, ready: true };
 window.dispatchEvent(new Event("s3d-ready"));

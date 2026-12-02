@@ -11,7 +11,7 @@ const { spawn, spawnSync } = require("child_process");
 const DIR = "06_무대3D";
 const ROLES = ["stage", "led", "wall", "truss", "seat", "line", "ignore"];
 const ROLE_KO = { stage: "무대", led: "LED", wall: "벽", truss: "트러스", seat: "객석", line: "참고선", ignore: "숨김" };
-const DEF_PARAMS = { units: "auto", stageH: 1.0, ledBottom: 1.0, ledH: 4.0, ledT: 0.15, wallH: 6.0, wallT: 0.2, trussH: 7.0, trussS: 0.4, seatH: 0.45 };
+const DEF_PARAMS = { units: "auto", stageH: 1.0, ledBottom: 1.0, ledH: 4.0, ledT: 0.15, wallH: 6.0, wallT: 0.2, trussH: 7.0, trussS: 0.4, seatH: 0.45, fixtureGap: 2.0, yaw: 0 };
 const readJson = (f, d) => { try { return JSON.parse(fs.readFileSync(f, "utf8")); } catch { return d; } };
 const now = () => new Date().toLocaleString("ko-KR", { hour12: false });
 const unique = (dir, base, ext) => { let name = base + ext, n = 1; while (fs.existsSync(path.join(dir, name))) name = base + "_v" + ++n + ext; return name; };
@@ -274,6 +274,9 @@ function build(flat, opts) {
   const M = (q) => [(q[0] - cx) * s, (q[1] - cy) * s];
   const meshes = {}; for (const r of ROLES) meshes[r] = new MeshB();
   const lines = []; // 참고선: [x1,y1,x2,y2,...] 미터
+  const fixtures = []; // 조명기 위치 [x, y, z] — 트러스를 따라 fixtureGap 간격
+  const stageBB = { x0: Infinity, y0: Infinity, x1: -Infinity, y1: -Infinity };
+  const alongSeg = (a, b, z) => { const len = Math.hypot(b[0] - a[0], b[1] - a[1]); const n = Math.max(1, Math.round(len / Math.max(0.5, p.fixtureGap))); for (let k = 0; k < n; k++) { const t = (k + 0.5) / n; fixtures.push([a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, z]); } };
   let used = 0;
   for (const l of flat.layers) {
     const role = roles[l.name] || guessRole(l.name);
@@ -285,10 +288,11 @@ function build(flat, opts) {
       const pts = pl.pts.map(M);
       const segs = []; for (let k = 0; k + 1 < pts.length; k++) segs.push([pts[k], pts[k + 1]]); if (pl.closed) segs.push([pts[pts.length - 1], pts[0]]);
       if (role === "line") { for (const [a, b] of segs) lines.push(a[0], a[1], b[0], b[1]); continue; }
+      if (role === "stage") { for (const q of pts) { stageBB.x0 = Math.min(stageBB.x0, q[0]); stageBB.y0 = Math.min(stageBB.y0, q[1]); stageBB.x1 = Math.max(stageBB.x1, q[0]); stageBB.y1 = Math.max(stageBB.y1, q[1]); } }
       if (role === "stage") { if (pl.closed) m.extrude(pts, 0, p.stageH); else for (const [a, b] of segs) lines.push(a[0], a[1], b[0], b[1]); }
       else if (role === "led") { if (pl.closed) m.extrude(pts, p.ledBottom, p.ledBottom + p.ledH); else for (const [a, b] of segs) m.segBox(a, b, p.ledBottom, p.ledBottom + p.ledH, p.ledT); }
       else if (role === "wall") { if (pl.closed) m.extrude(pts, 0, p.wallH); else for (const [a, b] of segs) m.segBox(a, b, 0, p.wallH, p.wallT); }
-      else if (role === "truss") { for (const [a, b] of segs) m.segBox(a, b, p.trussH, p.trussH + p.trussS, p.trussS); }
+      else if (role === "truss") { for (const [a, b] of segs) { m.segBox(a, b, p.trussH, p.trussH + p.trussS, p.trussS); alongSeg(a, b, p.trussH - 0.05); } }
       else if (role === "seat") { if (pl.closed) m.extrude(pts, 0, p.seatH); }
     }
     // 3D 면(3DFACE·메시)은 위치 그대로 (도면 높이 단위를 같이 적용)
@@ -297,7 +301,14 @@ function build(flat, opts) {
       m.face(f.map((q) => { const a = M(q); return [a[0], a[1], (q[2] || 0) * s]; }));
     }
   }
-  const out = { at: now(), units: u.name, scale: s, size: [(bb.x1 - bb.x0) * s, (bb.y1 - bb.y0) * s], crop: [bb.x0, bb.y0, bb.x1, bb.y1], params: p, used, meshes: {}, lines: b64(new Float32Array(lines)) };
+  // 트러스가 없으면 무대(없으면 전체) 앞·뒤 위쪽에 가상의 조명 라인 두 줄
+  if (!fixtures.length) {
+    const b = isFinite(stageBB.x0) ? stageBB : { x0: -(bb.x1 - bb.x0) * s / 2, x1: (bb.x1 - bb.x0) * s / 2, y0: -(bb.y1 - bb.y0) * s / 4, y1: (bb.y1 - bb.y0) * s / 4 };
+    const z = Math.max(p.trussH, p.ledBottom + p.ledH + 1.5);
+    alongSeg([b.x0, b.y0 + (b.y1 - b.y0) * 0.15], [b.x1, b.y0 + (b.y1 - b.y0) * 0.15], z);
+    alongSeg([b.x0, b.y0 + (b.y1 - b.y0) * 0.75], [b.x1, b.y0 + (b.y1 - b.y0) * 0.75], z);
+  }
+  const out = { at: now(), fixtures: fixtures.slice(0, 160), stageBox: isFinite(stageBB.x0) ? [stageBB.x0, stageBB.y0, stageBB.x1, stageBB.y1] : null, units: u.name, scale: s, size: [(bb.x1 - bb.x0) * s, (bb.y1 - bb.y0) * s], crop: [bb.x0, bb.y0, bb.x1, bb.y1], params: p, used, meshes: {}, lines: b64(new Float32Array(lines)) };
   let tris = 0;
   for (const r of ROLES) { const m = meshes[r]; if (!m.f.length) continue; out.meshes[r] = { v: b64(new Float32Array(m.v)), f: b64(new Uint32Array(m.f)), tris: m.tris }; tris += m.tris; }
   out.tris = tris;
@@ -363,14 +374,23 @@ function findOnPath(name) {
   const first = String(r.stdout || "").split(/\r?\n/).map((s) => s.trim()).find(Boolean);
   return first && fs.existsSync(first) ? first : null;
 }
+// 앱에 같이 들어 있는 DWG 변환기 (LibreDWG dwg2dxf, GPL — 출처·라이선스는 resources/bin 안)
+function bundledDwg2Dxf() {
+  const sub = process.platform === "win32" ? ["win", "dwg2dxf.exe"] : process.platform === "darwin" ? ["mac", "dwg2dxf"] : ["linux", "dwg2dxf"];
+  const roots = [process.env.HS_RESOURCES, process.resourcesPath && path.join(process.resourcesPath, "resources"), path.join(__dirname, "..", "resources")].filter(Boolean);
+  for (const r of roots) { const f = path.join(r, "bin", sub[0], sub[1]); if (fs.existsSync(f)) return f; }
+  return null;
+}
 function dwgToDxf(dwg, outDir) {
   return new Promise((ok, bad) => {
     const work = fs.mkdtempSync(path.join(os.tmpdir(), "hs-dwg-"));
     const inDir = path.join(work, "in"), oDir = path.join(work, "out");
     fs.mkdirSync(inDir); fs.mkdirSync(oDir);
     fs.copyFileSync(dwg, path.join(inDir, "drawing.dwg"));
-    const oda = findOda(), lib = !oda && (findOnPath("dwg2dxf") || null);
-    if (!oda && !lib) return bad(Object.assign(new Error("DWG를 읽으려면 무료 변환기 'ODA File Converter'가 필요합니다. [변환기 받기]를 눌러 설치한 뒤 다시 넣어 주세요. (또는 캐드에서 DXF로 저장해 넣어도 됩니다)"), { code: "NO_ODA" }));
+    // 앱에 든 변환기 → (없으면) PC에 설치된 ODA → PATH의 dwg2dxf
+    const lib0 = bundledDwg2Dxf();
+    const oda = !lib0 && findOda(), lib = lib0 || (!oda && (findOnPath("dwg2dxf") || null));
+    if (!oda && !lib) return bad(Object.assign(new Error("DWG 변환기를 찾지 못했습니다. 캐드에서 DXF로 저장해 넣어 주세요."), { code: "NO_ODA" }));
     const child = oda ? spawn(oda, [inDir, oDir, "ACAD2018", "DXF", "0", "1", "*.DWG"], { windowsHide: true })
       : spawn(lib, ["-y", "-o", path.join(oDir, "drawing.dxf"), path.join(inDir, "drawing.dwg")], { windowsHide: true });
     let err = "";
@@ -380,7 +400,9 @@ function dwgToDxf(dwg, outDir) {
     child.on("close", () => {
       clearTimeout(t);
       const f = fs.readdirSync(oDir).find((x) => /\.dxf$/i.test(x));
-      if (!f) return bad(new Error("DWG를 DXF로 바꾸지 못했습니다." + (err ? " (" + err.slice(0, 200) + ")" : "") + " 캐드에서 DXF로 저장해 넣어 주세요."));
+      if (!f) {
+        return bad(new Error("DWG를 DXF로 바꾸지 못했습니다." + (err ? " (" + err.split(/\r?\n/).filter(Boolean).slice(-2).join(" / ").slice(0, 200) + ")" : "") + " 캐드에서 DXF로 저장해 넣어 주세요."));
+      }
       const dest = path.join(outDir, "변환_" + Date.now().toString(36) + ".dxf");
       fs.copyFileSync(path.join(oDir, f), dest);
       try { fs.rmSync(work, { recursive: true, force: true }); } catch {}
@@ -458,7 +480,7 @@ module.exports = function register({ handle, workspace, progress }) {
     const st = readState(id), dir = path.join(projDir(id), DIR);
     const listImg = (sub) => { const d = path.join(dir, sub); return fs.existsSync(d) ? fs.readdirSync(d).filter((f) => /\.(png|jpe?g|webp)$/i.test(f)).sort().reverse().map((f) => ({ name: f, url: fileUrl(path.join(d, f)), path: path.join(d, f) })) : []; };
     const files = ["무대3D.obj", "무대3D.dae", "무대3D.blend"].filter((f) => fs.existsSync(path.join(dir, f))).map((f) => ({ name: f, path: path.join(dir, f) }));
-    return Object.assign({}, st, { shotsList: listImg("캡처"), rendersList: listImg("렌더"), files, dir, roleNames: ROLE_KO, blender: !!findBlender(), oda: !!findOda() });
+    return Object.assign({}, st, { shotsList: listImg("캡처"), rendersList: listImg("렌더"), files, dir, roleNames: ROLE_KO, blender: !!findBlender(), oda: !!(bundledDwg2Dxf() || findOda()) });
   }
 
   handle("s3d:read", ({ id }) => view(id));
@@ -537,6 +559,18 @@ module.exports = function register({ handle, workspace, progress }) {
     fs.copyFileSync(up, path.join(d, n));
     return { path: path.join(d, n), view: view(id) };
   });
+
+  // 앱 안 조명 렌더(three.js) 저장 → 06_무대3D/렌더
+  handle("s3d:saveRender", ({ id, file, name }) => {
+    const up = path.resolve(String(file || ""));
+    if (!fs.existsSync(up)) throw new Error("렌더 파일을 찾을 수 없습니다.");
+    const d = sDir(id, "렌더");
+    const n = unique(d, String(name || "조명렌더").replace(/[\\/:*?"<>|\s]+/g, "_"), ".png");
+    fs.copyFileSync(up, path.join(d, n));
+    return { path: path.join(d, n), view: view(id) };
+  });
+  // 높이·조명 간격·방향만 바꿔 저장 (다시 세우지 않고)
+  handle("s3d:setParams", ({ id, params }) => { const st = readState(id); st.params = Object.assign({}, st.params || {}, params || {}); writeState(id, st); return true; });
 
   // AI 렌더: 캡처를 레퍼런스로 Flow(나노바나나 2.1)에서 한 장 (승인 후에만)
   handle("s3d:render", async ({ id, shot, prompt, approved, tool }) => {
