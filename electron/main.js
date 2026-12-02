@@ -1,5 +1,5 @@
 // HyperStudio desktop app: runs the same local server inside the app and shows it in its own window.
-const { app, BrowserWindow, shell, dialog, Menu, Tray, nativeImage } = require("electron");
+const { app, BrowserWindow, shell, dialog, Menu, Tray, nativeImage, session } = require("electron");
 const path = require("path");
 require("../src/nowin");
 const http = require("http");
@@ -91,6 +91,21 @@ function killOlder() {
     }
   } catch {}
 }
+// 새 버전을 처음 켤 때: 예전 버전의 화면 캐시만 비운다 (설정·프로젝트·팀 기록·Flow 로그인은 그대로 둔다)
+const SEEN_FILE = path.join(app.getPath("userData"), "last-version.json");
+async function freshScreen() {
+  const fs = require("fs");
+  let last = null;
+  try { last = JSON.parse(fs.readFileSync(SEEN_FILE, "utf8")).version; } catch {}
+  if (last === app.getVersion()) return;
+  try {
+    const ses = session.defaultSession;
+    await ses.clearCache();
+    await ses.clearCodeCaches({});
+    await ses.clearStorageData({ origin: "http://localhost:" + PORT, storages: ["serviceworkers", "cachestorage", "shadercache"] });
+  } catch {}
+  try { fs.writeFileSync(SEEN_FILE, JSON.stringify({ version: app.getVersion(), previous: last, at: Date.now() })); } catch {}
+}
 let gotLock = app.requestSingleInstanceLock({ version: app.getVersion() });
 if (!gotLock && app.isPackaged) {
   let other = null;
@@ -143,6 +158,7 @@ if (!gotLock) {
       dialog.showErrorBox("하이퍼 플로우를 시작하지 못했습니다", String(e && e.message || e));
       app.quit(); return;
     }
+    await freshScreen();
     createWindow();
   });
   app.on("window-all-closed", () => { if (!hubOn) app.quit(); });

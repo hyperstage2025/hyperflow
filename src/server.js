@@ -18,6 +18,8 @@ const PORT = Number(process.env.HS_PORT) || 4170;
 const HOST = "127.0.0.1";
 const APP_DIR = path.join(__dirname, "..");
 const RENDERER = path.join(__dirname, "renderer");
+let APP_VERSION = "";
+try { APP_VERSION = require("../package.json").version || ""; } catch {}
 const resourcesDir = () => process.env.HS_RESOURCES || path.join(APP_DIR, "resources");
 // files the browser sends us (picked, dropped, cropped) land here first
 const UPLOADS = path.join(os.tmpdir(), "hyperstudio-uploads");
@@ -425,7 +427,7 @@ function sendFile(req, res, file, cache) {
     res.writeHead(206, { "Content-Type": type, "Content-Range": "bytes " + start + "-" + end + "/" + stat.size, "Accept-Ranges": "bytes", "Content-Length": end - start + 1 });
     return fs.createReadStream(file, { start, end }).pipe(res);
   }
-  res.writeHead(200, { "Content-Type": type, "Content-Length": stat.size, "Accept-Ranges": "bytes", "Cache-Control": cache ? "max-age=31536000" : "no-cache" });
+  res.writeHead(200, { "Content-Type": type, "Content-Length": stat.size, "Accept-Ranges": "bytes", "Cache-Control": cache ? "max-age=31536000" : "no-store" });
   fs.createReadStream(file).pipe(res);
 }
 
@@ -485,6 +487,16 @@ const server = http.createServer(async (req, res) => {
       const rel = u.pathname === "/" ? "index.html" : decodeURIComponent(u.pathname.slice(1));
       const p = path.resolve(RENDERER, rel);
       if (!p.startsWith(RENDERER + path.sep) || !fs.existsSync(p) || !fs.statSync(p).isFile()) { res.writeHead(404); return res.end("not found"); }
+      if (rel === "index.html") {
+        // 화면 파일마다 버전 꼬리표를 붙여, 새 버전을 깔면 예전 화면이 절대 다시 쓰이지 않게 한다
+        const v = encodeURIComponent(APP_VERSION || String(Date.now()));
+        const html = fs.readFileSync(p, "utf8")
+          .replace(/(src|href)="([^"?:]+\.(?:js|css|mjs))"/g, (m, a, f) => a + '="' + f + "?v=" + v + '"')
+          .replace("</head>", "<script>window.HF_VERSION=" + JSON.stringify(APP_VERSION) + ";</script></head>");
+        const buf = Buffer.from(html, "utf8");
+        res.writeHead(200, { "Content-Type": "text/html; charset=utf-8", "Content-Length": buf.length, "Cache-Control": "no-store" });
+        return res.end(buf);
+      }
       return sendFile(req, res, p, false);
     }
     res.writeHead(405); res.end();

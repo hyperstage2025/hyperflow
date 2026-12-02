@@ -204,7 +204,7 @@ const ico = (k) => '<svg class="ico" viewBox="0 0 24 24" aria-hidden="true">' + 
 window.arcadeOn = () => { try { return localStorage.getItem("hsArcade") !== "off"; } catch { return true; } };
 const arcadeSw = () => '<button class="arcsw' + (arcadeOn() ? " on" : "") + '" data-act="arcadeToggle" title="게임 화면(하이퍼 팩토리) 켜기/끄기"><span>🕹️ 아케이드 모드</span><i><b></b></i></button>';
 function sideHtml() {
-  const brand = '<div class="brand">HYPER<span>FLOW</span></div>';
+  const brand = '<div class="brand">HYPER<span>FLOW</span>' + (window.HF_VERSION ? '<small class="ver" title="지금 켜진 버전">v' + esc(window.HF_VERSION) + "</small>" : "") + "</div>";
   const ws = S.settings && S.settings.workspace ? '<div class="side-foot" title="' + esc(S.settings.workspace) + '">' + ico("folder") + "<span>" + esc(S.settings.workspace.split(/[\\/]/).filter(Boolean).slice(-2).join(" / ")) + "</span></div>" : "";
   if (S.view === "project" && S.cur) {
     const badges = typeof projectBadges === "function" ? projectBadges() : {};
