@@ -1,12 +1,12 @@
 /* 휴대폰 전용 화면 — 밖에서 확인·지시·승인·고르기만 빠르게.
    무거운 작업(무대 3D·편집·설정)은 PC 화면 그대로 보기로 연다. */
-/* global S, G, GEN, HM, ACT, esc, ico, call, toast, openProject, refreshAll, closeDialog, toggleAssist */
+/* global S, G, GEN, HM, ACT, TM, esc, ico, call, toast, openProject, refreshAll, closeDialog, toggleAssist, renderDrawer, teamPicker */
 (function () {
   const isTouch = matchMedia("(pointer: coarse)").matches;
   const narrow = matchMedia("(max-width: 860px)");
   const full = () => { try { return localStorage.getItem("hfPhoneFull") === "1"; } catch { return false; } };
   const on = () => narrow.matches && (location.pathname.startsWith("/pc/") || isTouch) && !full();
-  const M = (window.PM = { tab: "home", pid: null, sub: "ad", filter: "all", orders: {}, loaded: 0, loading: false, view: null });
+  const M = (window.PM = { tab: "home", pid: null, sub: "ad", filter: "all", orders: {}, spec: {}, loaded: 0, loading: false, view: null, rot: false, show: "basic", v3: "front" });
   const AD_ROLE = { direction: "아트디렉터", planning: "기획", generate: "그리기", review: "검수" };
   const ST = { "완료": "ok", "진행 중": "run", "정리 중": "run", "그리는 중": "run", "승인 대기": "warn", "멈춤": "err", "오류": "err" };
   const MODE_L = { image: "공연 영상 시안", video: "AI 영상", stage3d: "무대 3D", plan: "자료 정리" };
@@ -19,11 +19,17 @@
     heart: '<path d="M12 20s-7-4.5-7-10a4 4 0 0 1 7-2.6A4 4 0 0 1 19 10c0 5.5-7 10-7 10z"/>',
     thumb: '<path d="M7 11v9H4v-9z"/><path d="M7 11l4-7c1.5 0 2.5 1 2 3l-1 3h5.5a2 2 0 0 1 2 2.4l-1.3 6A2 2 0 0 1 16.2 20H7"/>',
     x: '<path d="M6 6l12 12M18 6L6 18"/>', l: '<path d="M15 5l-7 7 7 7"/>', r: '<path d="M9 5l7 7-7 7"/>', pc: '<rect x="3" y="4" width="18" height="12" rx="1.5"/><path d="M8 20h8M12 16v4"/>',
+    chat: '<path d="M4 6a2 2 0 0 1 2-2h12a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H9l-5 4z"/>', cube: '<path d="M12 3l8 4.5v9L12 21l-8-4.5v-9z"/><path d="M12 12l8-4.5M12 12v9M12 12L4 7.5"/>',
+    cam: '<path d="M4 8h3l2-3h6l2 3h3v11H4z"/><circle cx="12" cy="13" r="3.5"/>', seat: '<path d="M6 11V6a2 2 0 0 1 2-2h8a2 2 0 0 1 2 2v5"/><path d="M4 11h16v5H4zM6 16v4M18 16v4"/>', spin: '<path d="M20 12a8 8 0 1 1-2.3-5.7"/><path d="M20 4v4h-4"/>',
     out: '<path d="M10 4H5v16h5"/><path d="M14 8l4 4-4 4M18 12H9"/>', help: '<circle cx="12" cy="12" r="8.5"/><path d="M9.8 9.5a2.3 2.3 0 0 1 4.4 1c0 1.6-2.2 2-2.2 3.3M12 17h.01"/>',
   };
   const ic = (k) => '<svg class="pi" viewBox="0 0 24 24" aria-hidden="true">' + (I[k] || "") + "</svg>";
   const pillS = (t, c) => '<span class="ppill ' + (c || "") + '">' + esc(t) + "</span>";
   const root = document.createElement("div"); root.id = "phone"; document.body.appendChild(root);
+  // 다시 그려도 지워지면 안 되는 것: 메신저 칸, 3D 화면
+  const KEEP = { tdock: Object.assign(document.createElement("div"), { id: "tdock", className: "tdock ptdock" }), p3d: Object.assign(document.createElement("div"), { id: "p3dHost", className: "p3d" }) };
+  let mounted3d = null;
+  const keepSlot = (k) => '<div data-keep="' + k + '"></div>';
 
   // ---------- 데이터 ----------
   async function loadAll(force) {
@@ -44,6 +50,7 @@
   const working = () => allOrders().filter((x) => ["진행 중", "정리 중", "그리는 중"].includes(x.o.status));
   async function useProject(pid) {
     if (!S.cur || S.cur.id !== pid) { await openProject(pid); }
+    if (!(pid in M.spec)) M.spec[pid] = await call("s3d:spec", { id: pid }).catch(() => null);
     if (HM.pid !== pid || !HM.orders.length) { HM.pid = pid; try { HM.orders = await call("ad:list", { id: pid }); } catch { HM.orders = []; } M.orders[pid] = HM.orders; }
   }
 
@@ -86,10 +93,12 @@
   const results = () => { try { return S.gen ? G().items.flatMap((it) => (it.results || []).filter((r) => r.url).map((r) => ({ it, r }))) : []; } catch { return []; } };
   function projectView() {
     if (!S.cur || S.cur.id !== M.pid) return '<div class="pempty">불러오는 중…</div>';
-    const seg = [["ad", "지시 · 보고"], ["res", "결과"], ["scn", "장면"]];
+    const has3d = !!M.spec[M.pid];
+    const seg = [["ad", "지시 · 보고"], ["res", "결과"], ["scn", "장면"]].concat(has3d ? [["3d", "무대 3D"]] : []);
+    if (M.sub === "3d" && !has3d) M.sub = "ad";
     const head = '<div class="pseg">' + seg.map(([k, l]) => '<button class="' + (M.sub === k ? "on" : "") + '" data-act="mSub" data-s="' + k + '">' + l + "</button>").join("") + "</div>";
     const prog = GEN && GEN.progress ? '<div class="pprog"><div><b>그리는 중</b> ' + esc(GEN.progress.label || "") + " (" + GEN.progress.n + "/" + GEN.progress.total + ')</div><progress max="' + GEN.progress.total + '" value="' + GEN.progress.n + '"></progress></div>' : "";
-    return head + prog + (M.sub === "res" ? resView() : M.sub === "scn" ? scnView() : adView());
+    return head + (M.sub === "3d" ? "" : prog) + (M.sub === "3d" ? s3View() : M.sub === "res" ? resView() : M.sub === "scn" ? scnView() : adView());
   }
   function adView() {
     const busyNow = HM.orders.some((o) => o.status === "정리 중" || o.status === "진행 중");
@@ -119,6 +128,21 @@
         '<div class="psm">' + pillS(it.stage || "탐색") + (rs.length ? pillS("결과 " + rs.length) : "") + (a ? pillS("A컷 " + a, "ok") : "") + (it.error ? pillS("오류", "err") : "") + "</div></div></div>";
     }).join("") + "</div>";
   }
+  function s3View() {
+    const chip = (act, k, l, onv) => '<button class="' + (onv ? "on" : "") + '" data-act="' + act + '" data-k="' + k + '">' + l + "</button>";
+    const views = [["front", "정면"], ["left", "왼쪽"], ["right", "오른쪽"], ["top", "위에서"]].map(([k, l]) => chip("m3View", k, l, M.v3 === k)).join("");
+    const shows = [["", "조명 끔"], ["basic", "기본"], ["beam", "빔"], ["warm", "따뜻하게"], ["red", "레드"], ["blue", "블루"]].map(([k, l]) => chip("m3Show", k, l, M.show === k)).join("");
+    return keepSlot("p3d") + '<div class="p3c"><div class="p3l">보는 곳</div><div class="pchips sc">' + views + '</div><div class="p3l">조명</div><div class="pchips sc">' + shows + "</div>" +
+      '<div class="pacts"><button class="pbtn' + (M.rot ? " on" : "") + '" data-act="m3Rot">' + ic("spin") + "돌려 보기</button>" +
+      '<button class="pbtn" data-act="m3Seat">' + ic("seat") + "객석에서</button>" +
+      '<button class="pbtn" data-act="m3Shot">' + ic("cam") + "사진</button></div>" +
+      '<p class="pnote">손가락으로 돌리고, 두 손가락으로 확대해요. 도면 넣기·치수 고치기·조명기 옮기기는 PC 화면 그대로 보기에서 할 수 있어요.</p></div>';
+  }
+  const unread = () => { try { return Object.values(TM.unread || {}).reduce((a, b) => a + b, 0); } catch { return 0; } };
+  function chatView() {
+    if (typeof TM === "undefined" || TM.state !== "on" || !TM.me) return '<div class="pempty">사무실 PC가 아직 팀 메신저에 들어가 있지 않아요.<br><br><button class="pbtn pri" data-act="mTeamPick">팀 메신저 들어가기</button></div>';
+    return keepSlot("tdock");
+  }
   function moreView() {
     const bellOn = document.getElementById("mbBell") && document.getElementById("mbBell").classList.contains("on");
     const row = (act, k, t, d) => '<button class="prow" data-act="' + act + '"><span class="pmi">' + ic(k) + '</span><span class="prt"><b>' + t + "</b><em>" + d + "</em></span>" + ic("r") + "</button>";
@@ -145,28 +169,39 @@
   function paint() {
     if (!on()) return;
     const a = document.activeElement;
-    if (a && a.id === "adText" && root.contains(a)) { M.dirty = true; return; }
+    if (a && (a.id === "adText" || a.id === "tinput") && root.contains(a)) { M.dirty = true; return; }
     const inProj = M.tab === "proj" && M.pid;
-    const title = inProj ? esc(pname(M.pid)) : M.tab === "proj" ? "프로젝트" : M.tab === "more" ? "더보기" : '<span class="pbrand">HYPER<span>FLOW</span></span>';
+    const title = inProj ? esc(pname(M.pid)) : M.tab === "proj" ? "프로젝트" : M.tab === "more" ? "더보기" : M.tab === "chat" ? "팀 메신저" : '<span class="pbrand">HYPER<span>FLOW</span></span>';
     const top = '<header class="ptop">' + (inProj ? '<button class="pib" data-act="mBack">' + ic("back") + "</button>" : "") + '<div class="ptt">' + title + "</div>" +
       '<button class="pib" data-act="mRefresh" aria-label="새로고침"><svg class="pi" viewBox="0 0 24 24"><path d="M19 12a7 7 0 1 1-2.1-5"/><path d="M19 4v4h-4"/></svg></button></header>';
     const body = !S.settings || !S.settings.setupDone ? '<div class="pempty">사무실 PC에서 하이퍼 플로우 처음 설정을 먼저 마쳐 주세요.</div>'
-      : M.tab === "proj" ? (M.pid ? projectView() : projectsView()) : M.tab === "more" ? moreView() : homeView();
+      : M.tab === "proj" ? (M.pid ? projectView() : projectsView()) : M.tab === "more" ? moreView() : M.tab === "chat" ? chatView() : homeView();
     const wn = waiting().length;
-    const tabs = '<nav class="ptabs">' + [["home", "홈", "home"], ["proj", "프로젝트", "proj"], ["more", "더보기", "more"]].map(([k, l, i]) =>
-      '<button class="' + (M.tab === k ? "on" : "") + '" data-act="mTab" data-tab="' + k + '">' + ic(i) + "<span>" + l + "</span>" + (k === "home" && wn ? "<em>" + wn + "</em>" : "") + "</button>").join("") + "</nav>";
+    const tabs = '<nav class="ptabs">' + [["home", "홈", "home"], ["proj", "프로젝트", "proj"], ["chat", "메신저", "chat"], ["more", "더보기", "more"]].map(([k, l, i]) =>
+      '<button class="' + (M.tab === k ? "on" : "") + '" data-act="mTab" data-tab="' + k + '">' + ic(i) + "<span>" + l + "</span>" + (k === "home" && wn ? "<em>" + wn + "</em>" : k === "chat" && unread() ? "<em>" + unread() + "</em>" : "") + "</button>").join("") + "</nav>";
     const scroll = root.querySelector(".pbody"), keep = scroll && root.dataset.key === M.tab + M.pid + M.sub ? scroll.scrollTop : 0;
-    root.innerHTML = top + '<main class="pbody">' + body + "</main>" + tabs + (M.view != null ? viewer() : "");
+    for (const el of Object.values(KEEP)) if (el.parentNode) el.remove();
+    root.innerHTML = top + '<main class="pbody' + (M.tab === "chat" ? " pchat" : "") + '">' + body + "</main>" + tabs + (M.view != null ? viewer() : "");
+    root.querySelectorAll("[data-keep]").forEach((x) => x.replaceWith(KEEP[x.dataset.keep]));
+    if (KEEP.tdock.isConnected && typeof renderDrawer === "function") { if (!KEEP.tdock.firstChild || M.chatFresh) { M.chatFresh = false; renderDrawer(); } }
+    if (KEEP.p3d.isConnected) mount3d(); else if (mounted3d) { try { window.S3D_VIEW.dispose(); } catch {} mounted3d = null; KEEP.p3d.innerHTML = ""; }
     root.dataset.key = M.tab + M.pid + M.sub;
     root.querySelector(".pbody").scrollTop = keep;
     const v = root.querySelector("#pView"); if (v) swipe(v);
+  }
+  function mount3d() {
+    const sp = M.spec[M.pid]; if (!sp) return;
+    if (mounted3d === M.pid) return;
+    if (!window.S3D_VIEW || !window.S3D_VIEW.ready) { KEEP.p3d.innerHTML = '<div class="pempty">3D 화면을 준비하는 중…</div>'; window.addEventListener("s3d-ready", () => paint(), { once: true }); return; }
+    mounted3d = M.pid;
+    requestAnimationFrame(() => { try { window.S3D_VIEW.mount(KEEP.p3d, { spec: sp, ledMode: "demo" }); if (M.show !== "basic") window.S3D_VIEW.setShow(M.show); window.S3D_VIEW.setAutoRotate(M.rot); } catch (e) { mounted3d = null; KEEP.p3d.innerHTML = '<div class="pempty">이 휴대폰에서 3D를 열지 못했어요.</div>'; } });
   }
   function swipe(el) {
     let x0 = null;
     el.addEventListener("touchstart", (e) => { x0 = e.touches[0].clientX; }, { passive: true });
     el.addEventListener("touchend", (e) => { if (x0 == null) return; const dx = e.changedTouches[0].clientX - x0; x0 = null; if (Math.abs(dx) > 50) ACT.mStep({ d: dx < 0 ? "1" : "-1" }); });
   }
-  document.addEventListener("focusout", (e) => { if (e.target && e.target.id === "adText" && M.dirty) { M.dirty = false; setTimeout(paint, 50); } });
+  document.addEventListener("focusout", (e) => { if (e.target && (e.target.id === "adText" || e.target.id === "tinput") && M.dirty) { M.dirty = false; setTimeout(paint, 50); } });
 
   // 기존 화면 그리기를 감싼다: 휴대폰이면 휴대폰 화면만
   const orig = window.render;
@@ -182,14 +217,22 @@
   window.onAdEvent = (d) => { if (oAd) oAd(d); if (on() && d && d.project) { call("ad:list", { id: d.project }).then((os) => { M.orders[d.project] = os; if (HM.pid === d.project) HM.orders = os; paint(); }).catch(() => {}); } };
   const oGen = window.onGenEvent;
   window.onGenEvent = (d) => { if (oGen) oGen(d); if (on() && d && d.done && S.cur) call("gen:read", { id: S.cur.id }).then((g) => { S.gen = g; paint(); }).catch(() => {}); else if (on() && M.sub === "ad") paint(); };
+  const oTeam = window.onTeamEvent;
+  window.onTeamEvent = (d) => { if (oTeam) oTeam(d); if (!on()) return; if (d && (d.ev === "welcome" || d.ev === "state")) { M.chatFresh = true; paint(); } else { const t = root.querySelector('.ptabs [data-tab="chat"]'); if (t) { const n = unread(); let em = t.querySelector("em"); if (n && !em) { em = document.createElement("em"); t.appendChild(em); } if (em) { if (n) em.textContent = n; else em.remove(); } } } };
   setInterval(() => { if (on() && document.visibilityState === "visible" && M.tab === "home") loadAll(false); }, 30000);
   document.addEventListener("visibilitychange", () => { if (on() && document.visibilityState === "visible") loadAll(true); });
 
   // ---------- 동작 ----------
   const safe = (fn) => async (d) => { try { await fn(d || {}); } catch (e) { toast(e.message || String(e), true); } };
   Object.assign(ACT, {
-    mTab: safe((d) => { M.tab = d.tab; if (d.tab !== "proj") M.pid = null; M.view = null; paint(); }),
-    mOpen: safe(async (d) => { M.tab = "proj"; M.pid = d.pid; M.sub = "ad"; M.view = null; paint(); await useProject(d.pid); paint(); }),
+    mTab: safe((d) => { M.tab = d.tab; if (d.tab !== "proj") M.pid = null; M.view = null; if (d.tab === "chat") M.chatFresh = true; paint(); }),
+    mTeamPick: safe(() => { if (typeof teamPicker === "function") teamPicker(); }),
+    m3View: safe((d) => { M.v3 = d.k; window.S3D_VIEW && window.S3D_VIEW.view(d.k); paint(); }),
+    m3Show: safe((d) => { M.show = d.k; window.S3D_VIEW && window.S3D_VIEW.setShow(d.k || null); paint(); }),
+    m3Rot: safe(() => { M.rot = !M.rot; window.S3D_VIEW && window.S3D_VIEW.setAutoRotate(M.rot); paint(); }),
+    m3Seat: safe(() => { const V = window.S3D_VIEW; const n = V ? V.seatCount() : 0; if (!n) return toast("이 무대에는 객석 자리가 없어요.", true); V.seatView(Math.floor(n / 2)); M.v3 = ""; paint(); }),
+    m3Shot: safe(async () => { const b = await window.S3D_VIEW.capture(1920, 1080); if (!b) return; const u = URL.createObjectURL(b); const a = document.createElement("a"); a.href = u; a.download = "무대3D_" + Date.now() + ".png"; document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(u), 30000); toast("사진을 저장했어요."); }),
+    mOpen: safe(async (d) => { M.tab = "proj"; M.pid = d.pid; M.sub = "ad"; M.view = null; paint(); await useProject(d.pid); const p = (S.projects || []).find((x) => x.id === d.pid); if (p && p.mode === "stage3d" && M.spec[d.pid]) M.sub = "3d"; paint(); }),
     mBack: safe(() => { M.pid = null; M.view = null; paint(); }),
     mSub: safe((d) => { M.sub = d.s; paint(); }),
     mFilter: safe((d) => { M.filter = d.f; paint(); }),

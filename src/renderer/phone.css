@@ -132,3 +132,45 @@ body.phone #phone {
 body.phone #toasts { left: 12px; right: 12px; bottom: calc(76px + env(safe-area-inset-bottom)); z-index: 60; }
 body.phone .toast { max-width: none; }
 body.phone #modal { z-index: 50; }
+
+/* 무대 3D */
+#phone .p3d { height: 54vh; min-height: 300px; margin: 0 -16px; background: #050506; position: relative; overflow: hidden; touch-action: none; }
+#phone .p3d canvas { display: block; width: 100% !important; height: 100% !important; }
+#phone .p3d .pempty { margin: 0; padding-top: 24vh; }
+#phone .p3c { padding-top: 12px; }
+#phone .p3l { font-size: 12px; font-weight: 700; color: var(--faint); margin: 10px 2px 6px; }
+#phone .pchips.sc { overflow-x: auto; flex-wrap: nowrap; margin-bottom: 0; scrollbar-width: none; }
+#phone .pchips.sc::-webkit-scrollbar { display: none; }
+#phone .pchips.sc button { flex: none; }
+#phone .pseg button { font-size: 13.5px; }
+
+/* 메신저 (PC 메신저를 휴대폰 화면 안에서) */
+#phone .pbody.pchat { padding: 0; display: flex; flex-direction: column; overflow: hidden; }
+#phone .ptdock { flex: 1; min-height: 0; height: auto; border: 0; border-radius: 0; box-shadow: none; background: var(--bg); color: var(--text); display: flex; flex-direction: column; }
+#phone .ptdock .tdh { border-bottom: 1px solid var(--line); padding: 12px 14px; }
+#phone .ptdock .tdh-t span, #phone .ptdock .tr-t span { color: var(--dim); }
+#phone .ptdock .tdh select { background: var(--raise); color: var(--text); border: 1px solid var(--line2); font-size: 14px; padding: 4px 8px; }
+#phone .ptdock .tx { color: var(--dim); font-size: 20px; padding: 6px 10px; }
+#phone .ptdock .tlist { padding: 8px 10px; }
+#phone .ptdock .tsec { color: var(--faint); }
+#phone .ptdock .trow { padding: 10px; border-radius: 14px; }
+#phone .ptdock .trow:active, #phone .ptdock .trow:hover { background: var(--panel); }
+#phone .ptdock .trow.all { background: var(--panel); border: 1px solid var(--line); margin-bottom: 4px; }
+#phone .ptdock .trow .tdot { border-color: var(--bg); }
+#phone .ptdock .tr-t b { font-size: 15px; }
+#phone .ptdock .tr-last { color: var(--faint) !important; }
+#phone .ptdock .tknock { background: var(--raise); color: var(--text); border: 1px solid var(--line2); box-shadow: none; padding: 6px 10px; }
+#phone .ptdock .tempty { color: var(--dim); }
+#phone .ptdock .tmsgs { background: #0e0f12; padding: 12px; }
+#phone .ptdock .tday { background: var(--raise); color: var(--dim); }
+#phone .ptdock .tm-x { background: var(--panel2); border: 1px solid var(--line2); color: var(--text); font-size: 15px; }
+#phone .ptdock .tm.mine .tm-x { background: #2a2f4a; border-color: rgba(150, 165, 255, .35); }
+#phone .ptdock .tm.emo .tm-x { background: none; border: 0; }
+#phone .ptdock .tm-b em, #phone .ptdock .tm-time { color: var(--faint); }
+#phone .ptdock .tknockline { background: var(--warn-bg); color: var(--warn); border-color: rgba(232, 189, 106, .4); }
+#phone .ptdock .tquick { border-top: 1px solid var(--line); overflow-x: auto; }
+#phone .ptdock .tquick button { background: var(--panel); font-size: 20px; padding: 4px 8px; }
+#phone .ptdock .tin { padding: 8px 10px calc(8px); border-top: 1px solid var(--line); }
+#phone .ptdock .tin textarea { background: var(--well); color: var(--text); border: 1px solid var(--line2); font-size: 16px; border-radius: 12px; }
+#phone .ptdock .tin .btn { min-height: 42px; }
+#phone .ptdock .tin .btn { background: var(--text); color: #111; border: 0; border-radius: 12px; padding: 0 16px; font-weight: 700; }
