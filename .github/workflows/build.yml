@@ -82,7 +82,7 @@ jobs:
           printf 'LibreDWG %s (GNU GPLv3) — https://github.com/LibreDWG/libredwg\n' "$V" > resources/bin/LibreDWG-README.txt
           ls -la resources/bin/win
           ./resources/bin/win/dwg2dxf.exe --version || true
-      - run: npx electron-builder --win nsis --x64 --publish never
+      - run: npx electron-builder --win nsis portable --x64 --publish never
       - uses: actions/upload-artifact@v4
         with:
           name: HyperFlow-win
