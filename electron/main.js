@@ -73,9 +73,40 @@ function createWindow() {
   win.on("closed", () => { win = null; });
 }
 
-if (!app.requestSingleInstanceLock()) {
+// 새 버전을 설치했는데 예전 버전이 (트레이·자동 실행으로) 아직 떠 있으면, 예전 것을 닫고 새 버전으로 다시 연다.
+// 실행 중인 버전은 running.json 에 적어 둔다 (이 기록이 없으면 이 기능 전의 예전 버전).
+const RUN_FILE = path.join(app.getPath("userData"), "running.json");
+function killOlder() {
+  const me = process.pid;
+  try {
+    if (process.platform === "win32") {
+      for (const im of ["HyperStudio.exe", "HyperFlow.exe", "하이퍼스튜디오.exe", "하이퍼 플로우.exe"]) {
+        require("child_process").spawnSync("taskkill", ["/F", "/T", "/IM", im, "/FI", "PID ne " + me], { windowsHide: true });
+      }
+    } else {
+      for (const name of ["HyperStudio", "HyperFlow", path.basename(process.execPath)]) {
+        const r = require("child_process").spawnSync("pgrep", ["-x", name], { encoding: "utf8" });
+        for (const pid of String(r.stdout || "").split(/\s+/).map(Number).filter((x) => x && x !== me)) { try { process.kill(pid, "SIGKILL"); } catch {} }
+      }
+    }
+  } catch {}
+}
+let gotLock = app.requestSingleInstanceLock({ version: app.getVersion() });
+if (!gotLock && app.isPackaged) {
+  let other = null;
+  try { other = JSON.parse(require("fs").readFileSync(RUN_FILE, "utf8")); } catch {}
+  if (!other || other.version !== app.getVersion()) {
+    killOlder();
+    const t = Date.now();
+    while (Date.now() - t < 1500) { /* 예전 프로그램이 완전히 닫힐 때까지 잠깐 */ }
+    gotLock = app.requestSingleInstanceLock({ version: app.getVersion() });
+    if (!gotLock) { app.relaunch(); app.exit(0); }
+  }
+}
+if (!gotLock) {
   app.quit();
 } else {
+  try { require("fs").writeFileSync(RUN_FILE, JSON.stringify({ pid: process.pid, version: app.getVersion(), at: Date.now() })); } catch {}
   app.on("second-instance", () => showWin());
   app.on("before-quit", () => { quitting = true; });
   app.on("activate", () => showWin());

@@ -42,7 +42,7 @@ def component(work, name, app, version, arch):
     sh(f'cp -a "{app}" "{root}/HyperFlow.app"')
     sh(f'chmod -R u+rwX,go+rX,go-w "{root}"')
     with open(os.path.join(scripts, "postinstall"), "w") as f:
-        f.write('#!/bin/sh\n# 혹시 남아 있을 수 있는 다운로드 표시 제거\n/usr/bin/xattr -dr com.apple.quarantine "/Applications/HyperFlow.app" 2>/dev/null\n# 예전 이름 앱 정리 (설정·작업 폴더는 그대로)\nrm -rf "/Applications/HyperStudio.app" 2>/dev/null\nexit 0\n')
+        f.write('#!/bin/sh\n# 혹시 남아 있을 수 있는 다운로드 표시 제거\n/usr/bin/xattr -dr com.apple.quarantine "/Applications/HyperFlow.app" 2>/dev/null\n# 예전 이름 앱 정리 (설정·작업 폴더는 그대로)\nrm -rf "/Applications/HyperStudio.app" 2>/dev/null\n# 실행 중인 예전 버전을 닫아 새 버전이 바로 적용되게\n/usr/bin/pkill -x HyperStudio 2>/dev/null\n/usr/bin/pkill -x HyperFlow 2>/dev/null\nexit 0\n')
     os.chmod(os.path.join(scripts, "postinstall"), 0o755)
     cpio_gz(root, os.path.join(comp, "Payload"))
     cpio_gz(scripts, os.path.join(comp, "Scripts"))

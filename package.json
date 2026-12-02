@@ -1,7 +1,7 @@
 {
   "name": "hyperstudio",
   "productName": "HyperStudio",
-  "version": "1.11.0",
+  "version": "1.11.1",
   "description": "HYPERSTAGE 공연·영상 제작 자동화",
   "author": "HYPERSTAGE",
   "private": true,
@@ -63,8 +63,8 @@
       "allowToChangeInstallationDirectory": true,
       "createDesktopShortcut": true,
       "createStartMenuShortcut": true,
-      "shortcutName": "하이퍼스튜디오",
-      "uninstallDisplayName": "하이퍼스튜디오",
+      "shortcutName": "하이퍼 플로우",
+      "uninstallDisplayName": "하이퍼 플로우",
       "installerIcon": "build/icon.ico",
       "uninstallerIcon": "build/icon.ico",
       "language": "1042",
@@ -72,7 +72,8 @@
         "ko_KR"
       ],
       "runAfterFinish": true,
-      "deleteAppDataOnUninstall": false
+      "deleteAppDataOnUninstall": false,
+      "include": "build/installer.nsh"
     },
     "publish": null,
     "mac": {
@@ -93,11 +94,11 @@
       "artifactName": "HyperFlow-mac-${arch}-${version}.${ext}",
       "darkModeSupport": true,
       "extendInfo": {
-        "CFBundleDisplayName": "HyperStudio",
+        "CFBundleDisplayName": "HyperFlow",
         "NSHumanReadableCopyright": "HYPERSTAGE"
       }
     },
-    "executableName": "HyperStudio",
+    "executableName": "HyperFlow",
     "dmg": {
       "title": "하이퍼 플로우 ${version}",
       "artifactName": "HyperFlow-mac-${arch}-${version}.${ext}",
