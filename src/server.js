@@ -485,6 +485,12 @@ const server = http.createServer(async (req, res) => {
 
     if (req.method === "GET") {
       const rel = u.pathname === "/" ? "index.html" : decodeURIComponent(u.pathname.slice(1));
+      if (rel === "hf-version.js") {
+        // 화면 보안 규칙상 버전은 따로 된 파일로 알려 준다
+        const buf = Buffer.from("window.HF_VERSION=" + JSON.stringify(APP_VERSION) + ";", "utf8");
+        res.writeHead(200, { "Content-Type": "text/javascript; charset=utf-8", "Content-Length": buf.length, "Cache-Control": "no-store" });
+        return res.end(buf);
+      }
       const p = path.resolve(RENDERER, rel);
       if (!p.startsWith(RENDERER + path.sep) || !fs.existsSync(p) || !fs.statSync(p).isFile()) { res.writeHead(404); return res.end("not found"); }
       if (rel === "index.html") {
@@ -492,7 +498,7 @@ const server = http.createServer(async (req, res) => {
         const v = encodeURIComponent(APP_VERSION || String(Date.now()));
         const html = fs.readFileSync(p, "utf8")
           .replace(/(src|href)="([^"?:]+\.(?:js|css|mjs))"/g, (m, a, f) => a + '="' + f + "?v=" + v + '"')
-          .replace("</head>", "<script>window.HF_VERSION=" + JSON.stringify(APP_VERSION) + ";</script></head>");
+          .replace("</head>", '<script src="hf-version.js?v=' + v + '"></script></head>');
         const buf = Buffer.from(html, "utf8");
         res.writeHead(200, { "Content-Type": "text/html; charset=utf-8", "Content-Length": buf.length, "Cache-Control": "no-store" });
         return res.end(buf);
