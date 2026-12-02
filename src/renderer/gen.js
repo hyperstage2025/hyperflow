@@ -312,7 +312,7 @@ function tabAcuts() {
   return '<div class="agrid">' + ac.map(({ it, r }) => '<div class="acard"><div class="cimg" data-act="genZoom" data-item="' + it.id + '" data-media="' + esc(r.mediaId) + '"><img src="' + esc(r.fitUrl || r.aUrl || r.url) + '" alt=""></div>' +
     '<div class="ab"><div class="st1">' + esc(it.title) + '</div><div class="muted">R' + (r.round || 1) + (r.variant ? " · " + esc(r.variant) : "") + " · " + esc(r.model || "") + "</div>" +
     '<div class="files"><span>' + ico("check") + esc(r.aFile) + "</span>" + (r.fitFile ? "<span>" + ico("check") + esc(r.fitFile) + "</span>" : "") + "</div>" +
-    '<div class="row">' + btn("파일 위치", "genShow", { cls: "ghost small", data: { path: projPath("01_시안", r.aFile) } }) + btn("영상 만들기", "genVideo", { ic: "film", cls: "small", data: { item: it.id, media: r.mediaId } }) + "</div></div></div>").join("") + "</div>" +
+    '<div class="row">' + btn("파일 위치", "genShow", { cls: "ghost small", data: { path: projPath("01_시안", r.aFile) } }) + btn("영상 만들기", "genVideo", { ic: "film", cls: "small", data: { item: it.id, media: r.mediaId } }) + btn("무대에 띄워 보기", "s3OnLed", { cls: "small ghost", data: { url: r.fitUrl || r.aUrl || r.url } }) + "</div></div></div>").join("") + "</div>" +
     '<div class="row end">' + btn("납품 규격으로", "tab", { ic: "export", cls: "primary", data: { tab: "deliver" } }) + "</div>" + vsec;
 }
 

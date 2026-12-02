@@ -278,7 +278,7 @@ function viewProject() {
   if (S.tab === "home") return tabHome();
   const head = '<header class="phead"><div><div class="crumb">' + esc(S.cur.project.name) + "</div><h1>" + TAB_TITLE[S.tab] + "</h1>" + (TAB_SUB[S.tab] ? '<p class="sub">' + TAB_SUB[S.tab] + "</p>" : "") + "</div>" +
     '<div class="row">' + (S.tab === "pick" && window.simpleActions ? simpleActions("pick") : typeof pageActions === "function" ? pageActions(S.tab) : "") + '<button class="btn ghost" data-act="openFolder">' + ico("folder") + "폴더</button></div></header>";
-  return head + pages[S.tab]();
+  return head + (window.adBanner ? adBanner() : "") + pages[S.tab]();
 }
 
 function toolSelect(path, kind) {
@@ -794,6 +794,7 @@ document.addEventListener("drop", async (e) => {
     else if (kind === "conceptImg") { await saveConcepts(); await call("concept:import", { id: S.cur.id, conceptId: arg, file: files[0] }); await reloadProject(); }
     else if (kind === "cutImg") { await saveBoard(); await call("cut:importImage", { id: S.cur.id, cutId: arg, file: files[0] }); await reloadProject(); }
     else if (kind === "stage3d") { await ACT.s3Import(files[0]); }
+    else if (kind === "stageDesign") { GEN.stage = Object.assign(await call("stage:add", { id: S.cur.id, files }), { pid: S.cur.id }); render(); }
     else if (kind === "cutVid") { await saveBoard(); await call("cut:importVideo", { id: S.cur.id, cutId: arg, file: files[0] }); await reloadProject(); }
   } catch { /* already shown */ }
 });

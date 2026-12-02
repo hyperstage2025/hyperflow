@@ -97,7 +97,7 @@ module.exports = function ({ handle, invoke, workspace, progress }) {
             noteId = r.note.id;
             update(id, orderId, (x) => { step(x, "dir").status = "완료"; report(x, "direction", "방향을 기록했어요: " + plan.direction + " — 앞으로 모든 기획에 먼저 반영돼요."); });
           } else if (s.key === "bible") {
-            await invoke("plan:run", { id, task: "bible", note: [plan.bibleNote, o.text].filter(Boolean).join("\n") });
+            if (plan.bible !== "lock") await invoke("plan:run", { id, task: "bible", note: [plan.bibleNote, o.text].filter(Boolean).join("\n") });
             const g = await invoke("gen:read", { id });
             let locked = false;
             if (String(g.bible.promptCore || "").trim()) {
@@ -228,6 +228,25 @@ module.exports = function ({ handle, invoke, workspace, progress }) {
       busy.delete(id);
       run(id, o.id).catch(() => {});
     })();
+    return read(id).orders.slice().reverse();
+  });
+
+  // 방향 잡기에서 정한 내용 그대로 작업 시작 (AI 해석 없이 정해진 순서로)
+  handle("ad:start", async ({ id, count }) => {
+    if (busy.has(id)) throw new Error("팀이 앞의 작업을 하고 있어요. 끝나면 다시 눌러 주세요.");
+    const g = await invoke("gen:read", { id });
+    const b = g.bible || {}, items = g.items || [];
+    const plan = { reply: "방향 잡기에서 정한 내용으로 시작할게요.", direction: "", bible: b.locked ? "keep" : String(b.promptCore || "").trim() ? "lock" : "make", bibleNote: "방향 잡기의 공연 정보·참고 이미지·무대 디자인을 기준으로", scenes: { add: items.length ? 0 : Math.max(1, Math.min(12, Number(count) || 6)), note: "방향 잡기에서 정한 공연 정보·스타일·무대 디자인 기준" }, rewrite: false, draw: "new", plan: [] };
+    const steps = [{ key: "think", role: "direction", title: "방향 확인", status: "완료" }];
+    if (plan.bible !== "keep") steps.push({ key: "bible", role: "direction", title: plan.bible === "lock" ? "스타일 고정" : "스타일 바이블", status: "대기" });
+    if (plan.scenes.add) steps.push({ key: "scenes", role: "planning", title: "장면 만들기", status: "대기" });
+    steps.push({ key: "draw", role: "generate", title: "그리기 (승인 후)", status: "대기" }, { key: "review", role: "review", title: "검수·보고", status: "대기" });
+    plan.plan = steps.slice(1).map((x) => ROLE_NAME[x.role] + ": " + x.title);
+    const j = read(id);
+    const o = { id: newId(), text: "방향 잡기에서 정한 대로 작업 시작", at: now(), status: "진행 중", steps, reports: [], plan };
+    report(o, "direction", plan.reply + "\n" + plan.plan.map((p) => "· " + p).join("\n"));
+    j.orders.push(o); write(id, j); ping(id);
+    run(id, o.id).catch(() => {});
     return read(id).orders.slice().reverse();
   });
 

@@ -84,7 +84,7 @@ window.tabHome = function () {
 
 // ---------- 아트디렉터에게 지시 → 팀이 나눠서 진행 → 보고 ----------
 /* global call, toast, render, ACT, btn, pill, avatarSvg, CHARS, teamRoles, $ */
-const HM = { pid: null, orders: [], draft: "", loading: false, sending: false };
+const HM = (window.HM = { pid: null, orders: [], draft: "", loading: false, sending: false });
 const AD_ROLE = { direction: "아트디렉터", planning: "기획 담당", generate: "그리기 담당", review: "검수 담당" };
 const who = (role) => { try { return teamRoles()[role]; } catch { return { direction: "sora", planning: "yeojin", generate: "suho", review: "jihyun" }[role]; } };
 const whoName = (role) => { const c = typeof CHARS !== "undefined" && CHARS[who(role)]; return (c ? c.name + " · " : "") + AD_ROLE[role]; };
@@ -96,7 +96,7 @@ async function adLoad(force) {
   HM.pid = S.cur.id; HM.loading = true;
   try { HM.orders = await call("ad:list", { id: S.cur.id }); } catch { HM.orders = []; }
   HM.loading = false;
-  if (S.view === "project" && S.tab === "home") render(); else if (window.render) $("#side").innerHTML = sideHtml();
+  if (S.view === "project" && !(S.tab === "home" && document.activeElement && document.activeElement.id === "adText")) render();
 }
 window.adWaiting = () => (HM.pid === (S.cur && S.cur.id) ? HM.orders.filter((o) => o.status === "승인 대기").length : 0);
 window.onAdEvent = (d) => { if (S.cur && d.project === S.cur.id) adLoad(true); };
@@ -149,3 +149,17 @@ Object.assign(ACT, {
   async adRetry(d) { HM.orders = await call("ad:retry", { id: S.cur.id, orderId: d.order }); render(); },
   async adResend(d) { const o = HM.orders.find((x) => x.id === d.order); if (!o) return; HM.draft = o.text; return ACT.adSend(); },
 });
+
+// 홈이 아닌 화면 위쪽: 팀이 일하는 중 / 승인 기다림을 짧게 보여 준다
+window.adBanner = function () {
+  if (!S.cur) return "";
+  adLoad(false);
+  const o = HM.orders.find((x) => x.status === "승인 대기") || HM.orders.find((x) => x.status === "진행 중" || x.status === "정리 중");
+  if (!o) return "";
+  const last = o.reports[o.reports.length - 1];
+  const now = o.steps.find((s) => s.status === "진행 중");
+  if (o.status === "승인 대기") return '<div class="adbar warn">' + face("generate", "alert") + '<div class="grow"><b>' + esc(whoName("generate")) + "</b> " + esc(last ? last.text : "그릴 준비가 됐어요.") + "</div>" +
+    btn("확인하고 그리기", "adDraw", { cls: "primary small", ic: "play", data: { order: o.id } }) + btn("이번엔 안 그리기", "adSkip", { cls: "ghost small", data: { order: o.id } }) + "</div>";
+  return '<div class="adbar">' + face(now ? now.role : "direction", "work") + '<div class="grow"><b>' + esc(now ? whoName(now.role) : whoName("direction")) + "</b> " + esc(now ? now.title + " 하는 중이에요…" : "일을 나누는 중이에요…") +
+    ' <span class="muted">' + o.steps.map((s) => (s.status === "완료" ? "✓ " : s.status === "진행 중" ? "▸ " : "· ") + s.title).join("  ") + "</span></div>" + btn("팀 보고 보기", "tab", { cls: "ghost small", data: { tab: "home", nk: "home" } }) + "</div>";
+};

@@ -159,6 +159,7 @@ function runPrompt(prompt, { cwd, onLog, timeoutMs, rules } = {}) {
 // engine "codex" = ChatGPT through the Codex CLI; anything else = Claude Code
 function taskText(task, ctx) {
   let t = TASKS[task](ctx);
+  if (ctx.stage) t += "\n\n무대 디자인 (우리는 영상 디자인 파트다. 영상은 이 무대 위 LED에 걸린다 — 무대의 색·재질·조명·구조와 어울리고, LED 크기·비율에 맞는 구도로 만든다. 무대 이미지가 있으면 직접 열어 본다):\n" + ctx.stage;
   if (ctx.direction && task !== "direct") t += "\n\n프로젝트 디렉션(사용자가 진행 중에 정한 방향 — 다른 무엇보다 우선해서 반영):\n" + ctx.direction;
   if (ctx.taste && task !== "taste") t += "\n\n이 디자이너의 평소 취향(참고 — 브리프·스타일 바이블·디렉션과 부딪히면 그쪽이 우선):\n" + ctx.taste;
   return t;

@@ -117,7 +117,38 @@ function view(name) {
   }[name];
   if (p) { c.camera.position.set(...p); c.camera.lookAt(t); c.controls.update(); }
 }
-function setLed(green) { if (cur && cur.led) cur.led.material = green ? cur.ledMat : cur.ledOff; }
+function setLed(green) { if (cur && cur.led) { cur.ledGreen = !!green; if (!cur.ledMedia) cur.led.material = green ? cur.ledMat : cur.ledOff; } }
+// LED에 우리 영상·이미지를 얹어 본다. LED 전체를 한 화면으로 보고 가로(x)·높이(z) 기준으로 펼친다
+// (와이드 LED면 13680×540 같은 와이드 소스가 그대로 펼쳐진다)
+function setLedMedia(url) {
+  if (!cur || !cur.led) return false;
+  const c = cur;
+  if (c.ledMedia) { if (c.ledMedia.video) { c.ledMedia.video.pause(); c.ledMedia.video.src = ""; } if (c.ledMedia.tex) c.ledMedia.tex.dispose(); if (c.ledMedia.mat) c.ledMedia.mat.dispose(); c.ledMedia = null; }
+  if (!url) { c.led.material = c.ledGreen === false ? c.ledOff : c.ledMat; return true; }
+  const g = c.led.geometry, pos = g.attributes.position;
+  if (!g.attributes.uv) {
+    g.computeBoundingBox();
+    const b = g.boundingBox, wx = b.max.x - b.min.x, wy = b.max.y - b.min.y, h = Math.max(1e-6, b.max.z - b.min.z);
+    const useX = wx >= wy, w = Math.max(1e-6, useX ? wx : wy), uv = new Float32Array(pos.count * 2);
+    for (let i = 0; i < pos.count; i++) {
+      uv[i * 2] = ((useX ? pos.getX(i) - b.min.x : b.max.y - pos.getY(i))) / w;
+      uv[i * 2 + 1] = (pos.getZ(i) - b.min.z) / h;
+    }
+    g.setAttribute("uv", new THREE.BufferAttribute(uv, 2));
+  }
+  let tex, video = null;
+  if (/\.(mp4|mov|webm)(\?|&|$)/i.test(url) || /%2E(mp4|mov|webm)/i.test(url)) {
+    video = document.createElement("video");
+    Object.assign(video, { src: url, loop: true, muted: true, playsInline: true, crossOrigin: "anonymous" });
+    video.play().catch(() => {});
+    tex = new THREE.VideoTexture(video);
+  } else tex = new THREE.TextureLoader().load(url);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  const mat = new THREE.MeshBasicMaterial({ map: tex, toneMapped: false });
+  c.led.material = mat;
+  c.ledMedia = { tex, mat, video, url };
+  return true;
+}
 // ---------- 돌려 보기 ----------
 function setAutoRotate(on) { if (cur) { cur.controls.autoRotate = !!on; cur.controls.autoRotateSpeed = 1.4; } }
 function setYaw(deg) { if (cur) cur.group.rotation.z = (deg || 0) * Math.PI / 180; }
@@ -204,5 +235,5 @@ function dispose() {
   cur = null;
 }
 
-window.S3D_VIEW = { mount, view, setLed, setLines, setRole, setAutoRotate, setYaw, setShow, presets: Object.keys(PRESETS), capture, dispose, ready: true };
+window.S3D_VIEW = { mount, view, setLed, setLedMedia, setLines, setRole, setAutoRotate, setYaw, setShow, presets: Object.keys(PRESETS), capture, dispose, ready: true };
 window.dispatchEvent(new Event("s3d-ready"));

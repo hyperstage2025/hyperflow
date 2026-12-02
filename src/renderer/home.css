@@ -86,3 +86,19 @@
 .adrep.error .adtx { color: var(--err); }
 .adrep.done .adtx { color: var(--ok); }
 .adacts { display: flex; gap: 8px; padding: 6px 16px 14px 60px; }
+
+/* 방향 잡기 — 무대 디자인 · 작업 시작 */
+.stinfo { margin-top: 10px; font-size: 12.5px; display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.stinfo b { color: var(--ok); font-weight: 600; margin-right: 6px; }
+.setupgo { display: flex; align-items: center; gap: 18px; margin: 18px 0 30px; padding: 20px 22px; border-radius: 14px; border: 1px solid var(--acc-line); background: linear-gradient(135deg, rgba(150, 165, 255, 0.12), rgba(150, 165, 255, 0.03)); position: sticky; bottom: 12px; z-index: 5; backdrop-filter: blur(10px); }
+.setupgo .sgt { font-weight: 700; font-size: 16px; }
+.setupgo .sgd { color: var(--dim); font-size: 12.5px; margin-top: 2px; }
+.sgks { display: flex; gap: 6px; flex-wrap: wrap; margin-top: 8px; }
+.sgk { font-size: 11.5px; padding: 2px 9px; border-radius: 99px; background: rgba(255, 255, 255, 0.05); color: var(--faint); }
+.sgk.ok { background: var(--ok-bg); color: var(--ok); }
+.sgn { display: flex; align-items: center; gap: 8px; font-size: 12.5px; color: var(--dim); white-space: nowrap; }
+.sgn input { width: 58px; background: var(--well); border: 1px solid var(--line2); border-radius: 8px; color: var(--text); font: inherit; padding: 6px 8px; }
+.btn.big { padding: 12px 22px; font-size: 14px; font-weight: 650; }
+.adbar { display: flex; align-items: center; gap: 12px; padding: 10px 14px; margin: 0 0 16px; border-radius: 12px; border: 1px solid var(--acc-line); background: var(--acc-bg); font-size: 13px; }
+.adbar.warn { border-color: rgba(232, 189, 106, 0.5); background: var(--warn-bg); }
+.adbar .muted { font-size: 11.5px; margin-left: 6px; }

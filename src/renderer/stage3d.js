@@ -83,7 +83,7 @@ function s3Step3(v) {
   return '<div class="s3stage"><div class="s3view" id="s3View"></div>' +
     '<div class="s3ov s3tl">' + views + '<i class="s3sep"></i>' + tb("s3Auto", S3.auto ? "자동 회전 중" : "자동 회전", S3.auto, null, "무대를 천천히 돌려 봅니다") + tb("s3Yaw", "무대 방향 ↻", false, null, "객석 방향이 반대면 90°씩 돌리세요") + "</div>" +
     '<div class="s3ov s3tr">' + shows + "</div>" +
-    '<div class="s3ov s3bl">' + tb("s3Led", "LED 그린", S3.ledGreen) + tb("s3Walls", "벽", S3.wallsOn) + tb("s3Lines", "참고선", S3.linesOn) + "</div>" +
+    '<div class="s3ov s3bl">' + '<button class="s3tb' + (S3.ledSrc ? " on" : "") + '" data-act="s3LedPick" title="A컷·후보·영상을 LED에 얹어 무대와 어울리는지 봅니다">' + (S3.ledSrc ? "LED 영상 바꾸기" : "LED에 영상 얹기") + "</button>" + tb("s3Led", "LED 그린", S3.ledGreen && !S3.ledSrc) + tb("s3Walls", "벽", S3.wallsOn) + tb("s3Lines", "참고선", S3.linesOn) + "</div>" +
     '<div class="s3ov s3br">' + tb("s3Shot", S3.show ? "조명 렌더 저장" : "사진 저장", false) + '<button class="s3tb primary" data-act="s3Render">AI 실사 렌더</button></div>' +
     '<div class="s3help">마우스 드래그: 돌리기 · 휠: 확대 · 오른쪽 드래그: 이동</div></div>' +
     '<div class="row spread s3under"><span class="muted">' + esc((m.size || []).map((x) => x.toFixed(1)).join(" × ")) + " m · 조명기 " + (m.fixtures || []).length + "대</span><span>" +
@@ -142,6 +142,7 @@ function s3AfterRender() {
       S3.host = document.createElement("div"); S3.host.className = "s3host"; box.appendChild(S3.host); S3.hostModel = S3.model;
       const V = window.S3D_VIEW;
       V.mount(S3.host, S3.model); V.setLed(S3.ledGreen); V.setLines(S3.linesOn); V.setRole("wall", S3.wallsOn); V.setAutoRotate(S3.auto); V.setShow(S3.show);
+      if (S3.ledSrc && V.setLedMedia) V.setLedMedia(S3.ledSrc);
     };
     if (window.S3D_VIEW) go(); else window.addEventListener("s3d-ready", go, { once: true });
   }
@@ -368,3 +369,39 @@ async function s3FromPdf(file) {
     toast("PDF 선을 색깔별로 나눴어요. '레이어 고치기'에서 색마다 무대·LED·객석을 정해 주세요.");
   } catch { render(); }
 }
+
+
+// ---------- LED에 영상 얹어 보기 ----------
+function s3Media() {
+  const g = S.gen, out = [];
+  if (!g) return out;
+  for (const it of g.items || []) {
+    for (const v of it.videos || []) if (v.url) out.push({ k: "영상", t: it.title, url: v.aUrl || v.url, thumb: v.srcUrl || "", video: true, a: !!v.liked });
+    for (const r of it.results || []) if (r.url || r.aUrl) out.push({ k: r.aFile ? "A컷" : r.liked ? "좋음" : "후보", t: it.title, url: r.fitUrl || r.aUrl || r.url, thumb: r.url || r.aUrl, a: !!r.aFile });
+  }
+  return out.sort((x, y) => (y.a - x.a) || (x.k === "영상" ? -1 : 0)).slice(0, 60);
+}
+Object.assign(ACT, {
+  s3LedPick() {
+    const list = s3Media();
+    const m = dialogBox("<h2>LED에 얹어 보기</h2><p class=\"sub\">무대 위 LED에 우리 영상·시안을 띄워서 무대와 어울리는지 봅니다. LED 전체를 한 화면으로 펼쳐요.</p>" +
+      (list.length ? '<div class="s3pick">' + list.map((x, i) => '<button data-i="' + i + '">' + (x.video ? (x.thumb ? '<img src="' + esc(x.thumb) + '" alt="">' : '<div class="vph">▶</div>') : '<img src="' + esc(x.thumb) + '" alt="">') + "<span><b>" + esc(x.k) + "</b> " + esc(x.t) + "</span></button>").join("") + "</div>"
+        : '<p class="muted">아직 후보·A컷·영상이 없어요. 파일에서 골라 올릴 수 있어요.</p>') +
+      '<div class="row spread"><button class="btn ghost" id="lpFile">' + ico("folder") + "파일에서 고르기</button><div class=\"row\">" + (S3.ledSrc ? '<button class="btn" id="lpOff">LED 비우기</button>' : "") + '<button class="btn" id="lpNo">닫기</button></div></div>', "wide");
+    m.querySelectorAll(".s3pick [data-i]").forEach((b) => (b.onclick = () => { closeDialog(); ACT.s3OnLed({ url: list[+b.dataset.i].url }); }));
+    $("#lpNo", m).onclick = closeDialog;
+    if ($("#lpOff", m)) $("#lpOff", m).onclick = () => { closeDialog(); S3.ledSrc = null; if (window.S3D_VIEW) S3D_VIEW.setLedMedia(null); render(); };
+    $("#lpFile", m).onclick = async () => { closeDialog(); const f = await pickUpload("image/png,image/jpeg,image/webp,video/mp4,video/quicktime,video/webm", false); if (f.length) ACT.s3OnLed({ url: "/file?p=" + encodeURIComponent(f[0]) }); };
+  },
+  // 어디서든 '무대에 띄워 보기' → 무대 3D의 LED에 얹는다
+  async s3OnLed(d) {
+    S3.ledSrc = d.url || null;
+    if (S.tab !== "stage3d") {
+      S.tab = "stage3d"; S.navKey = "stage3d";
+      if (S3.pid !== S.cur.id || !S3.v) { render(); return; } // 불러온 뒤 자동으로 얹는다
+    }
+    if (!S3.model) { S3.step = 1; render(); return toast("무대 3D를 먼저 세워 주세요. 세우면 이 그림을 LED에 바로 얹어 드려요.", true); }
+    S3.step = 3; render();
+    setTimeout(() => { if (window.S3D_VIEW && S3.host) S3D_VIEW.setLedMedia(S3.ledSrc); }, 60);
+  },
+});

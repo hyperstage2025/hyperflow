@@ -150,6 +150,42 @@ module.exports = function register({ handle, workspace, progress, settings }) {
     job.useTaste = job.useTaste !== false;
     return job;
   }
+
+  // ---------- 무대 디자인 (영상이 어울려야 할 무대) ----------
+  const STAGE_DIR = "무대디자인";
+  function stageInfo(id) {
+    const dir = projDir(id), out = { images: [], led: null, size: null, has3d: false };
+    const add = (sub, n) => { const d = path.join(dir, sub); if (!fs.existsSync(d)) return; for (const f of fs.readdirSync(d).filter((x) => IMG.test(x)).sort().reverse().slice(0, n)) out.images.push({ name: f, group: sub, path: path.join(d, f), rel: sub + "/" + f, url: fileUrl(path.join(d, f)) }); };
+    add(STAGE_DIR, 6); add("06_무대3D/렌더", 2); add("06_무대3D/캡처", 1);
+    const model = readJson(path.join(dir, "06_무대3D", "model.json"), null);
+    if (model) {
+      out.has3d = true; out.size = model.size || null;
+      try {
+        const m = model.meshes && model.meshes.led;
+        if (m && m.v) {
+          const buf = Buffer.from(m.v, "base64"), v = new Float32Array(buf.buffer.slice(buf.byteOffset, buf.byteOffset + buf.length - (buf.length % 4)));
+          let x0 = Infinity, x1 = -Infinity, y0 = Infinity, y1 = -Infinity, z0 = Infinity, z1 = -Infinity;
+          for (let i = 0; i < v.length; i += 3) { x0 = Math.min(x0, v[i]); x1 = Math.max(x1, v[i]); y0 = Math.min(y0, v[i + 1]); y1 = Math.max(y1, v[i + 1]); z0 = Math.min(z0, v[i + 2]); z1 = Math.max(z1, v[i + 2]); }
+          const w = Math.max(x1 - x0, y1 - y0), h = z1 - z0;
+          if (w > 0 && h > 0) out.led = { w: +w.toFixed(2), h: +h.toFixed(2), ratio: +(w / h).toFixed(2), bottom: +z0.toFixed(2) };
+        }
+      } catch {}
+    }
+    return out;
+  }
+  function stageText(id) {
+    const st = stageInfo(id), lines = [];
+    if (st.size) lines.push("무대 전체: 가로 약 " + (+st.size[0]).toFixed(1) + "m × 세로 약 " + (+st.size[1]).toFixed(1) + "m");
+    if (st.led) lines.push("LED: 가로 약 " + st.led.w + "m × 높이 약 " + st.led.h + "m, 바닥에서 " + st.led.bottom + "m 위 — 비율 약 " + st.led.ratio + ":1" + (st.led.ratio > 4 ? " (아주 넓은 와이드 화면 — 가로로 흐르는 구도, 중요한 것은 가운데와 높이 중앙에)" : ""));
+    if (st.images.length) lines.push("무대 디자인 이미지(프로젝트 폴더 기준): " + st.images.map((x) => x.rel).join(", "));
+    return { text: lines.join("\n"), images: st.images.map((x) => x.path) };
+  }
+  handle("stage:info", ({ id }) => stageInfo(id));
+  handle("stage:add", ({ id, files }) => {
+    const d = path.join(projDir(id), STAGE_DIR); fs.mkdirSync(d, { recursive: true });
+    for (const f of files || []) { const src = path.resolve(String(f)); if (!fs.existsSync(src) || !IMG.test(src)) continue; let n = path.basename(src), k = 1; while (fs.existsSync(path.join(d, n))) n = path.basename(src).replace(/(\.[^.]+)$/, "_" + ++k + "$1"); fs.copyFileSync(src, path.join(d, n)); }
+    return stageInfo(id);
+  });
   function briefText(id) {
     const dir = projDir(id);
     const pj = readJson(path.join(dir, "project.json"), {});
@@ -242,7 +278,8 @@ module.exports = function register({ handle, workspace, progress, settings }) {
     const job = read(id), bible = readBible(id), dir = projDir(id);
     const it = itemId ? job.items.find((x) => x.id === itemId) : null;
     if (itemId && !it) throw new Error("장면을 찾을 수 없습니다.");
-    const ctx = { brief: briefText(id), bible: bibleText(bible), note: note || "", count, direction: directionText(id), taste: tasteFor(id) };
+    const stg = stageText(id);
+    const ctx = { brief: briefText(id), bible: bibleText(bible), note: note || "", count, direction: directionText(id), taste: tasteFor(id), stage: stg.text };
     if (task === "bible") {
       ctx.refs = bible.refs.length ? bible.refs : job.items.length ? [] : [];
       if (!ctx.refs.length) {
@@ -262,8 +299,9 @@ module.exports = function register({ handle, workspace, progress, settings }) {
       ctx.liked = liked.slice(-4).map((r) => ({ file: rel(r), prompt: r.prompt || it.prompt }));
       ctx.others = it.results.filter((r) => !r.liked).slice(-4).map((r) => ({ file: rel(r), prompt: r.prompt || it.prompt }));
     }
-    const images = task === "bible" ? (ctx.refs || []).map((r) => path.join(dir, r))
-      : task === "refine" ? it.results.filter((r) => r.liked).slice(-4).map((r) => path.join(genDir(id), r.file)) : [];
+    const images = (task === "bible" ? (ctx.refs || []).map((r) => path.join(dir, r))
+      : task === "refine" ? it.results.filter((r) => r.liked).slice(-4).map((r) => path.join(genDir(id), r.file)) : [])
+      .concat(["bible", "scenes"].includes(task) ? stg.images.slice(0, 3) : []);
     const eng = engine();
     const label = { bible: "스타일 바이블 분석", scenes: "장면 리스트 작성", variants: "방향 변주 작성", refine: "좋음 기반 다듬기" }[task];
     if (!label) throw new Error("알 수 없는 기획 작업입니다.");
@@ -482,7 +520,7 @@ module.exports = function register({ handle, workspace, progress, settings }) {
     if (!n) throw new Error("디렉션을 찾을 수 없습니다.");
     const job = read(id), bible = readBible(id);
     const b = Object.assign({}, bible, { locked: true });
-    const ctx = { text: n.text, others: directionText(id, noteId), taste: tasteFor(id), brief: briefText(id), bible: bible.summary || bible.promptCore ? bibleText(b) : "", bibleLocked: bible.locked,
+    const ctx = { text: n.text, others: directionText(id, noteId), taste: tasteFor(id), brief: briefText(id), stage: stageText(id).text, bible: bible.summary || bible.promptCore ? bibleText(b) : "", bibleLocked: bible.locked,
       scenes: job.items.filter((x) => x.stage !== "확정").map((x) => ({ id: x.id, title: x.title, prompt: x.prompt })) };
     const out = await propose(id, "direct", ctx, [], "디렉션 반영안 작성");
     const byId = new Map(job.items.map((x) => [x.id, x]));

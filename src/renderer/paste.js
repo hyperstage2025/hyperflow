@@ -84,6 +84,7 @@ document.addEventListener("paste", async (e) => {
       else if (kind === "styleRefs") { await call("style:addRefs", { name: arg, files: paths }); S.presets = await call("presets:get"); S.presetSel = arg; render(); }
       else if (kind === "conceptImg") { await saveConcepts(); await call("concept:import", { id: S.cur.id, conceptId: arg, file: paths[0] }); await reloadProject(); }
       else if (kind === "cutImg") { await saveBoard(); await call("cut:importImage", { id: S.cur.id, cutId: arg, file: paths[0] }); await reloadProject(); }
+      else if (kind === "stageDesign") { GEN.stage = Object.assign(await call("stage:add", { id: S.cur.id, files: paths }), { pid: S.cur.id }); render(); return toast("무대 디자인에 " + paths.length + "장을 넣었습니다."); }
       else return toast("여기에는 이미지를 붙여넣을 수 없습니다.", true);
       return toast("붙여넣은 파일 " + paths.length + "개를 " + where(kind) + "에 넣었습니다.");
     }
