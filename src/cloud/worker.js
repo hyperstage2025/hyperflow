@@ -24,13 +24,14 @@ function asset(pathname) {
   return new Response(body, { headers: h });
 }
 
+export const WORKER_VER = 2;
 export default {
   async fetch(req, env) {
     const url = new URL(req.url);
     if (req.method === "OPTIONS") return new Response(null, { headers: { "access-control-allow-origin": "*", "access-control-allow-methods": "GET,POST", "access-control-allow-headers": "content-type" } });
     if (url.pathname === "/") return Response.redirect(url.origin + "/m/", 302);
     if (url.pathname === "/m" || url.pathname.startsWith("/m/")) return asset(url.pathname);
-    if (url.pathname === "/ws" || url.pathname.startsWith("/api/hub/")) return env.HUB.get(env.HUB.idFromName("team")).fetch(req);
+    if (url.pathname === "/ws" || url.pathname.startsWith("/api/hub/") || url.pathname === "/pc" || url.pathname.startsWith("/pc/")) return env.HUB.get(env.HUB.idFromName("team")).fetch(req);
     return new Response("없음", { status: 404 });
   },
 };
@@ -103,6 +104,12 @@ export class Hub extends DurableObject {
       pair[1].serializeAttachment({ userId: null, device: "pc", visible: true });
       return new Response(null, { status: 101, webSocket: pair[0] });
     }
+    // 고정 입구: 사무실 PC의 지금 외부 주소로 보내 준다 (작업 화면은 PC에서 돈다)
+    if (url.pathname === "/pc" || url.pathname.startsWith("/pc/")) {
+      const to = this.S.cfg.pcUrl, fresh = to && Date.now() - (this.S.cfg.pcAt || 0) < 30 * 864e5;
+      if (fresh) return Response.redirect(to.replace(/\/+$/, "") + (url.pathname === "/pc" ? "/pc/" : url.pathname) + url.search, 302);
+      return new Response('<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><body style="margin:0;min-height:100vh;display:grid;place-items:center;background:#0b0c0e;color:#ededef;font:15px/1.6 sans-serif;padding:24px"><div><h2 style="letter-spacing:.06em">HYPER<span style="color:#e6e15a">FLOW</span></h2><p>사무실 PC의 하이퍼 플로우가 아직 외부 주소를 알려 주지 않았어요.</p><p style="color:#9a9ea7">사무실 PC에서 하이퍼 플로우가 켜져 있고, 설정 → 이 PC를 팀 서버로 쓰기가 켜져 있어야 해요. 켜지면 1분 안에 이 주소로 들어올 수 있어요.</p></div></body>', { status: 503, headers: { "content-type": "text/html; charset=utf-8", "cache-control": "no-store" } });
+    }
     const op = url.pathname.slice(9);
     if (op === "info") return json(this.info(url.origin));
     if (req.method !== "POST") return json({ error: "없음" }, 404);
@@ -116,6 +123,7 @@ export class Hub extends DurableObject {
       return json({ ok: true, info: this.info(url.origin) });
     }
     if (!(await this.passOk(d.pass))) return json({ error: "팀 암호가 맞지 않습니다." }, 403);
+    if (op === "pcurl") { const u = String(d.url || ""); if (!/^https:\/\//.test(u)) return json({ error: "https 주소가 아닙니다." }, 400); this.S.cfg.pcUrl = u.replace(/\/+$/, ""); this.S.cfg.pcAt = Date.now(); await this.save("cfg"); return json({ ok: true }); }
     if (op === "users") return json({ users: Object.values(this.S.users).map((u) => this.pub(u)), presence: this.presence() });
     if (op === "join") {
       const name = String(d.name || "").trim().slice(0, 20);

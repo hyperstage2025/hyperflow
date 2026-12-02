@@ -408,7 +408,23 @@ function findExe(names, extra) {
   return r.status === 0 ? r.stdout.split(/\r?\n/)[0].trim() : "";
 }
 function tailscaleExe() { return findExe("tailscale", isWin ? ["C:\\Program Files\\Tailscale\\tailscale.exe"] : isMac ? ["/Applications/Tailscale.app/Contents/MacOS/Tailscale", "/usr/local/bin/tailscale", "/opt/homebrew/bin/tailscale"] : []); }
-function cloudflaredExe() { return findExe("cloudflared", isWin ? ["C:\\Program Files (x86)\\cloudflared\\cloudflared.exe", "C:\\Program Files\\cloudflared\\cloudflared.exe"] : ["/opt/homebrew/bin/cloudflared", "/usr/local/bin/cloudflared"]); }
+const CF_LOCAL = () => appDataDir("bin", isWin ? "cloudflared.exe" : "cloudflared");
+function cloudflaredExe() { return findExe("cloudflared", [CF_LOCAL()].concat(isWin ? ["C:\\Program Files (x86)\\cloudflared\\cloudflared.exe", "C:\\Program Files\\cloudflared\\cloudflared.exe"] : ["/opt/homebrew/bin/cloudflared", "/usr/local/bin/cloudflared"])); }
+// cloudflared(클라우드플레어 공식 터널 프로그램)가 없으면 공식 배포 파일을 앱 폴더에 받아 둔다
+async function ensureCloudflared() {
+  const have = cloudflaredExe(); if (have) return have;
+  const arch = process.arch === "arm64" ? "arm64" : "amd64";
+  const name = isWin ? "cloudflared-windows-" + arch + ".exe" : isMac ? "cloudflared-darwin-" + arch + ".tgz" : "cloudflared-linux-" + arch;
+  const r = await fetch("https://github.com/cloudflare/cloudflared/releases/latest/download/" + name, { signal: AbortSignal.timeout(180000) });
+  if (!r.ok) throw new Error("터널 프로그램을 받지 못했습니다 (" + r.status + ")");
+  const buf = Buffer.from(await r.arrayBuffer()), out = CF_LOCAL();
+  fs.mkdirSync(path.dirname(out), { recursive: true });
+  if (name.endsWith(".tgz")) { const tgz = out + ".tgz"; fs.writeFileSync(tgz, buf); spawnSync("tar", ["-xzf", tgz, "-C", path.dirname(out)]); try { fs.unlinkSync(tgz); } catch {} }
+  else fs.writeFileSync(out, buf);
+  if (!isWin) try { fs.chmodSync(out, 0o755); } catch {}
+  return fs.existsSync(out) ? out : "";
+}
+let quickUrl = "";
 async function startTunnel() {
   stopTunnel();
   const kind = S.cfg.tunnel;
@@ -421,14 +437,29 @@ async function startTunnel() {
     return { ok: true, url: S.cfg.publicUrl };
   }
   if (kind === "cloudflared") {
-    const exe = cloudflaredExe(); if (!exe) return { ok: false, error: "cloudflared가 설치되어 있지 않습니다." };
-    if (!S.cfg.cfToken) return { ok: false, error: "Cloudflare 터널 토큰을 넣어 주세요." };
-    tun = spawn(exe, ["tunnel", "--no-autoupdate", "run", "--token", S.cfg.cfToken], { stdio: "ignore", windowsHide: true });
-    tun.on("exit", () => { tun = null; });
-    return { ok: true, url: S.cfg.publicUrl };
+    let exe = cloudflaredExe();
+    if (!exe) { try { exe = await ensureCloudflared(); } catch (e) { return { ok: false, error: e.message }; } }
+    if (!exe) return { ok: false, error: "터널 프로그램(cloudflared)을 준비하지 못했습니다." };
+    // 내 도메인을 연결한 터널(토큰 + 외부 주소)이면 그걸로, 아니면 계정 없이 바로 쓰는 임시 https 주소
+    if (S.cfg.cfToken && S.cfg.publicUrl && !/trycloudflare\.com/.test(S.cfg.publicUrl)) {
+      tun = spawn(exe, ["tunnel", "--no-autoupdate", "run", "--token", S.cfg.cfToken], { stdio: "ignore", windowsHide: true });
+      tun.on("exit", () => { tun = null; });
+      announce(S.cfg.publicUrl);
+      return { ok: true, url: S.cfg.publicUrl };
+    }
+    return new Promise((ok) => {
+      const p = spawn(exe, ["tunnel", "--no-autoupdate", "--url", "http://127.0.0.1:" + HUB_PORT], { windowsHide: true });
+      tun = p; let done = false;
+      const scan = (b) => { const m = /https:\/\/[a-z0-9-]+\.trycloudflare\.com/.exec(String(b)); if (m && !done) { done = true; quickUrl = m[0]; S.cfg.publicUrl = m[0]; save(true); announce(m[0]); ok({ ok: true, url: m[0] }); } };
+      p.stdout.on("data", scan); p.stderr.on("data", scan);
+      p.on("exit", () => { if (tun === p) tun = null; if (!done) { done = true; ok({ ok: false, error: "임시 외부 주소를 만들지 못했습니다." }); } else setTimeout(() => { if (server && !tun) startTunnel().catch(() => {}); }, 15000); });
+      setTimeout(() => { if (!done) { done = true; ok({ ok: false, error: "외부 주소를 기다리다 시간이 지났습니다." }); } }, 60000);
+    });
   }
   return { ok: true, url: S.cfg.publicUrl };
 }
+// 외부 주소가 생기거나 바뀌면 알린다 (웹 팀 서버의 고정 입구가 이 주소로 보내 준다)
+function announce(url) { try { process.emit("hs-hub-url", url); } catch {} }
 function stopTunnel() { if (tun) { try { tun.kill(); } catch {} tun = null; } }
 
 // ---------- 시작/정지 ----------

@@ -242,6 +242,29 @@ module.exports = function teamclient({ handle, progress }) {
   handle("hub:users", () => hub.listUsers());
   handle("hub:removeUser", ({ id }) => hub.removeUser(id));
 
+  // 이 PC의 외부 주소를 웹 팀 서버에 알려 둔다 → 웹 팀 서버 주소/pc/ 가 언제나 이 PC로 이어진다
+  let lastPc = "";
+  async function reportPc(url) {
+    if (!cfg.cloud || !cfg.cloud.url || !cfg.pass || !url) return;
+    lastPc = url;
+    for (let i = 0; i < 5; i++) {
+      try { await postTo(cfg.cloud.url, "pcurl", { pass: cfg.pass, url }); return; }
+      catch (e) { if (/없음|404/.test(e.message) && cfg.cloud.token) { try { await updateWorker(); } catch {} } await new Promise((r) => setTimeout(r, 4000 * (i + 1))); }
+    }
+  }
+  process.on("hs-hub-url", (u) => { reportPc(u).catch(() => {}); });
+  setInterval(() => { if (lastPc) reportPc(lastPc).catch(() => {}); }, 6 * 3600 * 1000).unref();
+  // 웹 팀 서버 코드가 예전 것이면 저장된 토큰으로 새 코드로 바꿔 둔다 (팀원·대화 기록은 그대로)
+  async function updateWorker() {
+    if (!cfg.cloud || !cfg.cloud.token || !cfg.cloud.account) return;
+    const script = cfg.cloud.script || "hyperstage-team";
+    await cf(cfg.cloud.token, "PUT", "/accounts/" + cfg.cloud.account + "/workers/scripts/" + script, workerForm(false), true);
+    cfg.cloud.ver = WORKER_VER; saveCfg();
+  }
+  const WORKER_VER = 2;
+  if (cfg.cloud && cfg.cloud.token && cfg.cloud.ver !== WORKER_VER) setTimeout(() => updateWorker().catch((e) => console.log("웹 팀 서버 업데이트 실패:", e.message)), 5000);
+  handle("cloud:pcEntry", () => (cfg.cloud && cfg.cloud.url ? cfg.cloud.url + "/pc/" : ""));
+
   // 앱이 켜질 때
   if (cfg.hubEnabled) hub.start().then(() => process.emit("hs-hub", true), (e) => console.log("팀 서버 시작 실패:", e.message));
   if (cfg.pass && cfg.meId && cfg.autoJoin) setTimeout(connect, 600);
