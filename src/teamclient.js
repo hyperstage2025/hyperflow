@@ -95,6 +95,8 @@ module.exports = function teamclient({ handle, progress }) {
           process.emit("hs-notify", Object.assign({ kind: "chat" }, d.t === "knock" || m.kind === "knock" ? { title: "✊ " + nm + "님이 노크했어요", body: "똑똑! 메신저를 열어 보세요" } : { title: "💬 " + nm + (m.to === "all" ? " (전체방)" : ""), body: String(m.text || "").slice(0, 120) }));
         }
       } catch {}
+      if (d.t === "board" && welcome) welcome.board = d.board; // 새로 여는 창(휴대폰 등)도 최신 보드를 받게
+      if (d.t === "work" && welcome) { welcome.work = welcome.work || {}; welcome.work[d.id] = d.work; }
       emit({ ev: "data", data: d });
     });
     sock.on("close", () => { if (ws === sock) { ws = null; if (state === "on" || state === "connecting") { state = "lost"; emit({ ev: "state", state }); } schedule(); } });
@@ -261,7 +263,7 @@ module.exports = function teamclient({ handle, progress }) {
     await cf(cfg.cloud.token, "PUT", "/accounts/" + cfg.cloud.account + "/workers/scripts/" + script, workerForm(false), true);
     cfg.cloud.ver = WORKER_VER; saveCfg();
   }
-  const WORKER_VER = 4;
+  const WORKER_VER = 5;
   if (cfg.cloud && cfg.cloud.token && cfg.cloud.ver !== WORKER_VER) setTimeout(() => updateWorker().catch((e) => console.log("웹 팀 서버 업데이트 실패:", e.message)), 5000);
   // ---- 터널 없이 밖에서 들어오기: 이 PC가 웹 팀 서버로 연결을 열어 두고, 휴대폰 요청을 이 연결로 받아 처리한다 ----
   const http = require("http");

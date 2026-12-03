@@ -14,6 +14,34 @@ const rid = () => [...crypto.getRandomValues(new Uint8Array(5))].map((b) => b.to
 async function sha(s) { const h = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(s)); return [...new Uint8Array(h)].map((b) => b.toString(16).padStart(2, "0")).join(""); }
 const b64e = (u8) => { let s = ""; for (let i = 0; i < u8.length; i += 0x8000) s += String.fromCharCode.apply(null, u8.subarray(i, i + 0x8000)); return btoa(s); };
 const b64d = (s) => Uint8Array.from(atob(s), (c) => c.charCodeAt(0));
+// ---------- 팀 보드: 캘린더 · 알림장 · 위시 리스트 · 공개 프로젝트 (hub.js 와 같은 규칙) ----------
+const bid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
+const str = (v, n) => String(v == null ? "" : v).slice(0, n);
+const ymd = (v) => (/^\d{4}-\d{2}-\d{2}$/.test(String(v || "")) ? String(v) : "");
+function boardFor(B, uid) { return { events: B.events, wish: B.wish, projects: B.projects, notes: B.notes.filter((n) => n.by === uid) }; }
+function boardApply(B, uid, d, users) {
+  const kind = d.kind;
+  if (d.t === "board:projects") {
+    const list = Array.isArray(d.list) ? d.list.slice(0, 200).map((p) => ({ pid: str(p.pid, 80), name: str(p.name, 60), mode: str(p.mode, 12), status: str(p.status, 30), due: ymd(p.due), at: Number(p.at) || 0 })).filter((p) => p.pid) : [];
+    B.projects[uid] = list; return true;
+  }
+  if (!["events", "wish", "notes"].includes(kind)) return false;
+  const arr = B[kind];
+  if (d.t === "board:del") {
+    const i = arr.findIndex((x) => x.id === d.id); if (i < 0) return false;
+    if (kind === "notes" && arr[i].by !== uid) return false;
+    arr.splice(i, 1); return true;
+  }
+  const it = d.item || {}, old = it.id ? arr.find((x) => x.id === it.id) : null;
+  if (old && kind === "notes" && old.by !== uid) return false;
+  let v;
+  if (kind === "events") { v = { title: str(it.title, 80), date: ymd(it.date), end: ymd(it.end), kind: ["deadline", "event", "off", "shoot"].includes(it.kind) ? it.kind : "event", pid: str(it.pid, 80), memo: str(it.memo, 400) }; if (!v.title || !v.date) return false; }
+  else if (kind === "wish") { v = { text: str(it.text, 200), cat: ["물품", "메모", "할 일"].includes(it.cat) ? it.cat : "물품", done: !!it.done, qty: str(it.qty, 20) }; if (!v.text) return false; }
+  else { const to = it.to === "all" ? "all" : (Array.isArray(it.to) ? it.to : [it.to]).filter((u) => users[u]); v = { to: to === "all" ? "all" : to, text: str(it.text, 2000), sendAt: Number(it.sendAt) || 0, sent: false }; if (!v.text || !v.sendAt || (v.to !== "all" && !v.to.length)) return false; }
+  if (old) Object.assign(old, v, { upd: Date.now(), updBy: uid });
+  else { if (arr.length > 1500) arr.shift(); arr.push(Object.assign({ id: bid(), by: uid, at: Date.now() }, v)); }
+  return true;
+}
 // 작업 화면이 쓰는 주소 (사무실 PC로 그대로 전달)
 const PC_ROOT = /^\/(pc(\/|$)|file$|events$|upload$|hf-version\.js$)/;
 const hashPass = (p) => sha("hs-team:" + String(p || "").trim());
@@ -28,7 +56,7 @@ function asset(pathname) {
   return new Response(body, { headers: h });
 }
 
-const WORKER_VER = 4; // 앱(teamclient.js)의 WORKER_VER과 같게
+const WORKER_VER = 5; // 앱(teamclient.js)의 WORKER_VER과 같게
 export default {
   async fetch(req, env) {
     const url = new URL(req.url);
@@ -50,7 +78,7 @@ export class Hub extends DurableObject {
       ctx.storage.sql.exec("CREATE INDEX IF NOT EXISTS msg_ts ON msg(ts)");
       const m = await ctx.storage.get(["users", "subs", "reads", "work", "cfg", "vapid", "id"]);
       this.S = {
-        users: m.get("users") || {}, subs: m.get("subs") || {}, reads: m.get("reads") || {}, work: m.get("work") || {},
+        users: m.get("users") || {}, subs: m.get("subs") || {}, reads: m.get("reads") || {}, work: m.get("work") || {}, board: Object.assign({ events: [], wish: [], notes: [], projects: {} }, m.get("board") || {}),
         cfg: Object.assign({ name: "HYPERSTAGE 팀", passHash: "", publicUrl: "" }, m.get("cfg") || {}),
         vapid: m.get("vapid") || null, id: m.get("id") || rid(),
       };
@@ -180,12 +208,12 @@ export class Hub extends DurableObject {
     if (op === "removeUser") { delete this.S.users[d.id]; delete this.S.subs[d.id]; delete this.S.work[d.id]; await this.save("users", "subs", "work"); this.pushPresence(); return json({ ok: true }); }
     if (op === "export") {
       const messages = this.rows(this.ctx.storage.sql.exec("SELECT * FROM msg ORDER BY ts ASC"));
-      return json({ format: "hyperstage-team/1", exportedAt: Date.now(), name: this.S.cfg.name, passHash: this.S.cfg.passHash, users: this.S.users, messages, reads: this.S.reads, work: this.S.work });
+      return json({ format: "hyperstage-team/1", exportedAt: Date.now(), name: this.S.cfg.name, passHash: this.S.cfg.passHash, users: this.S.users, messages, reads: this.S.reads, work: this.S.work, board: this.S.board });
     }
     if (op === "import") {
       const x = d.data || {};
       if (x.format !== "hyperstage-team/1") return json({ error: "하이퍼 팀 서버에서 내보낸 파일이 아닙니다." }, 400);
-      this.S.users = x.users || {}; this.S.reads = x.reads || {}; this.S.work = x.work || {}; this.S.subs = {};
+      this.S.users = x.users || {}; this.S.reads = x.reads || {}; this.S.work = x.work || {}; this.S.subs = {}; if (x.board) { this.S.board = Object.assign({ events: [], wish: [], notes: [], projects: {} }, x.board); await this.save("board"); await this.armNotes(); }
       if (x.name) this.S.cfg.name = x.name;
       if (x.passHash && d.keepPass) this.S.cfg.passHash = x.passHash;
       this.ctx.storage.sql.exec("DELETE FROM msg");
@@ -242,7 +270,7 @@ export class Hub extends DurableObject {
       c.userId = u.id; c.device = d.device === "mobile" ? "mobile" : "pc"; c.visible = true; ws.serializeAttachment(c);
       u.lastSeen = Date.now(); await this.save("users");
       const pos = {}; for (const [k, v] of Object.entries(this.pos)) if (Date.now() - v.ts < 10 * 60e3) pos[k] = v;
-      this.send(ws, { t: "welcome", me: this.pub(u), users: Object.values(this.S.users).map((x) => this.pub(x)), presence: this.presence(), unread: this.unreadFor(u.id), hub: this.info(), pos, work: this.S.work });
+      this.send(ws, { t: "welcome", me: this.pub(u), users: Object.values(this.S.users).map((x) => this.pub(x)), presence: this.presence(), unread: this.unreadFor(u.id), hub: this.info(), pos, work: this.S.work, board: boardFor(this.S.board, u.id) });
       this.pushPresence();
       return;
     }
@@ -261,6 +289,10 @@ export class Hub extends DurableObject {
         const clean = { pid: String(w.pid || "").slice(0, 80), name: String(w.name || "").slice(0, 60), stage: STAGES.includes(w.stage) ? w.stage : "lab", P, total: Math.max(0, Math.min(100, Number(w.total) || 0)), busy: !!w.busy, active: !!w.active, at: Date.now() };
         if (!clean.pid) break;
         this.S.work[c.userId] = clean; await this.save("work"); this.toAll({ t: "work", id: c.userId, work: clean }, ws); break;
+      }
+      case "board:set": case "board:del": case "board:projects": {
+        if (!boardApply(this.S.board, me.id, d, this.S.users)) break;
+        await this.save("board"); this.sendBoard(); await this.armNotes(); break;
       }
       case "knock": {
         const to = this.S.users[d.to]; if (!to || to.id === me.id) break;
@@ -285,6 +317,29 @@ export class Hub extends DurableObject {
         break;
       }
     }
+  }
+  sendBoard() { for (const x of this.socks()) if (x.c.userId) this.send(x.ws, { t: "board", board: boardFor(this.S.board, x.c.userId) }); }
+  async armNotes() {
+    const next = this.S.board.notes.filter((n) => !n.sent).reduce((a, n) => Math.min(a, n.sendAt), Infinity);
+    if (isFinite(next)) await this.ctx.storage.setAlarm(Math.max(Date.now() + 1000, next)); else await this.ctx.storage.deleteAlarm();
+  }
+  // 알림장: 정한 시각이 되면 쓴 사람 이름으로 메신저에 보낸다
+  async alarm() {
+    const due = this.S.board.notes.filter((n) => !n.sent && n.sendAt <= Date.now() + 500);
+    for (const n of due) {
+      const from = this.S.users[n.by]; n.sent = true; n.sentAt = Date.now();
+      if (!from) continue;
+      const targets = n.to === "all" ? ["all"] : (Array.isArray(n.to) ? n.to : [n.to]).filter((u) => this.S.users[u]);
+      for (const to of targets) {
+        const m = { id: rid(), from: from.id, to, kind: "text", text: "📌 알림장\n" + n.text, ts: Date.now(), note: n.id };
+        this.addMsg(m);
+        if (to === "all") { this.toAll({ t: "msg", msg: m }); for (const u of Object.values(this.S.users)) if (u.id !== from.id) this.ctx.waitUntil(this.notify(u.id, "📌 알림장 · " + from.name, n.text.slice(0, 120), "note")); }
+        else { this.toUser(to, { t: "msg", msg: m }); this.toUser(from.id, { t: "msg", msg: m }); this.ctx.waitUntil(this.notify(to, "📌 알림장 · " + from.name, n.text.slice(0, 120), "note-" + from.id)); }
+      }
+    }
+    // 보낸 지 2주 지난 알림장은 정리
+    this.S.board.notes = this.S.board.notes.filter((n) => !n.sent || Date.now() - n.sentAt < 14 * 864e5);
+    await this.save("board"); this.sendBoard(); await this.armNotes();
   }
   async webSocketClose(ws) {
     const c = ws.deserializeAttachment() || {};

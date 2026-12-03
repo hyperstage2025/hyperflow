@@ -30,6 +30,7 @@ function load() {
   S.subs = S.subs || {};
   S.reads = S.reads || {};
   S.work = S.work || {};
+  S.board = Object.assign({ events: [], wish: [], notes: [], projects: {} }, S.board || {});
   S.cfg = Object.assign({ name: "HYPERSTAGE 팀", passHash: "", publicUrl: "", tunnel: "none", cfToken: "" }, S.cfg || {});
   if (!S.id) S.id = crypto.randomBytes(6).toString("hex");
   if (!S.vapid && webpush) { try { S.vapid = webpush.generateVAPIDKeys(); } catch {} }
@@ -109,7 +110,7 @@ function onMessage(ws, c, raw) {
     if (!u) return send(ws, { t: "error", code: "user", error: "등록되지 않은 사용자입니다. 다시 골라 주세요." });
     c.userId = u.id; c.device = d.device === "mobile" ? "mobile" : "pc"; c.visible = true;
     u.lastSeen = Date.now(); save();
-    send(ws, { t: "welcome", me: pubUser(u), users: Object.values(S.users).map(pubUser), presence: presence(), unread: unreadFor(u.id), hub: info(), pos: posAll(), work: S.work });
+    send(ws, { t: "welcome", me: pubUser(u), users: Object.values(S.users).map(pubUser), presence: presence(), unread: unreadFor(u.id), hub: info(), pos: posAll(), work: S.work, board: boardFor(S.board, u.id) });
     pushPresence();
     return;
   }
@@ -134,6 +135,10 @@ function onMessage(ws, c, raw) {
       S.work[c.userId] = clean; save();
       toAll({ t: "work", id: c.userId, work: clean }, ws);
       break;
+    }
+    case "board:set": case "board:del": case "board:projects": {
+      if (!boardApply(S.board, me.id, d, S.users)) break;
+      save(); sendBoard(); break;
     }
     case "emo": toAll({ t: "emo", id: c.userId, emo: String(d.emo || "").slice(0, 8), to: d.to || "" }, ws); break;
     case "cheer": if (S.users[d.to]) toUser(d.to, { t: "cheer", from: c.userId }); break;
@@ -171,16 +176,64 @@ function onMessage(ws, c, raw) {
     }
   }
 }
+// ---------- 팀 보드: 캘린더 · 알림장 · 위시 리스트 · 공개 프로젝트 (cloud/worker.js 와 같은 규칙) ----------
+const bid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
+const str = (v, n) => String(v == null ? "" : v).slice(0, n);
+const ymd = (v) => (/^\d{4}-\d{2}-\d{2}$/.test(String(v || "")) ? String(v) : "");
+function boardFor(B, uid) { return { events: B.events, wish: B.wish, projects: B.projects, notes: B.notes.filter((n) => n.by === uid) }; }
+function boardApply(B, uid, d, users) {
+  const kind = d.kind;
+  if (d.t === "board:projects") {
+    const list = Array.isArray(d.list) ? d.list.slice(0, 200).map((p) => ({ pid: str(p.pid, 80), name: str(p.name, 60), mode: str(p.mode, 12), status: str(p.status, 30), due: ymd(p.due), at: Number(p.at) || 0 })).filter((p) => p.pid) : [];
+    B.projects[uid] = list; return true;
+  }
+  if (!["events", "wish", "notes"].includes(kind)) return false;
+  const arr = B[kind];
+  if (d.t === "board:del") {
+    const i = arr.findIndex((x) => x.id === d.id); if (i < 0) return false;
+    if (kind === "notes" && arr[i].by !== uid) return false;
+    arr.splice(i, 1); return true;
+  }
+  const it = d.item || {}, old = it.id ? arr.find((x) => x.id === it.id) : null;
+  if (old && kind === "notes" && old.by !== uid) return false;
+  let v;
+  if (kind === "events") { v = { title: str(it.title, 80), date: ymd(it.date), end: ymd(it.end), kind: ["deadline", "event", "off", "shoot"].includes(it.kind) ? it.kind : "event", pid: str(it.pid, 80), memo: str(it.memo, 400) }; if (!v.title || !v.date) return false; }
+  else if (kind === "wish") { v = { text: str(it.text, 200), cat: ["물품", "메모", "할 일"].includes(it.cat) ? it.cat : "물품", done: !!it.done, qty: str(it.qty, 20) }; if (!v.text) return false; }
+  else { const to = it.to === "all" ? "all" : (Array.isArray(it.to) ? it.to : [it.to]).filter((u) => users[u]); v = { to: to === "all" ? "all" : to, text: str(it.text, 2000), sendAt: Number(it.sendAt) || 0, sent: false }; if (!v.text || !v.sendAt || (v.to !== "all" && !v.to.length)) return false; }
+  if (old) Object.assign(old, v, { upd: Date.now(), updBy: uid });
+  else { if (arr.length > 1500) arr.shift(); arr.push(Object.assign({ id: bid(), by: uid, at: Date.now() }, v)); }
+  return true;
+}
+function sendBoard() { for (const uid of Object.keys(S.users)) toUser(uid, { t: "board", board: boardFor(S.board, uid) }); }
+// 알림장: 정한 시각이 되면 쓴 사람 이름으로 메신저에 보낸다
+setInterval(() => {
+  if (!S || !S.board) return;
+  const due = S.board.notes.filter((n) => !n.sent && n.sendAt <= Date.now());
+  if (!due.length) return;
+  for (const n of due) {
+    const from = S.users[n.by]; n.sent = true; n.sentAt = Date.now();
+    if (!from) continue;
+    const targets = n.to === "all" ? ["all"] : (Array.isArray(n.to) ? n.to : [n.to]).filter((u) => S.users[u]);
+    for (const to of targets) {
+      const m = { id: newId(), from: from.id, to, kind: "text", text: "📌 알림장\n" + n.text, ts: Date.now(), note: n.id };
+      addMessage(m);
+      if (to === "all") { toAll({ t: "msg", msg: m }); for (const u of Object.values(S.users)) if (u.id !== from.id) notify(u.id, "📌 알림장 · " + from.name, n.text.slice(0, 120), "note"); }
+      else { toUser(to, { t: "msg", msg: m }); toUser(from.id, { t: "msg", msg: m }); notify(to, "📌 알림장 · " + from.name, n.text.slice(0, 120), "note-" + from.id); }
+    }
+  }
+  S.board.notes = S.board.notes.filter((n) => !n.sent || Date.now() - n.sentAt < 14 * 864e5);
+  save(); sendBoard();
+}, 20000).unref();
 const POS = {};
 const posAll = () => { const o = {}; for (const [k, v] of Object.entries(POS)) if (Date.now() - v.ts < 10 * 60e3) o[k] = v; return o; };
 
 // ---------- HTTP ----------
 function info() { return { id: S.id, name: S.cfg.name, publicUrl: S.cfg.publicUrl || "", vapid: S.vapid ? S.vapid.publicKey : "", hasPass: !!S.cfg.passHash, avatars: AVATARS, kind: "office" }; }
-function exportData() { load(); return { format: "hyperstage-team/1", exportedAt: Date.now(), name: S.cfg.name, passHash: S.cfg.passHash, users: S.users, messages: S.messages, reads: S.reads, work: S.work }; }
+function exportData() { load(); return { format: "hyperstage-team/1", exportedAt: Date.now(), name: S.cfg.name, passHash: S.cfg.passHash, users: S.users, messages: S.messages, reads: S.reads, work: S.work, board: S.board }; }
 function importData(x, keepPass) {
   load();
   if (!x || x.format !== "hyperstage-team/1") throw new Error("하이퍼 팀 서버에서 내보낸 파일이 아닙니다.");
-  S.users = x.users || {}; S.messages = (x.messages || []).slice(-MAX_MSG); S.reads = x.reads || {}; S.work = x.work || {}; S.subs = {};
+  S.users = x.users || {}; S.messages = (x.messages || []).slice(-MAX_MSG); S.reads = x.reads || {}; S.work = x.work || {}; S.subs = {}; if (x.board) S.board = Object.assign({ events: [], wish: [], notes: [], projects: {} }, x.board);
   if (x.name) S.cfg.name = x.name;
   if (keepPass && x.passHash) S.cfg.passHash = x.passHash;
   save(true); pushPresence();

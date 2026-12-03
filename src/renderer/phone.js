@@ -21,6 +21,7 @@
     x: '<path d="M6 6l12 12M18 6L6 18"/>', l: '<path d="M15 5l-7 7 7 7"/>', r: '<path d="M9 5l7 7-7 7"/>', pc: '<rect x="3" y="4" width="18" height="12" rx="1.5"/><path d="M8 20h8M12 16v4"/>',
     chat: '<path d="M4 6a2 2 0 0 1 2-2h12a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H9l-5 4z"/>', cube: '<path d="M12 3l8 4.5v9L12 21l-8-4.5v-9z"/><path d="M12 12l8-4.5M12 12v9M12 12L4 7.5"/>',
     cam: '<path d="M4 8h3l2-3h6l2 3h3v11H4z"/><circle cx="12" cy="13" r="3.5"/>', seat: '<path d="M6 11V6a2 2 0 0 1 2-2h8a2 2 0 0 1 2 2v5"/><path d="M4 11h16v5H4zM6 16v4M18 16v4"/>', spin: '<path d="M20 12a8 8 0 1 1-2.3-5.7"/><path d="M20 4v4h-4"/>',
+    cal: '<rect x="4" y="5" width="16" height="15" rx="2"/><path d="M4 10h16M9 3v4M15 3v4"/>', note: '<path d="M6 3h9l4 4v14H6z"/><path d="M9 11h7M9 15h7"/>', wish: '<path d="M12 4l2.4 5 5.6.6-4.2 3.8 1.2 5.6L12 16.2 7 19l1.2-5.6L4 9.6l5.6-.6z"/>',
     trash: '<path d="M5 7h14M10 7V5h4v2M7 7l1 12h8l1-12"/>',
     out: '<path d="M10 4H5v16h5"/><path d="M14 8l4 4-4 4M18 12H9"/>', help: '<circle cx="12" cy="12" r="8.5"/><path d="M9.8 9.5a2.3 2.3 0 0 1 4.4 1c0 1.6-2.2 2-2.2 3.3M12 17h.01"/>',
   };
@@ -154,7 +155,12 @@
   function moreView() {
     const bellOn = document.getElementById("mbBell") && document.getElementById("mbBell").classList.contains("on");
     const row = (act, k, t, d) => '<button class="prow" data-act="' + act + '"><span class="pmi">' + ic(k) + '</span><span class="prt"><b>' + t + "</b><em>" + d + "</em></span>" + ic("r") + "</button>";
+    if (M.more && window.boardHtml) { window.BD.tab = M.more; return '<div class="pboard">' + window.boardHtml() + "</div>"; }
     return '<div class="plist">' +
+      row("mBoard\" data-t=\"cal", "cal", "캘린더", "프로젝트 마감일·팀 일정") +
+      row("mBoard\" data-t=\"note", "note", "알림장", "내일 팀원에게 보낼 지시를 미리 예약") +
+      row("mBoard\" data-t=\"wish", "wish", "위시 리스트", "사무실 필요 물품·메모") +
+      row("mBoard\" data-t=\"proj", "proj", "팀 프로젝트", "공개 프로젝트와 진행 상황") +
       row("mBell", "bell", "알림 " + (bellOn ? "켜짐 · 시험 알림 보내기" : "켜기"), "그리기 끝·승인 요청을 휴대폰으로 알려 드려요") +
       row("mAssist", "help", "AI 도우미", "궁금한 것을 물어보세요") +
       row("trashOpen", "trash", "프로젝트 휴지통", "삭제한 프로젝트 되돌리기 · 완전 삭제") +
@@ -179,10 +185,10 @@
     if (!on()) return;
     const a = document.activeElement;
     if (a && (a.id === "adText" || a.id === "tinput") && root.contains(a)) { M.dirty = true; return; }
-    const inProj = M.tab === "proj" && M.pid;
-    const title = inProj ? esc(pname(M.pid)) : M.tab === "proj" ? "프로젝트" : M.tab === "more" ? "더보기" : M.tab === "chat" ? "팀 메신저" : '<span class="pbrand">HYPER<span>FLOW</span></span>';
+    const inProj = (M.tab === "proj" && M.pid) || (M.tab === "more" && M.more);
+    const title = M.tab === "more" && M.more ? ({ cal: "캘린더", note: "알림장", wish: "위시 리스트", proj: "팀 프로젝트" })[M.more] : inProj ? esc(pname(M.pid)) : M.tab === "proj" ? "프로젝트" : M.tab === "more" ? "더보기" : M.tab === "chat" ? "팀 메신저" : '<span class="pbrand">HYPER<span>FLOW</span></span>';
     const top = '<header class="ptop">' + (inProj ? '<button class="pib" data-act="mBack">' + ic("back") + "</button>" : "") + '<div class="ptt">' + title + "</div>" +
-      (inProj ? '<button class="pib" data-act="mMenu" aria-label="프로젝트 메뉴">' + ic("more") + "</button>" : "") +
+      (inProj && M.tab === "proj" ? '<button class="pib" data-act="mMenu" aria-label="프로젝트 메뉴">' + ic("more") + "</button>" : "") +
       '<button class="pib" data-act="mRefresh" aria-label="새로고침"><svg class="pi" viewBox="0 0 24 24"><path d="M19 12a7 7 0 1 1-2.1-5"/><path d="M19 4v4h-4"/></svg></button></header>';
     const body = !S.settings || !S.settings.setupDone ? '<div class="pempty">사무실 PC에서 하이퍼 플로우 처음 설정을 먼저 마쳐 주세요.</div>'
       : M.tab === "proj" ? (M.pid ? projectView() : projectsView()) : M.tab === "more" ? moreView() : M.tab === "chat" ? chatView() : homeView();
@@ -242,7 +248,7 @@
       catch (e) { toast(e.message || String(e), true); }
       M.wbusy = false; paint();
     }),
-    mTab: safe((d) => { M.tab = d.tab; if (d.tab !== "proj") M.pid = null; M.view = null; if (d.tab === "chat") M.chatFresh = true; paint(); }),
+    mTab: safe((d) => { M.more = null; M.tab = d.tab; if (d.tab !== "proj") M.pid = null; M.view = null; if (d.tab === "chat") M.chatFresh = true; paint(); }),
     mTeamPick: safe(() => { if (typeof teamPicker === "function") teamPicker(); }),
     m3View: safe((d) => { M.v3 = d.k; window.S3D_VIEW && window.S3D_VIEW.view(d.k); paint(); }),
     m3Show: safe((d) => { M.show = d.k; window.S3D_VIEW && window.S3D_VIEW.setShow(d.k || null); paint(); }),
@@ -260,7 +266,8 @@
         '<button class="btn danger" data-act="projTrash" data-id="' + esc(M.pid) + '">프로젝트 삭제 (휴지통으로)</button>' +
         '<button class="btn" data-act="closeDialog">닫기</button></div>');
     }),
-    mBack: safe(() => { M.pid = null; M.view = null; paint(); }),
+    mBoard: safe((d) => { M.more = d.t; paint(); }),
+    mBack: safe(() => { if (M.tab === "more") { M.more = null; return paint(); } M.pid = null; M.view = null; paint(); }),
     mSub: safe((d) => { M.sub = d.s; paint(); }),
     mFilter: safe((d) => { M.filter = d.f; paint(); }),
     mRefresh: safe(async () => { if (typeof closeDialog === "function") closeDialog(); await loadAll(true); if (M.pid) { S.gen = await call("gen:read", { id: M.pid }).catch(() => S.gen); HM.orders = M.orders[M.pid] || HM.orders; } paint(); toast("새로 불러왔어요."); }),

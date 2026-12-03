@@ -154,7 +154,9 @@ function myWork() {
   const info = stationInfo(roleState());
   const stage = STAGE_KEYS.find((k) => info.P[k] < 100) || "dock";
   const g = G();
-  return { pid: S.cur.id, name: S.cur.project.name || "이름 없는 프로젝트", stage, P: info.P, total: info.total, busy: !!(g.state && g.state.running), active: true };
+  // 비공개 프로젝트는 이름을 팀에 보이지 않는다
+  const priv = S.cur.project.visibility === "private";
+  return { pid: priv ? "private" : S.cur.id, name: priv ? "🔒 비공개 작업" : S.cur.project.name || "이름 없는 프로젝트", stage, P: info.P, total: info.total, busy: !!(g.state && g.state.running), active: true };
 }
 setInterval(() => {
   if (!(window.TM && TM.state === "on" && TM.me)) { lastWorkSig = ""; return; }

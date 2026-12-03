@@ -176,3 +176,22 @@ body.phone #modal { z-index: 50; }
 #phone .ptdock .tin .btn { background: var(--text); color: #111; border: 0; border-radius: 12px; padding: 0 16px; font-weight: 700; }
 #phone .pwc { margin-top: 14px; }
 #phone .pwlast { margin-top: 12px; padding-top: 10px; border-top: 1px solid var(--line); }
+/* 팀 보드 (휴대폰) */
+#phone .pboard #tboard { margin-top: 0; }
+#phone .pboard .hfh2, #phone .pboard .btabs { display: none; }
+#phone .pboard .bcal { padding: 10px 8px; margin: 0 -8px; }
+#phone .pboard .bcw, #phone .pboard .bcg { gap: 2px; }
+#phone .pboard .bcd { min-height: 58px; padding: 3px; border-radius: 7px; }
+#phone .pboard .bcd em { font-size: 9.5px; padding: 0 3px; }
+#phone .pboard .bch b { min-width: 0; font-size: 15px; }
+#phone .pboard .btn { min-height: 40px; }
+#phone .pboard textarea, #phone .pboard input, #phone .pboard select { font-size: 16px; }
+#phone .pboard .bwadd { flex-wrap: wrap; }
+#phone .pboard .bwadd .grow { flex: 1 1 100%; order: -1; }
+#phone .pboard .row { flex-wrap: wrap; gap: 8px; }
+#phone .pboard .btn { display: inline-flex !important; align-items: center; justify-content: center; padding: 0 16px !important; border-radius: 12px !important; background: var(--raise) !important; border: 1px solid var(--line2) !important; font-weight: 700 !important; }
+#phone .pboard .btn.primary { background: var(--text) !important; color: #111 !important; border-color: transparent !important; }
+#phone .pboard .btn.small { min-height: 34px; padding: 0 10px !important; font-size: 12.5px; }
+#phone .pboard .f.inl { flex-wrap: wrap; }
+#phone .pboard .f.inl span { white-space: nowrap; }
+#phone .pboard .bcd em { display: block; }
