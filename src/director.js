@@ -60,6 +60,14 @@ module.exports = function ({ handle, invoke, workspace, progress }) {
     return JSON.parse(body);
   }
 
+  function planText(id) {
+    try {
+      const pl = JSON.parse(fs.readFileSync(path.join(workspace().projDir(id), "제작리스트.json"), "utf8"));
+      const its = (pl.items || []).slice(0, 30);
+      if (!its.length) return "없음";
+      return its.map((it, i) => (i + 1) + ". " + [it.name, it.category, it.screen, it.duration, it.method, it.status].filter(Boolean).join(" · ") + (it.content ? " — " + String(it.content).slice(0, 120) : "")).join("\n");
+    } catch { return "없음"; }
+  }
   function context(id, g) {
     const b = g.bible || {}, items = g.items || [];
     const notes = ((g.direction && g.direction.notes) || []).filter((n) => n.active).map((n) => "- " + n.text).join("\n");
@@ -71,6 +79,7 @@ module.exports = function ({ handle, invoke, workspace, progress }) {
       "## 켜진 디렉션", notes || "없음",
       "## 장면 " + items.length + "개",
       items.map((it) => "- " + it.title + " · 결과 " + it.results.length + "장 · A컷 " + it.results.filter((r) => r.aFile).length).join("\n") || "없음",
+      "## 제작 리스트 (작업 폴더 자료로 만든 것)", planText(id),
     ].join("\n");
   }
 

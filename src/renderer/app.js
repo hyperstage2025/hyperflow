@@ -409,6 +409,7 @@ function viewSettings() {
   return "<h1>설정</h1>" +
     '<div class="setquick"><button class="card setq" data-nav="start">' + ico("pulse") + '<div><b>시작 준비</b><span>Flow·Claude 연결, 팀, 작업 폴더 점검</span></div></button>' +
     '<button class="card setq" data-nav="taste">' + ico("heart") + '<div><b>내 스타일</b><span>좋아한 그림으로 배운 취향</span></div></button></div>' +
+    (window.shareSettingsHtml ? shareSettingsHtml() : "") +
     (window.teamSettingsHtml ? teamSettingsHtml() : "") +
     '<h2>작업 폴더</h2><div class="card row spread"><span>' + esc(s.workspace) + '</span><button class="btn" data-act="chooseWorkspace">변경</button></div>' +
     '<h2>기본 AI 도구</h2><div class="card cols">' +

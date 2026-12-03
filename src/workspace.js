@@ -238,7 +238,32 @@ class Workspace {
 
   addProjectRefs(id, files) { return this.copyInto(path.join(this.projDir(id), D.refs), files, IMG); }
   addMaterials(id, files) { return this.copyInto(path.join(this.projDir(id), D.materials), files, /\.[a-z0-9]+$/i); }
-  materialFiles(id) { return listFiles(path.join(this.projDir(id), D.materials), /\.[a-z0-9]+$/i).filter((f) => fs.statSync(f).isFile()); }
+  // 자료: 프로젝트의 00_자료 + 프로젝트에 지정한 작업 폴더(공유 폴더 등)의 파일 (하위 폴더 3단계, 최대 80개, 200MB 이하)
+  materialFiles(id) {
+    const own = listFiles(path.join(this.projDir(id), D.materials), /\.[a-z0-9]+$/i).filter((f) => { try { return fs.statSync(f).isFile(); } catch { return false; } });
+    const folder = this.readProjectMeta(id).folder;
+    if (!folder || !exists(folder)) return own;
+    const out = [], skip = /^(\.|~\$|thumbs\.db$|desktop\.ini$)/i;
+    const walk = (dir, d) => {
+      if (out.length >= 80 || d > 3) return;
+      let ents = []; try { ents = fs.readdirSync(dir, { withFileTypes: true }); } catch { return; }
+      for (const e of ents) {
+        if (out.length >= 80 || skip.test(e.name)) continue;
+        const f = path.join(dir, e.name);
+        if (e.isDirectory()) walk(f, d + 1);
+        else if (/\.[a-z0-9]+$/i.test(e.name)) { try { if (fs.statSync(f).size < 200 * 1024 * 1024) out.push(f); } catch {} }
+      }
+    };
+    walk(folder, 0);
+    return own.concat(out);
+  }
+  setProjectFolder(id, folder) {
+    const f = String(folder || "").trim().replace(/^"|"$/g, "");
+    if (f && (!exists(f) || !fs.statSync(f).isDirectory())) throw new Error("폴더를 찾지 못했습니다: " + f);
+    const pf = path.join(this.projDir(id), "project.json");
+    const pj = readJson(pf, {}); pj.folder = f; writeJson(pf, pj);
+    return pj;
+  }
   savePlan(id, plan) {
     const f = path.join(this.projDir(id), "제작리스트.json");
     writeJson(f, plan);

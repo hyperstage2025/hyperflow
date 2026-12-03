@@ -55,6 +55,7 @@ function publicView() {
     flowModel: s.flowModel || "Nano Banana 2.1",
     videoModel: s.videoModel || "Veo 3.1 Lite",
     runwayModel: s.runwayModel || "",
+    shareRoots: Array.isArray(s.shareRoots) ? s.shareRoots : [],
     teamRoles: s.teamRoles || null,
     keys,
     encrypted: false,
@@ -63,7 +64,7 @@ function publicView() {
 
 function update(patch) {
   const s = load();
-  for (const k of ["workspace", "imageTool", "videoTool", "textTool", "plannerEngine", "setupDone", "flowSignedIn", "tourApp2", "tourProject5", "teamRoles", "flowModel", "videoModel", "runwayModel"]) if (patch[k] !== undefined) s[k] = patch[k];
+  for (const k of ["workspace", "imageTool", "videoTool", "textTool", "plannerEngine", "setupDone", "flowSignedIn", "tourApp2", "tourProject5", "teamRoles", "flowModel", "videoModel", "runwayModel", "shareRoots"]) if (patch[k] !== undefined) s[k] = patch[k];
   save(s);
   return publicView();
 }
