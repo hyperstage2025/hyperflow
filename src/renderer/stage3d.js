@@ -491,8 +491,17 @@ function s3PanelHtml() {
   const fx = (V && V.fixtures && V.fixtures()) || (S3.spec && S3.spec.fixtures) || [];
   const f = S3.sel ? fx.find((x) => x.id === S3.sel) : null;
   const onN = fx.filter((x) => x.on).length;
-  let sel = '<div class="s3pnone">조명기를 클릭하면 여기서 바꿀 수 있어요. 무대·LED·트러스·벽·객석을 클릭하면 고르고 지울 수 있어요.</div>';
-  if (f) {
+  let sel = '<div class="s3pnone">조명기를 클릭하면 여기서 바꿀 수 있어요. <b>Shift</b>(또는 Ctrl)를 누른 채 클릭하면 여러 대를 함께 골라 옮길 수 있어요. 무대·LED·트러스·벽·객석을 클릭하면 고르고 지울 수 있어요.</div>';
+  const multi = (S3.multi || []).length > 1 ? fx.filter((x) => S3.multi.includes(x.id)) : null;
+  if (multi) {
+    const a = multi[0], ms = (k, label, v, min, max, step, unit) => '<label class="s3sl"><span>' + label + '</span><input class="s3M" data-k="' + k + '" type="range" min="' + min + '" max="' + max + '" step="' + step + '" value="' + v + '"><em>' + (Math.round(v * 10) / 10) + (unit || "") + "</em></label>";
+    sel = '<div class="s3pf"><div class="s3pfh"><b>조명기 ' + multi.length + "대 고름</b></div>" +
+      '<p class="s3pnote">가운데 화살표를 끌면 함께 옮겨져요. Shift+클릭으로 더 고르거나 빼요.</p>' +
+      '<div class="s3pfr">' + btn("모두 켜기", "s3MultiOn", { cls: "small ghost", data: { on: "1" } }) + btn("모두 끄기", "s3MultiOn", { cls: "small ghost", data: { on: "0" } }) + '<input class="s3M" data-k="color" type="color" value="' + esc(a.color) + '" title="색 한 번에 바꾸기"></div>' +
+      ms("int", "밝기", a.int, 0, 2, 0.01) + ms("zoom", "빔 각도", a.zoom, 2, 60, 0.5, "°") + ms("tilt", "틸트", a.tilt, -90, 90, 1, "°") +
+      '<div class="s3pfa">' + btn("높이 맞추기", "s3MultiLevel", { cls: "small ghost", title: "첫 번째로 고른 조명기 높이에 맞춥니다" }) + btn("삭제", "s3MultiDel", { cls: "small ghost danger" }) + btn("고르기 해제", "s3MultiNone", { cls: "small ghost" }) + "</div></div>";
+  }
+  if (f && !multi) {
     const fi = (k, label, v, min, max, step, unit) => '<label class="s3sl"><span>' + label + '</span><input class="s3F" data-k="' + k + '" type="range" min="' + min + '" max="' + max + '" step="' + step + '" value="' + v + '"><em>' + (Math.round(v * 10) / 10) + (unit || "") + "</em></label>";
     sel = '<div class="s3pf"><div class="s3pfh"><b>조명기 ' + esc(f.id) + '</b><label class="s3tog"><input class="s3F" data-k="on" type="checkbox"' + (f.on ? " checked" : "") + "> 켜기</label></div>" +
       '<div class="s3pfr"><select class="s3F" data-k="type">' + S3_FX_TYPES.map(([k, l]) => '<option value="' + k + '"' + (f.type === k ? " selected" : "") + ">" + l + "</option>").join("") + '</select><input class="s3F" data-k="color" type="color" value="' + esc(f.color) + '"></div>' +
@@ -503,7 +512,7 @@ function s3PanelHtml() {
   return (S3.undoSpec ? '<div class="s3undo"><span>' + esc(S3.undoLabel || "바꾼 것") + "</span>" + btn("되돌리기", "s3Undo", { cls: "small" }) + "</div>" : "") + s3PartHtml() +
     '<div class="s3ph"><b>조명</b><span class="s3save" id="s3Save">' + (S3.saveState || "") + "</span></div>" +
     sl("master", "전체 밝기", L.master, 1.5) + sl("work", "작업등", L.work) + sl("haze", "헤이즈", L.haze) + sl("house", "장내등", L.house) +
-    '<div class="s3pall"><span>조명기 ' + fx.length + "대 · 켜짐 " + onN + "</span>" + btn("모두 켜기", "s3FxAll", { cls: "small ghost", data: { on: "1" } }) + btn("모두 끄기", "s3FxAll", { cls: "small ghost", data: { on: "0" } }) + btn("+ 추가", "s3FxAdd", { cls: "small ghost" }) + "</div>" + sel + s3LookHtml();
+    '<div class="s3pall"><span>조명기 ' + fx.length + "대 · 켜짐 " + onN + "</span>" + btn("모두 켜기", "s3FxAll", { cls: "small ghost", data: { on: "1" } }) + btn("모두 끄기", "s3FxAll", { cls: "small ghost", data: { on: "0" } }) + btn("모두 고르기", "s3MultiAll", { cls: "small ghost" }) + btn("+ 추가", "s3FxAdd", { cls: "small ghost" }) + "</div>" + sel + s3LookHtml();
 }
 // 재질: 무대 바닥 마감·색·반사, 무대 치마, 트러스, LED 밝기, 의자·벽·장내 바닥 색
 function s3LookHtml() {
@@ -566,6 +575,8 @@ function s3Mount3D(force) {
     if (S3.cam && V.setCam) { V.setCam(S3.cam); S3.cam = null; }
     if (S3.keepPart && V.selectPart) { V.selectPart(S3.keepPart.kind, S3.keepPart.i); S3.part = V.getPart(); S3.keepPart = null; } else S3.part = null;
     V.on("select", (f) => { S3.sel = f ? f.id : null; if (f) S3.part = null; s3PanelPaint(); });
+    V.on("multi", (ids) => { S3.multi = ids || []; if (S3.multi.length) S3.part = null; s3PanelPaint(); });
+    S3.multi = [];
     V.on("part", (info) => { S3.part = info; if (info) { S3.sel = null; S3.panelOpen = true; const w = document.querySelector(".s3work"); if (w && !w.classList.contains("panel")) { render(); return; } } s3PanelPaint(); });
     V.on("partMove", (info) => { S3.part = info; ["x", "y", "bottom", "rot"].forEach((k) => { const i = document.querySelector('.s3P[data-k="' + k + '"]'); if (i && info.data) i.value = Math.round(info.data[k] * 100) / 100; }); });
     V.on("partChange", (info) => { S3.part = info; s3PartSave(true); });
@@ -671,6 +682,17 @@ Object.assign(ACT, {
     await s3PartEdit(P.label + (P.kind === "seatPts" ? "" : " " + (P.i + 1)) + " 삭제함", (sp) => { if (P.kind === "seatPts") sp.seatPts = []; else if (sp[P.kind]) sp[P.kind].splice(P.i, 1); });
     toast("지웠어요. 패널 위쪽 '되돌리기'로 되살릴 수 있어요.");
   },
+  s3MultiOn(d) { const V = window.S3D_VIEW; if (!V) return; V.updateFixtures(S3.multi, { on: d.on === "1" }); s3PanelPaint(); s3SaveSoon(); },
+  s3MultiAll() { const V = window.S3D_VIEW; if (!V) return; S3.multi = V.fixtures().map((f) => f.id); V.selectMany(S3.multi); S3.sel = null; S3.part = null; s3PanelPaint(); },
+  s3MultiNone() { const V = window.S3D_VIEW; S3.multi = []; S3.sel = null; if (V) V.select(null); s3PanelPaint(); },
+  s3MultiLevel() { const V = window.S3D_VIEW; if (!V || S3.multi.length < 2) return; const z = (V.fixtures().find((f) => f.id === S3.multi[0]) || {}).z; V.updateFixtures(S3.multi, { z }); s3PanelPaint(); s3SaveSoon(); toast("높이를 " + (Math.round(z * 100) / 100) + "m로 맞췄어요."); },
+  s3MultiDel() {
+    const V = window.S3D_VIEW; if (!V || !S3.multi.length) return;
+    if (!confirm("고른 조명기 " + S3.multi.length + "대를 지울까요?")) return;
+    S3.undoSpec = V.getSpec(); S3.undoLabel = "조명기 " + S3.multi.length + "대 삭제함";
+    for (const id of S3.multi.slice()) V.removeFixture(id);
+    S3.multi = []; S3.sel = null; s3PanelPaint(); s3SaveSoon();
+  },
   s3PartNone() { S3.part = null; if (window.S3D_VIEW) S3D_VIEW.selectPart(null); s3PanelPaint(); },
   s3PartMode(d) { S3.partMode = d.m === "rotate" ? "rotate" : "move"; if (window.S3D_VIEW) S3D_VIEW.setPartMove(S3.partMode === "rotate" ? "rotate" : "translate"); s3PanelPaint(); },
   async s3Undo() {
@@ -723,6 +745,12 @@ document.addEventListener("input", (e) => {
   const t = e.target; if (!t || !t.classList) return;
   if (t.classList.contains("s3sp")) { s3SpecSet(t.dataset.p, t.value); s3Remount(); }
   if (t.classList.contains("s3L") && window.S3D_VIEW) { const v = Number(t.value); S3D_VIEW.setLight({ [t.dataset.k]: v }); const em = t.parentNode.querySelector("em"); if (em) em.textContent = Math.round(v * 100) + "%"; s3SaveSoon(); }
+  if (t.classList.contains("s3M") && window.S3D_VIEW && (S3.multi || []).length > 1) {
+    const k = t.dataset.k, v = k === "color" ? t.value : Number(t.value);
+    S3D_VIEW.updateFixtures(S3.multi, { [k]: v });
+    const em = t.parentNode.querySelector("em"); if (em) em.textContent = (Math.round(v * 10) / 10) + (k === "zoom" || k === "tilt" ? "°" : "");
+    s3SaveSoon();
+  }
   if (t.classList.contains("s3F") && window.S3D_VIEW && S3.sel && t.type !== "checkbox" && t.tagName !== "SELECT") {
     const k = t.dataset.k, v = k === "color" ? t.value : Number(t.value);
     S3D_VIEW.updateFixture(S3.sel, { [k]: v });
@@ -753,5 +781,5 @@ document.addEventListener("keydown", (e) => {
   if (e.key !== "Delete" && e.key !== "Backspace") return;
   const a = document.activeElement; if (a && (a.tagName === "INPUT" || a.tagName === "TEXTAREA" || a.tagName === "SELECT" || a.isContentEditable)) return;
   if (typeof S === "undefined" || S.tab !== "stage3d" || !document.getElementById("s3View")) return;
-  if (S3.part) { e.preventDefault(); ACT.s3PartDel(); } else if (S3.sel && ACT.s3FxDel) { e.preventDefault(); ACT.s3FxDel(); }
+  if (S3.part) { e.preventDefault(); ACT.s3PartDel(); } else if ((S3.multi || []).length > 1) { e.preventDefault(); ACT.s3MultiDel(); } else if (S3.sel && ACT.s3FxDel) { e.preventDefault(); ACT.s3FxDel(); }
 });

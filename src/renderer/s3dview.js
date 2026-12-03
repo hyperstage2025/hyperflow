@@ -199,8 +199,8 @@ function aimFixture(c, F) {
   const spread = Math.min(1, 6 / Math.max(3, f.zoom || T.zoom));
   F.beam.material.uniforms.uOpacity.value = on ? Math.min(0.5, 0.04 + 0.26 * c.light.haze) * lvl * (0.35 + 0.9 * spread) * (f.type === "wash" ? 0.55 : 1) : 0;
   F.beam.visible = on && c.light.haze > 0.02;
-  F.lensMat.color.copy(on ? col.clone().multiplyScalar(1.5 * Math.min(1.5, lvl)) : new THREE.Color(0x202024));
-  F.glow.material.color.copy(col); F.glow.material.opacity = on ? Math.min(1, 0.85 * lvl) : 0; F.glow.visible = on;
+  F.lensMat.color.copy(on ? col.clone().multiplyScalar(0.55 + 0.25 * Math.min(1, lvl)) : new THREE.Color(0x202024));
+  F.glow.material.color.copy(col); F.glow.material.opacity = 0; F.glow.visible = false;
   if (F.light) {
     F.light.color.copy(col);
     F.light.intensity = on ? 2200 * lvl * T.k * (16 / Math.max(4, f.zoom || T.zoom)) ** 0.6 : 0;
@@ -367,7 +367,7 @@ function mount(container, model) {
   const scene = new THREE.Scene();
   const pmrem = new THREE.PMREMGenerator(renderer);
   const env = pmrem.fromScene(new RoomEnvironment(), 0.04).texture; scene.environment = env;
-  const c = { renderer, scene, spec, mats: makeMaterials(), fx: [], decks: [], leds: [], light: Object.assign({ master: 1, work: 0.08, haze: 0.35, house: 0.12 }, spec.light || {}), listeners: {}, pickParts: true, moveLed: true };
+  const c = { multi: [], renderer, scene, spec, mats: makeMaterials(), fx: [], decks: [], leds: [], light: Object.assign({ master: 1, work: 0.08, haze: 0.35, house: 0.12 }, spec.light || {}), listeners: {}, pickParts: true, moveLed: true };
   c.group = new THREE.Group(); scene.add(c.group);
   c.fixGroup = new THREE.Group(); c.group.add(c.fixGroup);
   const box = buildStage(c, spec);
@@ -398,9 +398,14 @@ function mount(container, model) {
   // 고르기·옮기기
   const tc = new TransformControls(camera, renderer.domElement); tc.setSize(0.8); tc.setSpace("world");
   const helper = tc.getHelper ? tc.getHelper() : tc; scene.add(helper); c.tc = tc;
-  tc.addEventListener("dragging-changed", (e) => { controls.enabled = !e.value; if (!e.value && c.sel) emit(c, "change", c.sel.f); if (!e.value && c.part) { partBox(c); emit(c, "partChange", partInfo(c)); } });
+  tc.addEventListener("dragging-changed", (e) => { controls.enabled = !e.value; if (!e.value && c.multi.length > 1) { attachSel(c); emit(c, "change", null); } if (!e.value && c.sel) emit(c, "change", c.sel.f); if (!e.value && c.part) { partBox(c); emit(c, "partChange", partInfo(c)); } });
   tc.addEventListener("objectChange", () => {
     if (c.part && c.part.kind === "leds") { const g = c.part.obj, l = c.spec.leds[c.part.i]; if (!l) return; l.x = +g.position.x.toFixed(3); l.y = +g.position.y.toFixed(3); l.bottom = +Math.max(0, g.position.z).toFixed(3); l.rot = +(((g.rotation.z / D2R) % 360 + 540) % 360 - 180).toFixed(1); g.rotation.x = 0; g.rotation.y = 0; emit(c, "partMove", partInfo(c)); return; }
+    if (c.multi.length > 1 && c.tc.object === c.pivot) {
+      const d = c.pivot.position.clone().sub(c.pivotStart);
+      c.multi.forEach((F, k) => { const p0 = c.multiStart[k], f = F.f; f.x = +(p0.x + d.x).toFixed(3); f.y = +(p0.y + d.y).toFixed(3); f.z = +Math.max(0, p0.z + d.z).toFixed(3); aimFixture(c, F); });
+      emit(c, "moveMulti", c.multi.map((F) => F.f)); return;
+    }
     if (!c.sel) return; const p = c.sel.root.position, f = c.sel.f;
     f.x = +p.x.toFixed(3); f.y = +p.y.toFixed(3); f.z = +Math.max(0, p.z).toFixed(3);
     aimFixture(c, c.sel); emit(c, "move", f);
@@ -414,7 +419,8 @@ function mount(container, model) {
     ray.setFromCamera(ptr, camera);
     const hit = ray.intersectObjects(c.fixGroup.children, true).find((h) => h.object.userData.fid || (h.object.parent && h.object.parent.userData && h.object.parent.userData.fid));
     const fid = hit ? hit.object.userData.fid || hit.object.parent.userData.fid : null;
-    if (fid || !c.pickParts) { selectPart(null); select(fid); emit(c, "select", fid ? c.sel.f : null); return; }
+    if (fid && (e.shiftKey || e.ctrlKey || e.metaKey)) { selectPart(null); toggleSelect(fid); emit(c, "multi", selected()); emit(c, "select", c.sel ? c.sel.f : null); return; }
+    if (fid || !c.pickParts) { selectPart(null); select(fid); emit(c, "multi", selected()); emit(c, "select", fid ? c.sel.f : null); return; }
     // 조명기가 아니면 무대 부품 (데크·LED·트러스·타워·벽·객석)
     const hits = ray.intersectObjects(c.group.children.filter((o) => o !== c.fixGroup && o.visible), true);
     let part = null;
@@ -423,7 +429,7 @@ function mount(container, model) {
       const own = h.object.userData.owner; if (own && h.instanceId != null && own[h.instanceId]) { part = own[h.instanceId]; break; }
       if (h.object.userData.part) { part = h.object.userData.part; break; }
     }
-    select(null); emit(c, "select", null);
+    select(null); emit(c, "multi", []); emit(c, "select", null);
     selectPart(part ? part.kind : null, part ? part.i : null); emit(c, "part", partInfo(c));
   });
   // 그리기
@@ -508,12 +514,35 @@ function setLight(patch) { if (!cur) return; const relight = patch && patch.mast
 function getLight() { return cur ? Object.assign({}, cur.light) : null; }
 
 // ---------- 조명기 고르기·바꾸기 ----------
+function paintSel(c) {
+  for (const F of c.fx) { const on = c.multi.includes(F); F.root.traverse((o) => { if (!o.isMesh) return; if (on && o.material === c.mats.fixture) o.material = c.mats.fixtureSel; else if (!on && o.material === c.mats.fixtureSel) o.material = c.mats.fixture; }); }
+}
+// 여러 대를 고르면 가운데 손잡이 하나로 함께 옮긴다
+function attachSel(c) {
+  if (c.multi.length === 1) { c.tc.setMode("translate"); c.tc.attach(c.multi[0].root); return; }
+  if (c.multi.length > 1) {
+    const ctr = new THREE.Vector3(); for (const F of c.multi) ctr.add(F.root.position); ctr.divideScalar(c.multi.length);
+    if (!c.pivot) { c.pivot = new THREE.Object3D(); c.group.add(c.pivot); }
+    c.pivot.position.copy(ctr); c.pivot.rotation.set(0, 0, 0); c.pivotStart = ctr.clone(); c.multiStart = c.multi.map((F) => F.root.position.clone());
+    c.tc.setMode("translate"); c.tc.attach(c.pivot); return;
+  }
+  c.tc.detach();
+}
+function swapSel(c, F, nF) { const k = c.multi.indexOf(F); if (k < 0) return; c.multi[k] = nF; if (c.sel === F) c.sel = nF; paintSel(c); attachSel(c); }
 function select(fid) {
   const c = cur; if (!c) return;
-  if (c.sel) c.sel.root.traverse((o) => { if (o.isMesh && o.material === c.mats.fixtureSel) o.material = c.mats.fixture; });
-  c.sel = fid ? c.fx.find((F) => F.f.id === fid) || null : null;
-  if (c.sel) { c.sel.root.traverse((o) => { if (o.isMesh && o.material === c.mats.fixture) o.material = c.mats.fixtureSel; }); c.tc.attach(c.sel.root); } else c.tc.detach();
+  const F = fid ? c.fx.find((x) => x.f.id === fid) || null : null;
+  c.multi = F ? [F] : []; c.sel = F; paintSel(c); attachSel(c);
 }
+function toggleSelect(fid) {
+  const c = cur; if (!c) return;
+  const F = c.fx.find((x) => x.f.id === fid); if (!F) return;
+  c.multi = c.multi.includes(F) ? c.multi.filter((x) => x !== F) : c.multi.concat([F]);
+  c.sel = c.multi.length === 1 ? c.multi[0] : null; paintSel(c); attachSel(c);
+}
+function selectMany(ids) { const c = cur; if (!c) return; c.multi = c.fx.filter((F) => ids.includes(F.f.id)); c.sel = c.multi.length === 1 ? c.multi[0] : null; paintSel(c); attachSel(c); }
+function selected() { return cur ? cur.multi.map((F) => F.f.id) : []; }
+function updateFixtures(ids, patch) { for (const id of ids) updateFixture(id, typeof patch === "function" ? patch(cur.fx.find((F) => F.f.id === id).f) : patch); if (cur) { paintSel(cur); attachSel(cur); } }
 // ---------- 무대 부품 고르기 · 지우기 · LED 옮기기 ----------
 const PART_LABEL = { decks: "무대 데크", leds: "LED 스크린", truss: "트러스", towers: "타워", walls: "벽", seats: "객석 블록", seatPts: "객석 (도면의 의자 점 전체)" };
 function partBounds(c, kind, i) {
@@ -533,7 +562,7 @@ function selectPart(kind, i) {
   const c = cur; if (!c) return;
   c.part = kind ? { kind, i, obj: kind === "leds" && c.leds[i] ? c.leds[i].grp : null } : null;
   if (c.part && c.part.obj && c.moveLed) { c.tc.attach(c.part.obj); c.tc.showX = c.tc.showY = c.tc.mode !== "rotate"; c.tc.showZ = true; }
-  else if (!c.sel) c.tc.detach();
+  else if (!c.multi.length) c.tc.detach();
   partBox(c);
 }
 function setPartMove(mode) { const c = cur; if (!c) return; c.moveLed = !!mode; if (mode) c.tc.setMode(mode === "rotate" ? "rotate" : "translate"); c.tc.setSpace(mode === "rotate" ? "local" : "world"); if (c.part) selectPart(c.part.kind, c.part.i); }
@@ -546,7 +575,7 @@ function updateFixture(fid, patch) {
   const wasOn = F.f.on && F.f.int > 0, hungBefore = F.hung, typeBefore = F.f.type;
   Object.assign(F.f, patch);
   if (F.f.type !== typeBefore || (F.f.z > 2.2) !== hungBefore) { // 모양이 바뀌면 다시 만든다
-    const sel = c.sel === F; c.fixGroup.remove(F.root); const nF = buildFixture(c, F.f); nF.light = F.light; c.fx[c.fx.indexOf(F)] = nF; if (sel) { c.sel = null; select(F.f.id); } aimFixture(c, nF); return F.f;
+    c.fixGroup.remove(F.root); const nF = buildFixture(c, F.f); nF.light = F.light; c.fx[c.fx.indexOf(F)] = nF; swapSel(c, F, nF); aimFixture(c, nF); return F.f;
   }
   if ((F.f.on && F.f.int > 0) !== wasOn) rebuildLights(c); else aimFixture(c, F);
   return F.f;
@@ -561,7 +590,7 @@ function addFixture(f) {
 function removeFixture(fid) {
   const c = cur; if (!c) return;
   const F = c.fx.find((x) => x.f.id === fid); if (!F) return;
-  if (c.sel === F) select(null);
+  if (c.multi.includes(F)) { c.multi = c.multi.filter((x) => x !== F); c.sel = c.multi.length === 1 ? c.multi[0] : null; attachSel(c); }
   c.fixGroup.remove(F.root); c.fx.splice(c.fx.indexOf(F), 1); c.spec.fixtures = c.spec.fixtures.filter((x) => x.id !== fid); rebuildLights(c);
 }
 function setAll(patch) { if (!cur) return; for (const F of cur.fx) Object.assign(F.f, typeof patch === "function" ? patch(F.f) : patch); rebuildLights(cur); }
@@ -604,7 +633,7 @@ function setShow(name) {
   const c = cur; if (!c) return;
   if (!name) { setAll({ on: false }); setLight({ work: 1, haze: 0.1 }); return; }
   const P = presetFor(c, name), pr = P[name] || P.basic;
-  c.fx.forEach((F, i) => { const p = pr(F.f, i); const typeChange = p.type && p.type !== F.f.type; Object.assign(F.f, p); if (typeChange) { const sel = c.sel === F; c.fixGroup.remove(F.root); const nF = buildFixture(c, F.f); c.fx[i] = nF; if (sel) { c.sel = null; select(nF.f.id); } } });
+  c.fx.forEach((F, i) => { const p = pr(F.f, i); const typeChange = p.type && p.type !== F.f.type; Object.assign(F.f, p); if (typeChange) { c.fixGroup.remove(F.root); const nF = buildFixture(c, F.f); c.fx[i] = nF; swapSel(c, F, nF); } });
   c.spec.lightScene = name;
   if (name !== "basic" && name !== "warm") c.light.haze = Math.max(c.light.haze, 0.55);
   c.light.work = Math.min(c.light.work, 0.06); c.light.master = c.light.master || 1;
@@ -690,5 +719,5 @@ function dispose() {
 }
 
 window.S3D_VIEW = { mount, view, setLed, setLedMedia, setLines, setRole, setAutoRotate, setYaw, setShow, presets: Object.keys(PRESETS), capture, dispose,
-  selectPart, setPartMove, setPickParts, getPart: () => partInfo(cur), getCam, setCam, on, setLight, getLight, setLook, getLook, resetLook, deckFinishes: () => Object.entries(DECK_FIN).map(([k, v]) => [k, v.label]), select, updateFixture, addFixture, removeFixture, setAll, setMoveMode, getSpec, seatView, seatCount, fixtures: () => (cur ? cur.fx.map((F) => F.f) : []), ready: true };
+  toggleSelect, selectMany, selected, updateFixtures, selectPart, setPartMove, setPickParts, getPart: () => partInfo(cur), getCam, setCam, on, setLight, getLight, setLook, getLook, resetLook, deckFinishes: () => Object.entries(DECK_FIN).map(([k, v]) => [k, v.label]), select, updateFixture, addFixture, removeFixture, setAll, setMoveMode, getSpec, seatView, seatCount, fixtures: () => (cur ? cur.fx.map((F) => F.f) : []), ready: true };
 window.dispatchEvent(new Event("s3d-ready"));
