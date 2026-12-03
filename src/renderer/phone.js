@@ -133,7 +133,10 @@
     const chip = (act, k, l, onv) => '<button class="' + (onv ? "on" : "") + '" data-act="' + act + '" data-k="' + k + '">' + l + "</button>";
     const views = [["front", "정면"], ["left", "왼쪽"], ["right", "오른쪽"], ["top", "위에서"]].map(([k, l]) => chip("m3View", k, l, M.v3 === k)).join("");
     const shows = [["", "조명 끔"], ["basic", "기본"], ["beam", "빔"], ["warm", "따뜻하게"], ["red", "레드"], ["blue", "블루"]].map(([k, l]) => chip("m3Show", k, l, M.show === k)).join("");
-    return keepSlot("p3d") + '<div class="p3c"><div class="p3l">보는 곳</div><div class="pchips sc">' + views + '</div><div class="p3l">조명</div><div class="pchips sc">' + shows + "</div>" +
+    const V = window.S3D_VIEW, L = mounted3d && V && V.getLook ? V.getLook() : null;
+    const looks = L ? '<div class="p3l">무대 바닥</div><div class="pchips sc">' + V.deckFinishes().map(([k, l]) => chip("m3Look", "deck:" + k, l, L.deck === k)).join("") + "</div>" +
+      '<div class="p3l">트러스</div><div class="pchips sc">' + [["silver", "은색"], ["black", "검정"], ["white", "흰색"]].map(([k, l]) => chip("m3Look", "truss:" + k, l, L.truss === k)).join("") + "</div>" : "";
+    return keepSlot("p3d") + '<div class="p3c"><div class="p3l">보는 곳</div><div class="pchips sc">' + views + '</div><div class="p3l">조명</div><div class="pchips sc">' + shows + "</div>" + looks +
       '<div class="pacts"><button class="pbtn' + (M.rot ? " on" : "") + '" data-act="m3Rot">' + ic("spin") + "돌려 보기</button>" +
       '<button class="pbtn" data-act="m3Seat">' + ic("seat") + "객석에서</button>" +
       '<button class="pbtn" data-act="m3Shot">' + ic("cam") + "사진</button></div>" +
@@ -197,7 +200,7 @@
     if (mounted3d === M.pid) return;
     if (!window.S3D_VIEW || !window.S3D_VIEW.ready) { KEEP.p3d.innerHTML = '<div class="pempty">3D 화면을 준비하는 중…</div>'; window.addEventListener("s3d-ready", () => paint(), { once: true }); return; }
     mounted3d = M.pid;
-    requestAnimationFrame(() => { try { window.S3D_VIEW.mount(KEEP.p3d, { spec: sp, ledMode: "demo" }); if (M.show !== "basic") window.S3D_VIEW.setShow(M.show); window.S3D_VIEW.setAutoRotate(M.rot); } catch (e) { mounted3d = null; KEEP.p3d.innerHTML = '<div class="pempty">이 휴대폰에서 3D를 열지 못했어요.</div>'; } });
+    requestAnimationFrame(() => { try { window.S3D_VIEW.mount(KEEP.p3d, { spec: sp, ledMode: "demo" }); if (window.S3D_VIEW.setPickParts) window.S3D_VIEW.setPickParts(false); if (M.show !== "basic") window.S3D_VIEW.setShow(M.show); window.S3D_VIEW.setAutoRotate(M.rot); setTimeout(paint, 60); } catch (e) { mounted3d = null; KEEP.p3d.innerHTML = '<div class="pempty">이 휴대폰에서 3D를 열지 못했어요.</div>'; } });
   }
   function swipe(el) {
     let x0 = null;
@@ -232,6 +235,8 @@
     mTeamPick: safe(() => { if (typeof teamPicker === "function") teamPicker(); }),
     m3View: safe((d) => { M.v3 = d.k; window.S3D_VIEW && window.S3D_VIEW.view(d.k); paint(); }),
     m3Show: safe((d) => { M.show = d.k; window.S3D_VIEW && window.S3D_VIEW.setShow(d.k || null); paint(); }),
+    m3Look: safe((d) => { const [k, v] = d.k.split(":"); const V = window.S3D_VIEW; if (!V || !V.setLook) return; V.setLook({ [k]: v }); paint();
+      clearTimeout(M.lookT); const pid = M.pid; M.lookT = setTimeout(() => { const sp = V.getSpec(); if (!sp) return; sp.userRig = true; call("s3d:saveSpec", { id: pid, spec: sp }).then((s2) => { M.spec[pid] = s2; }).catch(() => toast("재질을 저장하지 못했어요.", true)); }, 1200); }),
     m3Rot: safe(() => { M.rot = !M.rot; window.S3D_VIEW && window.S3D_VIEW.setAutoRotate(M.rot); paint(); }),
     m3Seat: safe(() => { const V = window.S3D_VIEW; const n = V ? V.seatCount() : 0; if (!n) return toast("이 무대에는 객석 자리가 없어요.", true); V.seatView(Math.floor(n / 2)); M.v3 = ""; paint(); }),
     m3Shot: safe(async () => { const b = await window.S3D_VIEW.capture(1920, 1080); if (!b) return; const u = URL.createObjectURL(b); const a = document.createElement("a"); a.href = u; a.download = "무대3D_" + Date.now() + ".png"; document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(u), 30000); toast("사진을 저장했어요."); }),

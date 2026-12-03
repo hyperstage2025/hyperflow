@@ -149,8 +149,8 @@ const TYPE = {
 const glowTex = canvasTex(128, 128, (g, w, h) => { const gr = g.createRadialGradient(64, 64, 0, 64, 64, 64); gr.addColorStop(0, "rgba(255,255,255,1)"); gr.addColorStop(0.18, "rgba(255,255,255,0.6)"); gr.addColorStop(1, "rgba(255,255,255,0)"); g.fillStyle = gr; g.fillRect(0, 0, w, h); });
 const beamShader = (color) => new THREE.ShaderMaterial({
   uniforms: { uColor: { value: new THREE.Color(color) }, uOpacity: { value: 0.2 } },
-  vertexShader: "varying vec2 vUv; varying vec3 vN; varying vec3 vV; void main(){ vUv = uv; vec4 mv = modelViewMatrix * vec4(position,1.0); vN = normalize(normalMatrix * normal); vV = normalize(-mv.xyz); gl_Position = projectionMatrix * mv; }",
-  fragmentShader: "uniform vec3 uColor; uniform float uOpacity; varying vec2 vUv; varying vec3 vN; varying vec3 vV; void main(){ float along = pow(clamp(vUv.y,0.0,1.0), 1.25); float core = pow(abs(dot(normalize(vN), normalize(vV))), 1.6); gl_FragColor = vec4(uColor, uOpacity * along * core); }",
+  vertexShader: "#include <common>\n#include <logdepthbuf_pars_vertex>\nvarying vec2 vUv; varying vec3 vN; varying vec3 vV; void main(){ vUv = uv; vec4 mv = modelViewMatrix * vec4(position,1.0); vN = normalize(normalMatrix * normal); vV = normalize(-mv.xyz); gl_Position = projectionMatrix * mv;\n#include <logdepthbuf_vertex>\n}",
+  fragmentShader: "#include <common>\n#include <logdepthbuf_pars_fragment>\nuniform vec3 uColor; uniform float uOpacity; varying vec2 vUv; varying vec3 vN; varying vec3 vV; void main(){\n#include <logdepthbuf_fragment>\nfloat along = pow(clamp(vUv.y,0.0,1.0), 1.25); float core = pow(abs(dot(normalize(vN), normalize(vV))), 1.6); gl_FragColor = vec4(uColor, uOpacity * along * core); }",
   transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide,
 });
 // 팬: 0 = 객석 방향(-y), 오른쪽(+x)으로 돌면 +. 틸트: 수평에서 아래로 기운 각도 (바로 아래 90, 위로 쏘면 음수)
@@ -223,6 +223,7 @@ function rebuildLights(c) {
 }
 
 // ---------- 무대 세우기 ----------
+const tagPart = (o, kind, i) => { o.traverse((x) => { x.userData.part = { kind, i }; }); return o; };
 function buildStage(c, sp) {
   const M = c.mats, G = c.group;
   const add = (o) => { G.add(o); return o; };
@@ -230,32 +231,34 @@ function buildStage(c, sp) {
   // 무대 데크
   let mainDeck = null, mainArea = 0;
   c.decks = [];
-  for (const d of sp.decks || []) {
+  for (const [di, d] of (sp.decks || []).entries()) {
     const shape = new THREE.Shape(d.poly.map((q) => new THREE.Vector2(q[0], q[1])));
-    const z0 = d.z0 || 0, h = Math.max(0.02, d.h);
+    const z0 = (d.z0 || 0) + di * 0.0005, h = Math.max(0.02, d.h) + di * 0.003;
     const body = new THREE.Mesh(new THREE.ExtrudeGeometry(shape, { depth: h - 0.03, bevelEnabled: false }), M.skirt);
-    body.position.z = z0; body.castShadow = body.receiveShadow = true; add(body);
+    body.position.z = z0; body.castShadow = body.receiveShadow = true; add(tagPart(body, "decks", di));
     // 알루미늄 테 (데크 윗면 가장자리)
-    const rim = new THREE.Mesh(new THREE.ExtrudeGeometry(shape, { depth: 0.03, bevelEnabled: false }), M.alu); rim.position.z = z0 + h - 0.03; rim.receiveShadow = true; add(rim);
+    const rim = new THREE.Mesh(new THREE.ExtrudeGeometry(shape, { depth: 0.03, bevelEnabled: false }), M.alu); rim.position.z = z0 + h - 0.03; rim.receiveShadow = true; add(tagPart(rim, "decks", di));
     const area = Math.abs(THREE.ShapeUtils.area(d.poly.map((q) => new THREE.Vector2(q[0], q[1]))));
     const top = { shape, z: z0 + h, poly: d.poly };
     c.decks.push(top);
     if (area > mainArea) { mainArea = area; mainDeck = top; }
     for (const q of d.poly) box.expandByPoint(new THREE.Vector3(q[0], q[1], z0 + h));
   }
-  for (const t of c.decks) {
-    const g = new THREE.ShapeGeometry(t.shape);
+  // 윗면은 알루미늄 테 위로 확실히 띄우고(겹친 면 깜빡임 방지), 겹치는 데크끼리도 높이를 조금씩 다르게
+  c.deckTops = [];
+  c.decks.forEach((t, i) => {
+    const g = new THREE.ShapeGeometry(t.shape), dz = 0.008 + i * 0.004;
     if (t === mainDeck && !LITE) {
       const refl = new Reflector(g.clone(), { textureWidth: 1024, textureHeight: 1024, color: 0x7a7a80, clipBias: 0.003 });
-      refl.position.z = t.z + 0.001; add(refl); c.reflector = refl;
-      const film = new THREE.Mesh(g, M.deckTop); film.position.z = t.z + 0.004; film.receiveShadow = true; add(film);
-    } else { const m = new THREE.Mesh(g, M.deckTopSolid); m.position.z = t.z + 0.002; m.receiveShadow = true; add(m); }
-  }
+      refl.position.z = t.z + dz; add(tagPart(refl, "decks", i)); c.reflector = refl;
+      const film = new THREE.Mesh(g, M.deckTop); film.position.z = t.z + dz + 0.01; film.receiveShadow = true; film.renderOrder = 1; add(tagPart(film, "decks", i)); c.film = film;
+    } else { const m = new THREE.Mesh(g, M.deckTopSolid); m.position.z = t.z + dz; m.receiveShadow = true; add(tagPart(m, "decks", i)); }
+  });
   // LED
   c.leds = [];
   let lx0 = Infinity, lx1 = -Infinity;
-  for (const l of sp.leds || []) {
-    const grp = new THREE.Group(); grp.position.set(l.x, l.y, l.bottom); grp.rotation.z = (l.rot || 0) * D2R; add(grp);
+  for (const [li, l] of (sp.leds || []).entries()) {
+    const grp = new THREE.Group(); grp.userData.led = li; grp.position.set(l.x, l.y, l.bottom); grp.rotation.z = (l.rot || 0) * D2R; add(grp);
     const cols = Math.max(1, Math.round(l.w / l.cab[0])), rows = Math.max(1, Math.round(l.h / l.cab[1]));
     const offTex = ledOffTex(cols, rows);
     const scr = new THREE.Mesh(ledSurface(l.w, l.h, l.curve, -0.002), new THREE.MeshBasicMaterial({ map: offTex, toneMapped: false })); grp.add(scr);
@@ -270,6 +273,7 @@ function buildStage(c, sp) {
         const post = boxAt(M.blackMetal, 0.12, 0.12, l.bottom + l.h * 0.5, x, y, -(l.bottom) + (l.bottom + l.h * 0.5) / 2); grp.add(post);
         grp.add(boxAt(M.blackMetal, 0.5, 0.7, 0.03, x, y, -l.bottom + 0.015)); }
     }
+    tagPart(grp, "leds", li);
     grp.updateMatrixWorld(true);
     const bb = new THREE.Box3().setFromObject(scr); box.union(bb);
     lx0 = Math.min(lx0, bb.min.x); lx1 = Math.max(lx1, bb.max.x);
@@ -277,27 +281,28 @@ function buildStage(c, sp) {
   }
   c.ledSpan = [lx0, lx1];
   // 트러스·타워
-  const tubes = [];
-  for (const t of sp.truss || []) { const zc = t.z + t.size / 2; trussTubes(new THREE.Vector3(t.x1, t.y1, zc), new THREE.Vector3(t.x2, t.y2, zc), t.size, tubes); box.expandByPoint(new THREE.Vector3(t.x1, t.y1, zc)); box.expandByPoint(new THREE.Vector3(t.x2, t.y2, zc)); }
-  for (const t of sp.towers || []) { trussTubes(new THREE.Vector3(t.x, t.y, 0.05), new THREE.Vector3(t.x, t.y, t.h), t.size, tubes); add(boxAt(M.blackMetal, t.size * 2.2, t.size * 2.2, 0.04, t.x, t.y, 0.02)); }
+  const tubes = [], tubeOwner = [];
+  const own = (kind, i, from) => { for (let k = from; k < tubes.length; k++) tubeOwner[k] = { kind, i }; };
+  for (const [ti, t] of (sp.truss || []).entries()) { const n0 = tubes.length; const zc = t.z + t.size / 2; trussTubes(new THREE.Vector3(t.x1, t.y1, zc), new THREE.Vector3(t.x2, t.y2, zc), t.size, tubes); box.expandByPoint(new THREE.Vector3(t.x1, t.y1, zc)); box.expandByPoint(new THREE.Vector3(t.x2, t.y2, zc)); own("truss", ti, n0); }
+  for (const [ti, t] of (sp.towers || []).entries()) { const n0 = tubes.length; trussTubes(new THREE.Vector3(t.x, t.y, 0.05), new THREE.Vector3(t.x, t.y, t.h), t.size, tubes); own("towers", ti, n0); add(tagPart(boxAt(M.blackMetal, t.size * 2.2, t.size * 2.2, 0.04, t.x, t.y, 0.022), "towers", ti)); }
   if (tubes.length) {
     const cyl = new THREE.CylinderGeometry(1, 1, 1, 10, 1);
     const im = new THREE.InstancedMesh(cyl, M.truss, tubes.length);
-    tubes.forEach((m, i) => im.setMatrixAt(i, m)); im.castShadow = true; im.receiveShadow = true; im.name = "truss"; add(im);
+    tubes.forEach((m, i) => im.setMatrixAt(i, m)); im.castShadow = true; im.receiveShadow = true; im.name = "truss"; im.userData.owner = tubeOwner; add(im);
   }
   // 객석 — 의자 하나하나
   const seatG = mergedBoxes([[0.48, 0.46, 0.09, 0, 0.02, 0.45], [0.48, 0.07, 0.5, 0, -0.2, 0.75], [0.05, 0.42, 0.62, -0.26, 0, 0.31], [0.05, 0.42, 0.62, 0.26, 0, 0.31]]);
-  const mats = [];
+  const mats = [], seatOwner = [];
   c.seatPts = [];
-  for (const b of sp.seats || []) {
+  for (const [bi, b] of (sp.seats || []).entries()) {
     const pw = b.w / b.cols, pd = b.d / b.rows, cs = Math.cos((b.rot || 0) * D2R), sn = Math.sin((b.rot || 0) * D2R);
     for (let r = 0; r < b.rows; r++) for (let k = 0; k < b.cols; k++) {
       if (mats.length > 24000) break;
       const lx = -b.w / 2 + pw * (k + 0.5), ly = b.d / 2 - pd * (r + 0.5), z = (b.z0 || 0) + r * (b.rake || 0);
       const x = b.x + lx * cs - ly * sn, y = b.y + lx * sn + ly * cs;
-      mats.push(new THREE.Matrix4().compose(new THREE.Vector3(x, y, z), new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 0, 1), (b.rot || 0) * D2R), new THREE.Vector3(Math.min(1, pw / 0.55), Math.min(1, pd / 0.85), 1)));
+      mats.push(new THREE.Matrix4().compose(new THREE.Vector3(x, y, z), new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 0, 1), (b.rot || 0) * D2R), new THREE.Vector3(Math.min(1, pw / 0.55), Math.min(1, pd / 0.85), 1))); seatOwner.push({ kind: "seats", i: bi });
       c.seatPts.push([x, y, z + 1.15]);
-      if (b.rake > 0.02 && k === 0) add(boxAt(M.wall, b.w + 0.4, pd, Math.max(0.02, z), b.x + (0) * cs - ly * sn, b.y + 0 * sn + ly * cs, Math.max(0.01, z / 2), (b.rot || 0) * D2R));
+      if (b.rake > 0.02 && k === 0) add(tagPart(boxAt(M.wall, b.w + 0.4, pd, Math.max(0.02, z), b.x + (0) * cs - ly * sn, b.y + 0 * sn + ly * cs, Math.max(0.01, z / 2) + 0.004, (b.rot || 0) * D2R), "seats", bi));
     }
     box.expandByPoint(new THREE.Vector3(b.x - b.w / 2, b.y - b.d / 2, 0)); box.expandByPoint(new THREE.Vector3(b.x + b.w / 2, b.y + b.d / 2, 0));
   }
@@ -305,25 +310,25 @@ function buildStage(c, sp) {
   for (const q of sp.seatPts || []) {
     if (mats.length > 24000) break;
     const yaw = Math.atan2(center.x - q[0], center.y - q[1]);
-    mats.push(new THREE.Matrix4().compose(new THREE.Vector3(q[0], q[1], q[2] || 0), new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 0, 1), -yaw), new THREE.Vector3(1, 1, 1)));
+    mats.push(new THREE.Matrix4().compose(new THREE.Vector3(q[0], q[1], q[2] || 0), new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 0, 1), -yaw), new THREE.Vector3(1, 1, 1))); seatOwner.push({ kind: "seatPts", i: 0 });
     c.seatPts.push([q[0], q[1], (q[2] || 0) + 1.15]);
   }
   if (mats.length) {
-    const im = new THREE.InstancedMesh(seatG, M.seat, mats.length); mats.forEach((m, i) => im.setMatrixAt(i, m)); im.receiveShadow = true; im.castShadow = mats.length < 4000; im.name = "seat"; add(im);
+    const im = new THREE.InstancedMesh(seatG, M.seat, mats.length); mats.forEach((m, i) => im.setMatrixAt(i, m)); im.receiveShadow = true; im.castShadow = mats.length < 4000; im.name = "seat"; im.userData.owner = seatOwner; add(im);
   }
   // 벽
   const wallGrp = new THREE.Group(); wallGrp.name = "wall";
-  for (const w of sp.walls || []) {
-    const len = Math.hypot(w.x2 - w.x1, w.y2 - w.y1);
-    wallGrp.add(boxAt(M.wall, len, w.t, w.h, (w.x1 + w.x2) / 2, (w.y1 + w.y2) / 2, w.h / 2, Math.atan2(w.y2 - w.y1, w.x2 - w.x1)));
+  (sp.walls || []).forEach((w, wi) => {
+    const len = Math.hypot(w.x2 - w.x1, w.y2 - w.y1), j = (wi % 7) * 0.004;
+    wallGrp.add(tagPart(boxAt(M.wall, len - 0.002 * (wi % 3), w.t + j, w.h + j, (w.x1 + w.x2) / 2, (w.y1 + w.y2) / 2, (w.h + j) / 2 - 0.004, Math.atan2(w.y2 - w.y1, w.x2 - w.x1)), "walls", wi));
     box.expandByPoint(new THREE.Vector3(w.x1, w.y1, w.h)); box.expandByPoint(new THREE.Vector3(w.x2, w.y2, 0));
-  }
+  });
   add(wallGrp);
   // 참고선
   const lv = dec(sp.lines, Float32Array);
   if (lv.length) {
     const pos = new Float32Array((lv.length / 4) * 6);
-    for (let i = 0, j = 0; i < lv.length; i += 4, j += 6) { pos[j] = lv[i]; pos[j + 1] = lv[i + 1]; pos[j + 2] = 0.012; pos[j + 3] = lv[i + 2]; pos[j + 4] = lv[i + 3]; pos[j + 5] = 0.012; }
+    for (let i = 0, j = 0; i < lv.length; i += 4, j += 6) { pos[j] = lv[i]; pos[j + 1] = lv[i + 1]; pos[j + 2] = 0.02; pos[j + 3] = lv[i + 2]; pos[j + 4] = lv[i + 3]; pos[j + 5] = 0.02; }
     const lg = new THREE.BufferGeometry(); lg.setAttribute("position", new THREE.BufferAttribute(pos, 3));
     const lines = new THREE.LineSegments(lg, new THREE.LineBasicMaterial({ color: 0x5a5c66, transparent: true, opacity: 0.6 })); lines.name = "lines"; add(lines);
   }
@@ -353,7 +358,7 @@ function mount(container, model) {
   dispose();
   const spec = model.spec || model;
   const W = container.clientWidth || 900, H = container.clientHeight || 520;
-  const renderer = new THREE.WebGLRenderer({ antialias: true, preserveDrawingBuffer: true, powerPreference: "high-performance" });
+  const renderer = new THREE.WebGLRenderer({ antialias: true, preserveDrawingBuffer: true, powerPreference: "high-performance", logarithmicDepthBuffer: true });
   renderer.setPixelRatio(Math.min(LITE ? 1.5 : 2, window.devicePixelRatio || 1));
   renderer.setSize(W, H);
   renderer.shadowMap.enabled = true; renderer.shadowMap.type = THREE.PCFShadowMap;
@@ -362,7 +367,7 @@ function mount(container, model) {
   const scene = new THREE.Scene();
   const pmrem = new THREE.PMREMGenerator(renderer);
   const env = pmrem.fromScene(new RoomEnvironment(), 0.04).texture; scene.environment = env;
-  const c = { renderer, scene, spec, mats: makeMaterials(), fx: [], decks: [], leds: [], light: Object.assign({ master: 1, work: 0.08, haze: 0.35, house: 0.12 }, spec.light || {}), listeners: {} };
+  const c = { renderer, scene, spec, mats: makeMaterials(), fx: [], decks: [], leds: [], light: Object.assign({ master: 1, work: 0.08, haze: 0.35, house: 0.12 }, spec.light || {}), listeners: {}, pickParts: true, moveLed: true };
   c.group = new THREE.Group(); scene.add(c.group);
   c.fixGroup = new THREE.Group(); c.group.add(c.fixGroup);
   const box = buildStage(c, spec);
@@ -370,14 +375,14 @@ function mount(container, model) {
   const size = Math.max(12, box.max.x - box.min.x, box.max.y - box.min.y);
   c.size = size;
   // 장내 바닥
-  const hall = new THREE.Mesh(new THREE.PlaneGeometry(size * 6, size * 6), c.mats.hall); hall.receiveShadow = true; hall.position.z = -0.001; scene.add(hall); c.hall = hall;
+  const hall = new THREE.Mesh(new THREE.PlaneGeometry(size * 6, size * 6), c.mats.hall); hall.receiveShadow = true; hall.position.z = -0.02; scene.add(hall); c.hall = hall;
   // 작업등·장내등
   c.hemi = new THREE.HemisphereLight(0xdfe3ff, 0x2a2a30, 1); scene.add(c.hemi);
   c.sun = new THREE.DirectionalLight(0xffffff, 1.5); c.sun.position.set(size * 0.35, -size * 0.7, size * 0.9); c.sun.castShadow = true;
   c.sun.shadow.mapSize.set(2048, 2048); c.sun.shadow.bias = -0.0003; c.sun.shadow.normalBias = 0.03;
   const scam = c.sun.shadow.camera; scam.left = scam.bottom = -size * 0.8; scam.right = scam.top = size * 0.8; scam.far = size * 4; scene.add(c.sun);
   // 카메라
-  const camera = new THREE.PerspectiveCamera(fovFor(W / H), W / H, 0.05, size * 30); camera.up.set(0, 0, 1); c.camera = camera;
+  const camera = new THREE.PerspectiveCamera(fovFor(W / H), W / H, Math.max(0.05, size * 0.0015), size * 30); camera.up.set(0, 0, 1); c.camera = camera;
   const controls = new OrbitControls(camera, renderer.domElement); controls.enableDamping = true; c.controls = controls;
   const ctr = c.core.getCenter(new THREE.Vector3()); ctr.z = Math.max(1.6, (c.core.max.z || 4) * 0.42);
   controls.target.copy(ctr); c.target0 = ctr.clone();
@@ -393,8 +398,9 @@ function mount(container, model) {
   // 고르기·옮기기
   const tc = new TransformControls(camera, renderer.domElement); tc.setSize(0.8); tc.setSpace("world");
   const helper = tc.getHelper ? tc.getHelper() : tc; scene.add(helper); c.tc = tc;
-  tc.addEventListener("dragging-changed", (e) => { controls.enabled = !e.value; if (!e.value && c.sel) emit(c, "change", c.sel.f); });
+  tc.addEventListener("dragging-changed", (e) => { controls.enabled = !e.value; if (!e.value && c.sel) emit(c, "change", c.sel.f); if (!e.value && c.part) { partBox(c); emit(c, "partChange", partInfo(c)); } });
   tc.addEventListener("objectChange", () => {
+    if (c.part && c.part.kind === "leds") { const g = c.part.obj, l = c.spec.leds[c.part.i]; if (!l) return; l.x = +g.position.x.toFixed(3); l.y = +g.position.y.toFixed(3); l.bottom = +Math.max(0, g.position.z).toFixed(3); l.rot = +(((g.rotation.z / D2R) % 360 + 540) % 360 - 180).toFixed(1); g.rotation.x = 0; g.rotation.y = 0; emit(c, "partMove", partInfo(c)); return; }
     if (!c.sel) return; const p = c.sel.root.position, f = c.sel.f;
     f.x = +p.x.toFixed(3); f.y = +p.y.toFixed(3); f.z = +Math.max(0, p.z).toFixed(3);
     aimFixture(c, c.sel); emit(c, "move", f);
@@ -408,16 +414,28 @@ function mount(container, model) {
     ray.setFromCamera(ptr, camera);
     const hit = ray.intersectObjects(c.fixGroup.children, true).find((h) => h.object.userData.fid || (h.object.parent && h.object.parent.userData && h.object.parent.userData.fid));
     const fid = hit ? hit.object.userData.fid || hit.object.parent.userData.fid : null;
-    select(fid); emit(c, "select", fid ? c.sel.f : null);
+    if (fid || !c.pickParts) { selectPart(null); select(fid); emit(c, "select", fid ? c.sel.f : null); return; }
+    // 조명기가 아니면 무대 부품 (데크·LED·트러스·타워·벽·객석)
+    const hits = ray.intersectObjects(c.group.children.filter((o) => o !== c.fixGroup && o.visible), true);
+    let part = null;
+    for (const h of hits) {
+      if (!h.object.visible) continue;
+      const own = h.object.userData.owner; if (own && h.instanceId != null && own[h.instanceId]) { part = own[h.instanceId]; break; }
+      if (h.object.userData.part) { part = h.object.userData.part; break; }
+    }
+    select(null); emit(c, "select", null);
+    selectPart(part ? part.kind : null, part ? part.i : null); emit(c, "part", partInfo(c));
   });
   // 그리기
   let raf = 0;
   const tick = () => {
     raf = requestAnimationFrame(tick); controls.update();
-    if (c.reflector) c.reflector.visible = true;
+    if (c.reflector) c.reflector.visible = c.reflOn !== false;
     composer.render();
   };
   cur = c;
+  c.look = Object.assign({}, LOOK0, spec.look || {});
+  applyLook();
   applyLight();
   rebuildLights(c);
   views.front();
@@ -440,13 +458,52 @@ function applyLight() {
   c.scene.background = dark.clone().lerp(bright, w * w * 0.9);
   c.hemi.intensity = 0.04 + house * 0.5 + w * 1.4; c.sun.intensity = w * 2.2; c.sun.castShadow = w > 0.15;
   c.scene.environmentIntensity = 0.08 + w * 0.9;
-  c.mats.hall.color.set(w > 0.5 ? 0x6e6f74 : 0x2b2c30);
+  c.mats.hall.color.set((c.look && c.look.hall) || "#2b2c30"); if (w > 0.5) c.mats.hall.color.lerp(new THREE.Color(0xb4b5ba), 0.45);
   const fog = Math.max(0, Math.min(1, L.haze)) * (1 - w);
   c.scene.fog = fog > 0.01 ? new THREE.FogExp2(c.scene.background.getHex(), (0.35 + fog * 1.4) / Math.max(20, c.size * 1.2)) : null;
   c.bloom.strength = 0.25 + (1 - w) * 0.65; c.bloom.threshold = w > 0.5 ? 0.92 : 0.78;
   c.renderer.toneMappingExposure = 1.05;
   for (const F of c.fx) aimFixture(c, F);
 }
+// ---------- 재질 ----------
+const LOOK0 = { deck: "gloss", deckColor: "", reflect: null, skirt: "#0b0b0c", truss: "silver", ledGlow: 1, seat: "#5c0c14", wall: "#1d1e22", hall: "#2b2c30" };
+// 무대 바닥 마감: 색 · 거칠기 · 반사(0~1) · 결(나무·콘크리트)
+const DECK_FIN = {
+  gloss: { color: "#0c0c0e", rough: 0.3, reflect: 0.45, label: "유광 검정" },
+  mirror: { color: "#08080a", rough: 0.08, reflect: 0.85, label: "거울" },
+  matte: { color: "#111113", rough: 0.85, reflect: 0, label: "무광 검정" },
+  white: { color: "#e6e6e8", rough: 0.35, reflect: 0.3, label: "흰색" },
+  wood: { color: "#8a5a34", rough: 0.6, reflect: 0.12, label: "나무 마루" },
+  concrete: { color: "#6b6b6e", rough: 0.9, reflect: 0, label: "콘크리트" },
+};
+const TRUSS_FIN = { silver: [0xc9ccd1, 0.32, 1], black: [0x1a1b1e, 0.5, 0.6], white: [0xe9e9eb, 0.4, 0.15] };
+let woodTex = null, concTex = null;
+function deckTex(kind) {
+  if (kind === "wood") return (woodTex = woodTex || canvasTex(512, 512, (g, w, h) => {
+    const n = 8; for (let i = 0; i < n; i++) { const v = 150 + Math.random() * 60; g.fillStyle = "rgb(" + v + "," + (v * 0.92) + "," + (v * 0.85) + ")"; g.fillRect(0, (i * h) / n, w, h / n - 2); g.fillStyle = "rgba(40,25,10,.5)"; g.fillRect(0, ((i + 1) * h) / n - 2, w, 2);
+      for (let k = 0; k < 40; k++) { g.strokeStyle = "rgba(60,35,15," + (0.05 + Math.random() * 0.12) + ")"; g.beginPath(); const y = (i * h) / n + Math.random() * (h / n); g.moveTo(0, y); g.bezierCurveTo(w * 0.3, y + 3, w * 0.6, y - 3, w, y + 1); g.stroke(); }
+      const off = Math.random() * w; g.fillStyle = "rgba(40,25,10,.6)"; g.fillRect(off, (i * h) / n, 2, h / n - 2); }
+  }, [0.25, 0.25]));
+  if (kind === "concrete") return (concTex = concTex || noiseTex("#9a9a9a", 34, 0.3));
+  return null;
+}
+function applyLook() {
+  const c = cur; if (!c) return; const L = c.look, M = c.mats;
+  const fin = DECK_FIN[L.deck] || DECK_FIN.gloss;
+  const col = L.deckColor || fin.color, refl = L.reflect == null ? fin.reflect : L.reflect, tex = deckTex(L.deck);
+  for (const m of [M.deckTop, M.deckTopSolid]) { m.color.set(col); m.roughness = fin.rough; m.map = tex; m.needsUpdate = true; }
+  // 반사: 거울 면(Reflector) 위에 얇은 막을 덮어 세기를 조절. 0이면 거울 면을 끈다
+  c.reflOn = !!c.reflector && refl > 0.02;
+  M.deckTop.opacity = c.reflOn ? Math.max(0.12, 1 - refl * 0.85) : 1; M.deckTop.transparent = c.reflOn; M.deckTop.depthWrite = !c.reflOn; M.deckTop.needsUpdate = true;
+  M.skirt.color.set(L.skirt);
+  const t = TRUSS_FIN[L.truss] || TRUSS_FIN.silver; M.truss.color.setHex(t[0]); M.truss.roughness = t[1]; M.truss.metalness = t[2];
+  M.seat.color.set(L.seat); M.wall.color.set(L.wall);
+  M.hall.color.set(L.hall); if (c.light && c.light.work > 0.5) M.hall.color.lerp(new THREE.Color(0xb4b5ba), 0.45);
+  for (const Lx of c.leds || []) Lx.scr.material.color.setScalar(Math.max(0.2, Math.min(2, L.ledGlow)));
+}
+function setLook(patch) { if (!cur) return; Object.assign(cur.look, patch || {}); if (patch && patch.deck) { cur.look.deckColor = ""; cur.look.reflect = null; } cur.spec.look = Object.assign({}, cur.look); applyLook(); emit(cur, "change"); }
+function getLook() { if (!cur) return null; const L = Object.assign({}, cur.look), fin = DECK_FIN[L.deck] || DECK_FIN.gloss; return Object.assign(L, { deckColorNow: L.deckColor || fin.color, reflectNow: L.reflect == null ? fin.reflect : L.reflect, hasMirror: !!cur.reflector }); }
+function resetLook() { if (!cur) return; cur.look = Object.assign({}, LOOK0); cur.spec.look = Object.assign({}, cur.look); applyLook(); emit(cur, "change"); }
 function setLight(patch) { if (!cur) return; const relight = patch && patch.master != null && (cur.light.master === 0) !== (patch.master === 0); Object.assign(cur.light, patch || {}); cur.spec.light = Object.assign({}, cur.light); applyLight(); if (relight) rebuildLights(cur); }
 function getLight() { return cur ? Object.assign({}, cur.light) : null; }
 
@@ -457,6 +514,32 @@ function select(fid) {
   c.sel = fid ? c.fx.find((F) => F.f.id === fid) || null : null;
   if (c.sel) { c.sel.root.traverse((o) => { if (o.isMesh && o.material === c.mats.fixture) o.material = c.mats.fixtureSel; }); c.tc.attach(c.sel.root); } else c.tc.detach();
 }
+// ---------- 무대 부품 고르기 · 지우기 · LED 옮기기 ----------
+const PART_LABEL = { decks: "무대 데크", leds: "LED 스크린", truss: "트러스", towers: "타워", walls: "벽", seats: "객석 블록", seatPts: "객석 (도면의 의자 점 전체)" };
+function partBounds(c, kind, i) {
+  const b = new THREE.Box3(), sp = c.spec, v = (x, y, z) => b.expandByPoint(new THREE.Vector3(x, y, z));
+  if (kind === "decks") { const d = sp.decks[i]; if (d) for (const q of d.poly) { v(q[0], q[1], d.z0 || 0); v(q[0], q[1], (d.z0 || 0) + d.h); } }
+  else if (kind === "leds") { const L = c.leds[i]; if (L) b.setFromObject(L.grp); }
+  else if (kind === "truss") { const t = sp.truss[i]; if (t) { v(t.x1, t.y1, t.z); v(t.x2, t.y2, t.z + t.size); b.expandByScalar(t.size / 2); } }
+  else if (kind === "towers") { const t = sp.towers[i]; if (t) { v(t.x - t.size, t.y - t.size, 0); v(t.x + t.size, t.y + t.size, t.h); } }
+  else if (kind === "walls") { const w = sp.walls[i]; if (w) { v(w.x1, w.y1, 0); v(w.x2, w.y2, w.h); b.expandByScalar(w.t / 2); } }
+  else if (kind === "seats") { const s2 = sp.seats[i]; if (s2) { const r = Math.hypot(s2.w, s2.d) / 2; v(s2.x - r, s2.y - r, s2.z0 || 0); v(s2.x + r, s2.y + r, (s2.z0 || 0) + s2.rows * (s2.rake || 0) + 1.2); } }
+  else if (kind === "seatPts") { for (const q of sp.seatPts || []) v(q[0], q[1], (q[2] || 0) + 1); }
+  return b;
+}
+function partBox(c) { if (c.partHelper) { c.scene.remove(c.partHelper); c.partHelper = null; } if (!c.part) return; const b = partBounds(c, c.part.kind, c.part.i); if (b.isEmpty()) return; c.partHelper = new THREE.Box3Helper(b.expandByScalar(0.05), 0xffd23f); c.scene.add(c.partHelper); }
+function partInfo(c) { if (!c || !c.part) return null; const k = c.part.kind, arr = c.spec[k]; return { kind: k, i: c.part.i, label: PART_LABEL[k] || k, data: k === "seatPts" ? { count: (c.spec.seatPts || []).length } : arr && arr[c.part.i] ? JSON.parse(JSON.stringify(arr[c.part.i])) : null }; }
+function selectPart(kind, i) {
+  const c = cur; if (!c) return;
+  c.part = kind ? { kind, i, obj: kind === "leds" && c.leds[i] ? c.leds[i].grp : null } : null;
+  if (c.part && c.part.obj && c.moveLed) { c.tc.attach(c.part.obj); c.tc.showX = c.tc.showY = c.tc.mode !== "rotate"; c.tc.showZ = true; }
+  else if (!c.sel) c.tc.detach();
+  partBox(c);
+}
+function setPartMove(mode) { const c = cur; if (!c) return; c.moveLed = !!mode; if (mode) c.tc.setMode(mode === "rotate" ? "rotate" : "translate"); c.tc.setSpace(mode === "rotate" ? "local" : "world"); if (c.part) selectPart(c.part.kind, c.part.i); }
+function setPickParts(on) { if (cur) { cur.pickParts = !!on; if (!on) selectPart(null); } }
+function getCam() { const c = cur; return c ? { p: c.camera.position.toArray(), t: c.controls.target.toArray(), fov: c.camera.fov } : null; }
+function setCam(v) { const c = cur; if (!c || !v) return; c.camera.position.fromArray(v.p); c.controls.target.fromArray(v.t); if (v.fov) { c.camera.fov = v.fov; c.camera.updateProjectionMatrix(); } c.controls.update(); }
 function updateFixture(fid, patch) {
   const c = cur; if (!c) return null;
   const F = c.fx.find((x) => x.f.id === fid); if (!F) return null;
@@ -483,7 +566,7 @@ function removeFixture(fid) {
 }
 function setAll(patch) { if (!cur) return; for (const F of cur.fx) Object.assign(F.f, typeof patch === "function" ? patch(F.f) : patch); rebuildLights(cur); }
 function setMoveMode(mode) { if (cur) cur.tc.setMode(mode === "rotate" ? "rotate" : "translate"); }
-function getSpec() { return cur ? JSON.parse(JSON.stringify(Object.assign({}, cur.spec, { light: cur.light }))) : null; }
+function getSpec() { return cur ? JSON.parse(JSON.stringify(Object.assign({}, cur.spec, { light: cur.light, look: cur.look }))) : null; }
 
 // ---------- 조명 장면 ----------
 // 조명기가 (x,y,z) 를 보게 팬·틸트 계산
@@ -607,5 +690,5 @@ function dispose() {
 }
 
 window.S3D_VIEW = { mount, view, setLed, setLedMedia, setLines, setRole, setAutoRotate, setYaw, setShow, presets: Object.keys(PRESETS), capture, dispose,
-  on, setLight, getLight, select, updateFixture, addFixture, removeFixture, setAll, setMoveMode, getSpec, seatView, seatCount, fixtures: () => (cur ? cur.fx.map((F) => F.f) : []), ready: true };
+  selectPart, setPartMove, setPickParts, getPart: () => partInfo(cur), getCam, setCam, on, setLight, getLight, setLook, getLook, resetLook, deckFinishes: () => Object.entries(DECK_FIN).map(([k, v]) => [k, v.label]), select, updateFixture, addFixture, removeFixture, setAll, setMoveMode, getSpec, seatView, seatCount, fixtures: () => (cur ? cur.fx.map((F) => F.f) : []), ready: true };
 window.dispatchEvent(new Event("s3d-ready"));

@@ -177,6 +177,7 @@ const PROJECT_NAV = [
   ["더보기", [["concept", "시안", "image"], ["board", "스토리보드", "board"], ["video", "영상", "film"], ["stage3d", "무대 3D", "board"]]],
 ];
 const ICON = {
+  trash: '<path d="M5 7h14M10 7V5h4v2M7 7l1 12h8l1-12"/>',
   home: '<path d="M3 10.5 12 3l9 7.5V20a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1z"/>',
   doc: '<path d="M14 3H6a1 1 0 0 0-1 1v16a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1V8z"/><path d="M14 3v5h5M9 13h6M9 17h6"/>',
   brief: '<path d="M4 6h16M4 12h16M4 18h10"/>',

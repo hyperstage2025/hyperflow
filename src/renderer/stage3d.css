@@ -125,3 +125,24 @@
 .s3pfa { display: flex; gap: 4px; flex-wrap: wrap; }
 .s3seat { display: inline-flex; align-items: center; gap: 6px; margin-right: 10px; color: var(--dim); font-size: 12.5px; }
 .s3seat input { width: 140px; accent-color: var(--acc); }
+
+/* 재질 */
+.s3look { margin-top: 12px; border-top: 1px solid var(--line); padding-top: 8px; }
+.s3lookh { display: flex; width: 100%; align-items: center; justify-content: space-between; background: none; border: 0; color: var(--text); padding: 6px 0; cursor: pointer; font: inherit; }
+.s3lookh span { color: var(--faint); font-size: 11.5px; }
+.s3ll { color: var(--dim); margin: 10px 0 6px; }
+.s3lks { display: flex; flex-wrap: wrap; gap: 5px; }
+.s3lk { padding: 5px 10px; border-radius: 99px; border: 1px solid var(--line2); background: var(--raise); color: var(--dim); font: inherit; font-size: 12px; cursor: pointer; }
+.s3lk.on { background: var(--text); color: #111; border-color: transparent; }
+.s3colrow { display: grid; grid-template-columns: repeat(auto-fill, minmax(92px, 1fr)); gap: 8px; margin: 10px 0 4px; }
+.s3col { display: flex; flex-direction: column; gap: 4px; color: var(--dim); }
+.s3col input[type="color"] { width: 100%; height: 28px; border: 1px solid var(--line2); border-radius: 8px; background: var(--well); padding: 2px; cursor: pointer; }
+
+/* 고른 무대 부품 */
+.s3part { border: 1px solid rgba(255, 210, 63, .45); background: rgba(255, 210, 63, .06); border-radius: 12px; padding: 10px 12px; margin-bottom: 12px; }
+.s3part .s3pfh em { font-style: normal; color: var(--dim); margin-left: 6px; }
+.s3pgrid { display: grid; grid-template-columns: 1fr 1fr; gap: 6px 8px; margin: 8px 0; }
+.s3pgrid label { display: flex; flex-direction: column; gap: 3px; color: var(--dim); font-size: 11.5px; }
+.s3pgrid input { width: 100%; background: var(--well); border: 1px solid var(--line2); border-radius: 8px; color: var(--text); padding: 5px 8px; font: inherit; }
+.s3pnote { margin: 6px 0 0; color: var(--faint); font-size: 11.5px; }
+.s3undo { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 8px 10px; border-radius: 10px; background: var(--raise); margin-bottom: 10px; color: var(--dim); }

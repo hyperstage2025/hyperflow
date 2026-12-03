@@ -543,6 +543,12 @@ function normalizeSpec(sp) {
   const fx = (sp.fixtures || []).slice(0, 96).map((f, i) => ({ id: String(f.id || "f" + (i + 1)), type: ["spot", "wash", "beam", "profile", "blinder"].includes(f.type) ? f.type : "spot", x: num(f.x, 0), y: num(f.y, 0), z: num(f.z, 6), pan: num(f.pan, 0), tilt: num(f.tilt, 35), color: /^#[0-9a-f]{6}$/i.test(f.color || "") ? f.color : "#ffffff", int: Math.max(0, Math.min(2, num(f.int, 1))), on: f.on !== false, zoom: Math.max(2, Math.min(60, num(f.zoom, f.type === "beam" ? 4 : f.type === "wash" ? 28 : 16))) }));
   o.fixtures = fx.length ? fx : autoRig(o);
   o.light = Object.assign({ master: 1, work: 0.35, haze: 0.5, house: 0.15 }, sp.light || {});
+  if (sp.lightScene !== undefined) o.lightScene = sp.lightScene;
+  // 재질 (3D 화면에서 고른 무대 바닥·트러스·색 등)
+  const hex = (v, d) => (/^#[0-9a-f]{6}$/i.test(v || "") ? v : d), L = sp.look || {};
+  o.look = { deck: ["gloss", "mirror", "matte", "white", "wood", "concrete"].includes(L.deck) ? L.deck : "gloss", deckColor: hex(L.deckColor, ""), reflect: L.reflect == null ? null : Math.max(0, Math.min(1, num(L.reflect, 0.5))),
+    skirt: hex(L.skirt, "#0b0b0c"), truss: ["silver", "black", "white"].includes(L.truss) ? L.truss : "silver", ledGlow: Math.max(0.2, Math.min(2, num(L.ledGlow, 1))),
+    seat: hex(L.seat, "#5c0c14"), wall: hex(L.wall, "#1d1e22"), hall: hex(L.hall, "#2b2c30") };
   return o;
 }
 const SPEC_RULES = [
