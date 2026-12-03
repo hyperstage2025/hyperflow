@@ -79,7 +79,7 @@ function viewStart() {
   const codexCard = stepCard(4, !!(x.found && x.loggedIn), "ChatGPT 로그인", "ChatGPT 구독이 있으면 기획 담당이나 이미지(GPT Image) 도구로도 쓸 수 있습니다. 없으면 건너뛰세요.", codexBody, true);
 
   const ready = ws && st && st.flowSignedIn && c.loggedIn;
-  return '<div class="start"><h1>시작 준비</h1><p class="sub">필요한 프로그램은 하이퍼 플로우가 알아서 설치합니다. 아래 로그인만 해 주세요.</p>' +
+  return '<div class="start">' + (S.settings.setupDone ? '<button class="btn ghost small" data-nav="settings">' + ico("back") + "설정으로</button>" : "") + '<h1>시작 준비</h1><p class="sub">필요한 프로그램은 하이퍼 플로우가 알아서 설치합니다. 아래 로그인만 해 주세요.</p>' +
     '<div class="stmsg" id="stMsg">' + esc(START.msg || "") + "</div>" +
     (loading ? '<div class="card row"><span class="spin"></span><span class="muted">이 컴퓨터의 상태를 확인하는 중…</span></div>' : "") +
     wsCard + flowCard + claudeCard + codexCard +

@@ -407,6 +407,7 @@ require("./teamclient")({ handle, progress });
 const invoke = async (ch, a) => { const f = handlers.get(ch); if (!f) throw new Error("없는 기능: " + ch); return f(a || {}); };
 require("./stage3d")({ handle, workspace, progress, invoke });
 require("./director")({ handle, workspace, progress, invoke });
+require("./workchat")({ handle, invoke, progress });
 require("./edit")({ handle, workspace, progress, invoke });
 handle("suggest:notify", ({ title, body }) => { try { process.emit("hs-notify", { title: String(title || "하이퍼 플로우 · 제안").slice(0, 80), body: String(body || "").slice(0, 200), tag: "suggest", kind: "suggest" }); } catch {} return true; });
 

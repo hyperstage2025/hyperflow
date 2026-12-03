@@ -174,3 +174,5 @@ body.phone #modal { z-index: 50; }
 #phone .ptdock .tin textarea { background: var(--well); color: var(--text); border: 1px solid var(--line2); font-size: 16px; border-radius: 12px; }
 #phone .ptdock .tin .btn { min-height: 42px; }
 #phone .ptdock .tin .btn { background: var(--text); color: #111; border: 0; border-radius: 12px; padding: 0 16px; font-weight: 700; }
+#phone .pwc { margin-top: 14px; }
+#phone .pwlast { margin-top: 12px; padding-top: 10px; border-top: 1px solid var(--line); }

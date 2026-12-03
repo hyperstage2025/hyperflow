@@ -64,6 +64,8 @@ try {
     if (d && typeof d === "object" && d.type === "usage") { if (window.onUsageEvent) window.onUsageEvent(d.usage); return; }
     if (d && typeof d === "object" && d.type === "team") { if (window.onTeamEvent) window.onTeamEvent(d); return; }
     if (d && typeof d === "object" && d.type === "ad") { if (window.onAdEvent) window.onAdEvent(d); return; }
+    if (d && typeof d === "object" && d.type === "wchat") { if (window.onWchatEvent) window.onWchatEvent(d); return; }
+    if (d && typeof d === "object" && d.type === "projects") { if (window.onProjectsEvent) window.onProjectsEvent(d); return; }
     if (d && typeof d === "object" && d.type === "fun") { if (window.onFunEvent) window.onFunEvent(d); return; }
     if (d && typeof d === "object" && d.type === "taste") { if (window.TST) window.TST.v = d.taste; if (S.view === "taste") render(); return; }
     if (typeof d === "string" && window.onProgressText) window.onProgressText(d);
@@ -226,7 +228,8 @@ function sideHtml() {
       arcadeSw() + (window.teamSideHtml ? teamSideHtml() : "") + (window.usageHtml ? usageHtml() : "") + '<button class="navguide" data-act="tourOpen">' + ico("help") + "사용 가이드</button>" +
       '<button class="navguide" data-act="fullNav" data-on="0">' + ico("back") + "간단한 메뉴로</button>" + ws;
   }
-  const items = [["factory", arcadeOn() ? "하이퍼 팩토리" : "팀 현황", "factory"], ["projects", "프로젝트", "grid"], ["taste", "내 스타일", "spark"], ["library", "라이브러리", "lib"], ["presets", "프리셋", "preset"], ["start", "시작 준비", "check"], ["settings", "설정", "gear"]];
+  // 메뉴는 넷만: 팩토리 · 프로젝트 · 라이브러리 · 설정 (시작 준비·내 스타일은 설정 안으로, 프리셋은 뺌)
+  const items = [["factory", arcadeOn() ? "하이퍼 팩토리" : "팀 현황", "factory"], ["projects", "프로젝트", "grid"], ["library", "라이브러리", "lib"], ["settings", "설정", "gear"]];
   return brand + '<nav class="pnav">' + items.map(([k, label, ic]) => '<button class="navi' + (S.view === k ? " on" : "") + '" data-nav="' + k + '">' + ico(ic) + "<span>" + label + "</span></button>").join("") + "</nav>" +
     (S.settings && S.settings.setupDone ? arcadeSw() + (window.teamSideHtml ? teamSideHtml() : "") + (window.usageHtml ? usageHtml() : "") + '<button class="navguide" data-act="tourOpen">' + ico("help") + "사용 가이드</button>" : "") + ws;
 }
@@ -403,7 +406,10 @@ function viewSettings() {
     '<button class="btn" data-act="saveKey" data-name="' + name + '">저장</button>' + (tool ? '<button class="btn" data-act="testKey" data-tool="' + tool + '">연결 확인</button>' : "") +
     '<button class="btn danger" data-act="clearKey" data-name="' + name + '">삭제</button></div></div>';
   const toolOpt = (cur, kind) => '<option value="ask"' + (cur === "ask" ? " selected" : "") + ">매번 묻기</option>" + S.tools.filter((t) => t.supports[kind]).map((t) => '<option value="' + t.id + '"' + (cur === t.id ? " selected" : "") + ">" + esc(t.label) + "</option>").join("");
-  return "<h1>설정</h1>" + (window.teamSettingsHtml ? teamSettingsHtml() : "") +
+  return "<h1>설정</h1>" +
+    '<div class="setquick"><button class="card setq" data-nav="start">' + ico("pulse") + '<div><b>시작 준비</b><span>Flow·Claude 연결, 팀, 작업 폴더 점검</span></div></button>' +
+    '<button class="card setq" data-nav="taste">' + ico("heart") + '<div><b>내 스타일</b><span>좋아한 그림으로 배운 취향</span></div></button></div>' +
+    (window.teamSettingsHtml ? teamSettingsHtml() : "") +
     '<h2>작업 폴더</h2><div class="card row spread"><span>' + esc(s.workspace) + '</span><button class="btn" data-act="chooseWorkspace">변경</button></div>' +
     '<h2>기본 AI 도구</h2><div class="card cols">' +
     '<label class="f"><span>이미지 생성</span><select data-set="imageTool">' + toolOpt(s.imageTool, "image") + "</select></label>" +

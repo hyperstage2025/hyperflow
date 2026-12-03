@@ -74,11 +74,15 @@
     const hello = '<div class="phero"><div class="phl">사무실 PC 연결됨<i class="pdot"></i></div><div class="pht">오늘 확인할 일</div>' +
       '<div class="pstat"><div><b>' + w.length + "</b><span>승인 대기</span></div><div><b>" + r.length + "</b><span>진행 중</span></div><div><b>" + (S.projects || []).length + "</b><span>프로젝트</span></div></div></div>";
     const sec = (t, body) => '<section class="psec"><h3>' + t + "</h3>" + body + "</section>";
+    const lastAi = (M.wchat || []).filter((m) => m.role === "assistant" && m.text).slice(-1)[0];
+    const chat = '<div class="pask pwc"><div class="pal">무엇을 할까요?</div><textarea id="adText" rows="2" placeholder="예) 목포 야행 오프닝 영상 시안 만들어줘 / share에서 도면 찾아줘">' + esc(M.wdraft || "") + "</textarea>" +
+      '<button class="pbtn pri wide" data-act="mWork"' + (M.wbusy ? " disabled" : "") + ">" + ic("send") + (M.wbusy ? "처리하는 중…" : "보내기") + "</button>" +
+      (lastAi ? '<div class="prep pwlast">' + esc(lastAi.text).slice(0, 300).replace(/\n/g, "<br>") + "</div>" : "") + "</div>";
     const wait = w.length ? sec("확인이 필요해요", w.map((x) => orderCard(x.pid, x.o, true)).join("")) : "";
     const run = r.length ? sec("팀이 하는 중", r.map((x) => orderCard(x.pid, x.o, true)).join("")) : "";
     const empty = !w.length && !r.length ? '<div class="pempty">' + (M.loaded ? "지금 기다리는 승인이나 진행 중인 일이 없어요." : "불러오는 중…") + "</div>" : "";
     const recent = sec("최근 프로젝트", '<div class="plist">' + ps.map(projRow).join("") + "</div>" + (S.projects && S.projects.length > 6 ? '<button class="plink" data-act="mTab" data-tab="proj">프로젝트 모두 보기</button>' : ""));
-    return hello + wait + run + empty + recent;
+    return hello + chat + wait + run + empty + recent;
   }
   function projRow(p) {
     const os = M.orders[p.id] || [], wn = os.filter((o) => o.status === "승인 대기").length, rn = os.filter((o) => ["진행 중", "정리 중", "그리는 중"].includes(o.status)).length;
@@ -231,6 +235,13 @@
   // ---------- 동작 ----------
   const safe = (fn) => async (d) => { try { await fn(d || {}); } catch (e) { toast(e.message || String(e), true); } };
   Object.assign(ACT, {
+    mWork: safe(async () => {
+      const t = root.querySelector("#adText"); const text = (t ? t.value : "").trim(); if (!text || M.wbusy) return;
+      M.wbusy = true; M.wdraft = ""; if (t) t.blur(); paint();
+      try { M.wchat = await call("work:send", { pid: null, text }); const last = M.wchat[M.wchat.length - 1]; if (last && last.opened) S.projects = await call("projects:list"); await loadAll(true); }
+      catch (e) { toast(e.message || String(e), true); }
+      M.wbusy = false; paint();
+    }),
     mTab: safe((d) => { M.tab = d.tab; if (d.tab !== "proj") M.pid = null; M.view = null; if (d.tab === "chat") M.chatFresh = true; paint(); }),
     mTeamPick: safe(() => { if (typeof teamPicker === "function") teamPicker(); }),
     m3View: safe((d) => { M.v3 = d.k; window.S3D_VIEW && window.S3D_VIEW.view(d.k); paint(); }),
