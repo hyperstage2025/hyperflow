@@ -559,11 +559,6 @@ Object.assign(ACT, {
     if (GEN.flow.signIn) toast("열린 Flow 창에서 구글 로그인을 해 주세요. 로그인은 처음 한 번만 하면 됩니다.");
     else if (!G().flowUrl) toast("Flow 창에서 이 공연용 프로젝트를 연 다음 '이 Flow 프로젝트 연결'을 누르세요.");
   },
-  async genFlowLink() {
-    const url = await call("flow:link", { id: S.cur.id });
-    G().flowUrl = url; GEN.flow = await call("flow:status"); render();
-    toast("Flow 프로젝트를 연결했습니다.");
-  },
 
   async genPlan(d) {
     GEN.planner = await call("planner:status").catch(() => GEN.planner);

@@ -20,12 +20,7 @@ function mdLite(t) {
 }
 
 function assistShell() {
-  if ($("#assistFab")) return;
-  const fab = document.createElement("button");
-  fab.id = "assistFab"; fab.className = "fab"; fab.title = "AI 도우미";
-  fab.innerHTML = ico("chat") + "<span>AI 도우미</span>";
-  fab.onclick = () => toggleAssist(true);
-  document.body.appendChild(fab);
+  if ($("#assist")) return;
   const p = document.createElement("aside");
   p.id = "assist"; p.className = "assist hidden";
   document.body.appendChild(p);
@@ -49,7 +44,6 @@ function renderAssist() {
   const p = $("#assist");
   if (!p) return;
   p.classList.toggle("hidden", !AS.open);
-  $("#assistFab").classList.toggle("hidden", AS.open);
   if (!AS.open) return;
   const eng = GEN.planner && GEN.planner.engine === "codex" ? "ChatGPT" : "Claude";
   const where = S.view === "project" && S.cur ? S.cur.project.name : "프로젝트 밖";

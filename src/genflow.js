@@ -266,7 +266,6 @@ module.exports = function register({ handle, workspace, progress, settings }) {
     event({ log: "ChatGPT 로그인 완료 (" + (st.account || "ChatGPT") + ")" });
     return Object.assign(planner.status(), { engine: engine(), codex: st });
   });
-  handle("codex:cancelLogin", () => codex.cancelLogin());
   handle("codex:install", async () => {
     const st = await codex.install({ onLog: (m) => progress(m) });
     event({ log: "ChatGPT(Codex) 설치 완료 " + (st.version || "") });
@@ -562,10 +561,6 @@ module.exports = function register({ handle, workspace, progress, settings }) {
   });
 
   // ---------- 생성할 Flow 창 지정 ----------
-  handle("flow:tabs", async () => {
-    const r = await flow.listTabs();
-    return r;
-  });
   handle("flow:arm", async () => {
     if (!(await flow.alive())) await flow.launch();
     const n = await flow.armPick();
@@ -638,13 +633,6 @@ module.exports = function register({ handle, workspace, progress, settings }) {
   handle("flow:open", ({ id }) => queue(async () => {
     const job = id ? read(id) : null;
     return flow.open(job && job.flowUrl ? job.flowUrl : undefined);
-  }));
-  handle("flow:link", ({ id }) => queue(async () => {
-    if (!(await flow.alive())) throw new Error("Flow 창이 열려 있지 않습니다. 먼저 'Flow 열기'를 누르세요.");
-    const url = (await flow.currentUrl()).split("?")[0];
-    if (!/\/project\//.test(url)) throw new Error("Flow 창에서 사용할 프로젝트를 연 다음 다시 누르세요. (지금 주소: " + url + ")");
-    const job = read(id); job.flowUrl = url; write(id, job);
-    return url;
   }));
 
   // ---------- Flow 점검 + 진단 기록 ----------

@@ -47,8 +47,8 @@ function projectSteps() {
     { go: tab("deliver"), target: '[data-tab="deliver"]', title: "⑤ 납품", body: "LED·스크린 규격에 맞춰 크기를 맞추고 납품 폴더로 내보냅니다." },
     { go: tab("dash"), target: ".usage", title: "크레딧·사용량",
       body: "Flow 남은 크레딧, ChatGPT 사용률, 오늘 Claude 사용 횟수가 한눈에 보여요. 누르면 자세히 볼 수 있습니다." },
-    { go: tab("dash"), target: "#assistFab", title: "AI 도우미",
-      body: "막히거나 오류가 나면 여기서 물어보세요. 앱 상태를 보고 원인과 다음 할 일을 알려 줍니다." },
+    { go: tab("dash"), target: "#wchat", title: "작업 채팅 · 팀 메신저",
+      body: "오른쪽 패널에 말하듯 적으면 팀이 일을 나눠 진행하고, 막히면 물어볼 수도 있어요. 위 탭으로 팀 메신저도 열어요." },
     { go: tab("dash"), title: "준비 끝!", body: "이제 <b>① 방향 잡기</b>부터 시작해 보세요. 가이드는 왼쪽 아래 <b>사용 가이드</b>에서 다시 볼 수 있어요." },
   ];
 }

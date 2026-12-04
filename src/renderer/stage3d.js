@@ -161,12 +161,6 @@ Object.assign(ACT, {
     } catch { /* 표시됨 */ }
     render();
   },
-  async s3Blender() {
-    if (!S3.v.blender) { const f = (S3.v.files || []).find((x) => x.name === "무대3D.obj"); if (f) call("shell:show", { target: f.path }); return toast("이 PC에서 블렌더를 찾지 못했습니다. 블렌더에서 OBJ 파일을 가져오기 하세요 (폴더를 열었습니다).", true); }
-    S3.v = await busy("블렌더 파일을 만드는 중입니다. 처음엔 1분쯤 걸립니다.", () => call("s3d:blender", { id: S.cur.id, open: true }));
-    toast("06_무대3D/무대3D.blend 를 열었습니다."); render();
-  },
-  s3ShowFile(d) { const f = (S3.v.files || []).find((x) => x.name === d.f); if (f) call("shell:show", { target: f.path }); else toast("먼저 3D로 세워 주세요.", true); },
 });
 
 

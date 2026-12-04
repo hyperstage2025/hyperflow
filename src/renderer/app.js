@@ -4,7 +4,7 @@ const $ = (sel, root) => (root || document).querySelector(sel);
 const main = $("#main");
 const esc = (s) => String(s == null ? "" : s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 
-const S = { view: "projects", settings: null, tools: [], presets: { genres: [], styles: [], templates: [] }, projects: [], cur: null, tab: "brief", sec: 0, presetTab: "styles", presetSel: "" };
+const S = { view: "projects", settings: null, tools: [], presets: { genres: [], styles: [], templates: [] }, projects: [], cur: null, tab: "brief", sec: 0 };
 
 // ---------- plumbing ----------
 function toast(msg, isErr) {
@@ -241,7 +241,7 @@ function render() {
   if (S.view === "project" && window.normTab) normTab();
   $("#side").innerHTML = sideHtml();
   if (!S.settings.workspace || !S.settings.setupDone || S.view === "start") { main.innerHTML = viewStart(); main.classList.remove("wide"); return startTick(); }
-  main.innerHTML = { factory: () => viewFactory(), projects: viewProjects, project: viewProject, library: () => viewLibrary(), board: () => (window.viewBoard ? viewBoard() : ""), presets: viewPresets, settings: viewSettings, taste: () => viewTaste() }[S.view]();
+  main.innerHTML = { factory: () => viewFactory(), projects: viewProjects, project: viewProject, library: () => viewLibrary(), board: () => (window.viewBoard ? viewBoard() : ""), settings: viewSettings, taste: () => viewTaste() }[S.view]();
   main.classList.toggle("hf", S.view === "factory");
   main.classList.toggle("wide", S.view === "factory" || S.view === "board" || (S.view === "project" && ["pick", "scenes", "dash", "setup", "stage3d", "home"].includes(S.tab)));
   if (S.view === "factory") setTimeout(() => { if (window.renderDrawer) renderDrawer(); if (window.renderWorkCards) renderWorkCards(); }, 0);
@@ -382,32 +382,8 @@ function tabVideo() {
     (rows || '<div class="card muted">스토리보드에 컷이 없습니다.</div>');
 }
 
-function viewPresets() {
-  const tabs = [["styles", "스타일"], ["genres", "장르"], ["ppt", "PPT 양식"]];
-  let body = "";
-  if (S.presetTab === "ppt") {
-    body = '<div class="card">' + (S.presets.templates.length ? S.presets.templates.map((t) => '<div class="row spread"><b>' + esc(t) + '</b><span class="muted">template.pptx</span></div>').join("") : '<span class="muted">등록된 양식이 없습니다.</span>') +
-      '<p class="muted">양식은 팀의 원본 PPT 파일을 그대로 씁니다. 작업 폴더의 프리셋/PPT양식/이름/template.pptx 를 PowerPoint에서 직접 고치면 모양이 바뀝니다. 새 양식 등록은 슬라이드 구성을 맞춰야 해서 아직 프로그램 안에서 지원하지 않습니다.</p></div>';
-  } else {
-    const list = S.presetTab === "styles" ? S.presets.styles : S.presets.genres;
-    const sel = list.find((x) => x.name === S.presetSel) || list[0];
-    const names = list.map((x) => '<button class="chip' + (sel && sel.name === x.name ? " on" : "") + '" data-act="presetSel" data-name="' + esc(x.name) + '">' + esc(x.name) + "</button>").join("");
-    body = '<div class="row">' + names + '<button class="chip" data-act="presetNew">+ 새로 만들기</button></div>' +
-      (sel ? '<div class="card" id="presetEdit" data-name="' + esc(sel.name) + '"><h2>' + esc(sel.name) + '</h2><textarea id="presetText" rows="14">' + esc(sel.text) + '</textarea><div class="row end"><button class="btn primary" data-act="presetSave">저장</button></div>' +
-        (S.presetTab === "styles" ? '<h2>레퍼런스 이미지</h2><div class="drop" data-drop="styleRefs:' + esc(sel.name) + '"><div class="row spread"><span class="hint">이미지를 여기로 끌어다 놓거나, 복사한 뒤 여기에 마우스를 올리고 붙여넣으세요(Ctrl+V · 맥 ⌘V). 이 스타일을 쓰는 모든 프로젝트의 생성에 참조됩니다.</span><button class="btn small" data-act="pickStyleRefs" data-name="' + esc(sel.name) + '">파일 선택</button></div><div class="thumbs">' +
-          sel.refs.map((r) => '<div class="t"><img src="' + esc(r.url) + '" alt=""><button data-act="removeFile" data-path="' + esc(r.path) + '" title="삭제">×</button></div>').join("") + "</div></div>" : "") + "</div>"
-        : '<div class="card muted">프리셋이 없습니다.</div>');
-  }
-  return '<h1>프리셋</h1><p class="sub">장르와 스타일 카테고리, 레퍼런스 이미지, PPT 양식을 관리합니다.</p><div class="tabs">' +
-    tabs.map((t) => '<button data-act="presetTab" data-tab="' + t[0] + '" class="' + (S.presetTab === t[0] ? "on" : "") + '">' + t[1] + "</button>").join("") + "</div>" + body;
-}
-
 function viewSettings() {
   const s = S.settings;
-  const keyRow = (name, label, tool, help) => '<div class="card"><div class="row spread"><b>' + label + '</b><span class="' + (s.keys[name] ? "okc" : "noc") + '">' + (s.keys[name] ? "키 저장됨" : "키 없음") + "</span></div>" +
-    '<p class="muted">' + help + '</p><div class="row"><div class="grow"><input type="password" id="key_' + name + '" placeholder="' + (s.keys[name] ? "새 키를 넣으면 교체됩니다" : "API 키 붙여넣기") + '" autocomplete="off"></div>' +
-    '<button class="btn" data-act="saveKey" data-name="' + name + '">저장</button>' + (tool ? '<button class="btn" data-act="testKey" data-tool="' + tool + '">연결 확인</button>' : "") +
-    '<button class="btn danger" data-act="clearKey" data-name="' + name + '">삭제</button></div></div>';
   const toolOpt = (cur, kind) => '<option value="ask"' + (cur === "ask" ? " selected" : "") + ">매번 묻기</option>" + S.tools.filter((t) => t.supports[kind]).map((t) => '<option value="' + t.id + '"' + (cur === t.id ? " selected" : "") + ">" + esc(t.label) + "</option>").join("");
   return "<h1>설정</h1>" +
     '<div class="setquick"><button class="card setq" data-nav="start">' + ico("pulse") + '<div><b>시작 준비</b><span>Flow·Claude 연결, 팀, 작업 폴더 점검</span></div></button>' +
@@ -502,22 +478,6 @@ function newProjectDialog() {
     await openProject(id);
   };
   $("#npName", m).focus();
-}
-
-function presetNewDialog() {
-  const isStyle = S.presetTab === "styles";
-  const m = dialogBox("<h3>새 " + (isStyle ? "스타일" : "장르") + '</h3><label class="f"><span>이름</span><input type="text" id="pnName"></label><div class="row end"><button class="btn" id="pnNo">취소</button><button class="btn primary" id="pnYes">만들기</button></div>');
-  $("#pnNo", m).onclick = closeDialog;
-  $("#pnYes", m).onclick = async () => {
-    const name = $("#pnName", m).value.trim();
-    if (!name) return;
-    const text = isStyle ? "# " + name + "\n\n- **분위기**: \n- **색**: \n- **빛**: \n- **구도·카메라**: \n- **프롬프트 키워드**: \n- **피할 것**: \n" : "# " + name + "\n\n- **용도**: \n- **화면**: \n- **연출 포인트**: \n- **컷 구성 기본값**: \n- **프롬프트 키워드**: \n- **피할 것**: \n";
-    S.presetSel = await call(isStyle ? "style:save" : "genre:save", { name, text });
-    closeDialog();
-    S.presets = await call("presets:get");
-    render();
-  };
-  $("#pnName", m).focus();
 }
 
 // ---------- artwork tools (local, nothing is generated) ----------
@@ -725,26 +685,6 @@ const ACT = {
   genAllVideos: () => generateVideos(curSec().cuts.filter((c) => c.imageInfo && !c.videoInfo)),
   async pickVideo(d) { const [f] = await pickUpload(VIDEO_TYPES, false); if (f) { await saveBoard(); await call("cut:importVideo", { id: S.cur.id, cutId: d.id, file: f }); await reloadProject(); } },
 
-  // presets
-  presetTab: (d) => { S.presetTab = d.tab; S.presetSel = ""; render(); },
-  presetSel: (d) => { S.presetSel = d.name; render(); },
-  presetNew: presetNewDialog,
-  async presetSave() {
-    const name = $("#presetEdit").dataset.name;
-    await call(S.presetTab === "styles" ? "style:save" : "genre:save", { name, text: $("#presetText").value });
-    S.presets = await call("presets:get"); S.presetSel = name; render(); toast("저장했습니다.");
-  },
-  async pickStyleRefs(d) { const files = await pickUpload(IMAGE_TYPES, true); if (files.length) { await call("style:addRefs", { name: d.name, files }); S.presets = await call("presets:get"); S.presetSel = d.name; render(); } },
-
-  // settings
-  async saveKey(d) {
-    const input = $("#key_" + d.name);
-    if (!input.value.trim()) return toast("키를 입력하세요.", true);
-    S.settings = await call("settings:setKey", { name: d.name, value: input.value });
-    S.tools = await call("tools:list"); render(); toast("키를 저장했습니다.");
-  },
-  async clearKey(d) { S.settings = await call("settings:setKey", { name: d.name, value: "" }); S.tools = await call("tools:list"); render(); },
-  async testKey(d) { const r = await busy("연결을 확인하는 중입니다.", () => call("settings:test", { tool: d.tool })); toast(r); },
 };
 ACT.arcadeToggle = () => { try { localStorage.setItem("hsArcade", arcadeOn() ? "off" : "on"); } catch {} render(); };
 
@@ -793,7 +733,6 @@ document.addEventListener("drop", async (e) => {
     if (kind === "materials") { await call("materials:add", { id: S.cur.id, files }); await reloadProject(); }
     else if (kind === "artworks") { await call("project:addArtworks", { id: S.cur.id, files }); await reloadProject(); }
     else if (kind === "projectRefs") { await call("project:addRefs", { id: S.cur.id, files }); await reloadProject(); }
-    else if (kind === "styleRefs") { await call("style:addRefs", { name: arg, files }); S.presets = await call("presets:get"); S.presetSel = arg; render(); }
     else if (kind === "conceptImg") { await saveConcepts(); await call("concept:import", { id: S.cur.id, conceptId: arg, file: files[0] }); await reloadProject(); }
     else if (kind === "cutImg") { await saveBoard(); await call("cut:importImage", { id: S.cur.id, cutId: arg, file: files[0] }); await reloadProject(); }
     else if (kind === "stage3d") { await ACT.s3AddFiles(files); }

@@ -130,9 +130,7 @@ module.exports = function teamclient({ handle, progress }) {
   handle("team:users", async () => { const r = await api("users", {}); return { users: r.data.users, presence: r.data.presence, hub: r.info }; });
   handle("team:join", async ({ name, avatar }) => { const r = await api("join", { name, avatar }); cfg.meId = r.data.user.id; saveCfg(); disconnect(); connect(); return r.data.user; });
   handle("team:pick", async ({ userId, autoJoin }) => { cfg.meId = userId; if (autoJoin !== undefined) cfg.autoJoin = !!autoJoin; saveCfg(); disconnect(); connect(); return true; });
-  handle("team:profile", async ({ name, avatar }) => (await api("profile", { userId: cfg.meId, name, avatar })).data.user);
   handle("team:logout", () => { disconnect(); cfg.meId = ""; saveCfg(); return true; });
-  handle("team:connect", () => { connect(); return true; });
   handle("team:send", (obj) => sendWs(obj));
   handle("team:history", async ({ with: w, before }) => (await api("history", { me: cfg.meId, with: w, before })).data);
 
@@ -311,7 +309,6 @@ module.exports = function teamclient({ handle, progress }) {
   process.on("hs-hub", (on) => { if (on) setTimeout(relayStart, 1500); });
   setTimeout(relayStart, 8000);
   handle("relay:status", () => ({ state: rlState, error: rlErr, url: cfg.cloud && cfg.cloud.url ? cfg.cloud.url + "/pc/" : "" }));
-  handle("cloud:pcEntry", () => (cfg.cloud && cfg.cloud.url ? cfg.cloud.url + "/pc/" : ""));
 
   // 앱이 켜질 때
   if (cfg.hubEnabled) hub.start().then(() => process.emit("hs-hub", true), (e) => console.log("팀 서버 시작 실패:", e.message));

@@ -1,6 +1,6 @@
 /* 휴대폰 전용 화면 */
 #phone { display: none; }
-body.phone #side, body.phone #main, body.phone #mbar, body.phone #mback, body.phone .fab { display: none !important; }
+body.phone #side, body.phone #main, body.phone #mbar, body.phone #mback, body.phone #wchat { display: none !important; }
 body.phone #phone {
   display: flex; flex-direction: column; position: fixed; inset: 0; z-index: 25; background: var(--bg); color: var(--text);
   font-size: 15px; line-height: 1.5; -webkit-tap-highlight-color: transparent;
@@ -35,7 +35,6 @@ body.phone #phone {
 #phone .pstat span { font-size: 12px; color: var(--dim); }
 #phone .psec { margin-top: 22px; }
 #phone .psec h3 { margin: 0 0 10px; font-size: 13px; font-weight: 700; color: var(--dim); letter-spacing: .02em; }
-#phone .ptitle { font-size: 24px; font-weight: 800; margin: 2px 0 14px; }
 #phone .pempty { margin: 26px 4px; color: var(--faint); text-align: center; font-size: 14px; }
 #phone .pempty.pboot { margin-top: 40vh; }
 #phone .plink { display: block; width: 100%; text-align: center; padding: 12px; color: var(--acc); font-size: 14px; }

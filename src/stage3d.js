@@ -469,43 +469,6 @@ function readDxfText(file) {
   try { return new TextDecoder("euc-kr").decode(buf); } catch { return utf; }
 }
 
-// ======================= 블렌더 =======================
-function findBlender() {
-  if (process.env.HS_BLENDER && fs.existsSync(process.env.HS_BLENDER)) return process.env.HS_BLENDER;
-  const c = [];
-  if (process.platform === "win32") {
-    for (const base of [process.env.PROGRAMFILES, process.env["PROGRAMFILES(X86)"]]) {
-      const d = base && path.join(base, "Blender Foundation");
-      try { for (const s of fs.readdirSync(d).sort().reverse()) c.push(path.join(d, s, "blender.exe")); } catch {}
-    }
-    const steam = path.join(process.env["PROGRAMFILES(X86)"] || "", "Steam", "steamapps", "common", "Blender", "blender.exe"); c.push(steam);
-  } else if (process.platform === "darwin") c.push("/Applications/Blender.app/Contents/MacOS/Blender");
-  else c.push("/usr/bin/blender", "/snap/bin/blender");
-  return c.find((f) => f && fs.existsSync(f)) || findOnPath("blender");
-}
-const BLENDER_PY = `
-import bpy, sys, math
-argv = sys.argv[sys.argv.index("--") + 1:]
-obj, out = argv[0], argv[1]
-bpy.ops.wm.read_factory_settings(use_empty=True)
-try:
-    bpy.ops.wm.obj_import(filepath=obj)
-except Exception:
-    bpy.ops.import_scene.obj(filepath=obj)
-for o in bpy.data.objects:
-    if o.type != 'MESH': continue
-    for m in o.data.materials:
-        if not m: continue
-        m.use_nodes = True
-        bsdf = m.node_tree.nodes.get("Principled BSDF")
-        if m.name.startswith("led") and bsdf:
-            bsdf.inputs["Emission Color"].default_value = (0, 1, 0, 1)
-            bsdf.inputs["Emission Strength"].default_value = 3.0
-bpy.ops.object.camera_add(location=(0, -28, 9), rotation=(math.radians(75), 0, 0))
-bpy.context.scene.camera = bpy.context.object
-bpy.ops.object.light_add(type='SUN', location=(0, 0, 20))
-bpy.ops.wm.save_as_mainfile(filepath=out)
-`;
 
 
 
@@ -650,7 +613,7 @@ module.exports = function register({ handle, workspace, progress, invoke }) {
     const listImg = (sub) => { const d = path.join(dir, sub); return fs.existsSync(d) ? fs.readdirSync(d).filter((f) => /\.(png|jpe?g|webp)$/i.test(f)).sort().reverse().map((f) => ({ name: f, url: fileUrl(path.join(d, f)), path: path.join(d, f) })) : []; };
     const files = ["무대3D.obj", "무대3D.dae", "무대3D.blend"].filter((f) => fs.existsSync(path.join(dir, f))).map((f) => ({ name: f, path: path.join(dir, f) }));
     const sources = (st.sources || []).map((x) => { const abs = path.join(projDir(id), x.file); return Object.assign({}, x, { url: fs.existsSync(abs) ? fileUrl(abs) : "", path: abs }); });
-    return Object.assign({}, st, { sources, hasSpec: fs.existsSync(path.join(dir, "spec.json")), shotsList: listImg("캡처"), rendersList: listImg("렌더"), files, dir, roleNames: ROLE_KO, blender: !!findBlender(), oda: !!(bundledDwg2Dxf() || findOda()) });
+    return Object.assign({}, st, { sources, hasSpec: fs.existsSync(path.join(dir, "spec.json")), shotsList: listImg("캡처"), rendersList: listImg("렌더"), files, dir, roleNames: ROLE_KO, oda: !!(bundledDwg2Dxf() || findOda()) });
   }
 
   handle("s3d:read", ({ id }) => view(id));
@@ -854,7 +817,6 @@ module.exports = function register({ handle, workspace, progress, invoke }) {
     st.specAt = now(); writeState(id, st);
     return { spec: sp, view: view(id) };
   });
-  handle("s3d:model", ({ id }) => readJson(path.join(projDir(id), DIR, "model.json"), null));
 
   // 화면에서 잡은 장면(흰색 3D 캡처) 저장
   handle("s3d:saveShot", ({ id, file, name }) => {
@@ -893,24 +855,6 @@ module.exports = function register({ handle, workspace, progress, invoke }) {
     return view(id);
   });
 
-  // 블렌더 파일 만들기 (블렌더가 있으면, 화면 없이)
-  handle("s3d:blender", ({ id, open }) => new Promise((ok, bad) => {
-    const exe = findBlender();
-    if (!exe) return bad(new Error("이 컴퓨터에서 블렌더를 찾지 못했습니다. blender.org에서 설치하거나, 06_무대3D/무대3D.obj 를 블렌더에서 가져오기 하세요."));
-    const dir = sDir(id), obj = path.join(dir, "무대3D.obj"), out = path.join(dir, "무대3D.blend");
-    if (!fs.existsSync(obj)) return bad(new Error("먼저 3D로 세워 주세요."));
-    const py = path.join(os.tmpdir(), "hs-blender-build.py"); fs.writeFileSync(py, BLENDER_PY, "utf8");
-    progress("블렌더 파일을 만드는 중입니다…");
-    const child = spawn(exe, ["-b", "--factory-startup", "-P", py, "--", obj, out], { windowsHide: true });
-    let log = ""; child.stdout.on("data", (d) => { log += d; }); child.stderr.on("data", (d) => { log += d; });
-    child.on("error", (e) => bad(new Error("블렌더 실행 실패: " + e.message)));
-    child.on("close", () => {
-      if (!fs.existsSync(out)) return bad(new Error("블렌더 파일을 만들지 못했습니다: " + log.split(/\r?\n/).filter(Boolean).slice(-3).join(" / ").slice(0, 300)));
-      if (open) require("./platform").openPath(out);
-      ok(view(id));
-    });
-  }));
-  handle("s3d:odaUrl", () => { require("./platform").openUrl("https://www.opendesign.com/guestfiles/oda_file_converter"); return true; });
 };
 
 module.exports.parseDxf = parseDxf;
