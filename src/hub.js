@@ -30,7 +30,7 @@ function load() {
   S.subs = S.subs || {};
   S.reads = S.reads || {};
   S.work = S.work || {};
-  S.board = Object.assign({ events: [], wish: [], notes: [], projects: {} }, S.board || {});
+  S.board = Object.assign({ events: [], wish: [], notes: [], projects: {}, collab: {} }, S.board || {});
   S.cfg = Object.assign({ name: "HYPERSTAGE 팀", passHash: "", publicUrl: "", tunnel: "none", cfToken: "" }, S.cfg || {});
   if (!S.id) S.id = crypto.randomBytes(6).toString("hex");
   if (!S.vapid && webpush) { try { S.vapid = webpush.generateVAPIDKeys(); } catch {} }
@@ -140,6 +140,16 @@ function onMessage(ws, c, raw) {
       if (!boardApply(S.board, me.id, d, S.users)) break;
       save(); sendBoard(); break;
     }
+    case "drop": { // 파일 보내기: 받는 사람의 PC 창에만 그대로 전달 (서버에는 저장하지 않음)
+      if (!S.users[d.to]) break;
+      const o = Object.assign({}, d, { from: c.userId });
+      for (const [w, cc] of conns) if (cc.userId === d.to && cc.device === "pc" && w !== ws) send(w, o);
+      break;
+    }
+    case "collab:put": case "collab:item": case "collab:comment": case "collab:open": case "collab:del": case "collab:root": {
+      if (!collabApply(S.board, me.id, d)) break;
+      save(); sendBoard(); break;
+    }
     case "emo": toAll({ t: "emo", id: c.userId, emo: String(d.emo || "").slice(0, 8), to: d.to || "" }, ws); break;
     case "cheer": if (S.users[d.to]) toUser(d.to, { t: "cheer", from: c.userId }); break;
     case "typing": if (S.users[d.to]) toUser(d.to, { t: "typing", from: c.userId }); break;
@@ -180,7 +190,45 @@ function onMessage(ws, c, raw) {
 const bid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
 const str = (v, n) => String(v == null ? "" : v).slice(0, n);
 const ymd = (v) => (/^\d{4}-\d{2}-\d{2}$/.test(String(v || "")) ? String(v) : "");
-function boardFor(B, uid) { return { events: B.events, wish: B.wish, projects: B.projects, notes: B.notes.filter((n) => n.by === uid) }; }
+function boardFor(B, uid) { return { events: B.events, wish: B.wish, projects: B.projects, collab: B.collab || {}, teamRoot: B.teamRoot || "", notes: B.notes.filter((n) => n.by === uid) }; }
+// ---------- 함께 작업: 팀 공개 프로젝트의 제작리스트 · 담당 · 상태 · 댓글 (hub.js 와 worker.js 가 같은 규칙) ----------
+const CSTAT = ["대기", "진행 중", "검토", "완료", "보류"];
+const cItem = (x) => ({ id: str(x.id, 16), name: str(x.name, 80), category: str(x.category, 30), status: str(x.status || "대기", 10), owner: str(x.owner, 30), due: str(x.due, 20), memo: str(x.memo, 300) });
+function collabApply(B, uid, d) {
+  if (!B.collab) B.collab = {};
+  if (d.t === "collab:root") { B.teamRoot = str(d.path, 300); return true; }
+  const pid = str(d.pid, 80); if (!pid) return false;
+  let P = B.collab[pid];
+  if (d.t === "collab:put") {
+    const items = Array.isArray(d.items) ? d.items.slice(0, 400).map(cItem).filter((x) => x.id) : [];
+    if (!P) { if (Object.keys(B.collab).length >= 300) return false; P = B.collab[pid] = { pid, by: uid, rev: 0, log: [], comments: [], seen: {}, at: Date.now() }; }
+    // 아직 그 프로젝트 파일에 들어가지 않은 수정(rev가 더 큰 것)은 다시 얹는다
+    const base = Number(d.rev) || 0;
+    for (const e of P.log) if (e.rev > base) { const it = items.find((x) => x.id === e.id); if (it) Object.assign(it, e.patch); }
+    Object.assign(P, { name: str(d.name, 60), mode: str(d.mode, 12), status: str(d.status, 30), due: ymd(d.due), shared: !!d.shared, items, at: Date.now(), putBy: uid });
+    return true;
+  }
+  if (!P) return false;
+  if (d.t === "collab:item") {
+    const it = P.items.find((x) => x.id === d.id); if (!it) return false;
+    const p = d.patch || {}, patch = {};
+    if (p.status !== undefined && CSTAT.includes(p.status)) patch.status = p.status;
+    for (const k of ["owner", "due", "memo"]) if (p[k] !== undefined) patch[k] = str(p[k], k === "memo" ? 300 : 30);
+    if (!Object.keys(patch).length) return false;
+    Object.assign(it, patch); P.rev++; P.at = Date.now();
+    P.log.push({ rev: P.rev, id: it.id, patch, by: uid, at: Date.now() }); if (P.log.length > 300) P.log.shift();
+    return true;
+  }
+  if (d.t === "collab:comment") {
+    const text = str(d.text, 1000).trim(); if (!text) return false;
+    P.comments.push({ id: bid(), by: uid, text, item: str(d.item, 16), at: Date.now() }); if (P.comments.length > 200) P.comments.shift();
+    P.at = Date.now(); return true;
+  }
+  if (d.t === "collab:open") { P.seen[uid] = Date.now(); return true; }
+  if (d.t === "collab:del") { delete B.collab[pid]; return true; }
+  return false;
+}
+
 function boardApply(B, uid, d, users) {
   const kind = d.kind;
   if (d.t === "board:projects") {
@@ -233,7 +281,7 @@ function exportData() { load(); return { format: "hyperstage-team/1", exportedAt
 function importData(x, keepPass) {
   load();
   if (!x || x.format !== "hyperstage-team/1") throw new Error("하이퍼 팀 서버에서 내보낸 파일이 아닙니다.");
-  S.users = x.users || {}; S.messages = (x.messages || []).slice(-MAX_MSG); S.reads = x.reads || {}; S.work = x.work || {}; S.subs = {}; if (x.board) S.board = Object.assign({ events: [], wish: [], notes: [], projects: {} }, x.board);
+  S.users = x.users || {}; S.messages = (x.messages || []).slice(-MAX_MSG); S.reads = x.reads || {}; S.work = x.work || {}; S.subs = {}; if (x.board) S.board = Object.assign({ events: [], wish: [], notes: [], projects: {}, collab: {} }, x.board);
   if (x.name) S.cfg.name = x.name;
   if (keepPass && x.passHash) S.cfg.passHash = x.passHash;
   save(true); pushPresence();

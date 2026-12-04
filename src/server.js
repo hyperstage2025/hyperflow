@@ -36,7 +36,7 @@ function workspace() {
   const s = settings.publicView();
   if (!s.workspace) throw new Error("작업 폴더가 정해지지 않았습니다. 설정에서 작업 폴더 경로를 입력하세요.");
   if (!fs.existsSync(s.workspace)) throw new Error("작업 폴더를 찾을 수 없습니다: " + s.workspace);
-  return new Workspace(s.workspace);
+  return new Workspace(s.workspace, s.teamRoot);
 }
 
 const fileUrl = (p) => "/file?p=" + encodeURIComponent(p) + "&t=" + Math.floor(fs.statSync(p).mtimeMs);
@@ -409,6 +409,7 @@ require("./stage3d")({ handle, workspace, progress, invoke });
 require("./director")({ handle, workspace, progress, invoke });
 require("./workchat")({ handle, invoke, progress, workspace });
 require("./share")({ handle, workspace, progress });
+require("./collab")({ handle, progress, workspace, settings, platform });
 require("./edit")({ handle, workspace, progress, invoke });
 handle("suggest:notify", ({ title, body }) => { try { process.emit("hs-notify", { title: String(title || "하이퍼 플로우 · 제안").slice(0, 80), body: String(body || "").slice(0, 200), tag: "suggest", kind: "suggest" }); } catch {} return true; });
 

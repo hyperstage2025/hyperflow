@@ -84,7 +84,7 @@ module.exports = function teamclient({ handle, progress }) {
     sock.on("message", (raw) => {
       if (String(raw) === "pong") return;
       let d; try { d = JSON.parse(raw); } catch { return; }
-      if (d.t === "welcome") { welcome = d; state = "on"; retry = 0; lastErr = ""; emit({ ev: "welcome", data: d, via: p.url }); return; }
+      if (d.t === "welcome") { welcome = d; state = "on"; retry = 0; lastErr = ""; emit({ ev: "welcome", data: d, via: p.url }); process.emit("hs-team-board", d.board, d.me); return; }
       if (d.t === "error") { lastErr = d.error; state = d.code === "pass" ? "badPass" : d.code === "user" ? "needLogin" : "error"; if (d.code === "user") { cfg.meId = ""; saveCfg(); } emit({ ev: "state", state, error: d.error }); try { sock.close(); } catch {} return; }
       if (d.t === "presence" && welcome) { welcome.presence = d.presence; welcome.users = d.users; }
       try { // 다른 사람이 보낸 메시지·노크 → 데스크톱 알림 (창이 내려가 있을 때만 main이 띄움)
@@ -96,6 +96,8 @@ module.exports = function teamclient({ handle, progress }) {
         }
       } catch {}
       if (d.t === "board" && welcome) welcome.board = d.board; // 새로 여는 창(휴대폰 등)도 최신 보드를 받게
+      if (d.t === "board") process.emit("hs-team-board", d.board, welcome && welcome.me);
+      if (d.t === "drop") { process.emit("hs-team-drop", d); return; }
       if (d.t === "work" && welcome) { welcome.work = welcome.work || {}; welcome.work[d.id] = d.work; }
       emit({ ev: "data", data: d });
     });
@@ -132,6 +134,10 @@ module.exports = function teamclient({ handle, progress }) {
   handle("team:pick", async ({ userId, autoJoin }) => { cfg.meId = userId; if (autoJoin !== undefined) cfg.autoJoin = !!autoJoin; saveCfg(); disconnect(); connect(); return true; });
   handle("team:logout", () => { disconnect(); cfg.meId = ""; saveCfg(); return true; });
   handle("team:send", (obj) => sendWs(obj));
+  // 다른 모듈(함께 작업·파일 보내기)이 팀 서버로 보낼 때
+  process.on("hs-team-send", (obj, cb) => { let ok = false; try { sendWs(obj); ok = true; } catch {} if (typeof cb === "function") cb(ok); });
+  process.on("hs-team-buffered", (cb) => cb(ws ? ws.bufferedAmount : 0));
+  process.on("hs-team-me", (cb) => cb(welcome && state === "on" ? welcome.me : null, welcome ? welcome.users : []));
   handle("team:history", async ({ with: w, before }) => (await api("history", { me: cfg.meId, with: w, before })).data);
 
   // ---- 서버 사이 옮기기 ----
@@ -261,7 +267,7 @@ module.exports = function teamclient({ handle, progress }) {
     await cf(cfg.cloud.token, "PUT", "/accounts/" + cfg.cloud.account + "/workers/scripts/" + script, workerForm(false), true);
     cfg.cloud.ver = WORKER_VER; saveCfg();
   }
-  const WORKER_VER = 5;
+  const WORKER_VER = 6;
   if (cfg.cloud && cfg.cloud.token && cfg.cloud.ver !== WORKER_VER) setTimeout(() => updateWorker().catch((e) => console.log("웹 팀 서버 업데이트 실패:", e.message)), 5000);
   // ---- 터널 없이 밖에서 들어오기: 이 PC가 웹 팀 서버로 연결을 열어 두고, 휴대폰 요청을 이 연결로 받아 처리한다 ----
   const http = require("http");

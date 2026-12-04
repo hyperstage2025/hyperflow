@@ -94,7 +94,7 @@
     }
     const tabs = '<div class="wch"><div class="wctabs"><button class="' + (CH.tab === "work" ? "on" : "") + '" data-act="wcTab" data-t="work">작업 채팅' + (sm.wait ? ' <i class="warn">' + sm.wait + "</i>" : "") + "</button>" +
       '<button class="' + (CH.tab === "msg" ? "on" : "") + '" data-act="wcTab" data-t="msg">팀 메신저' + (un ? " <i>" + un + "</i>" : "") + "</button></div>" +
-      '<button class="ib' + (CH.pin ? " on" : "") + '" data-act="wcPin" title="' + (CH.pin ? "고정 풀기 (쓰지 않으면 저절로 접혀요)" : "펼친 채로 고정") + '">' + ico("pin") + "</button>" +
+      '<button class="ib" data-act="dropOpen" title="파일 보내기 (팀원에게)">📦</button>' + '<button class="ib' + (CH.pin ? " on" : "") + '" data-act="wcPin" title="' + (CH.pin ? "고정 풀기 (쓰지 않으면 저절로 접혀요)" : "펼친 채로 고정") + '">' + ico("pin") + "</button>" +
       (CH.tab === "work" ? '<button class="ib" data-act="wcClear" title="대화 지우기">' + ico("trash") + "</button>" : "") +
       '<button class="ib" data-act="wcFold" title="접기">' + ico("back") + "</button></div>";
     el.innerHTML = tabs + (CH.tab === "msg" ? '<div class="wcmsg" data-slot="tdock"></div>' : workBody());

@@ -26,7 +26,7 @@
       '<div class="row">' + (f ? btn("자료 읽고 작업 리스트 만들기", "pfAnalyze", { cls: "primary small" }) + (n ? btn("리스트대로 진행", "pfGo", { cls: "small" }) : "") + btn("폴더 열기", "pfOpen", { cls: "small ghost" }) : "") +
       btn(f ? "바꾸기" : "폴더 연결", "pfSet", { cls: "small" + (f ? " ghost" : " primary") }) + "</div>" +
       '<div class="pfmeta"><label>마감일 <input type="date" id="pfDue" value="' + esc(S.cur.project.due || "") + '"></label>' +
-      '<button class="vis ' + (S.cur.project.visibility === "private" ? "" : "on") + '" data-act="bdVis" data-id="' + esc(S.cur.id) + '">' + (S.cur.project.visibility === "private" ? "🔒 비공개 (나만)" : "👥 팀에 공개") + "</button></div>" + (n ? '<p class="muted pfn">제작 리스트 ' + n + "개" + (S.cur.plan.analyzedAt ? " · " + esc(String(S.cur.plan.analyzedAt).slice(0, 10)) : "") + "</p>" : "") + "</div>";
+      '<button class="vis ' + (S.cur.project.visibility === "team" ? "on" : "") + '" data-act="bdVis" data-id="' + esc(S.cur.id) + '">' + (S.cur.project.visibility === "team" ? "👥 팀 공개 · 함께 작업" : "🔒 비공개 (나만)") + "</button></div>" + (window.collabBadge ? collabBadge(S.cur.project) : "") + (n ? '<p class="muted pfn">제작 리스트 ' + n + "개" + (S.cur.plan.analyzedAt ? " · " + esc(String(S.cur.plan.analyzedAt).slice(0, 10)) : "") + "</p>" : "") + "</div>";
   };
   const _tabHome = window.tabHome;
   window.tabHome = function () { const h = _tabHome(); return h.replace('<div class="home">', '<div class="home">' + window.projFolderHtml()); };

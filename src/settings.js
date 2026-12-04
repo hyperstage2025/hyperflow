@@ -56,6 +56,7 @@ function publicView() {
     videoModel: s.videoModel || "Veo 3.1 Lite",
     runwayModel: s.runwayModel || "",
     shareRoots: Array.isArray(s.shareRoots) ? s.shareRoots : [],
+    teamRoot: typeof s.teamRoot === "string" ? s.teamRoot : "",
     teamRoles: s.teamRoles || null,
     keys,
     encrypted: false,
@@ -64,7 +65,7 @@ function publicView() {
 
 function update(patch) {
   const s = load();
-  for (const k of ["workspace", "imageTool", "videoTool", "textTool", "plannerEngine", "setupDone", "flowSignedIn", "tourApp2", "tourProject5", "teamRoles", "flowModel", "videoModel", "runwayModel", "shareRoots"]) if (patch[k] !== undefined) s[k] = patch[k];
+  for (const k of ["workspace", "imageTool", "videoTool", "textTool", "plannerEngine", "setupDone", "flowSignedIn", "tourApp2", "tourProject5", "teamRoles", "flowModel", "videoModel", "runwayModel", "shareRoots", "teamRoot"]) if (patch[k] !== undefined) s[k] = patch[k];
   save(s);
   return publicView();
 }

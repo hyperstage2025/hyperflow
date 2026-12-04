@@ -65,6 +65,7 @@ try {
     if (d && typeof d === "object" && d.type === "team") { if (window.onTeamEvent) window.onTeamEvent(d); return; }
     if (d && typeof d === "object" && d.type === "ad") { if (window.onAdEvent) window.onAdEvent(d); return; }
     if (d && typeof d === "object" && d.type === "wchat") { if (window.onWchatEvent) window.onWchatEvent(d); return; }
+    if (d && typeof d === "object" && d.type === "drop") { if (window.onDropEvent) window.onDropEvent(d); return; }
     if (d && typeof d === "object" && d.type === "projects") { if (window.onProjectsEvent) window.onProjectsEvent(d); return; }
     if (d && typeof d === "object" && d.type === "fun") { if (window.onFunEvent) window.onFunEvent(d); return; }
     if (d && typeof d === "object" && d.type === "taste") { if (window.TST) window.TST.v = d.taste; if (S.view === "taste") render(); return; }
@@ -388,7 +389,7 @@ function viewSettings() {
   return "<h1>설정</h1>" +
     '<div class="setquick"><button class="card setq" data-nav="start">' + ico("pulse") + '<div><b>시작 준비</b><span>Flow·Claude 연결, 팀, 작업 폴더 점검</span></div></button>' +
     '<button class="card setq" data-nav="taste">' + ico("heart") + '<div><b>내 스타일</b><span>좋아한 그림으로 배운 취향</span></div></button></div>' +
-    (window.shareSettingsHtml ? shareSettingsHtml() : "") +
+    (window.shareSettingsHtml ? shareSettingsHtml() : "") + (window.collabSettingsHtml ? collabSettingsHtml() : "") +
     (window.teamSettingsHtml ? teamSettingsHtml() : "") +
     '<h2>작업 폴더</h2><div class="card row spread"><span>' + esc(s.workspace) + '</span><button class="btn" data-act="chooseWorkspace">변경</button></div>' +
     '<h2>기본 AI 도구</h2><div class="card cols">' +

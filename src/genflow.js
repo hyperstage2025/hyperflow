@@ -1092,14 +1092,12 @@ module.exports = function register({ handle, workspace, progress, settings }) {
   // ---------- 라이브러리 (all projects) ----------
   handle("lib:list", () => {
     const ws = workspace();
-    const pdir = ws.p("프로젝트");
     const out = [];
-    if (!fs.existsSync(pdir)) return out;
-    for (const pid of fs.readdirSync(pdir)) {
-      const g = path.join(pdir, pid, DIR), list = path.join(g, LIST);
+    for (const pid of ws.listProjects().map((x) => x.id)) {
+      const g = path.join(ws.projDir(pid), DIR), list = path.join(g, LIST);
       if (!fs.existsSync(list)) continue;
       const job = readJson(list, { items: [] });
-      const pj = readJson(path.join(pdir, pid, "project.json"), {});
+      const pj = readJson(path.join(ws.projDir(pid), "project.json"), {});
       for (const it of job.items || []) for (const r of it.results || []) {
         const f = r.file && path.join(g, r.file);
         if (!f || !fs.existsSync(f)) continue;
@@ -1113,7 +1111,8 @@ module.exports = function register({ handle, workspace, progress, settings }) {
   handle("lib:import", ({ id, file }) => {
     const ws = workspace();
     const src = path.resolve(String(file || ""));
-    if (!src.startsWith(ws.p("프로젝트") + path.sep) || !IMG.test(src) || !fs.existsSync(src)) throw new Error("가져올 파일을 찾을 수 없습니다.");
+    const inProj = [ws.p("프로젝트"), ws.teamBase()].filter(Boolean).some((b) => src.startsWith(b + path.sep));
+    if (!inProj || !IMG.test(src) || !fs.existsSync(src)) throw new Error("가져올 파일을 찾을 수 없습니다.");
     const rdir = path.join(projDir(id), "레퍼런스");
     fs.mkdirSync(rdir, { recursive: true });
     const name = unique(rdir, "라이브러리_" + path.basename(src, path.extname(src)), path.extname(src));

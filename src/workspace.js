@@ -31,14 +31,19 @@ function listFiles(dir, re) {
 const fileInfo = (p) => ({ path: p, name: path.basename(p), url: url(p) + "&t=" + Math.floor(fs.statSync(p).mtimeMs) });
 
 class Workspace {
-  constructor(root) { this.root = root; }
+  // teamRoot: 팀 공개(함께 작업) 프로젝트를 두는 회사 공유 폴더. 그 안의 프로젝트/<id> 를 내 것처럼 연다
+  constructor(root, teamRoot) { this.root = root; this.teamRoot = teamRoot && exists(teamRoot) ? teamRoot : ""; }
   p(...parts) { return path.join(this.root, ...parts); }
+  teamBase() { return this.teamRoot ? path.join(this.teamRoot, D.projects) : ""; }
+  isShared(id) { const t = this.teamBase(); return !!t && path.dirname(this.projDir(id)) === t; }
 
-  // Refuse any path that escapes the workspace
+  // Refuse any path that escapes the workspace (팀 공유 폴더 안은 허용)
   inside(target) {
-    const rel = path.relative(this.root, path.resolve(target));
-    if (rel.startsWith("..") || path.isAbsolute(rel)) throw new Error("작업 폴더 밖의 경로입니다");
-    return target;
+    for (const r of [this.root, this.teamRoot].filter(Boolean)) {
+      const rel = path.relative(r, path.resolve(target));
+      if (!(rel.startsWith("..") || path.isAbsolute(rel))) return target;
+    }
+    throw new Error("작업 폴더 밖의 경로입니다");
   }
 
   ensure(starterDir) {
@@ -101,57 +106,98 @@ class Workspace {
   }
 
   // ---------- projects ----------
-  projDir(id) { return this.p(D.projects, safeName(id)); }
+  localDir(id) { return this.p(D.projects, safeName(id)); }
+  projDir(id) {
+    const l = this.localDir(id), t = this.teamBase();
+    if (exists(l) || !t) return l;
+    const s = path.join(t, safeName(id));
+    return exists(s) ? s : l;
+  }
 
   listProjects() {
-    const base = this.p(D.projects);
-    if (!exists(base)) return [];
-    return fs.readdirSync(base, { withFileTypes: true }).filter((d) => d.isDirectory() && !d.name.startsWith("_")).map((d) => {
-      const pr = this.readProjectMeta(d.name);
-      const thumbs = listFiles(path.join(base, d.name, D.concept), IMG);
-      return { id: d.name, name: pr.name, genre: pr.genre, styles: pr.styles, status: pr.status, mode: pr.mode || "", method: pr.method || "", due: pr.due || "", visibility: pr.visibility === "private" ? "private" : "team", folder: pr.folder || "", thumb: thumbs.length ? fileInfo(thumbs[thumbs.length - 1]).url : "" };
-    }).sort((a, b) => b.id.localeCompare(a.id));
+    const seen = new Set(), out = [];
+    for (const [base, shared] of [[this.p(D.projects), false], [this.teamBase(), true]]) {
+      if (!base || !exists(base)) continue;
+      let ents = []; try { ents = fs.readdirSync(base, { withFileTypes: true }); } catch { continue; }
+      for (const d of ents) {
+        if (!d.isDirectory() || d.name.startsWith("_") || seen.has(d.name)) continue;
+        seen.add(d.name);
+        const pr = this.readProjectMeta(d.name);
+        let thumbs = []; try { thumbs = listFiles(path.join(base, d.name, D.concept), IMG); } catch {}
+        out.push({ id: d.name, name: pr.name, genre: pr.genre, styles: pr.styles, status: pr.status, mode: pr.mode || "", method: pr.method || "", due: pr.due || "",
+          visibility: pr.visibility === "team" ? "team" : "private", shared, sharedBy: pr.sharedBy || "", folder: pr.folder || "", thumb: thumbs.length ? fileInfo(thumbs[thumbs.length - 1]).url : "" });
+      }
+    }
+    return out.sort((a, b) => b.id.localeCompare(a.id));
+  }
+
+  // 팀 공개: 프로젝트 폴더를 공유 폴더로 옮긴다 (같은 드라이브면 이름만 바꾸고, 아니면 복사 후 지운다)
+  async moveProject(id, toTeam) {
+    const t = this.teamBase();
+    if (!t) throw new Error("팀 프로젝트 폴더가 정해지지 않았거나 열 수 없습니다. 설정 → 공유 폴더에서 정해 주세요.");
+    const src = this.projDir(id), dst = toTeam ? path.join(t, safeName(id)) : this.localDir(id);
+    if (src === dst) return dst;
+    if (exists(dst)) throw new Error((toTeam ? "공유 폴더" : "내 작업 폴더") + "에 같은 이름의 프로젝트가 이미 있습니다: " + safeName(id));
+    mk(path.dirname(dst));
+    try { fs.renameSync(src, dst); return dst; }
+    catch (e) {
+      if (e.code === "EBUSY" || e.code === "EPERM" || e.code === "EACCES") throw new Error("프로젝트 폴더의 파일이 다른 프로그램에서 열려 있어 옮기지 못했습니다. 닫고 다시 해 주세요.");
+      if (e.code !== "EXDEV") throw e;
+    }
+    await fs.promises.cp(src, dst, { recursive: true, errorOnExist: true, force: false });
+    fs.rmSync(src, { recursive: true, force: true });
+    return dst;
   }
 
   // ---------- 프로젝트 삭제: 바로 지우지 않고 프로젝트/_휴지통 으로 옮긴다 (되돌리기 가능) ----------
-  trashDir() { return this.p(D.projects, "_휴지통"); }
+  trashDir(team) { return team ? path.join(this.teamBase(), "_휴지통") : this.p(D.projects, "_휴지통"); }
   trashProject(id) {
-    const src = this.projDir(id);
+    const src = this.projDir(id), team = this.isShared(id);
     if (!id || id.startsWith("_") || !exists(src)) throw new Error("프로젝트를 찾지 못했습니다");
     const name = this.readProjectMeta(id).name;
     const t = new Date(), pad = (n) => String(n).padStart(2, "0");
     const stamp = String(t.getFullYear()).slice(2) + pad(t.getMonth() + 1) + pad(t.getDate()) + "_" + pad(t.getHours()) + pad(t.getMinutes()) + pad(t.getSeconds());
-    mk(this.trashDir());
-    const dst = path.join(this.trashDir(), safeName(id) + "__삭제_" + stamp);
+    mk(this.trashDir(team));
+    const dst = path.join(this.trashDir(team), safeName(id) + "__삭제_" + stamp);
     try { fs.renameSync(src, dst); }
     catch (e) { if (e.code === "EBUSY" || e.code === "EPERM" || e.code === "EACCES") throw new Error("프로젝트 폴더의 파일이 다른 프로그램(탐색기·포토샵·애프터이펙트 등)에서 열려 있어 옮기지 못했습니다. 닫고 다시 해 주세요."); throw e; }
     try { fs.writeFileSync(path.join(dst, ".삭제정보.json"), JSON.stringify({ id, name, at: t.toISOString() })); } catch {}
     return { ok: true, id, name };
   }
+  // 휴지통 key: 내 것은 폴더 이름, 공유 폴더 것은 앞에 "@"
+  trashPath(key) {
+    const k = String(key || ""), team = k.startsWith("@"), n = team ? k.slice(1) : k;
+    if (!n || /[\\/]|^\.\.?$/.test(n) || (team && !this.teamBase())) throw new Error("휴지통에서 찾지 못했습니다");
+    const src = path.join(this.trashDir(team), n);
+    if (!exists(src)) throw new Error("휴지통에서 찾지 못했습니다");
+    return { src, team };
+  }
   listTrash() {
-    const base = this.trashDir(); if (!exists(base)) return [];
-    return fs.readdirSync(base, { withFileTypes: true }).filter((d) => d.isDirectory()).map((d) => {
-      let info = {}; try { info = JSON.parse(fs.readFileSync(path.join(base, d.name, ".삭제정보.json"), "utf8")); } catch {}
-      const id = info.id || d.name.replace(/__삭제_\d{6}_\d{6}$/, "");
-      return { key: d.name, id, name: info.name || id, at: info.at || "" };
-    }).sort((a, b) => String(b.at).localeCompare(String(a.at)));
+    const out = [];
+    for (const team of [false, true]) {
+      if (team && !this.teamBase()) continue;
+      const base = this.trashDir(team); if (!exists(base)) continue;
+      for (const d of fs.readdirSync(base, { withFileTypes: true })) {
+        if (!d.isDirectory()) continue;
+        let info = {}; try { info = JSON.parse(fs.readFileSync(path.join(base, d.name, ".삭제정보.json"), "utf8")); } catch {}
+        const id = info.id || d.name.replace(/__삭제_\d{6}_\d{6}$/, "");
+        out.push({ key: (team ? "@" : "") + d.name, id, name: info.name || id, at: info.at || "", shared: team });
+      }
+    }
+    return out.sort((a, b) => String(b.at).localeCompare(String(a.at)));
   }
   restoreProject(key) {
-    const k = String(key || "");
-    if (!k || /[\\/]|^\.\.?$/.test(k)) throw new Error("휴지통에서 찾지 못했습니다");
-    const src = path.join(this.trashDir(), k);
-    if (!exists(src)) throw new Error("휴지통에서 찾지 못했습니다");
+    const { src, team } = this.trashPath(key);
     const it = this.listTrash().find((x) => x.key === key) || { id: key };
+    const at = (id) => (team ? path.join(this.teamBase(), safeName(id)) : this.localDir(id));
     let id = it.id, n = 2;
-    while (exists(this.projDir(id))) id = it.id + "_복원" + (n > 2 ? n - 1 : ""), n++;
-    fs.renameSync(src, this.projDir(id));
-    try { fs.unlinkSync(path.join(this.projDir(id), ".삭제정보.json")); } catch {}
+    while (exists(this.localDir(id)) || (this.teamBase() && exists(path.join(this.teamBase(), safeName(id))))) id = it.id + "_복원" + (n > 2 ? n - 1 : ""), n++;
+    fs.renameSync(src, at(id));
+    try { fs.unlinkSync(path.join(at(id), ".삭제정보.json")); } catch {}
     return { ok: true, id };
   }
   purgeProject(key) {
-    const k = String(key || "");
-    const src = path.join(this.trashDir(), k);
-    if (!k || /[\\/]|^\.\.?$/.test(k) || path.dirname(src) !== this.trashDir() || !exists(src)) throw new Error("휴지통에서 찾지 못했습니다");
+    const { src } = this.trashPath(key);
     fs.rmSync(src, { recursive: true, force: true });
     return { ok: true };
   }
@@ -181,7 +227,7 @@ class Workspace {
     const name = safeName(data.name);
     if (!name) throw new Error("프로젝트 이름을 입력하세요");
     const id = stamp + "_" + name;
-    if (exists(this.projDir(id))) throw new Error("같은 이름의 프로젝트가 이미 있습니다");
+    if (exists(this.projDir(id)) || (this.teamBase() && exists(path.join(this.teamBase(), id)))) throw new Error("같은 이름의 프로젝트가 이미 있습니다");
     for (const sub of [D.materials, D.art, D.refs, D.concept, D.board, D.video]) mk(path.join(this.projDir(id), sub));
     this.saveProject(id, Object.assign({ status: "브리프 작성됨" }, data));
     return id;

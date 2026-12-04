@@ -9,7 +9,6 @@
   const on = () => window.TM && TM.state === "on" && TM.me;
   const send = (o) => call("team:send", o).catch((e) => toast(e.message, true));
   const KIND = { deadline: ["마감", "err"], event: ["일정", "acc"], shoot: ["현장·촬영", "warn"], off: ["휴무", "dim"] };
-  const MODE_L = { image: "IMAGE", video: "VIDEO", stage3d: "3D STAGE", plan: "DOCS" };
   const uname = (id) => (typeof tmUser === "function" ? tmUser(id).name : id);
 
   // 날짜별 항목: 팀 일정 + 공개 프로젝트 마감 + (내) 비공개 프로젝트 마감
@@ -20,8 +19,8 @@
       else add(e.date, { ev: e, title: e.title, cls: KIND[e.kind] ? KIND[e.kind][1] : "acc" });
     }
     const mine = TM && TM.me ? TM.me.id : "";
-    for (const [uid, list] of Object.entries(B().projects || {})) for (const p of list) if (p.due && uid !== mine) add(p.due, { title: "마감 · " + p.name, cls: "err", who: uid });
-    for (const p of S.projects || []) if (p.due) add(p.due, { title: "마감 · " + p.name + (p.visibility === "private" ? " 🔒" : ""), cls: "err", pid: p.id });
+    for (const [uid, list] of Object.entries(B().projects || {})) for (const p of list) if (p.due && uid !== mine && !(S.projects || []).some((x) => x.id === p.pid)) add(p.due, { title: "마감 · " + p.name, cls: "err", who: uid });
+    for (const p of S.projects || []) if (p.due) add(p.due, { title: "마감 · " + p.name + (p.visibility === "team" ? "" : " 🔒"), cls: "err", pid: p.id });
     return m;
   }
   function calHtml() {
@@ -74,18 +73,8 @@
     return '<div class="bwish"><div class="row bwadd"><select id="bwCat">' + cats.map((c) => "<option" + (BD.wcat === c ? " selected" : "") + ">" + c + "</option>").join("") + '</select><input id="bwText" class="grow" placeholder="예) A4 용지 2박스 / HDMI 10m 케이블 / 프로젝터 램프 교체"><input id="bwQty" placeholder="수량" class="bwq">' + btn("추가", "bdWishAdd", { cls: "primary" }) + "</div>" +
       (ws.length ? cats.map(group).join("") : '<p class="muted">사무실에 필요한 물건이나 메모를 팀이 함께 적어 두세요.</p>') + "</div>";
   }
-  function projHtml() {
-    const P = B().projects || {}, rows = [];
-    for (const [uid, list] of Object.entries(P)) for (const p of list) rows.push({ uid, p });
-    rows.sort((a, b) => (a.p.due || "9999").localeCompare(b.p.due || "9999"));
-    const mine = (S.projects || []);
-    const live = (uid, pid) => { const w = TM.work && TM.work[uid]; return w && w.pid === pid ? w : null; };
-    return '<div class="bproj"><p class="muted">공개한 프로젝트는 팀원 모두에게 보여요. 비공개 프로젝트는 이름과 진행이 팀에 보이지 않아요. 프로젝트 홈에서 바꿀 수 있어요.</p>' +
-      (rows.length ? '<div class="bpl">' + rows.map(({ uid, p }) => { const w = live(uid, p.pid); return '<div class="bpr">' + (typeof av === "function" ? av(uid) : "") + '<div class="bpt"><b>' + esc(p.name) + "</b><small>" + esc(uname(uid)) + " · " + esc(MODE_L[p.mode] || "프로젝트") + (p.status ? " · " + esc(p.status) : "") + "</small></div>" +
-        (w ? '<span class="pill ' + (w.busy ? "run" : "") + '">' + (w.active ? "작업 중 " : "") + Math.round(w.total || 0) + "%</span>" : "") + (p.due ? '<span class="pill ' + (p.due < today() ? "err" : "warn") + '">마감 ' + esc(p.due.slice(5).replace("-", "/")) + "</span>" : "") + "</div>"; }).join("") + "</div>" : '<p class="muted">아직 공개된 프로젝트가 없어요.</p>') +
-      '<h4>내 프로젝트 공개 설정</h4><div class="bpl">' + mine.map((p) => '<div class="bpr"><div class="bpt"><b>' + esc(p.name) + "</b><small>" + (p.due ? "마감 " + esc(p.due) : "마감일 없음") + "</small></div>" +
-        '<button class="vis ' + (p.visibility === "private" ? "" : "on") + '" data-act="bdVis" data-id="' + esc(p.id) + '">' + (p.visibility === "private" ? "🔒 비공개" : "👥 팀 공개") + "</button></div>").join("") + "</div></div>";
-  }
+  // 팀 프로젝트 탭은 collab.js 가 그린다 (함께 작업)
+  const projHtml = () => (window.collabHtml ? window.collabHtml() : "");
   window.boardHtml = function () {
     const tabs = [["cal", "캘린더"], ["note", "알림장"], ["wish", "위시 리스트"], ["proj", "팀 프로젝트"]];
     const head = '<div class="btabs">' + tabs.map(([k, l]) => '<button class="' + (BD.tab === k ? "on" : "") + '" data-act="bdTab" data-t="' + k + '">' + l + (k === "note" && on() && B().notes.some((n) => !n.sent) ? " <i>" + B().notes.filter((n) => !n.sent).length + "</i>" : "") + "</button>").join("") + "</div>";
@@ -115,7 +104,7 @@
   let lastSig = "";
   setInterval(() => {
     if (!on() || !S.projects) return;
-    const list = S.projects.filter((p) => p.visibility !== "private").map((p) => ({ pid: p.id, name: p.name, mode: p.mode, status: p.status, due: p.due || "" }));
+    const list = S.projects.filter((p) => p.visibility === "team").map((p) => ({ pid: p.id, name: p.name, mode: p.mode, status: p.status, due: p.due || "" }));
     const sig = JSON.stringify(list); if (sig === lastSig) return; lastSig = sig;
     send({ t: "board:projects", list });
   }, 5000);
@@ -154,13 +143,5 @@
     bdNoteDel(d) { if (!confirm("이 알림장 예약을 취소할까요?")) return; send({ t: "board:del", kind: "notes", id: d.id }); },
     bdWishAdd() { const text = val("bwText"); if (!text) return; send({ t: "board:set", kind: "wish", item: { text, cat: val("bwCat") || BD.wcat, qty: val("bwQty") } }); const i = document.getElementById("bwText"); if (i) { i.value = ""; i.focus(); } const q = document.getElementById("bwQty"); if (q) q.value = ""; },
     bdWishDel(d) { send({ t: "board:del", kind: "wish", id: d.id }); },
-    async bdVis(d) {
-      const p = (S.projects || []).find((x) => x.id === d.id); if (!p) return;
-      const pj = await call("project:read", { id: d.id }); const proj = pj.project;
-      proj.visibility = p.visibility === "private" ? "team" : "private";
-      await call("project:save", { id: d.id, project: proj });
-      if (S.cur && S.cur.id === d.id) S.cur.project.visibility = proj.visibility;
-      S.projects = await call("projects:list"); toast(proj.visibility === "private" ? "비공개로 바꿨어요. 팀에 이 프로젝트가 보이지 않아요." : "팀에 공개했어요."); repaint(); if (S.view === "project") render();
-    },
   });
 })();
