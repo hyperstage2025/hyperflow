@@ -60,3 +60,5 @@ em.err { background: var(--err-bg); color: var(--err); } em.acc { background: va
 .bwadd input.bwq { width: 80px; flex: none; }
 .bnform .row { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
 .bnform .f.inl input { width: auto; }
+.hfwrap.nodock { display: block; }
+.bdpage #tboard { margin-top: 10px; }

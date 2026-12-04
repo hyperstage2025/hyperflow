@@ -9,7 +9,7 @@
   const on = () => window.TM && TM.state === "on" && TM.me;
   const send = (o) => call("team:send", o).catch((e) => toast(e.message, true));
   const KIND = { deadline: ["마감", "err"], event: ["일정", "acc"], shoot: ["현장·촬영", "warn"], off: ["휴무", "dim"] };
-  const MODE_L = { image: "시안", video: "AI 영상", stage3d: "무대 3D", plan: "자료 정리" };
+  const MODE_L = { image: "IMAGE", video: "VIDEO", stage3d: "3D STAGE", plan: "DOCS" };
   const uname = (id) => (typeof tmUser === "function" ? tmUser(id).name : id);
 
   // 날짜별 항목: 팀 일정 + 공개 프로젝트 마감 + (내) 비공개 프로젝트 마감
@@ -88,7 +88,7 @@
   }
   window.boardHtml = function () {
     const tabs = [["cal", "캘린더"], ["note", "알림장"], ["wish", "위시 리스트"], ["proj", "팀 프로젝트"]];
-    const head = '<h2 class="hfh2">팀 보드</h2><div class="btabs">' + tabs.map(([k, l]) => '<button class="' + (BD.tab === k ? "on" : "") + '" data-act="bdTab" data-t="' + k + '">' + l + (k === "note" && on() && B().notes.some((n) => !n.sent) ? " <i>" + B().notes.filter((n) => !n.sent).length + "</i>" : "") + "</button>").join("") + "</div>";
+    const head = '<div class="btabs">' + tabs.map(([k, l]) => '<button class="' + (BD.tab === k ? "on" : "") + '" data-act="bdTab" data-t="' + k + '">' + l + (k === "note" && on() && B().notes.some((n) => !n.sent) ? " <i>" + B().notes.filter((n) => !n.sent).length + "</i>" : "") + "</button>").join("") + "</div>";
     if (!on() && BD.tab !== "cal") return '<div id="tboard">' + head + '<div class="card muted">팀 메신저에 들어가면 알림장·위시 리스트·팀 프로젝트를 함께 써요.</div></div>';
     const body = BD.tab === "note" ? notesHtml() : BD.tab === "wish" ? wishHtml() : BD.tab === "proj" ? projHtml() : calHtml();
     return '<div id="tboard">' + head + body + "</div>";
@@ -98,7 +98,9 @@
 
   // 팩토리 화면에 붙이기
   const _vf = window.viewFactory;
-  window.viewFactory = function () { const h = _vf(); return h.replace('</div></div><div class="hfside">', "</div>" + window.boardHtml() + '</div><div class="hfside">'); };
+  // 팩토리: 메신저는 오른쪽 패널로, 팀 보드는 '캘린더 · 팀 보드' 메뉴로 옮겼다
+  window.viewFactory = function () { return _vf().replace('<div class="hfwrap', '<div class="hfwrap nodock').replace(/<div class="hfside">[\s\S]*$/, "</div>"); };
+  window.viewBoard = function () { return '<div class="bdpage"><h1>캘린더 · 팀 보드</h1><p class="sub">프로젝트 마감과 팀 일정, 내일 보낼 알림장, 사무실 위시 리스트를 한곳에서 봐요.</p>' + window.boardHtml() + "</div>"; };
 
   // 처음 켤 때(또는 새 창)도 팀 서버가 준 보드를 쓴다
   if (typeof window.applyWelcome === "function") { const _aw = window.applyWelcome; window.applyWelcome = function (d) { const r = _aw.apply(this, arguments); if (d && d.board) TM.board = d.board; return r; }; }

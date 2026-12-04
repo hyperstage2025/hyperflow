@@ -1,20 +1,37 @@
 /* 작업 채팅 — 화면 아래 */
 #wchat.hidden { display: none; }
-#wchat.wc { position: fixed; left: calc(232px + 24px); right: 24px; bottom: 16px; z-index: 14; display: flex; flex-direction: column; align-items: stretch; max-width: 880px; margin: 0 auto; pointer-events: none; }
-@media (min-width: 1200px) { #wchat.wc { left: calc(232px + (100vw - 232px - 880px) / 2); right: auto; width: 880px; } }
-#wchat .wcbar, #wchat .wcpanel { pointer-events: auto; }
-#wchat .wcbar { display: flex; align-items: flex-end; gap: 8px; padding: 8px 8px 8px 14px; border-radius: 18px; background: rgba(28, 29, 34, .96); border: 1px solid var(--line2); box-shadow: 0 18px 50px rgba(0, 0, 0, .55); backdrop-filter: blur(10px); }
-#wchat.open .wcbar { border-top-left-radius: 0; border-top-right-radius: 0; border-top-color: var(--line); box-shadow: none; }
-#wchat textarea { flex: 1; resize: none; border: 0; outline: 0; background: transparent; color: var(--text); font: inherit; font-size: 14.5px; line-height: 1.5; padding: 7px 0; max-height: 140px; }
+/* 오른쪽 패널: body가 가로로 늘어놓으므로 세 번째 칸이 된다 */
+#wchat.wcd { flex: none; height: 100vh; display: flex; flex-direction: column; background: #121317; border-left: 1px solid var(--line); position: relative; z-index: 14; transition: width .18s ease; }
+#wchat.wcd.open { width: 400px; }
+#wchat.wcd.rail { width: 60px; align-items: center; padding: 12px 0; gap: 6px; }
+#wchat .wcr { width: 48px; display: flex; flex-direction: column; align-items: center; gap: 3px; padding: 9px 0; border-radius: 12px; border: 0; background: none; color: var(--dim); font: inherit; font-size: 10.5px; cursor: pointer; position: relative; }
+#wchat .wcr:hover { background: var(--raise); color: var(--text); }
+#wchat .wcr .ico { width: 20px; height: 20px; }
+#wchat .wcr:last-child .ico { transform: none; }
+#wchat .wcr i { position: absolute; top: 3px; right: 4px; min-width: 17px; height: 17px; padding: 0 4px; border-radius: 9px; background: var(--err); color: #fff; font: 700 10.5px/17px inherit; font-style: normal; }
+#wchat .wcr i.warn { background: var(--warn); color: #111; } #wchat .wcr i.run { background: var(--acc); color: #111; }
+#wchat.rail .sp { flex: 1; }
+#wchat .wctabs { display: flex; gap: 4px; flex: 1; }
+#wchat .wctabs button { border: 0; background: none; color: var(--dim); font: inherit; font-size: 13.5px; font-weight: 700; padding: 6px 10px; border-radius: 9px; cursor: pointer; }
+#wchat .wctabs button.on { background: var(--raise); color: var(--text); }
+#wchat .wctabs i { font-style: normal; font-size: 10.5px; background: var(--err); color: #fff; border-radius: 9px; padding: 0 5px; margin-left: 3px; }
+#wchat .wctabs i.warn { background: var(--warn); color: #111; }
+#wchat .ib.on { color: var(--brand); }
+#wchat .wch .ib:last-child .ico { transform: scaleX(-1); }
+#wchat .wctg { padding: 8px 12px; border-bottom: 1px solid var(--line); }
+#wchat .wctg select { width: 100%; background: var(--raise); color: var(--text); border: 1px solid var(--line2); border-radius: 8px; padding: 5px 8px; font: inherit; font-size: 12.5px; }
+#wchat .wcbar { display: flex; align-items: flex-end; gap: 8px; margin: 0 12px 12px; padding: 8px 8px 8px 12px; border-radius: 14px; background: var(--panel); border: 1px solid var(--line2); }
+#wchat textarea { flex: 1; resize: none; border: 0; outline: 0; background: transparent; color: var(--text); font: inherit; font-size: 14px; line-height: 1.5; padding: 6px 0; max-height: 160px; }
 #wchat textarea::placeholder { color: var(--faint); }
-#wchat .wcsend { width: 38px; height: 38px; border-radius: 12px; border: 0; background: var(--text); color: #111; display: grid; place-items: center; cursor: pointer; flex: none; }
+#wchat .wcsend { width: 36px; height: 36px; border-radius: 11px; border: 0; background: var(--text); color: #111; display: grid; place-items: center; cursor: pointer; flex: none; }
 #wchat .wcsend:disabled { opacity: .4; cursor: default; }
-#wchat .wcsend .ico { width: 18px; height: 18px; }
-#wchat .wcst { flex: none; align-self: center; border: 0; border-radius: 99px; padding: 5px 10px; font: inherit; font-size: 12px; font-weight: 700; cursor: pointer; }
-#wchat .wcst.warn { background: var(--warn-bg); color: var(--warn); }
-#wchat .wcst.run { background: var(--acc-bg); color: var(--acc); }
-#wchat .wcpanel { display: flex; flex-direction: column; height: min(62vh, 640px); background: rgba(24, 25, 29, .98); border: 1px solid var(--line2); border-bottom: 0; border-radius: 18px 18px 0 0; box-shadow: 0 -10px 60px rgba(0, 0, 0, .5); overflow: hidden; }
-#wchat .wch { display: flex; align-items: center; gap: 10px; padding: 10px 12px 10px 16px; border-bottom: 1px solid var(--line); }
+#wchat .wcsend .ico { width: 17px; height: 17px; }
+#wchat .wcmsg { flex: 1; }
+#wchat .wcdock { flex: 1; min-height: 0; display: flex; flex-direction: column; border: 0; border-radius: 0; box-shadow: none; background: transparent; position: static; width: auto; height: auto; }
+#wchat .wcdock .wcempty { margin: auto; padding: 24px; }
+/* 좁은 화면: 펼치면 위에 겹친다 */
+@media (max-width: 1180px) { #wchat.wcd.open { position: fixed; right: 0; top: 0; bottom: 0; box-shadow: -20px 0 60px rgba(0, 0, 0, .5); } body.wc-open #main { margin-right: 60px; } }
+#wchat .wch { display: flex; align-items: center; gap: 4px; padding: 10px 8px 10px 10px; border-bottom: 1px solid var(--line); }
 #wchat .wch .sp { flex: 1; }
 #wchat .wch select { max-width: 300px; background: var(--raise); color: var(--text); border: 1px solid var(--line2); border-radius: 8px; padding: 4px 8px; font: inherit; font-size: 12.5px; }
 #wchat .ib { background: none; border: 0; color: var(--dim); width: 30px; height: 30px; border-radius: 8px; display: grid; place-items: center; cursor: pointer; }
@@ -22,7 +39,7 @@
 #wchat .wcmsgs { flex: 1; overflow-y: auto; padding: 16px; display: flex; flex-direction: column; gap: 12px; }
 #wchat .wcempty { margin: auto; text-align: center; color: var(--dim); max-width: 440px; }
 #wchat .wcempty b { color: var(--text); font-size: 15px; }
-#wchat .wcm { display: flex; flex-direction: column; max-width: 86%; gap: 6px; }
+#wchat .wcm { display: flex; flex-direction: column; max-width: 92%; gap: 6px; }
 #wchat .wcm.me { align-self: flex-end; align-items: flex-end; }
 #wchat .wcm.ai { align-self: flex-start; }
 #wchat .wcb { padding: 9px 13px; border-radius: 14px; background: var(--panel); border: 1px solid var(--line); font-size: 14px; line-height: 1.55; }
@@ -32,7 +49,7 @@
 #wchat .wcb.typing span { width: 6px; height: 6px; border-radius: 50%; background: var(--dim); animation: wcdot 1s infinite; }
 #wchat .wcb.typing span:nth-child(2) { animation-delay: .15s; } #wchat .wcb.typing span:nth-child(3) { animation-delay: .3s; }
 @keyframes wcdot { 0%, 100% { opacity: .25; } 50% { opacity: 1; } }
-#wchat .wco { padding: 12px 14px; border-radius: 14px; background: var(--panel); border: 1px solid var(--line); min-width: 340px; }
+#wchat .wco { padding: 12px 14px; border-radius: 14px; background: var(--panel); border: 1px solid var(--line); min-width: 280px; }
 #wchat .wco.warn { border-color: rgba(232, 189, 106, .5); }
 #wchat .wco.err { border-color: rgba(255, 128, 128, .4); }
 #wchat .wcoh { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
@@ -48,13 +65,12 @@
 #wchat .wcex::-webkit-scrollbar { display: none; }
 #wchat .wcex button { flex: none; padding: 6px 11px; border-radius: 99px; border: 1px solid var(--line2); background: var(--raise); color: var(--dim); font: inherit; font-size: 12.5px; cursor: pointer; white-space: nowrap; }
 #wchat .wcex button:hover { color: var(--text); }
-#wchat .wcfiles { display: flex; flex-direction: column; gap: 6px; min-width: 420px; }
+#wchat .wcfiles { display: flex; flex-direction: column; gap: 6px; min-width: 300px; }
 #wchat .wcf { display: flex; align-items: center; gap: 8px; padding: 8px 10px; border-radius: 12px; background: var(--panel); border: 1px solid var(--line); }
 #wchat .wcft { flex: 1; min-width: 0; display: flex; flex-direction: column; }
 #wchat .wcft b { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-size: 13.5px; }
 #wchat .wcft em { font-style: normal; font-size: 11.5px; color: var(--faint); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-/* 채팅창이 화면 아래를 가리지 않게 */
-body:not(.phone) #main { padding-bottom: 120px; }
+
 /* 예전 AI 도우미 버튼은 채팅창으로 합쳤다 */
 .fab { display: none !important; }
 /* 설정 위쪽 바로가기 */
@@ -63,8 +79,8 @@ body:not(.phone) #main { padding-bottom: 120px; }
 .setq .ico { width: 22px; height: 22px; color: var(--brand); }
 .setq div { display: flex; flex-direction: column; }
 .setq span { font-size: 12.5px; color: var(--dim); }
-@media (max-width: 860px) { #wchat.wc { left: 12px; right: 12px; bottom: 10px; } }
-#wchat.wc.fac { left: 256px; right: 300px; width: auto; max-width: none; margin: 0; }
+
+
 /* 공유 폴더 · 작업 폴더 */
 .shrow { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 8px 10px; border: 1px solid var(--line); border-radius: 10px; margin-bottom: 6px; }
 .shrow span { font-family: ui-monospace, Consolas, monospace; font-size: 12.5px; word-break: break-all; }
@@ -76,3 +92,39 @@ body:not(.phone) #main { padding-bottom: 120px; }
 .pfh .ico { width: 18px; height: 18px; color: var(--brand); }
 .pfp { font-family: ui-monospace, Consolas, monospace; font-size: 12.5px; color: var(--dim); margin-bottom: 10px; word-break: break-all; }
 .pfn { margin: 8px 0 0; font-size: 12px; }
+/* 작업 종류 카드: 영문 이름 + 한글 설명 */
+.mkick { font-size: 11.5px; font-weight: 800; letter-spacing: .18em; color: var(--brand); margin-bottom: 4px; }
+.mcard b, .hcard b { letter-spacing: .06em; font-weight: 800; }
+.mko { display: inline-block; margin-left: 10px; font-size: 12.5px; font-weight: 600; letter-spacing: 0; color: var(--dim); }
+.mflow, .hcf { letter-spacing: .02em; }
+
+/* 오른쪽 패널의 메신저: 어두운 화면에 맞춤 */
+#wchat .wcdock { flex: 1; min-height: 0; height: auto; border: 0; border-radius: 0; box-shadow: none; background: var(--bg); color: var(--text); display: flex; flex-direction: column; }
+#wchat .wcdock .tdh { border-bottom: 1px solid var(--line); padding: 12px 14px; }
+#wchat .wcdock .tdh-t span, #wchat .wcdock .tr-t span { color: var(--dim); }
+#wchat .wcdock .tdh select { background: var(--raise); color: var(--text); border: 1px solid var(--line2); font-size: 14px; padding: 4px 8px; }
+#wchat .wcdock .tx { color: var(--dim); font-size: 20px; padding: 6px 10px; }
+#wchat .wcdock .tlist { padding: 8px 10px; }
+#wchat .wcdock .tsec { color: var(--faint); }
+#wchat .wcdock .trow { padding: 10px; border-radius: 14px; }
+#wchat .wcdock .trow:active, #wchat .wcdock .trow:hover { background: var(--panel); }
+#wchat .wcdock .trow.all { background: var(--panel); border: 1px solid var(--line); margin-bottom: 4px; }
+#wchat .wcdock .trow .tdot { border-color: var(--bg); }
+#wchat .wcdock .tr-t b { font-size: 15px; }
+#wchat .wcdock .tr-last { color: var(--faint) !important; }
+#wchat .wcdock .tknock { background: var(--raise); color: var(--text); border: 1px solid var(--line2); box-shadow: none; padding: 6px 10px; }
+#wchat .wcdock .tempty { color: var(--dim); }
+#wchat .wcdock .tmsgs { background: #0e0f12; padding: 12px; }
+#wchat .wcdock .tday { background: var(--raise); color: var(--dim); }
+#wchat .wcdock .tm-x { background: var(--panel2); border: 1px solid var(--line2); color: var(--text); font-size: 15px; }
+#wchat .wcdock .tm.mine .tm-x { background: #2a2f4a; border-color: rgba(150, 165, 255, .35); }
+#wchat .wcdock .tm.emo .tm-x { background: none; border: 0; }
+#wchat .wcdock .tm-b em, #wchat .wcdock .tm-time { color: var(--faint); }
+#wchat .wcdock .tknockline { background: var(--warn-bg); color: var(--warn); border-color: rgba(232, 189, 106, .4); }
+#wchat .wcdock .tquick { border-top: 1px solid var(--line); overflow-x: auto; }
+#wchat .wcdock .tquick button { background: var(--panel); font-size: 20px; padding: 4px 8px; }
+#wchat .wcdock .tin { padding: 8px 10px calc(8px); border-top: 1px solid var(--line); }
+#wchat .wcdock .tin textarea { background: var(--well); color: var(--text); border: 1px solid var(--line2); font-size: 16px; border-radius: 12px; }
+#wchat .wcdock .tin .btn { min-height: 42px; }
+#wchat .wcdock .tin .btn { background: var(--text); color: #111; border: 0; border-radius: 12px; padding: 0 16px; font-weight: 700; }
+#wchat .wcdock { background: transparent; color: var(--text); }

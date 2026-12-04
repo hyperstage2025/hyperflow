@@ -179,6 +179,9 @@ const PROJECT_NAV = [
   ["더보기", [["concept", "시안", "image"], ["board", "스토리보드", "board"], ["video", "영상", "film"], ["stage3d", "무대 3D", "board"]]],
 ];
 const ICON = {
+  team: '<circle cx="9" cy="8" r="3"/><path d="M3.5 19a5.5 5.5 0 0 1 11 0"/><circle cx="17" cy="9" r="2.4"/><path d="M15.5 14.2A4.6 4.6 0 0 1 21 18.6"/>',
+  pin: '<path d="M9 4h6l-1 6 3 3H7l3-3z"/><path d="M12 13v7"/>',
+  calendar: '<rect x="4" y="5" width="16" height="15" rx="2"/><path d="M4 10h16M9 3v4M15 3v4"/>',
   trash: '<path d="M5 7h14M10 7V5h4v2M7 7l1 12h8l1-12"/>',
   home: '<path d="M3 10.5 12 3l9 7.5V20a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1z"/>',
   doc: '<path d="M14 3H6a1 1 0 0 0-1 1v16a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1V8z"/><path d="M14 3v5h5M9 13h6M9 17h6"/>',
@@ -229,7 +232,7 @@ function sideHtml() {
       '<button class="navguide" data-act="fullNav" data-on="0">' + ico("back") + "간단한 메뉴로</button>" + ws;
   }
   // 메뉴는 넷만: 팩토리 · 프로젝트 · 라이브러리 · 설정 (시작 준비·내 스타일은 설정 안으로, 프리셋은 뺌)
-  const items = [["factory", arcadeOn() ? "하이퍼 팩토리" : "팀 현황", "factory"], ["projects", "프로젝트", "grid"], ["library", "라이브러리", "lib"], ["settings", "설정", "gear"]];
+  const items = [["factory", arcadeOn() ? "하이퍼 팩토리" : "팀 현황", "factory"], ["projects", "프로젝트", "grid"], ["board", "캘린더 · 팀 보드", "calendar"], ["library", "라이브러리", "lib"], ["settings", "설정", "gear"]];
   return brand + '<nav class="pnav">' + items.map(([k, label, ic]) => '<button class="navi' + (S.view === k ? " on" : "") + '" data-nav="' + k + '">' + ico(ic) + "<span>" + label + "</span></button>").join("") + "</nav>" +
     (S.settings && S.settings.setupDone ? arcadeSw() + (window.teamSideHtml ? teamSideHtml() : "") + (window.usageHtml ? usageHtml() : "") + '<button class="navguide" data-act="tourOpen">' + ico("help") + "사용 가이드</button>" : "") + ws;
 }
@@ -238,9 +241,9 @@ function render() {
   if (S.view === "project" && window.normTab) normTab();
   $("#side").innerHTML = sideHtml();
   if (!S.settings.workspace || !S.settings.setupDone || S.view === "start") { main.innerHTML = viewStart(); main.classList.remove("wide"); return startTick(); }
-  main.innerHTML = { factory: () => viewFactory(), projects: viewProjects, project: viewProject, library: () => viewLibrary(), presets: viewPresets, settings: viewSettings, taste: () => viewTaste() }[S.view]();
+  main.innerHTML = { factory: () => viewFactory(), projects: viewProjects, project: viewProject, library: () => viewLibrary(), board: () => (window.viewBoard ? viewBoard() : ""), presets: viewPresets, settings: viewSettings, taste: () => viewTaste() }[S.view]();
   main.classList.toggle("hf", S.view === "factory");
-  main.classList.toggle("wide", S.view === "factory" || (S.view === "project" && ["pick", "scenes", "dash", "setup", "stage3d", "home"].includes(S.tab)));
+  main.classList.toggle("wide", S.view === "factory" || S.view === "board" || (S.view === "project" && ["pick", "scenes", "dash", "setup", "stage3d", "home"].includes(S.tab)));
   if (S.view === "factory") setTimeout(() => { if (window.renderDrawer) renderDrawer(); if (window.renderWorkCards) renderWorkCards(); }, 0);
   if (S.view === "settings" && window.fillHubCard) setTimeout(fillHubCard, 0);
   if (window.maybeTour) window.maybeTour();
@@ -418,16 +421,7 @@ function viewSettings() {
     '<label class="f"><span>글 작성 (시안 방향, 컷 구성, 프롬프트)</span><select data-set="textTool"><option value="auto"' + (s.textTool === "auto" ? " selected" : "") + ">자동 (Claude Code 우선 · API 요금 없음)</option>" +
     S.tools.filter((t) => t.supports.text).map((t) => '<option value="' + t.id + '"' + (s.textTool === t.id ? " selected" : "") + ">" + esc(t.label) + "</option>").join("") + "</select></label></div>" +
     '<p class="muted">어떤 값을 골라도 생성 직전에 도구와 개수를 확인하는 창이 항상 뜹니다.</p>' +
-    "<h2>API 키 (선택)</h2>" +
-    '<div class="note"><div>키가 없어도 됩니다. 글 작성은 PC의 Claude Code(내 Claude 구독)가, 이미지는 Google Flow 창이 맡습니다. 아래 키는 유료 API를 따로 쓰고 싶을 때만 넣으세요.</div></div>' +
-    '<div class="note">API 키는 각 서비스의 개발자 페이지에서 발급받으며, 웹 구독 요금제와 별도로 사용량만큼 과금됩니다. 키는 이 PC의 Windows 사용자 폴더(AppData\\Roaming\\HyperStudio)에만 저장하고 화면에 다시 표시하지 않습니다. 작업 폴더에는 저장되지 않습니다.</div>' +
-    '<div class="grid">' +
-    keyRow("anthropic", "Claude (Anthropic)", "anthropic", "글 작성용. console.anthropic.com 에서 발급") +
-    keyRow("openai", "ChatGPT (OpenAI)", "openai", "글 작성과 이미지 생성. platform.openai.com 에서 발급. 영상 생성 API는 OpenAI가 종료해 쓸 수 없습니다.") +
-    keyRow("google", "Flow (Google)", "google", "글 작성, 이미지, 영상. Flow 자체는 API가 없어 같은 계열 모델을 Gemini API로 씁니다. aistudio.google.com 에서 발급") +
-    keyRow("higgsfieldKey", "Higgsfield 키 (ID)", "higgsfield", "이미지와 영상. Higgsfield API는 웹 구독 크레딧과 별도인 달러 잔액을 씁니다. 키를 하나만 받았다면 여기에만 넣으세요.") +
-    keyRow("higgsfieldSecret", "Higgsfield 시크릿", "", "키 ID와 시크릿을 따로 받은 경우에만 넣습니다.") +
-    "</div>";
+    "";
 }
 
 // ---------- actions ----------

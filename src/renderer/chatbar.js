@@ -4,7 +4,7 @@
   const CH = (window.CH = { open: false, msgs: [], busy: false, orders: {}, target: "auto", loaded: false });
   const ST = { "완료": "ok", "진행 중": "run", "정리 중": "run", "그리는 중": "run", "승인 대기": "warn", "멈춤": "err", "오류": "err" };
   const ROLE = { direction: "아트디렉터", planning: "기획", generate: "그리기", review: "검수" };
-  const el = document.createElement("div"); el.id = "wchat"; document.body.appendChild(el);
+  const el = document.createElement("aside"); el.id = "wchat"; document.body.appendChild(el);
 
   const curPid = () => (S.view === "project" && S.cur ? S.cur.id : null);
   const targetPid = () => (CH.target === "auto" ? curPid() : CH.target === "new" ? null : CH.target);
@@ -50,35 +50,77 @@
     return '<select id="wcTarget" title="지시를 받을 프로젝트">' + opt("auto", cp ? "지금 프로젝트: " + pname(cp) : "알아서 (필요하면 새 프로젝트)") + opt("new", "새 프로젝트로") +
       ps.filter((p) => p.id !== cp).map((p) => opt(p.id, p.name)).join("") + "</select>";
   }
-  function paint(keepInput) {
-    if (!visible()) { el.className = "hidden"; return; }
-    const sm = summary();
-    el.className = "wc" + (CH.open ? " open" : "") + (S.view === "factory" ? " fac" : "");
-    const input = el.querySelector("#wcText"), draft = input ? input.value : CH.draft || "";
-    const status = sm.wait ? '<button class="wcst warn" data-act="wcToggle">승인 기다림 ' + sm.wait + "</button>" : sm.run ? '<button class="wcst run" data-act="wcToggle">팀이 일하는 중 ' + sm.run + "</button>" : "";
-    const ex = curPid() ? ["장면 4개 더 만들어서 그려줘", "전체적으로 더 어둡고 차갑게", "지금 어디까지 됐어?"] : ["오프닝 영상 시안 만들어줘", "share에서 무대 도면 파일 찾아줘", "하이퍼 플로우 사용법 알려줘"];
-    const panel = CH.open ? '<div class="wcpanel"><div class="wch"><b>작업 채팅</b>' + targetSel() + '<span class="sp"></span><button class="ib" data-act="wcClear" title="대화 지우기">' + ico("trash") + '</button><button class="ib" data-act="wcToggle" title="접기">' + ico("down") + "</button></div>" +
+  // ---------- 오른쪽 패널: 작업 채팅 | 팀 메신저 ----------
+  // 고정(📌)이면 늘 펼쳐져 있고, 아니면 일이 생길 때 펼쳐졌다가 한동안 손대지 않으면 저절로 접힌다.
+  const store = (k, v) => { try { if (v === undefined) return localStorage.getItem(k); localStorage.setItem(k, v); } catch {} return null; };
+  CH.pin = store("hfWcPin") === "1"; CH.tab = store("hfWcTab") || "work"; CH.open = CH.pin || store("hfWcOpen") !== "0";
+  const tdock = Object.assign(document.createElement("div"), { id: "tdock", className: "tdock wcdock" });
+  let idleT = null, hover = false;
+  const unread = () => { try { return Object.values(window.TM && TM.unread || {}).reduce((a, b) => a + b, 0); } catch { return 0; } };
+  function armIdle() {
+    clearTimeout(idleT);
+    if (CH.pin || !CH.open) return;
+    idleT = setTimeout(() => {
+      const t = el.querySelector("#wcText"), focused = el.contains(document.activeElement);
+      if (hover || focused || CH.busy || (t && t.value.trim())) return armIdle();
+      CH.open = false; paint();
+    }, 25000);
+  }
+  function openPanel(tab) { if (tab) { CH.tab = tab; store("hfWcTab", tab); } CH.open = true; store("hfWcOpen", "1"); paint(); armIdle(); }
+  window.wchatOpen = openPanel;
+  el.addEventListener("mouseenter", () => { hover = true; });
+  el.addEventListener("mouseleave", () => { hover = false; armIdle(); });
+  function workBody() {
+    const ex = curPid() ? ["장면 4개 더 만들어서 그려줘", "전체적으로 더 어둡고 차갑게", "지금 어디까지 됐어?"] : ["오프닝 영상 시안 만들어줘", "share에서 무대 도면 찾아줘", "작업 폴더 자료 분석해서 작업 리스트 만들어줘"];
+    return '<div class="wctg">' + targetSel() + "</div>" +
       '<div class="wcmsgs" id="wcMsgs">' + (CH.msgs.length ? CH.msgs.map(msgHtml).join("") : '<div class="wcempty"><b>클로드에게 말하듯 적어 주세요</b><p>일을 맡기면 아트디렉터가 팀에 나눠 진행하고, 진행 상황과 승인 요청이 여기로 돌아와요. 질문도, 파일 찾기도 여기서 해요.</p></div>') +
       (CH.busy ? '<div class="wcm ai"><div class="wcb typing"><span></span><span></span><span></span></div></div>' : "") + "</div>" +
-      '<div class="wcex">' + ex.map((t) => '<button data-act="wcEx" data-t="' + esc(t) + '">' + esc(t) + "</button>").join("") + "</div></div>" : "";
-    el.innerHTML = panel + '<div class="wcbar">' + status + '<textarea id="wcText" rows="1" placeholder="' + (curPid() ? esc(pname(curPid())) + "에 지시하거나 물어보세요" : "무엇을 할까요? 예) 목포 야행 오프닝 영상 시안 만들어줘") + '">' + esc(draft) + "</textarea>" +
+      '<div class="wcex">' + ex.map((t) => '<button data-act="wcEx" data-t="' + esc(t) + '">' + esc(t) + "</button>").join("") + "</div>" +
+      '<div class="wcbar"><textarea id="wcText" rows="1" placeholder="' + (curPid() ? esc(pname(curPid())) + "에 지시하거나 물어보세요" : "무엇을 할까요?") + '">' + esc(CH.draft || "") + "</textarea>" +
       '<button class="wcsend" data-act="wcSend" title="보내기 (Enter)"' + (CH.busy ? " disabled" : "") + ">" + ico("send") + "</button></div>";
+  }
+  function paint() {
+    if (!visible()) { el.className = "hidden"; document.body.classList.remove("wc-open", "wc-rail"); return; }
+    const sm = summary(), un = unread();
+    const keepMsgScroll = el.querySelector("#wcMsgs");
+    if (tdock.parentNode) tdock.remove();
+    el.className = "wcd " + (CH.open ? "open" : "rail");
+    document.body.classList.toggle("wc-open", CH.open); document.body.classList.toggle("wc-rail", !CH.open);
+    if (!CH.open) {
+      el.innerHTML = '<button class="wcr" data-act="wcRail" data-t="work" title="작업 채팅">' + ico("chat") + "<span>작업</span>" + (sm.wait ? '<i class="warn">' + sm.wait + "</i>" : sm.run ? '<i class="run">' + sm.run + "</i>" : "") + "</button>" +
+        '<button class="wcr" data-act="wcRail" data-t="msg" title="팀 메신저">' + ico("team") + "<span>메신저</span>" + (un ? "<i>" + un + "</i>" : "") + "</button>" +
+        '<span class="sp"></span><button class="wcr" data-act="wcRail" data-t="" title="펼치기">' + ico("back") + "</button>";
+      return;
+    }
+    const tabs = '<div class="wch"><div class="wctabs"><button class="' + (CH.tab === "work" ? "on" : "") + '" data-act="wcTab" data-t="work">작업 채팅' + (sm.wait ? ' <i class="warn">' + sm.wait + "</i>" : "") + "</button>" +
+      '<button class="' + (CH.tab === "msg" ? "on" : "") + '" data-act="wcTab" data-t="msg">팀 메신저' + (un ? " <i>" + un + "</i>" : "") + "</button></div>" +
+      '<button class="ib' + (CH.pin ? " on" : "") + '" data-act="wcPin" title="' + (CH.pin ? "고정 풀기 (쓰지 않으면 저절로 접혀요)" : "펼친 채로 고정") + '">' + ico("pin") + "</button>" +
+      (CH.tab === "work" ? '<button class="ib" data-act="wcClear" title="대화 지우기">' + ico("trash") + "</button>" : "") +
+      '<button class="ib" data-act="wcFold" title="접기">' + ico("back") + "</button></div>";
+    el.innerHTML = tabs + (CH.tab === "msg" ? '<div class="wcmsg" data-slot="tdock"></div>' : workBody());
+    if (CH.tab === "msg") {
+      const slot = el.querySelector('[data-slot="tdock"]'); slot.replaceWith(tdock);
+      if (window.TM && TM.state === "on" && TM.me) { if (typeof renderDrawer === "function") renderDrawer(); }
+      else tdock.innerHTML = '<div class="wcempty"><b>팀 메신저</b><p>팀에 들어가면 팀원과 대화하고 노크할 수 있어요. 메신저 앱(휴대폰)과 같은 대화예요.</p><button class="btn primary" data-act="wcTeamPick">팀 메신저 들어가기</button></div>';
+      return;
+    }
     const t = el.querySelector("#wcText");
-    t.oninput = () => { CH.draft = t.value; t.style.height = "auto"; t.style.height = Math.min(140, t.scrollHeight) + "px"; };
-    t.onfocus = () => { if (!CH.open) { CH.open = true; paint(true); const n = el.querySelector("#wcText"); n.focus(); n.setSelectionRange(n.value.length, n.value.length); } };
-    t.onkeydown = (e) => { if (e.key === "Enter" && !e.shiftKey && !e.isComposing) { e.preventDefault(); ACT.wcSend(); } if (e.key === "Escape") { CH.open = false; t.blur(); paint(); } };
+    t.oninput = () => { CH.draft = t.value; t.style.height = "auto"; t.style.height = Math.min(160, t.scrollHeight) + "px"; };
+    t.onfocus = () => clearTimeout(idleT);
+    t.onblur = () => armIdle();
+    t.onkeydown = (e) => { if (e.key === "Enter" && !e.shiftKey && !e.isComposing) { e.preventDefault(); ACT.wcSend(); } if (e.key === "Escape") { t.blur(); if (!CH.pin) { CH.open = false; paint(); } } };
+    t.style.height = "auto"; t.style.height = Math.min(160, t.scrollHeight) + "px";
     const sel = el.querySelector("#wcTarget"); if (sel) sel.onchange = () => { CH.target = sel.value; };
     const box = el.querySelector("#wcMsgs"); if (box) box.scrollTop = box.scrollHeight;
-    if (keepInput && t) { t.style.height = "auto"; t.style.height = Math.min(140, t.scrollHeight) + "px"; }
   }
   // 메시지 칸만 다시 (입력 중인 글은 그대로)
-  function paintMsgs() {
-    if (!visible()) return paint();
-    const box = el.querySelector("#wcMsgs");
-    if (!box || document.activeElement !== el.querySelector("#wcText")) return paint();
-    box.innerHTML = CH.msgs.map(msgHtml).join("") + (CH.busy ? '<div class="wcm ai"><div class="wcb typing"><span></span><span></span><span></span></div></div>' : "");
+  function paintMsgs(bump) {
+    if (bump && !CH.open && !CH.pin) { CH.open = true; CH.tab = "work"; paint(); armIdle(); return; }
+    if (!visible() || !CH.open || CH.tab !== "work") return paint();
+    const box = el.querySelector("#wcMsgs"); if (!box) return paint();
+    box.innerHTML = CH.msgs.length ? CH.msgs.map(msgHtml).join("") + (CH.busy ? '<div class="wcm ai"><div class="wcb typing"><span></span><span></span><span></span></div></div>' : "") : box.innerHTML;
     box.scrollTop = box.scrollHeight;
-    const st = el.querySelector(".wcst"), sm = summary(); if (st) { st.textContent = sm.wait ? "승인 기다림 " + sm.wait : sm.run ? "팀이 일하는 중 " + sm.run : ""; st.className = "wcst " + (sm.wait ? "warn" : "run"); st.hidden = !st.textContent; }
+    const w = el.querySelector('.wctabs [data-t="work"]'), sm = summary(); if (w) w.innerHTML = "작업 채팅" + (sm.wait ? ' <i class="warn">' + sm.wait + "</i>" : "");
   }
   window.wchatPaint = paint;
 
@@ -87,13 +129,18 @@
     HM.pid = pid; try { HM.orders = await call("ad:list", { id: pid }); } catch {} CH.orders[pid] = HM.orders;
   }
   Object.assign(ACT, {
-    wcToggle() { CH.open = !CH.open; paint(); if (CH.open) setTimeout(() => { const t = el.querySelector("#wcText"); if (t) t.focus(); }, 30); },
+    wcToggle() { if (CH.open) { CH.open = false; store("hfWcOpen", "0"); paint(); } else openPanel(); },
+    wcFold() { CH.open = false; CH.pin = false; store("hfWcPin", "0"); store("hfWcOpen", "0"); paint(); },
+    wcRail(d) { openPanel(d.t || CH.tab); if ((d.t || CH.tab) === "work") setTimeout(() => { const t = el.querySelector("#wcText"); if (t) t.focus(); }, 30); },
+    wcTab(d) { CH.tab = d.t; store("hfWcTab", d.t); paint(); armIdle(); },
+    wcPin() { CH.pin = !CH.pin; store("hfWcPin", CH.pin ? "1" : "0"); if (CH.pin) CH.open = true; paint(); armIdle(); toast(CH.pin ? "채팅창을 펼친 채로 고정했어요." : "쓰지 않으면 저절로 접혀요."); },
+    wcTeamPick() { if (typeof teamPicker === "function") teamPicker(); },
     wcEx(d) { const t = el.querySelector("#wcText"); if (t) { t.value = d.t; CH.draft = d.t; t.focus(); } },
     async wcClear() { if (!confirm("작업 채팅 대화를 모두 지울까요? (팀 작업 기록은 프로젝트에 그대로 남아요)")) return; CH.msgs = await call("work:clear"); paint(); },
     async wcSend() {
       const t = el.querySelector("#wcText"); const text = (t ? t.value : "").trim(); if (!text || CH.busy) return;
       const pid = targetPid();
-      CH.msgs.push({ role: "user", text, pid }); CH.busy = true; CH.draft = ""; CH.open = true; if (t) t.value = ""; paint();
+      CH.msgs.push({ role: "user", text, pid }); CH.busy = true; CH.draft = ""; CH.open = true; CH.tab = "work"; if (t) t.value = ""; paint(); clearTimeout(idleT);
       try {
         const msgs = await call("work:send", { pid, text, logs: (GEN.log || []).slice(-30) });
         CH.msgs = msgs;
@@ -101,7 +148,7 @@
         if (last && last.pid && last.order) { try { CH.orders[last.pid] = await call("ad:list", { id: last.pid }); } catch {} }
         if (last && last.opened) { S.projects = await call("projects:list").catch(() => S.projects); }
       } catch (e) { CH.msgs.push({ role: "assistant", text: "처리하지 못했어요: " + (e.message || e) }); }
-      CH.busy = false; paint();
+      CH.busy = false; paint(); armIdle();
       const n = el.querySelector("#wcText"); if (n) n.focus();
     },
     async wcOpen(d) { await openProject(d.pid); },
@@ -115,12 +162,16 @@
 
   // 소식이 오면 다시 그린다
   const oAd = window.onAdEvent;
-  window.onAdEvent = (d) => { if (oAd) oAd(d); if (d && d.project && (CH.orders[d.project] || CH.msgs.some((m) => m.pid === d.project))) call("ad:list", { id: d.project }).then((os) => { CH.orders[d.project] = os; paintMsgs(); }).catch(() => {}); };
-  window.onWchatEvent = () => { if (CH.busy) return; call("work:history").then((a) => { CH.msgs = a; paintMsgs(); }).catch(() => {}); };
+  window.onAdEvent = (d) => { if (oAd) oAd(d); if (d && d.project && (CH.orders[d.project] || CH.msgs.some((m) => m.pid === d.project))) call("ad:list", { id: d.project }).then((os) => { const before = summary().wait; CH.orders[d.project] = os; paintMsgs(summary().wait > before); }).catch(() => {}); };
+  window.onWchatEvent = () => { if (CH.busy) return; call("work:history").then((a) => { const more = a.length > CH.msgs.length; CH.msgs = a; paintMsgs(more); }).catch(() => {}); };
+  // 메신저: 대화 열기는 오른쪽 패널의 메신저 칸에서
+  if (typeof window.teamOpen === "function") { const _to = window.teamOpen; window.teamOpen = function (k) { if (visible()) { CH.open = true; CH.tab = "msg"; paint(); } return _to.apply(this, arguments); }; }
+  const _te = window.onTeamEvent;
+  window.onTeamEvent = (d) => { const r = _te ? _te(d) : undefined; if (visible() && !CH.open) paint(); else if (visible() && CH.open && CH.tab === "work") { const b = el.querySelector('.wctabs [data-t="msg"]'), un = unread(); if (b) b.innerHTML = "팀 메신저" + (un ? " <i>" + un + "</i>" : ""); } if (d && d.ev === "welcome" && CH.tab === "msg") paint(); return r; };
   const oRender = window.render;
   window.render = function () { const r = oRender.apply(this, arguments); paint(); return r; };
   document.addEventListener("keydown", (e) => {
-    if (e.key === "/" && !e.ctrlKey && !e.metaKey && visible()) { const a = document.activeElement; if (a && (a.tagName === "INPUT" || a.tagName === "TEXTAREA" || a.tagName === "SELECT" || a.isContentEditable)) return; e.preventDefault(); CH.open = true; paint(); el.querySelector("#wcText").focus(); }
+    if (e.key === "/" && !e.ctrlKey && !e.metaKey && visible()) { const a = document.activeElement; if (a && (a.tagName === "INPUT" || a.tagName === "TEXTAREA" || a.tagName === "SELECT" || a.isContentEditable)) return; e.preventDefault(); openPanel("work"); el.querySelector("#wcText").focus(); }
   });
-  load().then(paint);
+  load().then(() => { paint(); armIdle(); });
 })();

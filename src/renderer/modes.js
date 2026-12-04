@@ -3,14 +3,14 @@
 /* global S, G, GEN, ACT, $, esc, ico, btn, call, toast, render, dialogBox, closeDialog, openProject, saveProject, main */
 
 const MODES = {
-  image: { label: "공연 영상 시안", ic: "spark", cls: "image", desc: "LED·무대 배경 그림을 만들고 골라서 규격에 맞춰 납품",
+  image: { label: "IMAGE", ko: "이미지 · 키비주얼", ic: "spark", cls: "image", desc: "AI 이미지 생성부터 셀렉트, 레이어 분리, 규격 출력까지",
     steps: [["setup", "방향 잡기"], ["scenes", "장면"], ["queue", "그리기"], ["pick", "고르기"], ["edit", "레이어 편집"], ["deliver", "납품"]] },
-  video: { label: "AI 영상", ic: "play", cls: "video", desc: "그림을 고른 뒤 Veo 3.1 Lite 영상으로 — 레이어 편집·프리미어로 이어 붙이기까지",
+  video: { label: "VIDEO", ko: "AI 영상 · 모션", ic: "play", cls: "video", desc: "셀렉트한 이미지를 Veo 3.1 Lite 모션으로, AE·프리미어 편집까지",
     steps: [["setup", "방향 잡기"], ["scenes", "장면"], ["queue", "그리기"], ["pick", "시작 그림 고르기"], ["acuts", "영상 만들기"], ["edit", "편집 · 프리미어"]] },
-  stage3d: { label: "무대 3D", ic: "board", cls: "stage3d", desc: "도면을 넣으면 치수대로 무대를 세우고 조명·렌더까지", steps: [["stage3d", "무대 3D"]] },
-  plan: { label: "자료 정리 · 제작 리스트", ic: "list", cls: "deliver", desc: "대본·큐시트를 넣으면 만들 영상 목록을 정리", steps: [["plan", "자료 · 제작 리스트"]] },
+  stage3d: { label: "3D STAGE", ko: "무대 3D · 조명", ic: "board", cls: "stage3d", desc: "도면 치수로 무대 모델링, 조명 디자인, 프리비즈 렌더", steps: [["stage3d", "무대 3D"]] },
+  plan: { label: "DOCS", ko: "자료 분석 · 제작 리스트", ic: "list", cls: "deliver", desc: "대본·큐시트·기획서를 분석해 제작 리스트와 일정 정리", steps: [["plan", "자료 · 제작 리스트"]] },
 };
-const MODE_FLOW = { image: "방향 → 장면 → 그리기 → 고르기 → 레이어 편집 → 납품", video: "방향 → 장면 → 그리기 → 그림 고르기 → 영상 → 편집·프리미어", stage3d: "도면 → 치수 확인 → 3D·조명 → 렌더", plan: "자료 넣기 → 제작 리스트 → 담당·일정" };
+const MODE_FLOW = { image: "Brief → Scene → Generate → Select → Layer → Delivery", video: "Brief → Scene → Generate → Select → Motion → Edit", stage3d: "Drawing → Spec → Lighting → Render", plan: "Docs → Breakdown → Schedule" };
 const SCREENS = [["16:9", "1920x1080", "16:9 (1920×1080)"], ["16:9", "13680x540", "와이드 13680×540"], ["9:16", "1080x1920", "세로 9:16"], ["", "", "직접 입력"]];
 const METHODS = {
   ai: { label: "AI 영상 그대로", desc: "Veo 3.1 Lite로 만든 영상을 그대로 써요" },
@@ -70,8 +70,8 @@ window.tabHome = function () {
   const mode = curMode();
   if (!mode) {
     // 모드를 아직 안 고른 예전 프로젝트: 여기서 고른다
-    const cards = Object.entries(MODES).map(([k, x]) => '<button class="hcard" data-act="modeSet" data-m="' + k + '"><i class="hic ' + x.cls + '">' + ico(x.ic) + "</i><b>" + esc(x.label) + "</b><p>" + esc(x.desc) + '</p><div class="hcf"><span>' + esc(MODE_FLOW[k]) + "</span></div></button>").join("");
-    return '<div class="home"><div class="crumb">' + esc(S.cur.project.name) + '</div><h1 class="hh">이 프로젝트에서 무엇을 만들까요?</h1><p class="sub">고르면 그 일에 필요한 단계만 차례대로 보여 드려요. 나중에 다른 작업을 더할 수도 있어요.</p><div class="hcards">' + cards + "</div>" +
+    const cards = Object.entries(MODES).map(([k, x]) => '<button class="hcard" data-act="modeSet" data-m="' + k + '"><i class="hic ' + x.cls + '">' + ico(x.ic) + "</i><b>" + esc(x.label) + '<span class="mko">' + esc(x.ko || "") + "</span></b><p>" + esc(x.desc) + '</p><div class="hcf"><span>' + esc(MODE_FLOW[k]) + "</span></div></button>").join("");
+    return '<div class="home"><div class="crumb">' + esc(S.cur.project.name) + '</div><h1 class="hh">작업 종류 고르기</h1><p class="sub">고르면 그 워크플로의 단계만 보여요. 나중에 다른 작업을 더할 수도 있어요.</p><div class="hcards">' + cards + "</div>" +
       '<div class="mhomead">' + (window.adPanel ? adPanel() : "") + "</div></div>";
   }
   const m = MODES[mode];
@@ -82,10 +82,10 @@ window.tabHome = function () {
 // ---------- 처음 화면 '무엇을 만들까요?' ----------
 const _viewProjects = window.viewProjects;
 function modeProjects() {
-  const cards = Object.entries(MODES).map(([k, x]) => '<button class="mcard" data-act="modeNew" data-m="' + k + '"><i class="hic ' + x.cls + '">' + ico(x.ic) + '</i><div><b>' + esc(x.label) + "</b><em>" + esc(x.desc) + '</em><div class="mflow">' + esc(MODE_FLOW[k]) + "</div></div></button>").join("");
+  const cards = Object.entries(MODES).map(([k, x]) => '<button class="mcard" data-act="modeNew" data-m="' + k + '"><i class="hic ' + x.cls + '">' + ico(x.ic) + '</i><div><b>' + esc(x.label) + '<span class="mko">' + esc(x.ko || "") + "</span></b><em>" + esc(x.desc) + '</em><div class="mflow">' + esc(MODE_FLOW[k]) + "</div></div></button>").join("");
   const tag = (p) => (MODES[p.mode] ? '<span class="tag on">' + esc(MODES[p.mode].label) + "</span>" : '<span class="tag">모드 고르기 전</span>');
   const list = S.projects.map((p) => '<div class="card proj" data-act="open" data-id="' + esc(p.id) + '">' + '<button class="pdel" data-act="projTrash" data-id="' + esc(p.id) + '" title="프로젝트 삭제 (휴지통으로)" aria-label="프로젝트 삭제"><svg class="ico" viewBox="0 0 24 24"><path d="M5 7h14M10 7V5h4v2M7 7l1 12h8l1-12"/></svg></button>' + '<div class="thumb">' + (p.thumb ? '<img src="' + esc(p.thumb) + '" alt="">' : "") + '</div><div class="body"><div class="name">' + esc(p.name) + "</div>" + tag(p) + (p.genre ? '<span class="tag">' + esc(p.genre) + "</span>" : "") + "</div></div>").join("");
-  return '<div class="mstart"><h1 class="hh">무엇을 만들까요?</h1><p class="sub">만들 것을 고르면, 그 일에 필요한 단계만 차례대로 보여 드려요.</p><div class="mcards">' + cards + "</div>" +
+  return '<div class="mstart"><div class="mkick">NEW PROJECT</div><h1 class="hh">새 작업</h1><p class="sub">작업 종류를 고르면 그 워크플로의 단계만 보여요. 오른쪽 작업 채팅에 말로 맡겨도 돼요.</p><div class="mcards">' + cards + "</div>" +
     '<div class="hh2row"><h2 class="hh2">프로젝트</h2><button class="btn" data-act="trashOpen">휴지통</button></div>' + (list ? '<div class="grid">' + list + "</div>" : '<p class="muted">아직 프로젝트가 없어요.</p>') + "</div>";
 }
 window.viewProjects = modeProjects;
