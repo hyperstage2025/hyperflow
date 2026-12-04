@@ -118,8 +118,9 @@
   }
   function resView() {
     const all = results().reverse();
-    const f = M.filter, list = all.filter(({ r }) => (f === "like" ? r.liked : f === "a" ? r.aFile : true));
-    const chips = '<div class="pchips">' + [["all", "전체 " + all.length], ["like", "좋음 " + all.filter((x) => x.r.liked).length], ["a", "A컷 " + all.filter((x) => x.r.aFile).length]]
+    const f = M.filter, list = resList();
+    const sc = M.scn && S.gen ? G().items.find((x) => x.id === M.scn) : null;
+    const chips = (sc ? '<div class="pchips"><button class="on" data-act="mScnOff">장면: ' + esc(sc.title || "") + " ✕</button></div>" : "") + '<div class="pchips">' + [["all", "전체 " + all.length], ["like", "좋음 " + all.filter((x) => x.r.liked).length], ["a", "A컷 " + all.filter((x) => x.r.aFile).length]]
       .map(([k, l]) => '<button class="' + (f === k ? "on" : "") + '" data-act="mFilter" data-f="' + k + '">' + l + "</button>").join("") + "</div>";
     if (!list.length) return chips + '<div class="pempty">' + (all.length ? "여기에 해당하는 그림이 없어요." : "아직 만든 그림이 없어요. 지시·보고 탭에서 아트디렉터에게 맡겨 보세요.") + "</div>";
     return chips + '<div class="pgrid">' + list.map(({ it, r }, i) => '<button class="pcell' + (r.aFile ? " a" : "") + '" data-act="mView" data-i="' + i + '"><img src="' + esc(r.fitUrl || r.url) + '" alt="" loading="lazy">' +
@@ -130,8 +131,11 @@
     if (!items.length) return '<div class="pempty">아직 장면이 없어요.</div>';
     return '<div class="pscn">' + items.map((it) => {
       const rs = (it.results || []), a = rs.filter((r) => r.aFile).length, last = rs.filter((r) => r.url).slice(-1)[0];
-      return '<div class="psc"><span class="pth">' + (last ? '<img src="' + esc(last.url) + '" alt="" loading="lazy">' : "") + '</span><div class="prt"><b>' + esc(it.title) + "</b><em>" + esc(it.desc || "") + "</em>" +
-        '<div class="psm">' + pillS(it.stage || "탐색") + (rs.length ? pillS("결과 " + rs.length) : "") + (a ? pillS("A컷 " + a, "ok") : "") + (it.error ? pillS("오류", "err") : "") + "</div></div></div>";
+      const open = M.scnOpen === it.id, pr = it.prompt || ((it.variants || []).find((v) => v.on) || {}).prompt || "";
+      // 장면을 누르면 그 장면 그림만 모아 보고, 그림을 누르면 바로 크게 본다. 그림이 없으면 설명·프롬프트를 펼친다
+      return '<div class="psc' + (open ? " open" : "") + '" data-act="mScn" data-id="' + esc(it.id) + '"><span class="pth"' + (last ? ' data-act="mScnView" data-id="' + esc(it.id) + '"' : "") + ">" + (last ? '<img src="' + esc(last.fitUrl || last.url) + '" alt="" loading="lazy">' : "") + '</span><div class="prt"><b>' + esc(it.title) + "</b><em>" + esc(it.desc || "") + "</em>" +
+        (open && pr ? '<p class="pscp">' + esc(pr) + "</p>" : "") +
+        '<div class="psm">' + pillS(it.stage || "탐색") + (rs.length ? pillS("결과 " + rs.length + " · 보기") : pillS("아직 그림 없음")) + (a ? pillS("A컷 " + a, "ok") : "") + (it.error ? pillS("오류", "err") : "") + "</div></div></div>";
     }).join("") + "</div>";
   }
   function s3View() {
@@ -178,7 +182,7 @@
       '<div class="pvacts"><button class="pbtn' + (r.liked ? " on" : "") + '" data-act="mLike" data-item="' + esc(it.id) + '" data-media="' + esc(r.mediaId) + '">' + ic("thumb") + (r.liked ? "좋음 취소" : "좋음") + "</button>" +
       (r.aFile ? '<span class="pbtn on">' + ic("heart") + "A컷 확정됨</span>" : '<button class="pbtn pri" data-act="mPick" data-item="' + esc(it.id) + '" data-media="' + esc(r.mediaId) + '">' + ic("heart") + "A컷으로</button>") + "</div></div>";
   }
-  const resList = () => { const all = results().reverse(), f = M.filter; return all.filter(({ r }) => (f === "like" ? r.liked : f === "a" ? r.aFile : true)); };
+  const resList = () => { const all = results().reverse(), f = M.filter; return all.filter(({ it, r }) => (!M.scn || it.id === M.scn) && (f === "like" ? r.liked : f === "a" ? r.aFile : true)); };
 
   // ---------- 그리기 ----------
   function paint() {
@@ -268,8 +272,11 @@
     }),
     mBoard: safe((d) => { M.more = d.t; paint(); }),
     mBack: safe(() => { if (M.tab === "more") { M.more = null; return paint(); } M.pid = null; M.view = null; paint(); }),
-    mSub: safe((d) => { M.sub = d.s; paint(); }),
+    mSub: safe((d) => { M.sub = d.s; M.scn = ""; paint(); }),
     mFilter: safe((d) => { M.filter = d.f; paint(); }),
+    mScn: safe((d) => { const it = S.gen && G().items.find((x) => x.id === d.id); if (!it) return; if ((it.results || []).some((r) => r.url)) { M.scn = d.id; M.filter = "all"; M.sub = "res"; } else M.scnOpen = M.scnOpen === d.id ? "" : d.id; paint(); }),
+    mScnView: safe((d) => { M.scn = d.id; M.filter = "all"; M.sub = "res"; M.view = 0; paint(); }),
+    mScnOff: safe(() => { M.scn = ""; paint(); }),
     mRefresh: safe(async () => { if (typeof closeDialog === "function") closeDialog(); await loadAll(true); if (M.pid) { S.gen = await call("gen:read", { id: M.pid }).catch(() => S.gen); HM.orders = M.orders[M.pid] || HM.orders; } paint(); toast("새로 불러왔어요."); }),
     mSend: safe(async () => { await ACT.adSend(); M.orders[M.pid] = HM.orders; paint(); }),
     mDraw: safe(async (d) => { await useProject(d.pid); await ACT.adDraw({ order: d.order }); }),

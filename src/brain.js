@@ -123,6 +123,7 @@ const PLAN_SYSTEM = [
   "On site they usually have one designer who edits video and one operator who plays it back in Resolume, so every deliverable is a video or image file ready for playback, often a seamless loop.",
   "You read the client's materials (plans, cue sheets, run sheets, stage drawings, performer lists, notes) and work out every visual the team has to produce.",
   "Write everything the team reads in Korean. Reply with a single JSON object and nothing else. No markdown fences, no commentary.",
+  require("./house").HOUSE_EN,
 ].join("\n");
 
 const CATEGORIES = ["오프닝", "곡·장면 배경(VJ)", "VCR·인서트 영상", "타이틀·자막", "출연자 소개·로워서드", "대기·인터미션 루프", "엔딩·크레딧", "로고·후원사", "무대 전환·브릿지", "기타"];

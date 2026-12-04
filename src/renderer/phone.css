@@ -194,3 +194,7 @@ body.phone #modal { z-index: 50; }
 #phone .pboard .f.inl { flex-wrap: wrap; }
 #phone .pboard .f.inl span { white-space: nowrap; }
 #phone .pboard .bcd em { display: block; }
+#phone .psc { cursor: pointer; }
+#phone .psc:active { background: var(--raise); }
+#phone .psc.open .prt em { -webkit-line-clamp: unset; }
+#phone .pscp { margin: 6px 0 0; font-size: 12px; color: var(--faint); font-family: ui-monospace, monospace; white-space: pre-wrap; word-break: break-word; }

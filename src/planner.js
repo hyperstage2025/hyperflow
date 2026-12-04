@@ -120,8 +120,8 @@ function runPrompt(prompt, { cwd, onLog, timeoutMs, rules } = {}) {
   const exe = findClaude();
   if (!exe) return Promise.reject(Object.assign(new Error("이 PC에서 Claude Code를 찾지 못했습니다. AI 생성 → 진행 단계에서 설치 방법을 확인하세요."), { code: "NO_CLAUDE" }));
   const rulesFile = path.join(os.tmpdir(), "hyperstudio-planner-rules.txt");
-  fs.writeFileSync(rulesFile, rules || RULES, "utf8");
-  const args = ["-p", "--output-format", "json", "--allowedTools", "Read,Glob,Grep", "--append-system-prompt-file", rulesFile];
+  fs.writeFileSync(rulesFile, (rules || RULES) + "\n\n" + require("./house").HOUSE, "utf8");
+  const args = ["-p", "--output-format", "json", "--allowedTools", "Read,Glob,Grep,WebSearch", "--append-system-prompt-file", rulesFile];
   if (process.env.HS_CLAUDE_MODEL) args.push("--model", process.env.HS_CLAUDE_MODEL);
   const isCmd = /\.cmd$/i.test(exe);
   running = new Promise((ok, bad) => {
@@ -171,11 +171,11 @@ async function run(task, ctx, opts) {
     if (!gemini) throw new Error("Gemini 연결 모듈이 준비되지 않았습니다.");
     const files = (opts.images || []).filter((f) => fs.existsSync(f));
     const note = "(이 대화에서는 PC 파일을 직접 열 수 없다. 파일 경로가 나오면 첨부한 이미지와 위 내용으로 판단한다.)";
-    text = await gemini.ask(RULES + "\n" + note + "\n\n" + (files.length ? "첨부한 이미지를 직접 보고 작업하라.\n\n" : "") + taskText(task, ctx) + "\n\n반드시 JSON 하나만 출력한다.", { images: files });
+    text = await gemini.ask(RULES + "\n" + require("./house").HOUSE + "\n" + note + "\n\n" + (files.length ? "첨부한 이미지를 직접 보고 작업하라.\n\n" : "") + taskText(task, ctx) + "\n\n반드시 JSON 하나만 출력한다.", { images: files });
   } else if (opts.engine === "codex") {
     const codex = require("./codex");
     const files = (opts.images || []).filter((f) => fs.existsSync(f));
-    text = await codex.exec(RULES + "\n\n" + (files.length ? "첨부한 이미지를 직접 보고 작업하라.\n\n" : "") + taskText(task, ctx), { cwd: opts.cwd, images: files, onLog: opts.onLog });
+    text = await codex.exec(RULES + "\n" + require("./house").HOUSE + "\n\n" + (files.length ? "첨부한 이미지를 직접 보고 작업하라.\n\n" : "") + taskText(task, ctx), { cwd: opts.cwd, images: files, onLog: opts.onLog });
   } else {
     text = await runPrompt(taskText(task, ctx), opts);
   }
