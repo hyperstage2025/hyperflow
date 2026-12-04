@@ -287,16 +287,24 @@ class Runway extends Site {
     await this.click(R.gen, [], "Generate");
     this.log("Runway(Unlimited) 생성 요청을 보냈습니다. 대기열에 따라 몇 분~수십 분 걸릴 수 있습니다…");
     this.step = "영상 결과 기다리기";
+    this.hint = "";
     const end = Date.now() + (timeoutMs || 1800000);
     let found = null, stable = 0;
     while (Date.now() < end) {
       await sleep(5000);
+      // Runway 화면에 보이는 대기열·진행 표시 (있을 때만)
+      this.hint = await this.run(() => {
+        const t = document.body ? document.body.innerText || "" : "";
+        const q = t.match(/(In queue[^\n]{0,40}|Queued[^\n]{0,30}|Position[^\n]{0,20}|Starting[^\n]{0,20}|대기열[^\n]{0,30}|대기 중[^\n]{0,20}|생성 중[^\n]{0,20}|Generating[^\n]{0,20})/i);
+        return q ? q[0].trim().slice(0, 60) : "";
+      }).catch(() => "");
       const cur = await this.run(R.inspect).catch(() => null);
       if (!cur) continue;
       const fresh = cur.videos.filter((s) => !before.has(s.split("?")[0]));
       if (fresh.length) { if (found === fresh[0]) { if (Date.now() - stable > 6000) break; } else { found = fresh[0]; stable = Date.now(); } }
       if (!found && /(fail|error|moderat|flagged|not allowed|실패|오류|차단)/i.test(cur.alerts)) throw new Error("Runway: " + cur.alerts.slice(0, 200));
     }
+    this.hint = "";
     if (!found) throw new Error("시간 안에 Runway 영상이 나오지 않았습니다. Runway 창을 확인하세요 (나중에 나오면 Runway에서 직접 받으세요).");
     return found;
   }

@@ -40,10 +40,20 @@ module.exports = function register({ handle, workspace, progress, settings }) {
   const geminiState = () => gemLast || { checked: false };
   const state = { running: false, stop: false, project: null, item: null, planning: null };
   const vstate = { running: false, stop: false, item: null, tool: "" };
+  // 여러 프로젝트 동시 진행: 기획은 프로젝트마다 따로, 그리기·영상은 순서대로 줄을 세운다
+  const plans = new Map(); // id → 기획 중인 일 이름 ("" = 프로젝트와 상관없는 일)
+  const anyPlan = () => [...plans.values()][0] || null;
+  const waitQ = []; // 그리기 대기 { id, name, items, total, at, run }
+  const vwaitQ = []; // 영상 대기 { id, name, jobs, at, run }
+  const vtrack = []; // 영상 한 개씩 기록 (순서·남은 시간 표시용)
+  const pname = (id) => { try { return readJson(path.join(projDir(id), "project.json"), {}).name || id; } catch { return id; } };
   let chain = Promise.resolve(); // every Flow action waits its turn: never two at once
   const queue = (fn) => { const p = chain.then(fn, fn); chain = p.catch(() => {}); return p; };
 
-  function event(e) { progress(Object.assign({ type: "gen", running: state.running, project: state.project, item: state.item, planning: state.planning }, e)); }
+  function event(e) {
+    // 화면을 새로 열어도 진행 정도가 보이게 서버에도 기억해 둔다
+    if (e && e.log) { const m = /^\((\d+)\/(\d+)\)\s*(.*)$/.exec(e.log); if (m && !/영상/.test(m[3])) state.prog = { n: Number(m[1]), total: Number(m[2]), label: m[3] }; if (e.done && !/영상/.test(e.log)) state.prog = null; }
+    progress(Object.assign({ type: "gen", running: state.running, project: state.project, item: state.item, planning: anyPlan(), plans: Object.fromEntries(plans), waiting: waitQ.map((q) => q.id) }, e)); }
 
   const projDir = (id) => workspace().projDir(id);
   const usage = require("./usage");
@@ -133,7 +143,7 @@ module.exports = function register({ handle, workspace, progress, settings }) {
       const a = v.aFile && path.join(vdir, v.aFile); v.aUrl = a && fs.existsSync(a) ? fileUrl(a) : "";
       const sp = v.source && path.join(dir, v.source); v.srcUrl = sp && fs.existsSync(sp) ? fileUrl(sp) : "";
     }
-    job.video = { running: vstate.running, item: vstate.item, tool: vstate.tool };
+    job.video = { running: vstate.running && vtrack.some((t) => t.id === id && t.status === "생성 중"), item: vstate.item, tool: vstate.tool, queued: vwaitQ.findIndex((q) => q.id === id) + 1 };
     const choices = [];
     for (const sub of ["아트워크", "레퍼런스", "01_시안"]) {
       const d = path.join(dir, sub);
@@ -144,7 +154,8 @@ module.exports = function register({ handle, workspace, progress, settings }) {
     job.bible = readBible(id);
     const odir = path.join(dir, OUTDIR);
     job.outputs = fs.existsSync(odir) ? fs.readdirSync(odir).filter((f) => IMG.test(f)).sort().map((f) => ({ name: f, url: fileUrl(path.join(odir, f)), path: path.join(odir, f) })) : [];
-    job.state = { running: state.running, project: state.project, item: state.item, planning: state.planning };
+    const qpos = waitQ.findIndex((q) => q.id === id);
+    job.state = { progress: state.running && state.project === id ? state.prog || null : null, running: state.running && state.project === id, busyOther: state.running && state.project !== id ? pname(state.project) : "", project: state.project, item: state.item, planning: plans.get(id) || null, queued: qpos >= 0 ? qpos + 1 : 0, vqueued: vwaitQ.findIndex((q) => q.id === id) + 1 };
     job.direction = readDir(id);
     job.trashCount = readTrash(id).items.length;
     job.useTaste = job.useTaste !== false;
@@ -273,7 +284,7 @@ module.exports = function register({ handle, workspace, progress, settings }) {
   });
   handle("planner:setEngine", ({ engine: e }) => { settings.update({ plannerEngine: e === "codex" || e === "gemini" ? e : "claude" }); return engine(); });
   handle("plan:run", async ({ id, task, itemId, note, count }) => {
-    if (state.planning) throw new Error("기획 담당이 이미 작업 중입니다.");
+    if (plans.has(id)) throw new Error("이 프로젝트에서 기획 담당이 이미 작업 중입니다. 끝난 뒤 다시 해 주세요.");
     const job = read(id), bible = readBible(id), dir = projDir(id);
     const it = itemId ? job.items.find((x) => x.id === itemId) : null;
     if (itemId && !it) throw new Error("장면을 찾을 수 없습니다.");
@@ -304,7 +315,7 @@ module.exports = function register({ handle, workspace, progress, settings }) {
     const eng = engine();
     const label = { bible: "스타일 바이블 분석", scenes: "장면 리스트 작성", variants: "방향 변주 작성", refine: "좋음 기반 다듬기" }[task];
     if (!label) throw new Error("알 수 없는 기획 작업입니다.");
-    state.planning = label;
+    plans.set(id, label);
     event({ log: "기획 담당(" + engName(eng) + "): " + label + " 중… (보통 30초~2분)" });
     try {
       const out = await planner.run(task, ctx, { cwd: dir, engine: eng, images });
@@ -331,10 +342,10 @@ module.exports = function register({ handle, workspace, progress, settings }) {
         write(id, j2);
         event({ log: (t.title || "장면") + ": " + t.round + "라운드 프롬프트로 다듬었습니다.", changed: true });
       }
-      state.planning = null;
+      plans.delete(id);
       return view(id);
     } finally {
-      state.planning = null;
+      plans.delete(id);
       event({});
     }
   });
@@ -433,7 +444,7 @@ module.exports = function register({ handle, workspace, progress, settings }) {
     try { taste.add(sig); } catch { return; }
     if (quiet) return;
     // 새 기록이 6개 쌓이면 쉬는 시간에 소라가 취향을 다시 정리
-    if (taste.newSince(taste.load()) >= 6 && !learning && !state.planning && !state.running) setTimeout(() => learnTaste(true).catch(() => {}), 2000);
+    if (taste.newSince(taste.load()) >= 6 && !learning && !plans.size && !state.running) setTimeout(() => learnTaste(true).catch(() => {}), 2000);
   }
   async function learnTaste(auto) {
     if (learning) throw new Error("이미 취향을 정리하는 중입니다.");
@@ -446,7 +457,7 @@ module.exports = function register({ handle, workspace, progress, settings }) {
     const imgs = sigs.filter((x) => (x.type === "acut" || x.type === "like") && x.image && fs.existsSync(x.image)).slice(-6);
     const rel = imgs.map((x) => path.relative(root, x.image)).filter((r) => !r.startsWith(".."));
     learning = true;
-    if (!auto) state.planning = "취향 정리";
+    if (!auto) plans.set("", "취향 정리");
     event({ log: "소라: 지금까지 고른 그림들로 취향을 정리하는 중… (" + sigs.length + "개 기록)" });
     try {
       const out = await planner.run("taste", { lines, images: rel, prev: taste.promptText(t) }, { cwd: root, engine: engine(), images: imgs.map((x) => x.image) });
@@ -455,7 +466,7 @@ module.exports = function register({ handle, workspace, progress, settings }) {
       progress({ type: "taste", taste: taste.view() });
       funAward("taste");
       return taste.view();
-    } finally { learning = false; if (!auto) state.planning = null; event({}); }
+    } finally { learning = false; if (!auto) plans.delete(""); event({}); }
   }
   handle("taste:get", () => Object.assign(taste.view(), { learning }));
   handle("taste:learn", () => learnTaste(false));
@@ -464,12 +475,12 @@ module.exports = function register({ handle, workspace, progress, settings }) {
 
   // proposals: the planner suggests, the user approves in the app, then apply-handlers write
   async function propose(id, task, ctx, images, label) {
-    if (state.planning) throw new Error("기획 담당이 이미 작업 중입니다.");
+    if (plans.has(id)) throw new Error("이 프로젝트에서 기획 담당이 이미 작업 중입니다.");
     const eng = engine();
-    state.planning = label;
+    plans.set(id, label);
     event({ log: "기획 담당(" + engName(eng) + "): " + label + " 중… (보통 30초~2분)" });
     try { return await planner.run(task, ctx, { cwd: projDir(id), engine: eng, images }); }
-    finally { state.planning = null; event({}); }
+    finally { plans.delete(id); event({}); }
   }
 
   // 장면 피드백 → 새 프롬프트 제안
@@ -579,7 +590,7 @@ module.exports = function register({ handle, workspace, progress, settings }) {
   // ---------- Flow window ----------
   // ---------- 프로젝트 삭제 (휴지통으로) ----------
   handle("project:trash", ({ id }) => {
-    if (state.project === id && (state.running || state.planning)) throw new Error("이 프로젝트에서 그리기·기획이 진행 중이에요. 끝난 뒤에 삭제해 주세요.");
+    if ((state.project === id && state.running) || plans.has(id) || waitQ.some((q) => q.id === id) || vwaitQ.some((q) => q.id === id)) throw new Error("이 프로젝트에서 그리기·기획이 진행 중이에요. 끝난 뒤에 삭제해 주세요.");
     const r = workspace().trashProject(id);
     process.emit("hs-project-trashed", id);
     progress({ type: "projects", changed: true });
@@ -689,7 +700,7 @@ module.exports = function register({ handle, workspace, progress, settings }) {
     lines.push("## 연결 상태");
     lines.push("- Google Flow 창: " + (!fst.running ? "닫힘" : fst.signIn ? "열림·로그인 필요" : "열림 · " + (fst.url || "") + " · 설정 " + (fst.settings || "?")));
     lines.push("- Claude Code: " + (pst.found ? "설치됨 " + (pst.version || "") : "없음") + " / ChatGPT(Codex): " + (cst.found ? (cst.loggedIn ? "로그인됨" : "로그인 필요") : "없음") + " / 기획 담당: " + engName(eng));
-    lines.push("- 생성 진행: " + (state.running ? "생성 중 (장면 " + (state.item || "") + ", 단계 " + (flow.step || "") + ")" : "대기") + (state.planning ? " / 기획 중: " + state.planning : ""));
+    lines.push("- 생성 진행: " + (state.running ? "생성 중 (장면 " + (state.item || "") + ", 단계 " + (flow.step || "") + ")" : "대기") + (plans.size ? " / 기획 중: " + [...plans.values()].join(", ") : "") + (waitQ.length ? " / 그리기 대기 " + waitQ.length + "건" : ""));
     if (id) {
       cwd = projDir(id);
       const job = read(id), b = readBible(id), pj = readJson(path.join(cwd, "project.json"), {});
@@ -761,7 +772,7 @@ module.exports = function register({ handle, workspace, progress, settings }) {
     const fModel = FLOW_MODELS.includes(model) ? model : flowModel();
     if (!useGpt && settings) { try { settings.update({ flowModel: fModel }); } catch {} }
     if (!approved) throw new Error("생성 승인이 확인되지 않았습니다.");
-    if (state.running) throw new Error("이미 생성 중입니다. 끝나거나 중지한 뒤 다시 실행하세요.");
+    if (waitQ.some((q) => q.id === id) || (state.running && state.project === id)) throw new Error("이 프로젝트는 이미 그리는 중이거나 순서를 기다리고 있어요. 끝난 뒤 다시 실행하세요.");
     const job = read(id);
     if (!useGpt && !job.flowUrl && !flow.pinned) throw new Error("연결된 Flow 프로젝트가 없습니다. 'Flow 열기' → 프로젝트를 연 뒤 '이 Flow 프로젝트 연결'을 누르세요.");
     if (useGpt && !useGem) { const st = codex.status(true); if (!st.found) throw new Error("ChatGPT용 Codex CLI가 설치되어 있지 않습니다."); if (!st.loggedIn) throw new Error("Codex에 ChatGPT 계정으로 로그인하지 않았습니다. 진행 단계의 ChatGPT 카드에서 [ChatGPT 로그인]을 눌러 주세요."); }
@@ -770,7 +781,8 @@ module.exports = function register({ handle, workspace, progress, settings }) {
     const empty = items.filter((x) => !jobsFor(x).every((j) => String(j.prompt || "").trim()));
     if (empty.length) throw new Error("프롬프트가 비어 있습니다: " + empty.map((x) => x.title || "제목 없음").join(", "));
     const total = items.reduce((n, x) => n + jobsFor(x).length, 0);
-    state.running = true; state.stop = false; state.project = id;
+    const start = () => {
+    state.running = true; state.stop = false; state.project = id; state.prog = null;
     event({ log: items.length + "개 장면, 생성 " + total + "번을 시작합니다. (" + (useGem ? "Gemini 앱 · 내 구글 구독" : useGpt ? "ChatGPT · GPT Image 2" : "Flow · " + fModel) + ")" });
     queue(async () => {
       let ok = 0, n = 0;
@@ -836,10 +848,30 @@ module.exports = function register({ handle, workspace, progress, settings }) {
       event({ log: stopped ? "멈췄습니다. (" + ok + "개 장면 완료)" : "모두 끝났습니다. (" + ok + "/" + items.length + "개 장면)", done: true, changed: true });
       try { process.emit("hs-notify", { title: "하이퍼 플로우 · 그리기 " + (stopped ? "멈춤" : "끝"), body: (stopped ? "멈췄어요. " : "다 그렸어요. ") + ok + "/" + items.length + "개 장면 — 고르기에서 확인해 주세요.", tag: "gen-" + id, kind: "gen" }); } catch {}
       setTimeout(() => refreshUsage().catch(() => {}), 1500);
-    }).catch((e) => { state.running = false; event({ log: "중단: " + e.message, error: true, done: true, changed: true }); try { process.emit("hs-notify", { title: "하이퍼 플로우 · 그리기 중단", body: String(e.message || e).slice(0, 120), tag: "gen-err", kind: "gen" }); } catch {} });
+      nextGen();
+    }).catch((e) => { state.running = false; event({ log: "중단: " + e.message, error: true, done: true, changed: true }); try { process.emit("hs-notify", { title: "하이퍼 플로우 · 그리기 중단", body: String(e.message || e).slice(0, 120), tag: "gen-err", kind: "gen" }); } catch {} nextGen(); });
+    };
+    if (state.running) {
+      waitQ.push({ id, name: pname(id), scenes: items.length, total, at: now(), run: start });
+      event({ log: "다른 프로젝트(" + pname(state.project) + ")를 그리는 중이라 순서를 기다려요. 대기 " + waitQ.length + "번째 — 앞 작업이 끝나면 자동으로 시작해요.", changed: true });
+      vtell();
+      return { queued: waitQ.length };
+    }
+    start();
     return true;
   });
-  handle("gen:stop", () => { if (state.running) { state.stop = true; event({ log: "지금 생성이 끝나면 멈춥니다." }); } return true; });
+  function nextGen() {
+    const q = waitQ.shift(); vtell(); if (!q) return;
+    event({ log: "순서가 됐어요: " + q.name + " 그리기를 시작합니다.", changed: true });
+    try { q.run(); } catch (e) { event({ log: q.name + " 그리기 시작 실패: " + e.message, error: true, changed: true }); nextGen(); }
+  }
+  handle("gen:stop", ({ id } = {}) => {
+    // 이 프로젝트가 기다리는 중이면 줄에서만 뺀다
+    const qi = id ? waitQ.findIndex((q) => q.id === id) : -1;
+    if (qi >= 0) { const q = waitQ.splice(qi, 1)[0]; event({ log: q.name + ": 기다리던 그리기를 취소했어요.", changed: true }); return true; }
+    if (state.running && (!id || state.project === id)) { state.stop = true; event({ log: "지금 생성이 끝나면 멈춥니다." }); }
+    return true;
+  });
 
 
   // ================= 영상 (Flow · Veo 3.1 Lite / Runway · Unlimited) =================
@@ -899,32 +931,81 @@ module.exports = function register({ handle, workspace, progress, settings }) {
   // 여러 개를 차례로 (중지 가능)
   handle("vid:run", ({ id, jobs, approved }) => {
     if (!approved) throw new Error("생성 승인이 확인되지 않았습니다.");
-    if (vstate.running) throw new Error("이미 영상을 만드는 중입니다. 끝나거나 중지한 뒤 다시 실행하세요.");
     jobs = (jobs || []).filter((j) => j && j.itemId);
     if (!jobs.length) throw new Error("만들 영상이 없습니다.");
+    if (vwaitQ.some((q) => q.id === id)) throw new Error("이 프로젝트 영상이 이미 순서를 기다리고 있어요.");
+    // 순서·남은 시간 표시용 기록
+    const jv = read(id), nm = pname(id);
+    const track = jobs.map((j) => ({ key: newId() + newId(), id, project: nm, scene: ((jv.items.find((x) => x.id === j.itemId) || {}).title) || "장면", tool: j.tool === "runway" ? "runway" : "flow", status: "대기", at: Date.now() }));
+    vtrack.push(...track); while (vtrack.length > 80) vtrack.shift();
+    const start = () => {
     Object.assign(vstate, { running: true, stop: false, tool: jobs[0].tool });
     event({ log: "영상 " + jobs.length + "개를 시작합니다. (" + (jobs[0].tool === "runway" ? "Runway · Unlimited" : "Flow · " + (jobs[0].model || DEFAULT_VIDEO_MODEL)) + ", 한 번에 하나씩)" });
     (async () => {
       let ok = 0, n = 0;
       for (const j of jobs) {
+        const tk = track[n];
         if (vstate.stop) break;
         n++; vstate.item = j.itemId;
+        tk.status = "생성 중"; tk.startAt = Date.now(); vtell();
         event({ log: "(" + n + "/" + jobs.length + ") 영상 생성 중", changed: true });
-        try { await makeVideo(id, j.itemId, j); ok++; }
+        try { await makeVideo(id, j.itemId, j); ok++; tk.status = "완료"; tk.endAt = Date.now(); usage.addDur(tk.tool, tk.endAt - tk.startAt); }
         catch (e) {
+          tk.status = "실패"; tk.endAt = Date.now(); tk.error = String(e.message || e).slice(0, 160);
           event({ log: "영상 실패: " + e.message, error: true, changed: true });
           if (/로그인|모델|연결|브라우저|Unlimited|크레딧|화면이 아닙니다/.test(e.message)) break;
         }
+        vtell();
         if (!vstate.stop && n < jobs.length) await sleep(5000 + Math.random() * 5000);
       }
+      for (const tk of track) if (tk.status === "대기" || tk.status === "생성 중") tk.status = "취소";
+      vtell();
       const stopped = vstate.stop;
       Object.assign(vstate, { running: false, stop: false, item: null, tool: "" });
       event({ log: stopped ? "영상 생성을 멈췄습니다. (" + ok + "개 완료)" : "영상 " + ok + "/" + jobs.length + "개 완료", done: true, changed: true });
       try { process.emit("hs-notify", { title: "하이퍼 플로우 · 영상 " + (stopped ? "멈춤" : "끝"), body: "영상 " + ok + "/" + jobs.length + "개를 만들었어요.", tag: "vid", kind: "video" }); } catch {}
-    })().catch((e) => { Object.assign(vstate, { running: false, stop: false, item: null }); event({ log: "영상 중단: " + e.message, error: true, done: true, changed: true }); });
+      nextVid();
+    })().catch((e) => { Object.assign(vstate, { running: false, stop: false, item: null }); for (const tk of track) if (tk.status === "대기" || tk.status === "생성 중") tk.status = "취소"; event({ log: "영상 중단: " + e.message, error: true, done: true, changed: true }); nextVid(); });
+    };
+    if (vstate.running) {
+      vwaitQ.push({ id, name: nm, count: jobs.length, at: now(), run: start, track });
+      event({ log: "다른 영상을 만드는 중이라 순서를 기다려요. 대기 " + vwaitQ.length + "번째 — 앞 영상이 끝나면 자동으로 시작해요.", changed: true });
+      vtell();
+      return { queued: vwaitQ.length };
+    }
+    start();
     return true;
   });
-  handle("vid:stop", () => { if (vstate.running) { vstate.stop = true; event({ log: "지금 영상이 끝나면 멈춥니다." }); } return true; });
+  function nextVid() {
+    const q = vwaitQ.shift(); vtell(); if (!q) return;
+    event({ log: "순서가 됐어요: " + q.name + " 영상을 시작합니다.", changed: true });
+    try { q.run(); } catch (e) { for (const tk of q.track) tk.status = "취소"; event({ log: q.name + " 영상 시작 실패: " + e.message, error: true }); nextVid(); }
+  }
+  // 영상 순서·남은 시간 (Runway Unlimited 대기열 포함)
+  const DEF_DUR = { runway: 6 * 60e3, flow: 2.5 * 60e3 };
+  function vqueue() {
+    const avg = { runway: usage.avgDur("runway", DEF_DUR.runway), flow: usage.avgDur("flow", DEF_DUR.flow) };
+    const live = vtrack.filter((t) => t.status === "대기" || t.status === "생성 중");
+    // 실제로 도는 순서: 지금 실행 중인 묶음 → 기다리는 묶음 순
+    const order = live.filter((t) => t.status === "생성 중").concat(live.filter((t) => t.status === "대기" && !vwaitQ.some((q) => q.track.includes(t)))).concat(...vwaitQ.map((q) => q.track));
+    let acc = 0;
+    const rows = order.map((t, i) => {
+      const a = avg[t.tool], el = t.startAt ? Date.now() - t.startAt : 0, left = t.status === "생성 중" ? Math.max(30e3, a - el) : a;
+      const startIn = acc; acc += left + (i ? 7500 : 0);
+      return { project: t.project, scene: t.tool === "runway" ? t.scene : t.scene, tool: t.tool, status: t.status, order: i + 1, elapsed: el, left, startIn, doneIn: acc };
+    });
+    const done = vtrack.filter((t) => !(t.status === "대기" || t.status === "생성 중")).slice(-8).reverse().map((t) => ({ project: t.project, scene: t.scene, tool: t.tool, status: t.status, took: t.endAt && t.startAt ? t.endAt - t.startAt : 0, error: t.error || "" }));
+    const rw = typeof runway.step === "string" ? runway.step : "";
+    return { running: vstate.running, rows, done, avg, totalLeft: acc, runwayStep: vstate.running && vstate.tool === "runway" ? rw : "", runwayHint: vstate.running && vstate.tool === "runway" ? runway.hint || "" : "", waitImages: waitQ.map((q) => ({ project: q.name, scenes: q.scenes })), imageNow: state.running ? pname(state.project) : "" };
+  }
+  function vtell() { try { progress({ type: "vqueue", q: vqueue() }); } catch {} }
+  handle("vid:queue", () => vqueue());
+  handle("vid:stop", ({ id } = {}) => {
+    const qi = id ? vwaitQ.findIndex((q) => q.id === id) : -1;
+    if (qi >= 0) { const q = vwaitQ.splice(qi, 1)[0]; for (const tk of q.track) tk.status = "취소"; vtell(); event({ log: q.name + ": 기다리던 영상을 취소했어요.", changed: true }); return true; }
+    if (vstate.running && (!id || vtrack.some((t) => t.id === id && t.status === "생성 중"))) { vstate.stop = true; event({ log: "지금 영상이 끝나면 멈춥니다." }); }
+    return true;
+  });
   handle("vid:like", ({ id, itemId, vid, on }) => {
     const job = read(id), v = job.items.find((x) => x.id === itemId)?.videos.find((x) => x.id === vid);
     if (v) { v.liked = !!on; write(id, job); }

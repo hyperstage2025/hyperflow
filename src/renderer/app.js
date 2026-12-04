@@ -20,7 +20,9 @@ async function call(channel, payload) {
     const res = await fetch("/api/" + encodeURIComponent(channel), { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(payload || {}) });
     r = await res.json();
   } catch {
-    r = { ok: false, error: "하이퍼 플로우 프로그램(검은 창)이 꺼져 있습니다. '하이퍼 플로우 실행'을 다시 켜 주세요." };
+    // 웹앱(휴대폰)에서 화면이 꺼지거나 다른 앱으로 나가면 요청이 끊길 수 있다 — 일은 사무실 PC에서 계속된다
+    const web = location.pathname.startsWith("/pc");
+    r = { ok: false, error: web ? "연결이 잠깐 끊겼어요. 맡긴 작업은 사무실 PC에서 계속 진행돼요 — 돌아오면 자동으로 새로 읽어요." : "하이퍼 플로우 프로그램(검은 창)이 꺼져 있습니다. '하이퍼 플로우 실행'을 다시 켜 주세요." };
   }
   if (!r.ok) { toast(r.error, true); throw new Error(r.error); }
   return r.data;
@@ -56,8 +58,8 @@ async function busy(text, fn) {
   $("#busy").classList.remove("hidden");
   try { return await fn(); } finally { $("#busy").classList.add("hidden"); }
 }
-try {
-  new EventSource("/events").onmessage = (e) => {
+let ES = null;
+function onEvent(e) {
     const d = JSON.parse(e.data);
     if (d && typeof d === "object" && d.type === "gen") { if (window.onGenEvent) window.onGenEvent(d); return; }
     if (d && typeof d === "object" && d.type === "setup") { if (window.onSetupEvent) window.onSetupEvent(d); return; }
@@ -65,14 +67,23 @@ try {
     if (d && typeof d === "object" && d.type === "team") { if (window.onTeamEvent) window.onTeamEvent(d); return; }
     if (d && typeof d === "object" && d.type === "ad") { if (window.onAdEvent) window.onAdEvent(d); return; }
     if (d && typeof d === "object" && d.type === "wchat") { if (window.onWchatEvent) window.onWchatEvent(d); return; }
+    if (d && typeof d === "object" && d.type === "vqueue") { if (window.onVqueueEvent) window.onVqueueEvent(d.q); return; }
     if (d && typeof d === "object" && d.type === "drop") { if (window.onDropEvent) window.onDropEvent(d); return; }
     if (d && typeof d === "object" && d.type === "projects") { if (window.onProjectsEvent) window.onProjectsEvent(d); return; }
     if (d && typeof d === "object" && d.type === "fun") { if (window.onFunEvent) window.onFunEvent(d); return; }
     if (d && typeof d === "object" && d.type === "taste") { if (window.TST) window.TST.v = d.taste; if (S.view === "taste") render(); return; }
     if (typeof d === "string" && window.onProgressText) window.onProgressText(d);
     $("#busyText").textContent = d;
-  };
-} catch {}
+}
+// 진행 소식 받기 — 웹앱에서 화면을 나갔다 오면 끊긴 연결을 다시 연다
+function openEvents() {
+  try { if (ES) ES.close(); } catch {}
+  try { ES = new EventSource("/events"); ES.onmessage = onEvent; } catch {}
+}
+openEvents();
+document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible" && (!ES || ES.readyState === 2)) openEvents(); });
+window.addEventListener("online", () => openEvents());
+window.addEventListener("pageshow", (e) => { if (e.persisted) openEvents(); });
 
 function getPath(obj, path) { return path.split(".").reduce((o, k) => (o == null ? o : o[k]), obj); }
 function setPath(obj, path, value) {

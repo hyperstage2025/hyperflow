@@ -1,6 +1,6 @@
 /* 함께 작업 + 파일 보내기 */
 .cbadge { margin: 8px 0 0; font-size: 12px; color: var(--dim); line-height: 1.6; }
-.cbadge .linkbtn { background: none; border: 0; color: var(--acc); cursor: pointer; padding: 0 2px; font: inherit; text-decoration: underline; }
+.linkbtn, .cbadge .linkbtn { background: none; border: 0; color: var(--acc); cursor: pointer; padding: 0 2px; font: inherit; text-decoration: underline; }
 .cwatch { color: var(--ok); font-weight: 600; }
 .cpr { align-items: center; gap: 8px; }
 .cpr .btn { flex: none; }

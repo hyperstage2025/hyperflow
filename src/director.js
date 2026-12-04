@@ -174,7 +174,7 @@ module.exports = function ({ handle, invoke, workspace, progress }) {
       const live = j.orders.filter((o) => o.status === "승인 대기" || o.status === "그리는 중");
       if (!live.length) continue;
       let g; try { g = await invoke("gen:read", { id }); } catch { continue; }
-      const running = !!(g.state && g.state.running && g.state.project === id);
+      const running = !!(g.state && ((g.state.running && g.state.project === id) || g.state.queued));
       for (const o of live) {
         const its = g.items.filter((x) => (o.drawIds || []).includes(x.id));
         const total = its.reduce((n, x) => n + x.results.length, 0);
@@ -265,6 +265,14 @@ module.exports = function ({ handle, invoke, workspace, progress }) {
   handle("ad:skip", ({ id, orderId }) => {
     update(id, orderId, (x) => { for (const s of x.steps) if (s.status === "대기" || s.status === "승인 대기") s.status = "건너뜀"; x.status = "완료"; report(x, "generate", "이번엔 그리지 않기로 했어요. 필요하면 다시 말해 주세요."); });
     return read(id).orders.slice().reverse();
+  });
+  // 보고 지우기: 끝났거나 멈춘 보고만 (진행 중인 것은 그대로)
+  const DONE = (o) => !["정리 중", "진행 중", "승인 대기", "그리는 중"].includes(o.status);
+  handle("ad:remove", ({ id, orderId, errorsOnly }) => {
+    const j = read(id);
+    j.orders = j.orders.filter((o) => !(DONE(o) && (orderId ? o.id === orderId : errorsOnly ? (o.status === "멈춤" || o.reports.some((r) => r.kind === "error")) : true)));
+    write(id, j);
+    return j.orders.slice().reverse();
   });
   handle("ad:retry", ({ id, orderId }) => {
     update(id, orderId, (x) => { for (const s of x.steps) if (s.status === "오류" && s.key !== "think") s.status = "대기"; x.status = "진행 중"; });

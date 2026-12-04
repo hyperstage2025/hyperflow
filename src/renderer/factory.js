@@ -554,9 +554,11 @@ function teamFactory(opts) {
   const first = global ? (!(window.TM && TM.state === "on" && TM.me) ? '<div class="fbanner cute"><span>🏭 하이퍼 팩토리는 팀원 모두가 같이 쓰는 공간이에요. 팀 메신저에 들어가면 팀원들이 어떤 작업을 하고 있는지 여기 보여요.</span>' + btn("팀 메신저 들어가기", "teamPick", { cls: "small acb go" }) + "</div>" : "") : !(S.settings && S.settings.teamRoles) ? '<div class="fbanner cute"><span>🐶 ' + CHARS.sora.name + ": 어서 와요! 방향키로 공장을 둘러보고, 누가 어떤 일을 맡을지 먼저 정해 볼까요?</span>" + btn("팀 꾸리기", "teamSetup", { cls: "small acb go" }) + "</div>" : "";
   FX.rs = null; FX.nearSig = ""; FX.bgKey = "";
   setTimeout(startFactory, 0);
-  return '<div class="factory' + (darkTheme() ? " night" : "") + '">' + hud + first + '<div class="fstage cute"><canvas class="fcv" width="' + CW * K + '" height="' + CH * K + '"></canvas>' +
+  // 좁은 화면(휴대폰): 공장 무대는 가로로 넘겨 보게 하고 처음엔 가운데를 보여 준다
+  setTimeout(() => { const sc = document.querySelector(".fscroll"); if (sc && sc.scrollWidth > sc.clientWidth) sc.scrollLeft = (sc.scrollWidth - sc.clientWidth) / 2; }, 60);
+  return '<div class="factory' + (darkTheme() ? " night" : "") + '">' + hud + first + '<div class="fscroll"><div class="fstage cute"><canvas class="fcv" width="' + CW * K + '" height="' + CH * K + '"></canvas>' +
     '<div class="flabels">' + labels + '</div><div class="fbubs">' + names + bubs + '<div class="fteam"></div></div><div class="ffx"></div><div class="fbanner2"></div><div class="fpanel"></div><div class="fpop hidden"></div>' +
-    emoBar + roomsHtml() + '<div class="fkeys' + (global ? " g" : "") + '"><kbd>↑</kbd><kbd>←</kbd><kbd>↓</kbd><kbd>→</kbd> 이동 · <kbd>Enter</kbd> 들어가기 · <kbd>Space</kbd> 부탁·쓰다듬기' + (window.TM && TM.state === "on" ? " · 팀원 자리에서 <kbd>K</kbd> 노크" : "") + '</div></div></div>' + (global ? "" : teamVillage());
+    emoBar + roomsHtml() + '<div class="fkeys' + (global ? " g" : "") + '"><kbd>↑</kbd><kbd>←</kbd><kbd>↓</kbd><kbd>→</kbd> 이동 · <kbd>Enter</kbd> 들어가기 · <kbd>Space</kbd> 부탁·쓰다듬기' + (window.TM && TM.state === "on" ? " · 팀원 자리에서 <kbd>K</kbd> 노크" : "") + '</div></div></div></div>' + (global ? "" : teamVillage());
 }
 window.teamFactory = teamFactory;
 

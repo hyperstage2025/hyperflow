@@ -68,3 +68,21 @@
 #mbBell.on .mbdot { background: var(--ok); }
 .pgl { margin: 6px 0 14px; padding-left: 20px; line-height: 1.9; }
 @media (min-width: 861px) { #mbar { display: none !important; } }
+
+/* 하이퍼 팩토리 — 휴대폰 화면 */
+@media (max-width: 860px) {
+  #wchat { display: none !important; }
+  body.wc-open #main, body.wc-rail #main { margin-right: 0 !important; }
+  .fhud, .fhud.cute { flex-direction: column; align-items: stretch; gap: 8px; padding: 10px 12px; }
+  .fh-l, .fh-r { flex-wrap: wrap; min-width: 0; gap: 8px; }
+  .fh-r { justify-content: flex-start; }
+  .fh-title { white-space: nowrap; font-size: 15px; }
+  .fh-title em { white-space: nowrap; }
+  .fh-rate i { width: 90px; }
+  .fscroll { overflow-x: auto; overflow-y: hidden; -webkit-overflow-scrolling: touch; margin: 0 -14px; padding: 0 14px 6px; scrollbar-width: none; }
+  .fscroll::-webkit-scrollbar { display: none; }
+  .fscroll .fstage.cute { width: 760px; max-width: none; }
+  .fkeys { display: none !important; }
+  .fbanner.cute { flex-direction: column; align-items: flex-start; gap: 8px; }
+  .hfwrap { display: block; }
+}

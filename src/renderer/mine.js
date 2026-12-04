@@ -15,21 +15,48 @@ function resetText(t) {
   return isNaN(d) ? "" : (d.getMonth() + 1) + "/" + d.getDate() + " " + String(d.getHours()).padStart(2, "0") + ":" + String(d.getMinutes()).padStart(2, "0") + " 초기화";
 }
 
+const tok = (n) => (n >= 1e6 ? (n / 1e6).toFixed(1) + "M" : n >= 1e3 ? Math.round(n / 1e3) + "K" : String(n || 0));
+const mins = (ms) => { const m = Math.round((ms || 0) / 60000); return m < 1 ? "1분 안" : m < 60 ? m + "분" : Math.floor(m / 60) + "시간 " + (m % 60) + "분"; };
+const VQ = (window.VQ = { q: null });
 function usageHtml() {
-  const v = USG.v || {}, c = v.counts || {}, f = v.flow, g = v.gpt;
+  const v = USG.v || {}, c = v.counts || {}, f = v.flow, g = v.gpt, cl = v.claude || {};
   const flowVal = f && f.credits != null ? f.credits.toLocaleString() : "—";
-  const flowSub = f && f.usedToday ? "오늘 −" + f.usedToday : "오늘 " + (c.flowImages || 0) + "장";
-  const gp = g && g.primary ? g.primary : null;
-  const gptVal = gp ? pct(gp.usedPercent) : "—";
-  const gptSub = gp ? winName(gp.windowMins) + " 사용" : "오늘 " + (c.gptImages || 0) + "장";
+  const flowSub = f && f.credits != null ? "남음 · 오늘 −" + (f.usedToday || 0) : "오늘 " + (c.flowImages || 0) + "장";
+  const gp = g && g.primary ? g.primary : null, gs = g && g.secondary ? g.secondary : null;
+  const gptVal = gp ? pct(100 - (gp.usedPercent || 0)) : "—";
+  const gptSub = gp ? winName(gp.windowMins) + " 남음" + (gs ? " · 주간 " + pct(100 - (gs.usedPercent || 0)) : "") : "오늘 " + (c.gptImages || 0) + "장";
   const warnG = gp && gp.usedPercent >= 80 ? " warn" : "";
   const warnF = f && f.credits != null && f.credits < 100 ? " warn" : "";
-  return '<button class="usage" data-act="usageOpen" title="크레딧·사용량 자세히">' +
+  const lim = v.claudeLimit;
+  const bar = (left) => (left == null ? "" : '<progress class="ubp" max="100" value="' + Math.max(0, Math.min(100, Math.round(left))) + '"></progress>');
+  const q = VQ.q, rows = (q && q.rows) || [], cur = rows[0];
+  const vrow = rows.length || (q && q.waitImages && q.waitImages.length) ? '<span class="ur vq">' + '<svg viewBox="0 0 24 24" class="ui"><rect x="3" y="6" width="13" height="12" rx="2" fill="none" stroke="#9aa6ff" stroke-width="2"/><path d="M16 10l5-3v10l-5-3z" fill="#9aa6ff"/></svg>' +
+    "<i>" + (cur && cur.tool === "runway" ? "Runway" : "영상") + "</i><b>" + (cur ? (cur.status === "생성 중" ? "약 " + mins(cur.left) : "대기") : "—") + "</b><em>" + (rows.length > 1 ? "뒤에 " + (rows.length - 1) + "개 · 전체 " + mins(q.totalLeft) : rows.length ? "마지막 영상" : "") + (q.waitImages && q.waitImages.length ? " · 그리기 대기 " + q.waitImages.length : "") + "</em></span>" : "";
+  return '<button class="usage" data-act="usageOpen" title="사용량 · 영상 순서 자세히">' +
     '<span class="ur' + warnF + '">' + ICO_FLOW + "<i>Flow</i><b>" + flowVal + "</b><em>" + flowSub + "</em></span>" +
-    '<span class="ur' + warnG + '">' + ICO_GPT + "<i>GPT</i><b>" + gptVal + "</b><em>" + gptSub + "</em></span>" +
-    '<span class="ur">' + ICO_CLAUDE + "<i>Claude</i><b>" + (c.claude || 0) + "회</b><em>오늘</em></span></button>";
+    '<span class="ur' + warnG + '">' + ICO_GPT + "<i>GPT</i><b>" + gptVal + "</b><em>" + gptSub + "</em></span>" + (gp ? bar(100 - gp.usedPercent) : "") +
+    '<span class="ur' + (lim ? " warn" : "") + '">' + ICO_CLAUDE + "<i>Claude</i><b>" + (lim ? "한도" : (cl.runs || c.claude || 0) + "회") + "</b><em>" + (lim ? "도달 · 잠시 뒤 풀려요" : "오늘 · " + tok(cl.tokens) + " 토큰") + "</em></span>" +
+    vrow + "</button>";
 }
 window.usageHtml = usageHtml;
+function vqHtml() {
+  const q = VQ.q; if (!q) return "";
+  const TL = { runway: "Runway · Unlimited", flow: "Flow · Veo" };
+  const rows = q.rows || [];
+  const waitImg = (q.waitImages || []).map((w) => "<li>" + esc(w.project) + " · 장면 " + w.scenes + "개</li>").join("");
+  return '<div class="ubox"><div class="uh"><b>영상 만드는 순서</b>' + (rows.length ? pill("전체 약 " + mins(q.totalLeft), "run") : "") + "</div>" +
+    (q.runwayStep ? '<div class="ul">Runway 지금 단계: <b>' + esc(q.runwayStep) + "</b>" + (q.runwayHint ? " · 화면 표시: " + esc(q.runwayHint) : "") + "</div>" : "") +
+    (rows.length ? '<ol class="vql">' + rows.map((r) => '<li class="' + (r.status === "생성 중" ? "on" : "") + '"><b>' + r.order + ". " + esc(r.scene) + "</b><small>" + esc(r.project) + " · " + esc(TL[r.tool] || r.tool) + "</small><em>" +
+      (r.status === "생성 중" ? "만드는 중 · " + mins(r.elapsed) + " 지남 · 약 " + mins(r.left) + " 남음" : "약 " + mins(r.startIn) + " 뒤 시작 · " + mins(r.doneIn) + " 뒤 끝") + "</em></li>").join("") + "</ol>"
+      : '<div class="muted">지금 만드는 영상이 없어요.</div>') +
+    (waitImg ? '<div class="ul">그리기(이미지) 순서 기다리는 중' + (q.imageNow ? " — 지금: " + esc(q.imageNow) : "") + '</div><ul class="vqw">' + waitImg + "</ul>" : "") +
+    ((q.done || []).length ? '<div class="muted small">최근: ' + q.done.slice(0, 4).map((d) => esc(d.scene) + " " + (d.status === "완료" ? "✓ " + mins(d.took) : d.status)).join(" · ") + "</div>" : "") +
+    '<div class="muted small">남은 시간은 이 PC에서 최근 만든 영상 시간(Runway 약 ' + mins(q.avg && q.avg.runway) + ", Flow 약 " + mins(q.avg && q.avg.flow) + ")으로 어림한 값이에요. Runway Unlimited는 서버 대기열에 따라 더 걸릴 수 있어요.</div></div>";
+}
+window.onVqueueEvent = (q) => { VQ.q = q; const el = $(".usage"); if (el) el.outerHTML = usageHtml(); };
+setTimeout(() => { call("vid:queue").then((q) => { VQ.q = q; const el = $(".usage"); if (el) el.outerHTML = usageHtml(); }).catch(() => {}); }, 3000);
+// 만드는 중이면 30초마다 남은 시간을 새로 계산
+setInterval(() => { if (VQ.q && ((VQ.q.rows || []).length || (VQ.q.waitImages || []).length)) call("vid:queue").then((q) => window.onVqueueEvent(q)).catch(() => {}); }, 30000);
 
 async function usageRefresh(quiet) {
   if (USG.busy) return;
@@ -82,8 +109,11 @@ Object.assign(ACT, {
       '<div class="ubox"><div class="uh">' + ICO_GPT + "<b>ChatGPT</b>" + (g && g.plan ? pill(g.plan) : "") + "</div>" +
       (g && (g.primary || g.secondary) ? gl(g.primary) + gl(g.secondary) : '<div class="muted">ChatGPT에 로그인되어 있으면 5시간·주간 사용 한도를 보여 줍니다.</div>') +
       '<div class="muted small">오늘 GPT 이미지 ' + (c.gptImages || 0) + "장 · 기획 " + (c.codex || 0) + "회</div></div>" +
-      '<div class="ubox"><div class="uh">' + ICO_CLAUDE + "<b>Claude</b></div><div class=\"ul\">오늘 기획 담당 요청 <b>" + (c.claude || 0) + "회</b></div>" +
-      '<div class="muted small">남은 한도는 Claude 앱의 설정 → 사용량에서 볼 수 있어요.</div></div>' +
+      '<div class="ubox"><div class="uh">' + ICO_CLAUDE + "<b>Claude</b></div>" +
+      (v.claudeLimit ? '<div class="ul warn">구독 사용 한도에 도달했어요 (' + new Date(v.claudeLimit.at).toLocaleTimeString("ko-KR", { hour: "2-digit", minute: "2-digit" }) + "). 한도가 풀리면 다시 쓸 수 있어요.</div>" : "") +
+      '<div class="ul">오늘 기획 담당 <b>' + ((v.claude && v.claude.runs) || c.claude || 0) + "회</b> · 실제로 쓴 토큰 <b>" + tok(v.claude && v.claude.tokens) + "</b> · 일한 시간 " + mins(v.claude && v.claude.ms) + "</div>" +
+      '<div class="muted small">이 프로그램이 Claude Code로 쓴 실제 양이에요. 구독 전체의 남은 비율은 Claude가 프로그램에 알려 주지 않아서 Claude 앱의 설정 → 사용량에서 확인해 주세요.</div></div>' +
+      vqHtml() +
       '<div class="row end"><button class="btn" id="uRe">' + ico("refresh") + '새로 읽기</button><button class="btn primary" id="uNo">닫기</button></div>');
     setTimeout(() => m.querySelectorAll(".ubar i[data-w]").forEach((e) => { e.style.width = e.dataset.w + "%"; }), 0);
     $("#uNo", m).onclick = closeDialog;

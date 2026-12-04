@@ -110,21 +110,24 @@ function extractJson(text) {
   return JSON.parse(body.slice(a, b + 1));
 }
 
-// one planner run at a time
-let running = null;
+// 여러 프로젝트를 동시에: Claude Code를 최대 3개까지 함께 돌린다
+let running = null; // 마지막으로 시작한 실행 (예전 코드 호환용)
+let active = 0;
+const MAX_PARALLEL = 3;
 
 // runs Claude Code once with a finished prompt; resolves with its text answer
 function runPrompt(prompt, { cwd, onLog, timeoutMs, rules } = {}) {
   try { require("./usage").inc("claude"); } catch {}
-  if (running) return Promise.reject(new Error("기획 담당이 이미 다른 작업 중입니다. 끝난 뒤 다시 시도하세요."));
+  if (active >= MAX_PARALLEL) return Promise.reject(new Error("기획 담당이 이미 " + active + "개 작업을 동시에 하고 있어요. 하나가 끝난 뒤 다시 시도하세요."));
   const exe = findClaude();
   if (!exe) return Promise.reject(Object.assign(new Error("이 PC에서 Claude Code를 찾지 못했습니다. AI 생성 → 진행 단계에서 설치 방법을 확인하세요."), { code: "NO_CLAUDE" }));
-  const rulesFile = path.join(os.tmpdir(), "hyperstudio-planner-rules.txt");
+  const rulesFile = path.join(os.tmpdir(), "hyperstudio-planner-rules-" + process.pid + "-" + Date.now().toString(36) + Math.random().toString(36).slice(2, 6) + ".txt");
   fs.writeFileSync(rulesFile, (rules || RULES) + "\n\n" + require("./house").HOUSE, "utf8");
   const args = ["-p", "--output-format", "json", "--allowedTools", "Read,Glob,Grep,WebSearch", "--append-system-prompt-file", rulesFile];
   if (process.env.HS_CLAUDE_MODEL) args.push("--model", process.env.HS_CLAUDE_MODEL);
   const isCmd = /\.cmd$/i.test(exe);
-  running = new Promise((ok, bad) => {
+  active++;
+  const p = new Promise((ok, bad) => {
     const child = spawn(exe, args, {
       cwd, windowsHide: true, shell: isCmd,
       env: Object.assign({}, process.env, { CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC: "1" }),
@@ -145,15 +148,17 @@ function runPrompt(prompt, { cwd, onLog, timeoutMs, rules } = {}) {
       if (wrap.is_error) {
         const r = String(wrap.result || wrap.subtype || "");
         if (/not logged in|\/login|log in|unauthori|credential/i.test(r)) return bad(new Error("Claude Code에 아직 로그인하지 않았습니다. PowerShell(맥은 터미널)에서 claude 실행 → /login → 'Claude 계정(구독)'으로 로그인한 뒤 다시 시도하세요."));
-        if (/usage limit|rate limit|limit reached/i.test(r)) return bad(new Error("Claude 구독 사용 한도에 도달했습니다. 한도가 풀린 뒤 다시 시도하세요."));
+        if (/usage limit|rate limit|limit reached/i.test(r)) { try { require("./usage").claudeLimit(r); } catch {} return bad(new Error("Claude 구독 사용 한도에 도달했습니다. 한도가 풀린 뒤 다시 시도하세요.")); }
         return bad(new Error("기획 담당 오류: " + r.slice(0, 300)));
       }
+      try { require("./usage").addClaude(wrap); } catch {}
       ok(String(wrap.result || ""));
     });
     child.stdin.end(prompt, "utf8");
     if (onLog) onLog("기획 담당(Claude)이 작업 중입니다…");
-  }).finally(() => { running = null; });
-  return running;
+  }).finally(() => { active--; try { fs.unlinkSync(rulesFile); } catch {} if (running === p) running = null; });
+  running = p;
+  return p;
 }
 
 // engine "codex" = ChatGPT through the Codex CLI; anything else = Claude Code
@@ -194,7 +199,7 @@ function status(force) {
       verCache = { exe, at: Date.now(), version };
     }
   }
-  return { found: !!exe, path: exe || "", version, busy: !!running };
+  return { found: !!exe, path: exe || "", version, busy: active >= MAX_PARALLEL, active };
 }
 
 // Gemini(웹, 구글 구독) — genflow.js가 브라우저와 함께 연결해 준다

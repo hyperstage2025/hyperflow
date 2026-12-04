@@ -20,6 +20,16 @@ function setFlow(c) {
   if (c && c.credits != null) { if (u.flowStart == null) u.flowStart = c.credits; u.flow = Object.assign({}, c, { at: Date.now() }); save(u); }
   return view();
 }
+// Claude Code 한 번 돌 때 실제로 쓴 토큰·시간을 쌓는다 (오늘 합계)
+function addClaude(w) {
+  const u = load(), c = (u.claudeDay = u.claudeDay && u.claudeDay.day === u.day ? u.claudeDay : { day: u.day, runs: 0, tokens: 0, ms: 0 });
+  const us = (w && w.usage) || {};
+  c.runs += 1; c.tokens += (Number(us.input_tokens) || 0) + (Number(us.output_tokens) || 0) + (Number(us.cache_creation_input_tokens) || 0);
+  c.ms += Number(w && w.duration_ms) || 0; save(u);
+}
+function claudeLimit(msg) { const u = load(); u.claudeLimit = { at: Date.now(), msg: String(msg || "").slice(0, 200) }; save(u); }
+function addDur(tool, ms) { const u = load(); u.durs = u.durs || {}; u.durs[tool] = (u.durs[tool] || []).concat([Math.round(ms)]).slice(-12); save(u); }
+function avgDur(tool, def) { const a = (load().durs || {})[tool] || []; if (!a.length) return def; const s = a.slice().sort((x, y) => x - y); return s[Math.floor(s.length / 2)]; }
 function setGpt(g) { const u = load(); u.gpt = Object.assign({}, g, { at: Date.now() }); save(u); return view(); }
 function view() {
   const u = load();
@@ -28,6 +38,8 @@ function view() {
     day: u.day, counts: u.counts,
     flow: f ? Object.assign({}, f, { usedToday: u.flowStart != null && f.credits != null ? Math.max(0, u.flowStart - f.credits) : null }) : null,
     gpt: u.gpt || null,
+    claude: u.claudeDay && u.claudeDay.day === u.day ? u.claudeDay : { runs: 0, tokens: 0, ms: 0 },
+    claudeLimit: u.claudeLimit && Date.now() - u.claudeLimit.at < 6 * 3600e3 ? u.claudeLimit : null,
   };
 }
-module.exports = { inc, setFlow, setGpt, view };
+module.exports = { inc, setFlow, setGpt, addClaude, claudeLimit, addDur, avgDur, view };

@@ -75,6 +75,7 @@ function nextAction() {
   if (!b.locked) return { t: "스타일 바이블부터 정하세요", d: "레퍼런스를 Claude가 분석해 색·질감·구도 규칙을 만들고, 고정하면 모든 장면이 같은 톤으로 나옵니다.", go: "bible", label: "바이블 열기" };
   if (!g.items.length) return { t: "장면 리스트를 만드세요", d: "Claude가 브리프와 자료를 읽고 장면을 제안합니다.", go: "scenes", label: "장면으로" };
   if (!g.flowUrl) return { t: "Flow를 연결하세요", d: "Flow 창에서 처음 한 번 로그인하고 이 공연용 프로젝트를 연결합니다.", go: "queue", label: "연결하러 가기" };
+  if (g.state && g.state.queued && !isRunning()) return { t: "순서를 기다리는 중이에요 (" + g.state.queued + "번째)", d: "다른 프로젝트 그리기가 끝나면 자동으로 시작해요. 그동안 다른 작업을 해도 돼요.", go: "queue", label: "진행 단계 보기" };
   if (isRunning()) return { t: "생성 중입니다" + (GEN.progress ? " (" + GEN.progress.n + "/" + GEN.progress.total + ")" : ""), d: "끝나면 후보에 바로 나타납니다.", go: "queue", label: "진행 단계 보기" };
   const fresh = g.items.filter((x) => !x.results.length);
   if (fresh.length) return { t: fresh.length + "개 장면을 생성하세요", d: "방향 변주를 먼저 만들면 서로 다른 시안을 한 번에 비교할 수 있습니다.", go: "scenes", label: "장면으로" };
@@ -238,7 +239,7 @@ function tabQueue() {
     '<div class="svb">' + (cx && cx.found ? '<div class="kvl"><span>버전</span><code>' + esc(cx.version || "-") + "</code></div>" + (cx.loggedIn ? '<p class="muted">' + (cx.account ? esc(cx.account) + " 계정으로 로그인됨 · " : "") + '기획 담당으로 쓰거나, 생성할 때 그리기 도구로 고를 수 있습니다.</p>' : '<p class="muted">[ChatGPT 로그인]을 누르면 브라우저가 열립니다. ChatGPT 계정으로 로그인하면 자동으로 연결됩니다.</p>')
       : '<p class="muted">[설치]를 누르면 ChatGPT 연결 도구(Codex)를 자동으로 설치합니다. ChatGPT 구독으로 돌아가며 API 요금은 따로 들지 않습니다.</p>') + "</div>" +
     '<div class="svf">' + (cx && cx.found && cx.loggedIn ? useBtn("codex") : cx && cx.found ? btn("ChatGPT 로그인", "genCodexLogin", { ic: "arrow" }) + btn("상태 새로고침", "genCodexRefresh", { cls: "small" }) : btn("설치", "genCodexInstall", { ic: "arrow" }) + btn("수동 설치 방법", "genCodexHelp", { cls: "small" })) + "</div></div>";
-  const pr = GEN.progress;
+  const pr = GEN.progress && (!GEN.progress.project || !S.cur || GEN.progress.project === S.cur.id) ? GEN.progress : null;
   const running = isRunning(), planning = g.state && g.state.planning;
   const now = '<div class="card nowc">' + (running ? '<div class="nwh"><span class="spin"></span><b>생성 중</b>' + (pr ? '<span class="muted">' + pr.n + " / " + pr.total + "</span>" : "") + "</div>" +
     (pr ? '<div class="bar"><i data-w="' + Math.round((pr.n - 1) / pr.total * 100) + '"></i></div><div class="muted">' + esc(pr.label) + "</div>" : "")
@@ -341,7 +342,7 @@ window.onGenEvent = (d) => {
     const nw = new Date(), two = (x) => String(x).padStart(2, "0");
     GEN.log.push({ t: two(nw.getHours()) + ":" + two(nw.getMinutes()) + ":" + two(nw.getSeconds()), msg: d.log, error: d.error });
     const m = /^\((\d+)\/(\d+)\)\s*(.*)$/.exec(d.log);
-    if (m) GEN.progress = { n: Number(m[1]), total: Number(m[2]), label: m[3] };
+    if (m) GEN.progress = { n: Number(m[1]), total: Number(m[2]), label: m[3], project: d.project };
     if (d.done) { GEN.progress = null; toast(d.log, d.error); }
     const box = document.getElementById("genLog");
     if (box) box.innerHTML = logHtml(40);
@@ -357,11 +358,13 @@ async function refreshGen() {
   const fresh = await call("gen:read", { id: S.cur.id }).catch(() => null);
   if (!fresh) return;
   const typing = document.activeElement && /^(INPUT|TEXTAREA|SELECT)$/.test(document.activeElement.tagName);
+  if (fresh.state && fresh.state.progress) GEN.progress = Object.assign({ project: S.cur.id }, fresh.state.progress);
   if (!typing || !S.gen) { S.gen = fresh; render(); return; }
   for (const f of fresh.items) {
     const mine = S.gen.items.find((x) => x.id === f.id);
     if (mine) Object.assign(mine, { results: f.results, status: f.status, error: f.error, stage: f.stage });
   }
+  if (fresh.state && fresh.state.progress && !GEN.progress) GEN.progress = Object.assign({ project: S.cur.id }, fresh.state.progress);
   S.gen.state = fresh.state; S.gen.refChoices = fresh.refChoices; S.gen.outputs = fresh.outputs;
   $("#side").innerHTML = sideHtml();
 }
@@ -628,10 +631,11 @@ Object.assign(ACT, {
     if (!pick) return;
     const tool = pick.tool;
     if (tool === "flow" && !G().flowUrl && !(GEN.flow && GEN.flow.pinned)) { S.tab = "queue"; render(); return toast("먼저 진행 단계에서 '생성할 창 지정'을 해 주세요.", true); }
-    await call("gen:run", { id: S.cur.id, itemIds: items.map((x) => x.id), approved: true, tool, model: pick.model });
+    const r = await call("gen:run", { id: S.cur.id, itemIds: items.map((x) => x.id), approved: true, tool, model: pick.model });
+    if (r && r.queued) { G().state = Object.assign({}, G().state, { queued: r.queued }); toast("다른 프로젝트를 그리는 중이라 " + r.queued + "번째로 기다려요. 앞 작업이 끝나면 자동으로 시작해요."); render(); return; }
     G().state = Object.assign({}, G().state, { running: true }); S.tab = "queue"; render();
   },
-  async genStop() { await call("gen:stop"); },
+  async genStop() { await call("gen:stop", { id: S.cur && S.cur.id }); },
 
   async genLike(d) {
     const r = G().items.find((x) => x.id === d.item).results.find((x) => x.mediaId === d.media);

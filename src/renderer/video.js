@@ -109,7 +109,8 @@ async function startVideos(targets, opts) {
   // 쓴 프롬프트는 장면에 기억해 둔다 (다음에 다시 쓸 때 채워짐)
   targets.forEach((t, i) => { const it = G().items.find((x) => x.id === t.itemId); if (it && pick.prompts[i]) it.videoPrompt = pick.prompts[i]; });
   await saveGen();
-  await call("vid:run", { id: S.cur.id, approved: true, jobs: targets.map((t, i) => ({ itemId: t.itemId, mediaId: t.mediaId || "", source: t.source || "", tool: pick.tool, model: pick.model, prompt: pick.prompts[i] })) });
+  const r = await call("vid:run", { id: S.cur.id, approved: true, jobs: targets.map((t, i) => ({ itemId: t.itemId, mediaId: t.mediaId || "", source: t.source || "", tool: pick.tool, model: pick.model, prompt: pick.prompts[i] })) });
+  if (r && r.queued) { G().video = { queued: r.queued }; S.tab = "acuts"; render(); return toast("다른 영상을 만드는 중이라 " + r.queued + "번째로 기다려요. 왼쪽 아래 사용량을 누르면 순서와 남은 시간을 볼 수 있어요."); }
   G().video = { running: true }; S.tab = "acuts"; render();
   toast("영상 생성을 시작했습니다. A컷 화면 아래 '영상'에 모입니다.");
 }
@@ -163,7 +164,7 @@ Object.assign(ACT, {
     if (!v) return;
     await startVideos([{ itemId: it.id, mediaId: v.fromMedia || "", source: v.source || "", title: it.title, img: v.srcUrl || "", prompt: v.prompt || "" }], { tool: v.tool === "flow" ? "runway" : v.tool });
   },
-  async genVidStop() { await call("vid:stop"); toast("지금 만드는 영상이 끝나면 멈춥니다."); },
+  async genVidStop() { await call("vid:stop", { id: S.cur && S.cur.id }); toast("지금 만드는 영상이 끝나면 멈춥니다."); },
   async genVidLike(d) { const v = G().items.find((x) => x.id === d.item).videos.find((x) => x.id === d.vid); S.gen = await call("vid:like", { id: S.cur.id, itemId: d.item, vid: d.vid, on: !v.liked }); render(); },
   async genVidPick(d) {
     const v = G().items.find((x) => x.id === d.item).videos.find((x) => x.id === d.vid);

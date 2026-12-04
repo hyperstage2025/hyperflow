@@ -63,7 +63,8 @@
     const acts = o.status === "승인 대기"
       ? '<div class="pacts"><button class="pbtn pri" data-act="mDraw" data-pid="' + esc(pid) + '" data-order="' + esc(o.id) + '">' + ic("heart") + "확인하고 그리기</button>" +
         '<button class="pbtn" data-act="mSkip" data-pid="' + esc(pid) + '" data-order="' + esc(o.id) + '">이번엔 안 그리기</button></div>'
-      : o.status === "멈춤" ? '<div class="pacts"><button class="pbtn" data-act="mRetry" data-pid="' + esc(pid) + '" data-order="' + esc(o.id) + '">다시 이어서</button></div>' : "";
+      : o.status === "멈춤" ? '<div class="pacts"><button class="pbtn" data-act="mRetry" data-pid="' + esc(pid) + '" data-order="' + esc(o.id) + '">다시 이어서</button><button class="pbtn" data-act="mRemove" data-pid="' + esc(pid) + '" data-order="' + esc(o.id) + '">지우기</button></div>'
+      : o.status !== "정리 중" && o.status !== "진행 중" && o.status !== "그리는 중" ? '<div class="pacts"><button class="pbtn" data-act="mRemove" data-pid="' + esc(pid) + '" data-order="' + esc(o.id) + '">보고 지우기</button></div>' : "";
     return '<div class="porder ' + (ST[o.status] || "") + '">' +
       '<div class="poh">' + (withProj ? '<button class="ppn" data-act="mOpen" data-pid="' + esc(pid) + '">' + esc(pname(pid)) + "</button>" : '<span class="pat">' + esc(o.at || "") + "</span>") + pillS(o.status, ST[o.status]) + "</div>" +
       '<div class="pq">“' + esc(o.text) + '”</div>' + steps +
@@ -103,7 +104,8 @@
     const seg = [["ad", "지시 · 보고"], ["res", "결과"], ["scn", "장면"]].concat(has3d ? [["3d", "무대 3D"]] : []);
     if (M.sub === "3d" && !has3d) M.sub = "ad";
     const head = '<div class="pseg">' + seg.map(([k, l]) => '<button class="' + (M.sub === k ? "on" : "") + '" data-act="mSub" data-s="' + k + '">' + l + "</button>").join("") + "</div>";
-    const prog = GEN && GEN.progress ? '<div class="pprog"><div><b>그리는 중</b> ' + esc(GEN.progress.label || "") + " (" + GEN.progress.n + "/" + GEN.progress.total + ')</div><progress max="' + GEN.progress.total + '" value="' + GEN.progress.n + '"></progress></div>' : "";
+    const gs = S.gen && S.gen.state || {};
+    const prog = gs.queued && !gs.running ? '<div class="pprog"><div><b>순서 기다리는 중</b> ' + gs.queued + "번째 · " + esc(gs.busyOther || "다른 프로젝트") + " 그리기가 끝나면 자동으로 시작해요</div></div>" : GEN && GEN.progress && (!GEN.progress.project || GEN.progress.project === M.pid) ? '<div class="pprog"><div><b>그리는 중</b> ' + esc(GEN.progress.label || "") + " (" + GEN.progress.n + "/" + GEN.progress.total + ')</div><progress max="' + GEN.progress.total + '" value="' + GEN.progress.n + '"></progress></div>' : "";
     return head + (M.sub === "3d" ? "" : prog) + (M.sub === "3d" ? s3View() : M.sub === "res" ? resView() : M.sub === "scn" ? scnView() : adView());
   }
   function adView() {
@@ -161,6 +163,7 @@
     const row = (act, k, t, d) => '<button class="prow" data-act="' + act + '"><span class="pmi">' + ic(k) + '</span><span class="prt"><b>' + t + "</b><em>" + d + "</em></span>" + ic("r") + "</button>";
     if (M.more && window.boardHtml) { window.BD.tab = M.more; return '<div class="pboard">' + window.boardHtml() + "</div>"; }
     return '<div class="plist">' +
+      row("mFactory", "proj", "하이퍼 팩토리", "팀원 작업 현황 · 공장 둘러보기") +
       row("mBoard\" data-t=\"cal", "cal", "캘린더", "프로젝트 마감일·팀 일정") +
       row("mBoard\" data-t=\"note", "note", "알림장", "내일 팀원에게 보낼 지시를 미리 예약") +
       row("mBoard\" data-t=\"wish", "wish", "위시 리스트", "사무실 필요 물품·메모") +
@@ -240,7 +243,13 @@
   const oTeam = window.onTeamEvent;
   window.onTeamEvent = (d) => { if (oTeam) oTeam(d); if (!on()) return; if (d && (d.ev === "welcome" || d.ev === "state")) { M.chatFresh = true; paint(); } else { const t = root.querySelector('.ptabs [data-tab="chat"]'); if (t) { const n = unread(); let em = t.querySelector("em"); if (n && !em) { em = document.createElement("em"); t.appendChild(em); } if (em) { if (n) em.textContent = n; else em.remove(); } } } };
   setInterval(() => { if (on() && document.visibilityState === "visible" && M.tab === "home") loadAll(false); }, 30000);
-  document.addEventListener("visibilitychange", () => { if (on() && document.visibilityState === "visible") loadAll(true); });
+  document.addEventListener("visibilitychange", () => {
+    if (!on() || document.visibilityState !== "visible") return;
+    loadAll(true);
+    // 보고 있던 프로젝트의 진행 상황도 다시 읽는다 (화면을 나가 있던 동안에도 PC에서는 계속 진행됨)
+    const pid = M.pid;
+    if (pid) call("gen:read", { id: pid }).then((g) => { if (M.pid !== pid || !S.cur || S.cur.id !== pid) return; S.gen = g; if (g.state && g.state.progress) GEN.progress = Object.assign({ project: M.pid }, g.state.progress); else if (!g.state || !g.state.running) GEN.progress = null; paint(); }).catch(() => {});
+  });
 
   // ---------- 동작 ----------
   const safe = (fn) => async (d) => { try { await fn(d || {}); } catch (e) { toast(e.message || String(e), true); } };
@@ -279,6 +288,7 @@
     mScnOff: safe(() => { M.scn = ""; paint(); }),
     mRefresh: safe(async () => { if (typeof closeDialog === "function") closeDialog(); await loadAll(true); if (M.pid) { S.gen = await call("gen:read", { id: M.pid }).catch(() => S.gen); HM.orders = M.orders[M.pid] || HM.orders; } paint(); toast("새로 불러왔어요."); }),
     mSend: safe(async () => { await ACT.adSend(); M.orders[M.pid] = HM.orders; paint(); }),
+    mRemove: safe(async (d) => { const list = await call("ad:remove", { id: d.pid, orderId: d.order }); M.orders[d.pid] = list; if (HM.pid === d.pid) HM.orders = list; paint(); }),
     mDraw: safe(async (d) => { await useProject(d.pid); await ACT.adDraw({ order: d.order }); }),
     mSkip: safe(async (d) => { await useProject(d.pid); await ACT.adSkip({ order: d.order }); M.orders[d.pid] = HM.orders; paint(); }),
     mRetry: safe(async (d) => { await useProject(d.pid); await ACT.adRetry({ order: d.order }); M.orders[d.pid] = HM.orders; paint(); }),
@@ -289,6 +299,7 @@
     mPick: safe(async (d) => { if (!confirm("이 그림을 A컷으로 확정할까요? Flow에서 하트를 누르고 2K로 받아요.")) return; await ACT.genPick(d); paint(); }),
     mBell: safe(() => { const b = document.getElementById("mbBell"); if (b) b.click(); else toast("알림은 https 주소로 들어왔을 때 켤 수 있어요.", true); setTimeout(paint, 1500); }),
     mAssist: safe(async () => { if (typeof toggleAssist === "function") await toggleAssist(true); }),
+    mFactory: safe(() => { try { localStorage.setItem("hfPhoneFull", "1"); } catch {} S.view = "factory"; window.render(); toast("위쪽 📱 버튼으로 휴대폰 화면에 돌아갈 수 있어요. 공장은 옆으로 밀어 둘러봐요."); }),
     mFull: safe(() => { try { localStorage.setItem("hfPhoneFull", "1"); } catch {} window.render(); toast("위쪽 📱 버튼으로 휴대폰 화면에 돌아올 수 있어요."); }),
     mLogout: safe(() => { if (confirm("이 휴대폰에서 로그아웃할까요?")) location.href = "/pc/logout"; }),
     mPhone: safe(() => { try { localStorage.removeItem("hfPhoneFull"); } catch {} window.render(); }),

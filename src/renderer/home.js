@@ -108,7 +108,8 @@ function orderCard(o, open) {
   const reps = o.reports.map((r) => '<div class="adrep ' + esc(r.kind || "") + '">' + face(r.role, r.kind === "error" ? "alert" : r.kind === "done" ? "happy" : "idle") +
     '<div class="grow"><div class="adwho">' + esc(whoName(r.role)) + "<span>" + esc(r.at || "") + '</span></div><div class="adtx">' + esc(r.text).replace(/\n/g, "<br>") + "</div></div></div>").join("");
   const acts = o.status === "승인 대기" ? '<div class="adacts">' + btn("확인하고 그리기", "adDraw", { cls: "primary", ic: "play", data: { order: o.id } }) + btn("이번엔 안 그리기", "adSkip", { cls: "ghost", data: { order: o.id } }) + "</div>"
-    : o.status === "멈춤" ? '<div class="adacts">' + (o.plan ? btn("다시 이어서", "adRetry", { cls: "primary", data: { order: o.id } }) : btn("같은 지시 다시 보내기", "adResend", { cls: "primary", data: { order: o.id } })) + "</div>" : "";
+    : o.status === "멈춤" ? '<div class="adacts">' + (o.plan ? btn("다시 이어서", "adRetry", { cls: "primary", data: { order: o.id } }) : btn("같은 지시 다시 보내기", "adResend", { cls: "primary", data: { order: o.id } })) + btn("보고 지우기", "adRemove", { cls: "ghost", data: { order: o.id } }) + "</div>"
+    : o.status !== "정리 중" && o.status !== "진행 중" && o.status !== "그리는 중" ? '<div class="adacts">' + btn("보고 지우기", "adRemove", { cls: "ghost small", data: { order: o.id } }) + "</div>" : "";
   return '<details class="adorder ' + (ST_CLS[o.status] || "") + '"' + (open ? " open" : "") + '><summary><span class="adq">“' + esc(o.text) + '”</span><span class="adat">' + esc(o.at) + "</span>" + pill(o.status, ST_CLS[o.status] || "") + "</summary>" +
     steps + '<div class="adreps">' + reps + "</div>" + acts + "</details>";
 }
@@ -123,7 +124,8 @@ window.adPanel = function () {
     '<button class="btn primary" data-act="adSend"' + (HM.sending || busyNow ? " disabled" : "") + ">" + ico("arrow") + (busyNow ? "팀이 일하는 중" : "지시하기") + "</button></div>" +
     '<div class="adex">' + ex.map((t) => '<button data-act="adEx" data-t="' + esc(t) + '">' + esc(t) + "</button>").join("") + "</div></div></div>";
   const list = HM.orders.slice(0, 6).map((o, i) => orderCard(o, i === 0 || o.status === "승인 대기" || o.status === "멈춤")).join("");
-  return '<div class="adpanel">' + box + (list ? '<div class="adlist"><div class="adlh">팀 보고</div>' + list + "</div>" : "") + "</div>";
+  const errN = HM.orders.filter((o) => o.status === "멈춤" || o.reports.some((r) => r.kind === "error")).filter((o) => !["정리 중", "진행 중", "승인 대기", "그리는 중"].includes(o.status)).length;
+  return '<div class="adpanel">' + box + (list ? '<div class="adlist"><div class="adlh">팀 보고' + (errN ? ' <button class="linkbtn" data-act="adClearErr">오류·멈춤 보고 ' + errN + "개 지우기</button>" : "") + "</div>" + list + "</div>" : "") + "</div>";
 };
 document.addEventListener("input", (e) => { if (e.target && e.target.id === "adText") HM.draft = e.target.value; });
 document.addEventListener("keydown", (e) => { if (e.target && e.target.id === "adText" && e.key === "Enter" && (e.ctrlKey || e.metaKey)) { e.preventDefault(); ACT.adSend(); } });
@@ -146,6 +148,8 @@ Object.assign(ACT, {
     return ACT.genRun(); // 장면 설명·프롬프트를 보여 주는 기존 승인 창
   },
   async adSkip(d) { HM.orders = await call("ad:skip", { id: S.cur.id, orderId: d.order }); render(); },
+  async adRemove(d) { HM.orders = await call("ad:remove", { id: S.cur.id, orderId: d.order }); render(); },
+  async adClearErr() { if (!confirm("오류가 났거나 멈춘 보고를 모두 지울까요? (진행 중인 작업은 그대로 둬요)")) return; HM.orders = await call("ad:remove", { id: S.cur.id, errorsOnly: true }); render(); toast("오류·멈춤 보고를 지웠어요."); },
   async adRetry(d) { HM.orders = await call("ad:retry", { id: S.cur.id, orderId: d.order }); render(); },
   async adResend(d) { const o = HM.orders.find((x) => x.id === d.order); if (!o) return; HM.draft = o.text; return ACT.adSend(); },
 });
