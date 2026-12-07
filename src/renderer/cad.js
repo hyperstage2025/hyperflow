@@ -252,6 +252,11 @@ function zRange(e) {
   return [e.z, e.z + h];
 }
 
+// 바닥에 놓이는 부재 (매다는 조명 · 스피커 · 트러스는 제외)
+const GROUNDED = new Set(["person", "box", "cyl", "prism", "stairs", "seats", "deck", "tower", "led"]);
+const SUPPORT = new Set(["box", "deck", "prism", "cyl", "stairs", "seats"]);
+function inPoly(x, y, pts) { let c = false; for (let i = 0, j = pts.length - 1; i < pts.length; j = i++) { const [xi, yi] = pts[i], [xj, yj] = pts[j]; if ((yi > y) !== (yj > y) && x < ((xj - xi) * (y - yi)) / (yj - yi || 1e-9) + xi) c = !c; } return c; }
+
 // ======================= 편집기 =======================
 class Editor {
   constructor(host, model, opts) {
@@ -290,7 +295,7 @@ class Editor {
     this.rebuild(); this.bind(); this.resize();
     this.ro = new ResizeObserver(() => this.resize()); this.ro.observe(host);
     let seenVer = matVer;
-    const loop = () => { if (this.dead) return; this.raf = requestAnimationFrame(loop); this.ctl.update(); if (seenVer !== matVer) { seenVer = matVer; this.rebuild(); } this.r.render(this.scene, this.cam); this.drawLabels(); };
+    const loop = () => { if (this.dead) return; this.raf = requestAnimationFrame(loop); if (!this.canvas.isConnected) return; this.ctl.update(); if (seenVer !== matVer) { seenVer = matVer; this.rebuild(); } this.r.render(this.scene, this.cam); this.drawLabels(); };
     loop();
     if (this.m.ents.length) setTimeout(() => this.zoomExtents(), 30);
   }
@@ -307,6 +312,19 @@ class Editor {
   undo() { if (!this.undoS.length) return; this.redoS.push(JSON.stringify(this.m)); this.m = JSON.parse(this.undoS.pop()); this.sel = new Set([...this.sel].filter((id) => this.ent(id))); this.changed(); }
   redo() { if (!this.redoS.length) return; this.undoS.push(JSON.stringify(this.m)); this.m = JSON.parse(this.redoS.pop()); this.changed(); }
   ent(id) { return this.m.ents.find((e) => e.id === id); }
+  // (x,y) 아래에서 가장 높은 받침 면(세트 · 무대 윗면). 없으면 바닥 0
+  surfaceZ(x, y, exclude) {
+    let z = 0;
+    for (const e of this.m.ents) {
+      if (exclude && exclude.has(e.id)) continue;
+      if (!SUPPORT.has(e.type) || !this.layerVis(e.layer)) continue;
+      if (e.type === "prism" && !(e.p.h > 0.5)) continue;
+      if (inPoly(x, y, footprint(e))) z = Math.max(z, zRange(e)[1]);
+    }
+    return Math.round(z);
+  }
+  // 바닥에 붙이기: 바닥형 부재는 아래 받침 면 위에 놓는다
+  settle(e, exclude) { if (this.floorSnap !== false && GROUNDED.has(e.type) && this.axis !== "z") e.z = this.surfaceZ(e.x, e.y, exclude || new Set([e.id])); }
   layerVis(name) { const l = this.m.layers.find((x) => x.name === name); return !l || l.vis !== false; }
   add(type, at, p, extra) {
     const T = TYPES[type]; const e = Object.assign({ id: uid(), type, name: T.ko, layer: T.layer, mat: T.mat, x: 0, y: 0, z: 0, rz: 0, p: Object.assign(clone(T.def), p || {}) }, at || {}, extra || {});
@@ -534,7 +552,8 @@ class Editor {
     this.push();
     let ids = [...this.sel];
     if (copy) { ids = this.selected().map((e) => { const n = Object.assign(clone(e), { id: uid() }); this.m.ents.push(n); return n.id; }); }
-    for (const id of ids) { const e = this.ent(id); e.x = Math.round(e.x + d.x); e.y = Math.round(e.y + d.y); e.z = Math.round(e.z + d.z); }
+    const ex = new Set(ids);
+    for (const id of ids) { const e = this.ent(id); e.x = Math.round(e.x + d.x); e.y = Math.round(e.y + d.y); e.z = Math.round(e.z + d.z); this.settle(e, ex); }
     this.sel = new Set(ids); this.st = null; this.clearOver(); this.changed();
   }
   finishRotate(deg) {
@@ -577,7 +596,7 @@ class Editor {
         return;
       }
       const p = this.pointer(ev, this.st && this.st.plane);
-      if (t === "place") { if (!p) return; this.push(); const e = this.add(this.st.type, { x: p.x, y: p.y, z: this.st.type === "light" || this.st.type === "speaker" ? Math.max(p.z, 6500) : p.z }, this.st.p, this.st.extra); this.sel = new Set([e.id]); this.changed(); if (!ev.shiftKey) this.setTool("select"); return; }
+      if (t === "place") { if (!p) return; this.push(); const e = this.add(this.st.type, { x: p.x, y: p.y, z: this.st.type === "light" || this.st.type === "speaker" ? Math.max(p.z, 6500) : p.z }, this.st.p, this.st.extra); this.settle(e); this.sel = new Set([e.id]); this.changed(); if (!ev.shiftKey) this.setTool("select"); return; }
       if (t === "rect") { if (!p) return; if (!this.st) { this.st = { a: p, plane: new THREE.Plane(new THREE.Vector3(0, 0, 1), -p.z * MM) }; } else this.finishRect(this.st.a, p); return; }
       if (t === "circle") { if (!p) return; if (!this.st) this.st = { c: p, plane: new THREE.Plane(new THREE.Vector3(0, 0, 1), -p.z * MM) }; else this.finishCircle(this.st.c, Math.hypot(p.x - this.st.c.x, p.y - this.st.c.y)); return; }
       if (t === "line") { if (!p) return; const last = this.st && this.st.pts.length ? this.st.pts[this.st.pts.length - 1] : null; this.lineAdd(last ? this.lockAxis(last, p) : p); if (this.st) this.st.plane = new THREE.Plane(new THREE.Vector3(0, 0, 1), -this.st.pts[0].z * MM); return; }
@@ -628,7 +647,8 @@ class Editor {
           const p = this.pointer(ev, new THREE.Plane(new THREE.Vector3(0, 0, 1), -d.from.z * MM)); if (!p) return;
           if (!d.moved) { this.push(); d.moved = true; d.orig = d.ids.map((id) => clone(this.ent(id))); }
           const to = this.lockAxis(d.from, p), dx = to.x - d.from.x, dy = to.y - d.from.y;
-          d.orig.forEach((o) => { const e = this.ent(o.id); if (e) { e.x = Math.round(o.x + dx); e.y = Math.round(o.y + dy); } });
+          const ex = new Set(d.ids);
+          d.orig.forEach((o) => { const e = this.ent(o.id); if (e) { e.x = Math.round(o.x + dx); e.y = Math.round(o.y + dy); this.settle(e, ex); } });
           this.liveLabel = { pos: to.clone().multiplyScalar(MM), text: fmt(Math.hypot(dx, dy)) }; this.rebuild(); return;
         }
         return;
@@ -653,7 +673,7 @@ class Editor {
       else if (t === "scale" && this.st) { const c = this.st.c, k = Math.max(0.05, Math.hypot(p.x - c.x, p.y - c.y) / this.st.r0); this.st.k = Math.round(k * 100) / 100; this.clearOver(); this.liveLabel = { pos: c.clone().multiplyScalar(MM), text: "× " + this.st.k }; }
       else if (t === "offset" && this.st) { const e = this.ent(this.st.id); if (!e) return; const d = Math.round(Math.hypot(p.x - this.st.start.x, p.y - this.st.start.y) / (this.snapOn ? this.grid : 1)) * (this.snapOn ? this.grid : 1); const out = Math.hypot(p.x - e.x, p.y - e.y) > Math.hypot(this.st.start.x - e.x, this.st.start.y - e.y); this.st.d = out ? d : -d; this.st.sign = out ? 1 : -1; this.clearOver(); const pts = polyOffset(e.type === "prism" ? e.p.pts : footprint(Object.assign({}, e, { x: 0, y: 0, rz: 0 })), this.st.d); const c = Math.cos((e.rz || 0) * D2R), s = Math.sin((e.rz || 0) * D2R), z = e.type === "prism" ? e.z + (e.p.h || 0) : zRange(e)[1]; this.lineOver(pts.map(([x, y]) => new THREE.Vector3(e.x + x * c - y * s, e.y + x * s + y * c, z)), "#f2b14c", true); this.liveLabel = { pos: p.clone().multiplyScalar(MM), text: (this.st.d > 0 ? "밖 " : "안 ") + fmt(Math.abs(this.st.d)) }; }
       else if ((t === "tape" || t === "dim") && this.st) { this.clearOver(); if (!this.st.b) { const b = this.lockAxis(this.st.a, p); this.lineOver([this.st.a, b], t === "tape" ? "#f2b14c" : "#aeb8ff"); this.liveLabel = { pos: this.st.a.clone().add(b).multiplyScalar(0.5 * MM), text: fmt(this.st.a.distanceTo(b)) }; } else { this.lineOver([this.st.a, this.st.b, p], "#aeb8ff"); } }
-      else if (t === "place" && this.st) { this.clearOver(); this.boxOver(Object.assign({ id: "_", type: this.st.type, x: p.x, y: p.y, z: this.st.type === "light" || this.st.type === "speaker" ? Math.max(p.z, 6500) : p.z, rz: 0, mat: (this.st.extra && this.st.extra.mat) || TYPES[this.st.type].mat, p: Object.assign(clone(TYPES[this.st.type].def), this.st.p) }, this.st.extra)); }
+      else if (t === "place" && this.st) { this.clearOver(); this.boxOver(Object.assign({ id: "_", type: this.st.type, x: p.x, y: p.y, z: this.st.type === "light" || this.st.type === "speaker" ? Math.max(p.z, 6500) : GROUNDED.has(this.st.type) && this.floorSnap !== false ? this.surfaceZ(p.x, p.y) : p.z, rz: 0, mat: (this.st.extra && this.st.extra.mat) || TYPES[this.st.type].mat, p: Object.assign(clone(TYPES[this.st.type].def), this.st.p) }, this.st.extra)); }
       else if (t === "push" && !this.st) { const f = this.facePick(ev); this.canvas.style.cursor = f ? "ns-resize" : "crosshair"; }
     };
     const up = (ev) => {

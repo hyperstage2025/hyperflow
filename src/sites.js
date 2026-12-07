@@ -473,10 +473,12 @@ class ClaudeUsage extends Site {
     return this.queue(async () => {
       await this.page(true);
       const url = await this.run(() => location.href).catch(() => "");
+      // 로그인 중이면 화면을 옮기지 않는다 (로그인을 끊지 않게)
+      if (/\/login|\/signup|\/oauth|\/magic-link|accounts\.google|appleid|\/verify/i.test(url) || !/claude\.ai/.test(url)) return { login: true };
       if (!/\/settings\/usage/.test(url)) await this.goto("https://claude.ai/settings/usage");
       const got = await this.waitUntil((H) => {
         if (/\/login|\/signup/.test(location.pathname)) return { login: true };
-        const t = (document.querySelector("main") || document.body).innerText || "";
+        const t = ((document.querySelector("main") || document.body).innerText || "").replace(/%\s*\n\s*(사용됨|used)/gi, "% $1");
         return /\d+\s*%\s*(사용됨|used)/i.test(t) ? { text: t } : null;
       }, [], 20000, 800);
       if (!got) throw new Error("Claude 사용량 화면을 읽지 못했습니다.");
@@ -487,6 +489,7 @@ class ClaudeUsage extends Site {
 }
 // 화면 글자에서 "현재 세션 / 오후 4:30에 초기화 / 28% 사용됨" 같은 묶음을 뽑는다
 function parseClaudeUsage(text) {
+  text = String(text).replace(/%\s*\n\s*(사용됨|used)/gi, "% $1");
   const lines = String(text).split(/\n+/).map((x) => x.trim()).filter(Boolean);
   const items = [];
   const isNote = (x) => /예상|expected|on track|순조/i.test(x);

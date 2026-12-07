@@ -43,7 +43,7 @@
     async shareReindex() { SH.st.building = true; paintSettings(); try { await call("share:reindex"); } catch (e) { toast(e.message, true); } SH.st = null; loadStatus(); },
     async pfSet() {
       let f = await call("dialog:pickFolder").catch(() => null);
-      if (f === null) f = prompt("작업 폴더 경로를 붙여 넣어 주세요 (탐색기 주소창 경로)", S.cur.project.folder || "");
+      if (f === null) f = await askText("작업 폴더 경로를 붙여 넣어 주세요", S.cur.project.folder || "", "탐색기 주소창의 경로");
       if (!f) return;
       try { const pj = await call("project:setFolder", { id: S.cur.id, folder: f }); S.cur.project.folder = pj.folder; render(); toast("작업 폴더를 연결했어요."); } catch (e) { toast(e.message, true); }
     },

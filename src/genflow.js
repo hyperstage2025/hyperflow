@@ -435,7 +435,7 @@ module.exports = function register({ handle, workspace, progress, settings }) {
     progress({ type: "usage", usage: v });
     return v;
   }
-  let _cw = null;
+  let _cw = null, claudePoll = null;
   const claudeWeb = () => _cw || (_cw = new ClaudeUsage(flow));
   handle("usage:get", () => usage.view());
   // Claude 사용량 연결: 전용 창에 claude.ai 사용량 화면을 띄워 로그인하게 한다
@@ -445,6 +445,19 @@ module.exports = function register({ handle, workspace, progress, settings }) {
     try { await flow.show && flow.show(); } catch {}
     const c = await cu.read().catch((e) => ({ error: e.message }));
     if (c && !c.error) usage.setClaudeWeb(c.login ? { login: true, at: Date.now() } : c);
+    // 로그인을 기다리며 5초마다 다시 읽는다 (최대 10분) — 로그인이 끝나면 사용량 화면으로 가서 읽어 온다
+    if (!c || c.error || c.login) {
+      if (!claudePoll) {
+        claudePoll = (async () => {
+          for (let i = 0; i < 120; i++) {
+            await new Promise((r) => setTimeout(r, 5000));
+            const r = await cu.read().catch(() => null);
+            if (r && !r.login && !r.error) { usage.setClaudeWeb(r); progress({ type: "usage", usage: usage.view() }); break; }
+          }
+          claudePoll = null;
+        })();
+      }
+    }
     const v = usage.view(); progress({ type: "usage", usage: v }); return v;
   });
   handle("fun:get", () => fun.view());

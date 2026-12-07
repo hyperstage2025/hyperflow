@@ -443,7 +443,7 @@ function mount(container, model) {
   // 그리기
   let raf = 0;
   const tick = () => {
-    raf = requestAnimationFrame(tick); controls.update();
+    raf = requestAnimationFrame(tick); if (!renderer.domElement.isConnected) return; controls.update();
     if (c.reflector) c.reflector.visible = c.reflOn !== false;
     composer.render();
   };

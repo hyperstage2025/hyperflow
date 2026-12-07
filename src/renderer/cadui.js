@@ -58,7 +58,7 @@
         '<aside class="cad-side" id="cadSide" aria-label="속성 · 레이어"></aside>' +
       "</div>" +
       '<div class="cad-bar"><span class="nen">VALUE</span><input id="cadVcb" class="cad-vcb" aria-label="수치 입력" placeholder="길이 · 가로,세로 · 각도 입력 후 Enter"><span class="cad-meas" id="cadMeas"></span>' +
-        '<label class="cad-chk"><input type="checkbox" id="cadSnap" checked> 스냅</label><label class="cad-chk">격자 <select id="cadGrid"><option>10</option><option selected>50</option><option>100</option><option>500</option></select> mm</label>' +
+        '<label class="cad-chk"><input type="checkbox" id="cadSnap" checked> 스냅</label><label class="cad-chk" title="사람 · 상자 · 세트를 옮기면 아래 무대나 세트 윗면에 자동으로 올라가요"><input type="checkbox" id="cadFloor" checked> 바닥에 붙이기</label><label class="cad-chk">격자 <select id="cadGrid"><option>10</option><option selected>50</option><option>100</option><option>500</option></select> mm</label>' +
         '<div class="cad-vb"><button data-act="cadCam" data-v="top">위</button><button data-act="cadCam" data-v="front">정면</button><button data-act="cadCam" data-v="right">측면</button><button data-act="cadCam" data-v="iso">ISO</button><button data-act="cadCam" data-v="fit" title="전체 보기 (Shift+Z)">전체</button><button data-act="cadOrtho" id="cadOrthoB">평행 투영</button><button data-act="cadSection" id="cadSecB">단면</button></div></div>') +
       "</div>";
   };
@@ -144,11 +144,16 @@
   function bindBar() {
     const v = $("#cadVcb"); if (v && !v.dataset.b) { v.dataset.b = 1; v.onkeydown = (e) => { if (e.key === "Enter") { if (CU.ed && CU.ed.vcb(v.value)) v.value = ""; else toast("지금 도구에 넣을 수 없는 값이에요.", true); CU.ed && CU.ed.canvas.focus(); } else if (e.key === "Escape") { v.value = ""; CU.ed && CU.ed.canvas.focus(); } }; }
     const sn = $("#cadSnap"); if (sn) { sn.checked = !CU.ed || CU.ed.snapOn; sn.onchange = () => { CU.ed.snapOn = sn.checked; }; }
+    const fl = $("#cadFloor"); if (fl) { fl.checked = !CU.ed || CU.ed.floorSnap !== false; fl.onchange = () => { CU.ed.floorSnap = fl.checked; }; }
     const gr = $("#cadGrid"); if (gr) { if (CU.ed) gr.value = String(CU.ed.grid); gr.onchange = () => { CU.ed.grid = Number(gr.value); }; }
     const side = $("#cadSide");
     if (side && !side.dataset.b) {
       side.dataset.b = 1;
-      side.addEventListener("input", (e) => { const t = e.target; if (t.type === "range" && t.nextElementSibling) t.nextElementSibling.textContent = t.value; });
+      side.addEventListener("input", (e) => {
+        const t = e.target; if (t.type === "range" && t.nextElementSibling) t.nextElementSibling.textContent = t.value;
+        // 재질 슬라이더는 끄는 동안 바로 보이게 (저장은 손을 뗄 때)
+        if (t.dataset.cadm && t.type === "range" && CU.ed) { const ed = CU.ed, mk = ed.matPick; ed.m.mats[mk] = Object.assign({}, ed.m.mats[mk] || {}, { [t.dataset.cadm]: Number(t.value) }); clearTimeout(CU.liveT); CU.liveT = setTimeout(() => ed.rebuild(), 60); }
+      });
       side.addEventListener("change", (e) => {
         const t = e.target, ed = CU.ed; if (!ed) return;
         if (t.dataset.cadly != null) { ed.m.layers[Number(t.dataset.cadly)].vis = t.checked; ed.rebuild(); CU.dirty = true; clearTimeout(CU.saveT); CU.saveT = setTimeout(save, 900); return; }
@@ -184,15 +189,15 @@
     cadPlace(d) { const c = COMPS[Number(d.i)]; if (CU.ed && c) { CU.ed.place(c[0], c[3], { name: c[1] }); CU.ed.canvas.focus(); } },
     cadCam(d) { if (!CU.ed) return; if (d.v === "fit") CU.ed.zoomExtents(); else CU.ed.view(d.v); },
     cadOrtho() { if (!CU.ed) return; CU.ed.setOrtho(!CU.ed.ortho); const b = $("#cadOrthoB"); if (b) b.classList.toggle("on", CU.ed.ortho); },
-    cadSection() {
+    async cadSection() {
       if (!CU.ed) return;
       if (CU.ed.section) { CU.ed.setSection(false); $("#cadSecB").classList.remove("on"); return; }
-      const h = Number(prompt("단면 높이 (mm) — 이 높이 위를 잘라 보여 줘요", "1500")); if (!(h > 0)) return;
+      const h = Number(await askText("단면 높이 (mm)", "1500", "이 높이 위를 잘라 보여 줘요")); if (!(h > 0)) return;
       CU.ed.setSection(true, h); $("#cadSecB").classList.add("on");
     },
     cadMat(d) { if (!CU.ed) return; CU.ed.matPick = d.k; CU.ed.setTool("paint"); paintSide(); },
     cadMatPick(d) { if (!CU.ed) return; CU.ed.matPick = d.k; paintSide(); },
-    cadMatNew() { const n = prompt("새 재질 이름 (예: 무대 바닥 나무)"); if (!n || !CU.ed) return; const k = "u" + Date.now().toString(36); CU.ed.push(); CU.ed.m.mats[k] = { ko: n.trim(), color: "#c8c8c8", rough: 0.7, metal: 0 }; CU.ed.matPick = k; CU.ed.changed(); },
+    async cadMatNew() { const n = await askText("새 재질 이름", "", "예: 무대 바닥 나무"); if (!n || !CU.ed) return; const k = "u" + Date.now().toString(36); CU.ed.push(); CU.ed.m.mats[k] = { ko: n.trim(), color: "#c8c8c8", rough: 0.7, metal: 0 }; CU.ed.matPick = k; CU.ed.changed(); },
     cadMatApply() { const ed = CU.ed; if (!ed || !CU.sel.length) return; ed.push(); for (const e of ed.selected()) e.mat = ed.matPick; ed.changed(); toast("재질을 입혔어요."); },
     cadMatReset() { const ed = CU.ed; if (!ed) return; ed.push(); delete ed.m.mats[ed.matPick]; ed.changed(); },
     cadTexClear() { const ed = CU.ed; if (!ed) return; ed.push(); const c = Object.assign({}, ed.m.mats[ed.matPick] || {}); delete c.map; ed.m.mats[ed.matPick] = c; ed.changed(); },
@@ -214,7 +219,7 @@
     async cadTexAI() {
       const ed = CU.ed; if (!ed) return;
       const md = CAD.matDef(ed.matPick), refs = ((S.cur && S.cur.refs) || []).filter((r) => /\.(png|jpe?g|webp)$/i.test(r.name || r.path || ""));
-      const what = prompt("어떤 재질을 만들까요? (예: 오래된 나무 무대 바닥, 거친 콘크리트, 검정 벨벳)", md.ko || "");
+      const what = await askText("어떤 재질을 만들까요?", md.ko || "", "예: 오래된 나무 무대 바닥, 거친 콘크리트, 검정 벨벳");
       if (!what) return;
       const en = "Seamless tileable PBR texture, top-down flat orthographic photo, even soft lighting, no shadows, no perspective, no text, no objects. Material: " + what + ". Match the color palette and surface character of the reference image.";
       const m = dialogBox('<h2>AI로 텍스처 만들기 — 생성 전 확인</h2><p>Flow · 나노바나나 2.1로 <b>이미지 1장</b>을 만듭니다.</p>' +
@@ -232,7 +237,7 @@
     cadDup() { if (!CU.ed) return; CU.ed.copySel(); CU.ed.paste(); },
     cadGroup() { CU.ed && CU.ed.group(); },
     cadUngroup() { CU.ed && CU.ed.ungroup(); },
-    cadLayerAdd() { const n = prompt("새 레이어 이름"); if (n && CU.ed) { CU.ed.m.layers.push({ name: n.trim(), vis: true }); CU.ed.changed(true); paintSide(); } },
+    async cadLayerAdd() { const n = await askText("새 레이어 이름", ""); if (n && CU.ed) { CU.ed.m.layers.push({ name: n.trim(), vis: true }); CU.ed.changed(true); paintSide(); } },
     async cadExport(d) {
       if (!CU.ed) return toast("3D 모델을 먼저 열어 주세요.", true);
       const name = ((S.cur && S.cur.project && S.cur.project.name) || "무대") + "_STAGECAD";

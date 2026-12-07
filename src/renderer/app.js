@@ -103,6 +103,17 @@ function dialogBox(html, size) {
   return m;
 }
 const closeDialog = () => $("#modal").classList.add("hidden");
+// 앱(일렉트론)에서는 브라우저 prompt()가 동작하지 않아서 직접 만든 입력 창을 쓴다
+function askText(title, def, hint) {
+  return new Promise((resolve) => {
+    const m = dialogBox("<h2>" + esc(title) + "</h2>" + (hint ? '<p class="muted">' + esc(hint) + "</p>" : "") + '<input id="askIn" class="askin" value="' + esc(def || "") + '"><div class="row end"><button class="btn" id="askNo">취소</button><button class="btn primary" id="askOk">확인</button></div>');
+    const i = $("#askIn", m); setTimeout(() => { i.focus(); i.select(); }, 30);
+    const done = (v) => { closeDialog(); resolve(v); };
+    $("#askNo", m).onclick = () => done(null); $("#askOk", m).onclick = () => done(i.value.trim());
+    i.onkeydown = (e) => { if (e.key === "Enter" && !e.isComposing) done(i.value.trim()); if (e.key === "Escape") done(null); };
+  });
+}
+window.askText = askText;
 
 // ---------- loading ----------
 async function boot() {

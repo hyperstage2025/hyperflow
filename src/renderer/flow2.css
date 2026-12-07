@@ -292,3 +292,4 @@ body.ob-on #wchat { display: none !important; }
 .pl-page.cover { justify-content: flex-end; } .pl-ct { font-size: 26px !important; line-height: 1.25; } .pl-cs { font-size: 11.5px; color: #4a4e5a; } .pl-cd { font-size: 10px; color: #4a4e5a; margin-top: 16px; }
 .pl-src { margin-top: auto; font-size: 9px; color: #8a90a0; }
 .pl-page h3 { color: #1a1c22; } .pl-page .pl-ct { color: #1a1c22; }
+.askin { width: 100%; height: 40px; padding: 0 12px; border-radius: 10px; border: 1px solid var(--line2); background: var(--well, #0f1015); color: var(--text); font: inherit; font-size: 14px; margin: 8px 0 14px; box-sizing: border-box; }

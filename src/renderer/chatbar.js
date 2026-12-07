@@ -108,16 +108,16 @@
   window.wcAddFiles = addAtt;
   // 붙여넣기·끌어다 놓기 (명령창 안에서만)
   el.addEventListener("paste", (e) => {
-    if (CH.tab !== "work") return;
+    if ((CH.open && CH.tab !== "work")) return;
     const fs = []; const dt = e.clipboardData; if (!dt) return;
     for (const f of Array.from(dt.files || [])) fs.push(f);
     if (!fs.length) for (const it of Array.from(dt.items || [])) if (it.kind === "file") { const f = it.getAsFile(); if (f) fs.push(f); }
     if (!fs.length) return;
     e.preventDefault(); e.stopPropagation(); addAtt(fs);
   });
-  el.addEventListener("dragover", (e) => { if (CH.tab === "work" && e.dataTransfer && [...e.dataTransfer.types].includes("Files")) { e.preventDefault(); el.classList.add("dragon"); } });
+  el.addEventListener("dragover", (e) => { if ((!CH.open || CH.tab === "work") && e.dataTransfer && [...e.dataTransfer.types].includes("Files")) { e.preventDefault(); el.classList.add("dragon"); } });
   el.addEventListener("dragleave", (e) => { if (!el.contains(e.relatedTarget)) el.classList.remove("dragon"); });
-  el.addEventListener("drop", (e) => { el.classList.remove("dragon"); if (CH.tab !== "work" || !e.dataTransfer || !e.dataTransfer.files.length) return; e.preventDefault(); e.stopPropagation(); addAtt(e.dataTransfer.files); });
+  el.addEventListener("drop", (e) => { el.classList.remove("dragon"); if ((CH.open && CH.tab !== "work") || !e.dataTransfer || !e.dataTransfer.files.length) return; e.preventDefault(); e.stopPropagation(); addAtt(e.dataTransfer.files); });
 
   function paint() {
     if (!visible()) { el.className = "hidden"; document.body.classList.remove("wc-open", "wc-rail"); return; }
@@ -127,9 +127,20 @@
     el.className = "wcd " + (CH.open ? "open" : "rail");
     document.body.classList.toggle("wc-open", CH.open); document.body.classList.toggle("wc-rail", !CH.open);
     if (!CH.open) {
-      el.innerHTML = '<button class="wcr" data-act="wcRail" data-t="work" title="명령창">' + ico("chat") + "<span>명령</span>" + (sm.wait ? '<i class="warn">' + sm.wait + "</i>" : sm.run ? '<i class="run">' + sm.run + "</i>" : "") + "</button>" +
-        '<button class="wcr" data-act="wcRail" data-t="msg" title="팀 메신저">' + ico("team") + "<span>메신저</span>" + (un ? "<i>" + un + "</i>" : "") + "</button>" +
-        '<span class="sp"></span><button class="wcr" data-act="wcRail" data-t="" title="펼치기">' + ico("back") + "</button>";
+      // 접힌 상태: 화면 아래에 늘 떠 있는 명령 바 (바로 입력 · 첨부 · 보내기)
+      const last = [...CH.msgs].reverse().find((m) => m.role !== "user");
+      el.innerHTML = '<div class="wcbtabs"><button class="wcr" data-act="wcRail" data-t="work" title="명령창 펼치기">' + ico("chat") + "<span>명령</span>" + (sm.wait ? '<i class="warn">' + sm.wait + "</i>" : sm.run ? '<i class="run">' + sm.run + "</i>" : "") + "</button>" +
+        '<button class="wcr" data-act="wcRail" data-t="msg" title="팀 메신저">' + ico("team") + "<span>메신저</span>" + (un ? "<i>" + un + "</i>" : "") + "</button></div>" +
+        '<div class="wcbar2">' + attHtml() + '<div class="wcbrow"><button class="ib wcattb" data-act="wcAttach" title="파일 첨부 (여러 개)" aria-label="파일 첨부">' + ico("clip") + "</button>" +
+        '<textarea id="wcText" rows="1" placeholder="' + (curPid() ? esc(pname(curPid())) + "에 지시하거나 물어보세요 · 파일은 Ctrl+V · 끌어다 놓기" : "AI 디렉터에게 지시하세요 · 파일은 Ctrl+V · 끌어다 놓기") + '">' + esc(CH.draft || "") + "</textarea>" +
+        '<button class="btn primary small wcsend" data-act="wcSend" title="보내기 (Enter)"' + (CH.busy ? " disabled" : "") + ">지시</button></div>" +
+        (last ? '<button class="wclast" data-act="wcRail" data-t="work" title="펼쳐서 보기">' + esc(String(last.text || "").replace(/\s+/g, " ").slice(0, 120)) + "</button>" : "") + "</div>" +
+        '<button class="wcr" data-act="wcRail" data-t="" title="펼치기">' + ico("back") + "</button>";
+      const t = el.querySelector("#wcText");
+      if (t) {
+        t.oninput = () => { CH.draft = t.value; };
+        t.onkeydown = (e) => { if (e.key === "Enter" && !e.shiftKey && !e.isComposing) { e.preventDefault(); ACT.wcSend(); } };
+      }
       return;
     }
     const tabs = '<div class="wch"><div class="wctabs"><button class="' + (CH.tab === "work" ? "on" : "") + '" data-act="wcTab" data-t="work">명령창' + (sm.wait ? ' <i class="warn">' + sm.wait + "</i>" : "") + "</button>" +
@@ -193,7 +204,7 @@
         if (last && last.pid && last.order) { try { CH.orders[last.pid] = await call("ad:list", { id: last.pid }); } catch {} }
         if (last && last.opened) { S.projects = await call("projects:list").catch(() => S.projects); if (!S.cur || S.cur.id !== last.opened || S.view !== "project") await openProject(last.opened).catch(() => {}); }
       } catch (e) { CH.msgs.push({ role: "assistant", text: "처리하지 못했어요: " + (e.message || e) }); }
-      CH.busy = false; paint(); armIdle();
+      CH.busy = false; CH.open = true; paint(); armIdle();
       const n = el.querySelector("#wcText"); if (n) n.focus();
     },
     async wcOpen(d) { await openProject(d.pid); },
