@@ -96,3 +96,52 @@ body.shake #app { animation: shake .5s ease-in-out 2; }
 .toast { position: fixed; left: 50%; bottom: calc(90px + env(safe-area-inset-bottom)); transform: translateX(-50%); background: var(--ink); color: #fff; padding: 10px 18px; border-radius: 999px; font-size: 14px; z-index: 200; max-width: 90%; text-align: center; }
 .wk { font-size: 12px !important; color: #9a96c0 !important; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .wk.on { color: #1fa86a !important; font-weight: 700; }
+
+/* ===== HYPER FACTORY 다크 테마 (하이퍼 플로우 2 디자인) ===== */
+:root { --ink: #e8eaf0; --soft: #8e93a3; --bg: #0d0e11; --panel: #16181e; --line: #262932; --pink: #8b9bff; --yel: #8b9bff; --lil: #1d2028; --acc: #8b9bff; }
+html, body { background: var(--bg); color: var(--ink); }
+.b { border: 1px solid var(--line); background: var(--panel); border-radius: 12px; box-shadow: none; font-weight: 700; }
+.b:active { transform: none; opacity: .8; }
+.b.pri { background: var(--acc); border-color: var(--acc); color: #0d0e11; }
+.center input, .newbox input, .inp textarea { background: var(--panel); color: var(--ink); border: 1px solid var(--line); border-radius: 12px; }
+.center input:focus, .newbox input:focus, .inp textarea:focus { outline: none; border-color: var(--acc); }
+.brandh { font-size: 22px; letter-spacing: .14em; font-weight: 900; margin: 6px 0 0; }
+.brandh em { font-style: normal; color: var(--acc); }
+.err { background: #3a1820; color: #ff8fa3; }
+.spin { border-color: var(--lil); border-top-color: var(--acc); }
+.av { background: var(--lil); } .av.hero { background: var(--panel); border: 1px solid var(--line); } .av.allv { background: var(--panel); }
+.pc { background: var(--panel); border: 1px solid var(--line); border-radius: 14px; }
+.pc.on { border-color: var(--acc); background: #1c2033; box-shadow: none; }
+.newbox { background: var(--panel); border: 1px solid var(--line); }
+.avp { background: var(--lil); } .avp.on { border-color: var(--acc); background: #1c2033; }
+.bar, .chead { background: var(--panel); border-bottom: 1px solid var(--line); color: var(--ink); }
+.bt select { background: var(--lil); color: var(--ink); border: 1px solid var(--line); }
+.ct span { color: var(--soft); }
+.ic { color: var(--soft); }
+.inst { background: var(--panel); border: 1px solid var(--line); border-radius: 12px; }
+.inst.warn { background: #2a2414; }
+.pushb { background: #1c2033; border: 1px solid var(--acc); color: var(--ink); box-shadow: none; border-radius: 12px; }
+.sec { color: var(--soft); letter-spacing: .04em; }
+.row { border-radius: 12px; } .row:active { background: var(--lil); }
+.dot { border-color: var(--bg); }
+.badge { background: var(--acc); color: #0d0e11; }
+.kn { background: var(--lil); border: 1px solid var(--line); color: var(--ink); box-shadow: none; border-radius: 10px; }
+.kn:active { background: var(--acc); color: #0d0e11; }
+.msgs { background: var(--bg); }
+.day { background: var(--panel); color: var(--soft); }
+.mx { background: var(--panel); border: 1px solid var(--line); color: var(--ink); }
+.m.mine .mx { background: #252c4d; border-color: #343d68; }
+.mt { color: var(--soft); } .mt i { color: var(--acc); }
+.kline { background: var(--panel); border: 1px dashed var(--line); color: var(--ink); }
+.typing { color: var(--soft); }
+.quick { background: var(--panel); border-top: 1px solid var(--line); }
+.quick button { background: var(--lil); }
+.inp { background: var(--panel); border-top: 1px solid var(--line); }
+.knock { background: rgba(0,0,0,.6); }
+.kc { background: var(--panel); border: 1px solid var(--line); box-shadow: 0 20px 60px rgba(0,0,0,.6); }
+.kc em { color: var(--acc); }
+.pop { background: var(--panel); border: 1px solid var(--line); box-shadow: 0 10px 30px rgba(0,0,0,.5); }
+.pop span { color: var(--soft); }
+.toast { background: var(--acc); color: #0d0e11; }
+.wk { color: var(--soft) !important; } .wk.on { color: #5fd69a !important; }
+.quick { scrollbar-width: none; } .quick::-webkit-scrollbar { display: none; }

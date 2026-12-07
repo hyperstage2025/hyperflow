@@ -1,7 +1,7 @@
 // ---------- AI design process pages ----------
-// 대시보드 · 스타일 바이블 · 장면 · 진행 단계 · 후보 · A컷 · 납품
+// 대시보드 · 스타일 바이블 · 컷 · 진행 단계 · 후보 · 셀렉트 · 납품
 // Planning: Claude Code on this PC (your Claude subscription). Drawing: Google Flow · Nano Banana 2.1 in a separate Chrome window.
-// Nothing is generated until the user confirms the list in a dialog. A컷 = heart in Flow + 2K download (one at a time).
+// Nothing is generated until the user confirms the list in a dialog. 셀렉트 = heart in Flow + 2K download (one at a time).
 const GEN = { log: [], flow: null, planner: null, sel: new Set(), reloadTimer: null, cur: null, progress: null, candScene: "", candOnly: "" };
 const FIT = { "16:9": [1920, 1080], "21:9": [2520, 1080], "9:16": [1080, 1920], "1:1": [1080, 1080], "4:3": [1440, 1080] };
 const SPEC_PRESETS = [{ name: "FHD 1920×1080", w: 1920, h: 1080 }, { name: "4K 3840×2160", w: 3840, h: 2160 }, { name: "LED 와이드 13680×540", w: 13680, h: 540 }, { name: "세로 1080×1920", w: 1080, h: 1920 }];
@@ -56,8 +56,8 @@ function projectBadges() {
 }
 function pageActions(tab) {
   const running = isRunning();
-  if (tab === "scenes") return btn("Claude로 장면 만들기", "genPlan", { ic: "spark", data: { task: "scenes" } }) + btn("장면 추가", "genAdd", { ic: "plus" }) +
-    (running ? btn("중지", "genStop", { ic: "stop", cls: "danger" }) : btn("선택한 장면 생성", "genRun", { ic: "play", cls: "primary" }));
+  if (tab === "scenes") return btn("Claude로 컷 만들기", "genPlan", { ic: "spark", data: { task: "scenes" } }) + btn("컷 추가", "genAdd", { ic: "plus" }) +
+    (running ? btn("중지", "genStop", { ic: "stop", cls: "danger" }) : btn("선택한 컷 생성", "genRun", { ic: "play", cls: "primary" }));
   if (tab === "bible") {
     const b = G().bible || {};
     return btn("스타일 레퍼런스", "genBibleRefs", { ic: "image" }) + btn("Claude로 분석", "genPlan", { ic: "spark", data: { task: "bible" } }) +
@@ -72,21 +72,21 @@ function pageActions(tab) {
 // ---------- 대시보드 ----------
 function nextAction() {
   const g = G(), b = g.bible || {}, res = allResults();
-  if (!b.locked) return { t: "스타일 바이블부터 정하세요", d: "레퍼런스를 Claude가 분석해 색·질감·구도 규칙을 만들고, 고정하면 모든 장면이 같은 톤으로 나옵니다.", go: "bible", label: "바이블 열기" };
-  if (!g.items.length) return { t: "장면 리스트를 만드세요", d: "Claude가 브리프와 자료를 읽고 장면을 제안합니다.", go: "scenes", label: "장면으로" };
+  if (!b.locked) return { t: "스타일 바이블부터 정하세요", d: "레퍼런스를 Claude가 분석해 색·질감·구도 규칙을 만들고, 고정하면 모든 컷이 같은 톤으로 나옵니다.", go: "bible", label: "바이블 열기" };
+  if (!g.items.length) return { t: "스토리보드를 만드세요", d: "Claude가 브리프와 자료를 읽고 컷을 제안합니다.", go: "scenes", label: "컷으로" };
   if (!g.flowUrl) return { t: "Flow를 연결하세요", d: "Flow 창에서 처음 한 번 로그인하고 이 공연용 프로젝트를 연결합니다.", go: "queue", label: "연결하러 가기" };
   if (g.state && g.state.queued && !isRunning()) return { t: "순서를 기다리는 중이에요 (" + g.state.queued + "번째)", d: "다른 프로젝트 그리기가 끝나면 자동으로 시작해요. 그동안 다른 작업을 해도 돼요.", go: "queue", label: "진행 단계 보기" };
   if (isRunning()) return { t: "생성 중입니다" + (GEN.progress ? " (" + GEN.progress.n + "/" + GEN.progress.total + ")" : ""), d: "끝나면 후보에 바로 나타납니다.", go: "queue", label: "진행 단계 보기" };
   const fresh = g.items.filter((x) => !x.results.length);
-  if (fresh.length) return { t: fresh.length + "개 장면을 생성하세요", d: "방향 변주를 먼저 만들면 서로 다른 시안을 한 번에 비교할 수 있습니다.", go: "scenes", label: "장면으로" };
+  if (fresh.length) return { t: fresh.length + "개 컷을 생성하세요", d: "방향 변주를 먼저 만들면 서로 다른 시안을 한 번에 비교할 수 있습니다.", go: "scenes", label: "컷으로" };
   const noPick = g.items.filter((x) => x.results.length && !x.results.some((r) => r.liked || r.aFile));
   if (noPick.length) return { t: "후보에서 마음에 드는 것을 고르세요", d: noPick.map((x) => x.title).slice(0, 3).join(", ") + " — 좋음을 누르면 Claude가 다음 라운드를 다듬습니다.", go: "cands", label: "후보 보기" };
   const toRefine = g.items.filter((x) => x.stage === "탐색" && x.results.some((r) => r.liked) && !x.results.some((r) => r.aFile));
-  if (toRefine.length) return { t: "좋음으로 다듬어 다음 라운드를 만드세요", d: toRefine.map((x) => x.title).slice(0, 3).join(", "), go: "scenes", label: "장면으로", scene: toRefine[0].id };
+  if (toRefine.length) return { t: "좋음으로 다듬어 다음 라운드를 만드세요", d: toRefine.map((x) => x.title).slice(0, 3).join(", "), go: "scenes", label: "컷으로", scene: toRefine[0].id };
   const noA = g.items.filter((x) => !x.results.some((r) => r.aFile));
-  if (noA.length) return { t: "A컷을 확정하세요", d: noA.length + "개 장면에 아직 A컷이 없습니다.", go: "cands", label: "후보 보기" };
-  if (!(g.outputs || []).length) return { t: "납품 규격으로 내보내세요", d: "A컷 " + res.filter((x) => x.r.aFile).length + "장을 규격에 맞추거나 와이드로 이어 붙입니다.", go: "deliver", label: "납품으로" };
-  return { t: "모든 단계를 마쳤습니다", d: "05_납품 폴더를 확인하세요.", go: "deliver", label: "납품 보기" };
+  if (noA.length) return { t: "셀렉트를 확정하세요", d: noA.length + "개 컷에 아직 셀렉트가 없습니다.", go: "cands", label: "후보 보기" };
+  if (!(g.outputs || []).length) return { t: "납품 규격으로 내보내세요", d: "셀렉트 " + res.filter((x) => x.r.aFile).length + "장을 규격에 맞추거나 와이드로 이어 붙입니다.", go: "deliver", label: "납품으로" };
+  return { t: "모든 단계를 마쳤습니다", d: "05_납품 폴더를 확인하세요.", go: "deliver", label: "딜리버리 보기" };
 }
 
 function tabDash() {
@@ -96,10 +96,10 @@ function tabDash() {
   const refined = g.items.filter((x) => x.round > 1).length;
   const steps = [
     ["bible", "스타일 바이블", b.locked ? "고정됨" : "초안", b.locked ? "" : "준비 필요", b.locked],
-    ["scenes", "장면", g.items.length, g.items.length ? "개" : "없음", g.items.length > 0],
+    ["scenes", "컷", g.items.length, g.items.length ? "개" : "없음", g.items.length > 0],
     ["cands", "탐색", res.length, "장 생성", res.length > 0],
     ["cands", "수렴", liked, "좋음 · " + refined + "개 다듬음", refined > 0],
-    ["acuts", "확정", acut + "/" + g.items.length, "A컷", g.items.length > 0 && g.items.every((x) => x.results.some((r) => r.aFile))],
+    ["acuts", "확정", acut + "/" + g.items.length, "셀렉트", g.items.length > 0 && g.items.every((x) => x.results.some((r) => r.aFile))],
     ["deliver", "납품", (g.outputs || []).length, "파일", (g.outputs || []).length > 0],
   ];
   const na = nextAction();
@@ -133,7 +133,7 @@ function connCard(name, sub, [state, cls]) {
 // ---------- 스타일 바이블 ----------
 function refThumb(ref) {
   if (ref === "좋음") return '<span class="gref acc">' + ico("thumb") + "좋음 결과</span>";
-  if (ref === "하트") return '<span class="gref acc">' + ico("heart") + "A컷</span>";
+  if (ref === "하트") return '<span class="gref acc">' + ico("heart") + "셀렉트</span>";
   if (ref.startsWith("flow:")) return '<span class="gref">Flow 이미지</span>';
   const c = (G().refChoices || []).find((x) => x.ref === ref);
   return c ? '<span class="gref"><img src="' + esc(c.url) + '" alt="">' + esc(c.name) + "</span>" : '<span class="gref bad">' + esc(ref) + " (없음)</span>";
@@ -148,7 +148,7 @@ function tabBible() {
   const pal = (b.palette || []).map((c, i) => '<div class="swc"><span class="sw" data-color="' + esc(/^#[0-9a-f]{3,8}$/i.test(c.hex) ? c.hex : "#000") + '"></span>' +
     '<input data-bind="gen.bible.palette.' + i + '.hex" value="' + esc(c.hex) + '" class="hex"><input data-bind="gen.bible.palette.' + i + '.name" value="' + esc(c.name) + '" placeholder="이름"></div>').join("");
   return '<div class="bstate' + (b.locked ? " on" : "") + '">' + ico("lock") + "<div><b>" + (b.locked ? "고정됨" : "초안") + "</b> " +
-    (b.locked ? "모든 생성 프롬프트에 공통 스타일과 스타일 레퍼런스가 자동으로 붙습니다." : "확인 후 고정하면 그때부터 모든 장면에 적용됩니다.") + "</div></div>" +
+    (b.locked ? "모든 생성 프롬프트에 공통 스타일과 스타일 레퍼런스가 자동으로 붙습니다." : "확인 후 고정하면 그때부터 모든 컷에 적용됩니다.") + "</div></div>" +
     '<div class="bgrid"><div class="bcol">' +
     '<div class="card"><div class="ch">스타일 레퍼런스 <em>' + (b.refs || []).length + "/3</em></div>" + (refs ? '<div class="brefs">' + refs + "</div>" : '<p class="muted">고르지 않으면 아트워크·레퍼런스 폴더 이미지로 분석합니다.</p>') + '<p class="muted small">복사한 이미지를 이 화면에서 ' + PASTE_KEY + "로 붙여넣으면 바로 추가됩니다.</p></div>" +
     '<div class="card"><div class="ch">팔레트</div><div class="pal">' + pal + "</div>" + btn("색 추가", "genPalAdd", { ic: "plus", cls: "ghost small" }) + "</div>" +
@@ -166,7 +166,7 @@ document.addEventListener("input", (e) => {
   if (e.target.classList && e.target.classList.contains("hex")) { const sw = e.target.parentElement.querySelector("[data-color]"); if (sw && /^#[0-9a-f]{3,8}$/i.test(e.target.value)) sw.style.background = e.target.value; }
 });
 
-// ---------- 장면 ----------
+// ---------- 컷 ----------
 function sceneThumbs(it, n) {
   const rs = it.results.slice(-n).reverse();
   return '<div class="mini">' + rs.map((r) => '<span class="' + (r.aFile ? "a" : r.liked ? "liked" : "") + '">' + (r.url ? '<img src="' + esc(r.url) + '" alt="">' : "") + "</span>").join("") +
@@ -175,7 +175,7 @@ function sceneThumbs(it, n) {
 function stageTrack(it) { return '<span class="track">' + STAGES.map((s) => '<i class="' + (s === it.stage ? "on" : STAGES.indexOf(s) < STAGES.indexOf(it.stage) ? "past" : "") + '">' + s + "</i>").join("") + "</span>"; }
 function tabScenes() {
   const g = G();
-  if (!g.items.length) return emptyState("장면이 아직 없습니다", "Claude가 브리프·자료·스타일 바이블을 읽고 장면을 제안합니다. 직접 추가해도 됩니다.", btn("Claude로 장면 만들기", "genPlan", { ic: "spark", cls: "primary", data: { task: "scenes" } }) + btn("장면 추가", "genAdd", { ic: "plus" }));
+  if (!g.items.length) return emptyState("컷이 아직 없습니다", "Claude가 브리프·자료·스타일 바이블을 읽고 컷을 제안합니다. 직접 추가해도 됩니다.", btn("Claude로 컷 만들기", "genPlan", { ic: "spark", cls: "primary", data: { task: "scenes" } }) + btn("컷 추가", "genAdd", { ic: "plus" }));
   if (!GEN.cur || !g.items.find((x) => x.id === GEN.cur)) GEN.cur = g.items[0].id;
   const total = g.items.length, sel = g.items.filter((x) => GEN.sel.has(x.id));
   const runs = sel.reduce((n, x) => n + runsOf(x), 0);
@@ -200,7 +200,7 @@ function sceneDetail(i) {
     '<span class="muted">' + esc(v.desc || "") + "</span>" +
     '<textarea data-bind="gen.items.' + i + ".variants." + k + '.prompt" rows="2" class="mono">' + esc(v.prompt) + "</textarea></div>").join("") + "</div>" : "";
   return '<aside class="detail"><div class="dtop"><span class="sno">' + String(i + 1).padStart(2, "0") + "</span>" + stageTrack(it) + '<span class="muted">' + it.round + "라운드 · 결과 " + it.results.length + "장</span></div>" +
-    field("장면 제목", "gen.items." + i + ".title") + field("어떤 장면인지", "gen.items." + i + ".desc", "area", 'rows="2"') +
+    field("컷 제목", "gen.items." + i + ".title") + field("어떤 컷인지", "gen.items." + i + ".desc", "area", 'rows="2"') +
     field(it.stage === "수렴" ? "수렴 프롬프트 · " + it.round + "라운드" : "기본 프롬프트 · 영어, 짧게", "gen.items." + i + ".prompt", "area", 'rows="3" class="mono"') +
     (it.why ? '<div class="note">' + ico("wand") + "<div>다듬은 이유 — " + esc(it.why) + "</div></div>" : "") +
     '<div class="dacts">' + btn("방향 변주", "genPlan", { ic: "spark", data: { task: "variants", item: it.id }, title: "Claude가 서로 다른 방향 4가지를 만듭니다" }) +
@@ -208,11 +208,11 @@ function sceneDetail(i) {
     vars +
     '<div class="dsec"><div class="dh">레퍼런스 ' + btn("고르기", "genRefs", { cls: "ghost small", data: { id: it.id } }) + '</div><div class="grefs">' +
     (it.refs.length ? it.refs.map(refThumb).join("") : '<span class="muted">없음</span>') + (b.locked && it.useBible !== false ? '<span class="gref acc">' + ico("lock") + "바이블 스타일</span>" : "") + "</div>" +
-    '<div class="muted small mt8">복사한 이미지를 이 화면에서 ' + PASTE_KEY + '로 붙여넣으면 이 장면 레퍼런스로 붙습니다.</div></div>' +
+    '<div class="muted small mt8">복사한 이미지를 이 화면에서 ' + PASTE_KEY + '로 붙여넣으면 이 컷 레퍼런스로 붙습니다.</div></div>' +
     sceneFeedback(it) +
     (it.error ? '<div class="note err"><div>' + esc(it.error) + '<div class="mt8">' + btn("AI에게 원인 묻기", "genAskErr", { cls: "small", ic: "chat", data: { id: it.id } }) + "</div></div></div>" : "") +
     (it.history.length ? '<details class="hist"><summary>이전 라운드 프롬프트 ' + it.history.length + "개</summary>" + it.history.map((h) => "<div><b>R" + h.round + " " + esc(h.stage) + "</b> " + esc(h.prompt) + "</div>").join("") + "</details>" : "") +
-    '<div class="dfoot">' + btn("이 장면 후보 보기", "genCandsOf", { ic: "grid", cls: "ghost", data: { id: it.id } }) + btn("삭제", "genDel", { ic: "trash", cls: "ghost danger", data: { id: it.id } }) + "</div></aside>";
+    '<div class="dfoot">' + btn("이 컷 후보 보기", "genCandsOf", { ic: "grid", cls: "ghost", data: { id: it.id } }) + btn("삭제", "genDel", { ic: "trash", cls: "ghost danger", data: { id: it.id } }) + "</div></aside>";
 }
 
 // ---------- 진행 단계 ----------
@@ -244,7 +244,7 @@ function tabQueue() {
   const now = '<div class="card nowc">' + (running ? '<div class="nwh"><span class="spin"></span><b>생성 중</b>' + (pr ? '<span class="muted">' + pr.n + " / " + pr.total + "</span>" : "") + "</div>" +
     (pr ? '<div class="bar"><i data-w="' + Math.round((pr.n - 1) / pr.total * 100) + '"></i></div><div class="muted">' + esc(pr.label) + "</div>" : "")
     : planning ? '<div class="nwh"><span class="spin"></span><b>기획 담당 작업 중</b><span class="muted">' + esc(planning) + "</span></div>"
-      : '<div class="nwh"><span class="dot"></span><b>대기 중</b><span class="muted">장면에서 생성하거나 기획을 맡기면 여기에 진행 상황이 나옵니다.</span></div>') + "</div>";
+      : '<div class="nwh"><span class="dot"></span><b>대기 중</b><span class="muted">컷에서 생성하거나 기획을 맡기면 여기에 진행 상황이 나옵니다.</span></div>') + "</div>";
   setTimeout(() => document.querySelectorAll(".bar i[data-w]").forEach((e) => { e.style.width = e.dataset.w + "%"; }), 0);
   const log = '<div class="sect"><h2>작업 기록</h2><div class="card logc" id="genLog">' + logHtml(40) + "</div></div>";
   if (!GEN.diag && !GEN.diagLoading) { GEN.diagLoading = true; call("diag:list", { id: S.cur.id }).then((d) => { GEN.diag = d; if (!GEN.check && d.check) GEN.check = d.check; }).catch(() => {}).finally(() => { GEN.diagLoading = false; if (S.tab === "queue") render(); }); }
@@ -258,7 +258,7 @@ function tabQueue() {
       '<div class="dgb"><div class="st1">' + esc(d.name.replace(/^\d{6}_\d{6}_/, "")) + '</div><div class="muted">' + esc((d.at || "").replace("T", " ").slice(0, 19)) + (d.step ? " · " + esc(d.step) : "") + "</div>" + (d.error ? '<div class="dge">' + esc(d.error) + "</div>" : "") +
       btn("AI에게 원인 묻기", "genAskDiag", { cls: "small accent", ic: "chat", data: { name: d.name } }) + "</div></div>").join("") + "</div>"
       : '<div class="card muted">아직 진단 기록이 없습니다.</div>') + "</div>";
-  const vnow = G().video && G().video.running ? '<div class="card nowc"><div class="nwh"><span class="spin"></span><b>영상 만드는 중</b><span class="muted">A컷 화면 아래 영상에서 확인</span></div></div>' : "";
+  const vnow = G().video && G().video.running ? '<div class="card nowc"><div class="nwh"><span class="spin"></span><b>영상 만드는 중</b><span class="muted">셀렉트 화면 아래 영상에서 확인</span></div></div>' : "";
   return now + vnow + '<div class="three">' + flowCard + plCard + cxCard + "</div>" + (typeof sitesCards === "function" ? sitesCards() : "") + checkCard + diagSec + log;
 }
 function logHtml(n) {
@@ -271,11 +271,11 @@ function candCard(it, r) {
   return '<div class="cand' + (r.aFile ? " a" : r.liked ? " liked" : "") + (picked ? " picked" : "") + '">' +
     (GEN.candSel ? '<button class="csel' + (picked ? " on" : "") + '" data-act="genCandPick" data-k="' + esc(k) + '" title="선택">' + ico("check") + "</button>" : "") +
     '<div class="cimg" data-act="genZoom" data-item="' + it.id + '" data-media="' + esc(r.mediaId) + '">' + (r.url ? '<img src="' + esc(r.url) + '" alt="" loading="lazy">' : '<span class="muted">파일 없음</span>') +
-    '<div class="ctags">' + (r.aFile ? pill("A컷", "pink") : r.liked ? pill("좋음", "ok") : "") + (r.variant ? pill(r.variant, "dark") : "") + "</div></div>" +
+    '<div class="ctags">' + (r.aFile ? pill("셀렉트", "pink") : r.liked ? pill("좋음", "ok") : "") + (r.variant ? pill(r.variant, "dark") : "") + "</div></div>" +
     '<div class="cbar"><span class="muted">R' + (r.round || 1) + " · " + esc((r.at || "").replace(/^\d{4}\. /, "")) + "</span><span class=\"grow\"></span>" +
     '<button class="ib' + (r.liked ? " on" : "") + '" data-act="genLike" data-item="' + it.id + '" data-media="' + esc(r.mediaId) + '" title="' + (r.liked ? "좋음 취소" : "좋음 — 다음 라운드에 반영 (Flow에는 표시 안 함)") + '">' + ico("thumb") + "</button>" +
-    (r.aFile ? '<button class="ib a on" data-act="openPath" data-path="' + esc(projPath("01_시안", r.fitFile || r.aFile)) + '" title="A컷 파일 열기">' + ico("heart") + "</button>"
-      : '<button class="ib a" data-act="genPick" data-item="' + it.id + '" data-media="' + esc(r.mediaId) + '" title="A컷으로 확정 — Flow 하트 + 2K 다운로드">' + ico("heart") + "</button>") +
+    (r.aFile ? '<button class="ib a on" data-act="openPath" data-path="' + esc(projPath("01_시안", r.fitFile || r.aFile)) + '" title="셀렉트 파일 열기">' + ico("heart") + "</button>"
+      : '<button class="ib a" data-act="genPick" data-item="' + it.id + '" data-media="' + esc(r.mediaId) + '" title="셀렉트로 확정 — Flow 하트 + 2K 다운로드">' + ico("heart") + "</button>") +
     '<button class="ib" data-act="genVideo" data-item="' + it.id + '" data-media="' + esc(r.mediaId) + '" title="이 이미지로 영상 만들기 — Flow Veo 3.1 Lite / Runway">' + ico("film") + "</button>" +
     '<button class="ib del" data-act="genTrash" data-item="' + it.id + '" data-media="' + esc(r.mediaId) + '" title="삭제 — 휴지통으로 (되돌릴 수 있음)">' + ico("trash") + "</button>" +
     "</div></div>";
@@ -283,10 +283,10 @@ function candCard(it, r) {
 function tabCands() {
   const g = G();
   const res = allResults();
-  if (!res.length) return emptyState("아직 후보가 없습니다", "장면에서 생성하면 결과가 여기에 모입니다.", btn("장면으로", "tab", { cls: "primary", data: { tab: "scenes" } }));
-  const filt = '<div class="filters"><select id="candScene"><option value="">모든 장면</option>' + g.items.filter((x) => x.results.length).map((x) => '<option value="' + x.id + '"' + (GEN.candScene === x.id ? " selected" : "") + ">" + esc(x.title) + "</option>").join("") + "</select>" +
-    '<div class="seg">' + [["", "전체"], ["liked", "좋음"], ["acut", "A컷"]].map(([k, l]) => '<button data-act="genCandOnly" data-k="' + k + '" class="' + (GEN.candOnly === k ? "on" : "") + '">' + l + "</button>").join("") + "</div>" +
-    '<span class="muted">좋음 ' + res.filter((x) => x.r.liked).length + " · A컷 " + res.filter((x) => x.r.aFile).length + " · 전체 " + res.length + "</span>" +
+  if (!res.length) return emptyState("아직 후보가 없습니다", "컷에서 생성하면 결과가 여기에 모입니다.", btn("컷으로", "tab", { cls: "primary", data: { tab: "scenes" } }));
+  const filt = '<div class="filters"><select id="candScene"><option value="">모든 컷</option>' + g.items.filter((x) => x.results.length).map((x) => '<option value="' + x.id + '"' + (GEN.candScene === x.id ? " selected" : "") + ">" + esc(x.title) + "</option>").join("") + "</select>" +
+    '<div class="seg">' + [["", "전체"], ["liked", "좋음"], ["acut", "셀렉트"]].map(([k, l]) => '<button data-act="genCandOnly" data-k="' + k + '" class="' + (GEN.candOnly === k ? "on" : "") + '">' + l + "</button>").join("") + "</div>" +
+    '<span class="muted">좋음 ' + res.filter((x) => x.r.liked).length + " · 셀렉트 " + res.filter((x) => x.r.aFile).length + " · 전체 " + res.length + "</span>" +
     '<span class="grow"></span>' + (GEN.candSel ? '<span class="muted">' + GEN.candSel.size + "장 선택</span>" + btn("선택 삭제", "genTrashSel", { ic: "trash", cls: "small danger" }) + btn("선택 끝", "genSelMode", { cls: "small ghost" })
       : btn("여러 장 선택", "genSelMode", { ic: "check", cls: "small ghost" })) + "</div>";
   const groups = g.items.filter((it) => it.results.length && (!GEN.candScene || GEN.candScene === it.id)).map((it) => {
@@ -297,19 +297,19 @@ function tabCands() {
     const likedN = it.results.filter((r) => r.liked).length;
     return '<section class="cgroup"><div class="cgh"><div><b>' + esc(it.title) + "</b> " + stageTrack(it) + ' <span class="muted">R' + it.round + " · " + it.results.length + "장</span></div>" +
       '<div class="row">' + (likedN && !it.results.some((r) => r.aFile) ? btn("좋음 " + likedN + "장으로 다듬기", "genPlan", { ic: "wand", cls: "accent small", data: { task: "refine", item: it.id } }) : "") +
-      (it.results.some((r) => r.liked || r.aFile) && it.results.some((r) => !r.liked && !r.aFile) ? btn("좋음·A컷 빼고 정리", "genTrashRest", { ic: "trash", cls: "ghost small", data: { id: it.id }, title: "좋음이나 A컷이 아닌 이 장면의 후보를 휴지통으로" }) : "") +
-      btn("장면 열기", "genOpenScene", { cls: "ghost small", data: { id: it.id } }) + "</div></div>" +
+      (it.results.some((r) => r.liked || r.aFile) && it.results.some((r) => !r.liked && !r.aFile) ? btn("좋음·셀렉트 빼고 정리", "genTrashRest", { ic: "trash", cls: "ghost small", data: { id: it.id }, title: "좋음이나 셀렉트가 아닌 이 컷의 후보를 휴지통으로" }) : "") +
+      btn("컷 열기", "genOpenScene", { cls: "ghost small", data: { id: it.id } }) + "</div></div>" +
       '<div class="cgrid">' + rs.map((r) => candCard(it, r)).join("") + "</div></section>";
   }).join("");
   return filt + (groups || '<div class="card muted">조건에 맞는 후보가 없습니다.</div>');
 }
 document.addEventListener("change", (e) => { if (e.target.id === "candScene") { GEN.candScene = e.target.value; render(); } });
 
-// ---------- A컷 ----------
+// ---------- 셀렉트 ----------
 function tabAcuts() {
   const ac = allResults().filter((x) => x.r.aFile);
   const vsec = typeof videoSection === "function" ? videoSection() : "";
-  if (!ac.length) return emptyState("확정한 A컷이 없습니다", "후보에서 하트를 누르면 Flow에서 하트를 누르고 2K로 받아 01_시안에 저장합니다.", btn("후보 보기", "tab", { cls: "primary", data: { tab: "cands" } })) + (allVideos().length ? vsec : "");
+  if (!ac.length) return emptyState("확정한 셀렉트가 없습니다", "후보에서 하트를 누르면 Flow에서 하트를 누르고 2K로 받아 01_시안에 저장합니다.", btn("후보 보기", "tab", { cls: "primary", data: { tab: "cands" } })) + (allVideos().length ? vsec : "");
   return '<div class="agrid">' + ac.map(({ it, r }) => '<div class="acard"><div class="cimg" data-act="genZoom" data-item="' + it.id + '" data-media="' + esc(r.mediaId) + '"><img src="' + esc(r.fitUrl || r.aUrl || r.url) + '" alt=""></div>' +
     '<div class="ab"><div class="st1">' + esc(it.title) + '</div><div class="muted">R' + (r.round || 1) + (r.variant ? " · " + esc(r.variant) : "") + " · " + esc(r.model || "") + "</div>" +
     '<div class="files"><span>' + ico("check") + esc(r.aFile) + "</span>" + (r.fitFile ? "<span>" + ico("check") + esc(r.fitFile) + "</span>" : "") + "</div>" +
@@ -322,16 +322,16 @@ function tabDeliver() {
   const g = G();
   const acuts = allResults().filter((x) => x.r.aFile);
   const specs = g.specs && g.specs.length ? g.specs : SPEC_PRESETS;
-  return '<div class="two wideL"><div class="card"><div class="ch">A컷 고르기 <em>' + acuts.length + "장</em></div>" +
+  return '<div class="two wideL"><div class="card"><div class="ch">셀렉트 고르기 <em>' + acuts.length + "장</em></div>" +
     (acuts.length ? '<div class="pickg">' + acuts.map(({ it, r }) => '<label class="pk"><input type="checkbox" class="gacut" value="' + esc(r.aUrl) + '" data-name="' + esc(it.title) + '"><img src="' + esc(r.aUrl || r.url) + '" alt=""><span>' + esc(it.title) + "</span></label>").join("") + "</div>"
-      : '<p class="muted">아직 A컷이 없습니다.</p>') + "</div>" +
+      : '<p class="muted">아직 셀렉트가 없습니다.</p>') + "</div>" +
     '<div class="card"><div class="ch">규격</div><label class="f"><span>프리셋</span><select id="gSpec">' + specs.map((s, i) => '<option value="' + i + '">' + esc(s.name) + "</option>").join("") + "</select></label>" +
     '<div class="cols"><label class="f"><span>가로 px</span><input id="gW" type="number" value="' + specs[0].w + '"></label><label class="f"><span>세로 px</span><input id="gH" type="number" value="' + specs[0].h + '"></label></div>' +
     '<label class="f"><span>와이드 이음 부드럽게 (px)</span><input id="gBlend" type="number" value="120"></label>' +
-    '<div class="stack">' + btn("고른 A컷 각각 규격 맞추기", "genOutFit", { ic: "image", cls: "primary" }) + btn("고른 A컷 가로로 이어붙이기", "genOutStrip", { ic: "board", title: "화면 순서대로 이어 붙이고 경계를 부드럽게 섞습니다" }) + "</div>" +
-    '<p class="muted">16:9 이미지 2~3장으로 13680×540을 채우면 위아래가 많이 잘립니다. 와이드는 장면을 여러 장 만들어 이어 붙이세요.</p></div></div>' +
+    '<div class="stack">' + btn("고른 셀렉트 각각 규격 맞추기", "genOutFit", { ic: "image", cls: "primary" }) + btn("고른 셀렉트 가로로 이어붙이기", "genOutStrip", { ic: "board", title: "화면 순서대로 이어 붙이고 경계를 부드럽게 섞습니다" }) + "</div>" +
+    '<p class="muted">16:9 이미지 2~3장으로 13680×540을 채우면 위아래가 많이 잘립니다. 와이드는 컷을 여러 장 만들어 이어 붙이세요.</p></div></div>' +
     '<div class="sect"><h2>05_납품 <span class="muted">' + (g.outputs || []).length + "개</span></h2>" +
-    ((g.outputs || []).length ? '<div class="outs">' + g.outputs.map((o) => '<div class="out" data-act="genShow" data-path="' + esc(o.path) + '"><img src="' + esc(o.url) + '" alt=""><span>' + esc(o.name) + "</span></div>").join("") + "</div>" : '<div class="card muted">아직 납품 파일이 없습니다.</div>') + "</div>";
+    ((g.outputs || []).length ? '<div class="outs">' + g.outputs.map((o) => '<div class="out" data-act="genShow" data-path="' + esc(o.path) + '"><img src="' + esc(o.url) + '" alt=""><span>' + esc(o.name) + "</span></div>").join("") + "</div>" : '<div class="card muted">아직 딜리버리 파일이 없습니다.</div>') + "</div>";
 }
 
 function emptyState(t, d, actions) { return '<div class="empty"><div class="et">' + esc(t) + '</div><p class="muted">' + esc(d) + '</p><div class="row">' + actions + "</div></div>"; }
@@ -398,14 +398,14 @@ function genRunDialog(items) {
       '<div class="mdlpick" id="gModels"></div>' +
       '<p class="sub" id="gToolNote"></p>' +
       '<div class="kvl gwhere" id="gWhere"><span>Flow 생성 위치</span><code>' + esc(GEN.flow && GEN.flow.pinned ? (GEN.flow.pinned.title || "지정한 탭") + " (지정한 탭)" : G().flowUrl ? G().flowUrl.replace(/^https?:\/\//, "") : "지정 안 됨 — 진행 단계에서 '생성할 창 지정'") + "</code></div>" +
-      (b.locked ? '<div class="note">' + ico("lock") + "<div>스타일 바이블 적용 — 각 프롬프트 끝에 붙습니다<br><code>" + esc(b.promptCore) + "</code></div></div>" : '<div class="note err">스타일 바이블이 고정되지 않아 장면마다 톤이 달라질 수 있습니다.</div>') +
+      (b.locked ? '<div class="note">' + ico("lock") + "<div>스타일 바이블 적용 — 각 프롬프트 끝에 붙습니다<br><code>" + esc(b.promptCore) + "</code></div></div>" : '<div class="note err">스타일 바이블이 고정되지 않아 컷마다 톤이 달라질 수 있습니다.</div>') +
       '<div class="confs">' + rows + "</div>" +
       '<div class="row end"><button class="btn" id="gNo">취소</button><button class="btn primary" id="gYes">' + ico("play") + "생성 시작 · " + total + "번</button></div>", "wide");
     const models = () => {
       const list = tool === "flow" ? FLOW_MODELS : tool === "gemini" ? GEM_MODELS : GPT_MODELS;
       const cur = tool === "flow" ? fModel : list[0].id;
       $("#gModels", m).innerHTML = '<span class="mdlh">모델</span>' + list.map((x) => '<button class="mdl' + (x.id === cur ? " on" : "") + '" data-model="' + esc(x.id) + '"><b>' + esc(x.id) + (x.def ? " <em>기본</em>" : "") + "</b><span>" + esc(x.desc) + "</span></button>").join("") +
-        (tool === "codex" ? '<span class="mdlnote">ChatGPT(Codex)로는 GPT Image 2만 쓸 수 있어요.</span>' : tool === "gemini" ? '<span class="mdlnote">Gemini 앱이 고르는 이미지 모델로 그립니다. 결과는 이 PC에 바로 저장되고, A컷은 그 파일을 그대로 씁니다(Flow 하트·2K 없음).</span>' : fModel !== FLOW_MODELS[0].id ? '<span class="mdlnote warn">기본(Nano Banana 2.1)이 아닌 모델이에요. 생성 시작을 누르면 Flow 창의 모델을 ' + esc(fModel) + "로 바꿔서 그립니다.</span>" : "");
+        (tool === "codex" ? '<span class="mdlnote">ChatGPT(Codex)로는 GPT Image 2만 쓸 수 있어요.</span>' : tool === "gemini" ? '<span class="mdlnote">Gemini 앱이 고르는 이미지 모델로 그립니다. 결과는 이 PC에 바로 저장되고, 셀렉트는 그 파일을 그대로 씁니다(Flow 하트·2K 없음).</span>' : fModel !== FLOW_MODELS[0].id ? '<span class="mdlnote warn">기본(Nano Banana 2.1)이 아닌 모델이에요. 생성 시작을 누르면 Flow 창의 모델을 ' + esc(fModel) + "로 바꿔서 그립니다.</span>" : "");
       m.querySelectorAll(".mdl").forEach((b3) => (b3.onclick = () => { if (tool !== "flow") return; fModel = b3.dataset.model; $("#gFlowSub", m).textContent = fModel; models(); note(); }));
     };
     const note = () => {
@@ -433,8 +433,8 @@ function genRefDialog(current, opts) {
       '<label class="rp' + (picked.has(c.ref) ? " on" : "") + '"><input type="checkbox" value="' + esc(c.ref) + '"' + (picked.has(c.ref) ? " checked" : "") + '><img src="' + esc(c.url) + '" alt=""><span>' + esc(c.name) + "</span></label>").join("") + "</div>").join("");
     const max = opts.max || 4;
     const m = dialogBox("<h2>" + esc(opts.title || "레퍼런스 고르기") + '</h2><p class="sub">' + esc(opts.sub || "최대 " + max + "개. 처음 쓰는 파일은 Flow 프로젝트에 한 번 업로드됩니다.") + " 복사한 이미지는 이 창에서 " + PASTE_KEY + "로 붙여넣으면 바로 추가됩니다.</p>" +
-      (opts.special === false ? "" : '<div class="opts"><label class="chk"><input type="checkbox" id="gLiked"' + (picked.has("좋음") ? " checked" : "") + "> 이 장면에서 좋음 누른 결과 (최근 2장) — 고른 느낌을 다음 생성에 반영</label>" +
-        '<label class="chk"><input type="checkbox" id="gHeart"' + (picked.has("하트") ? " checked" : "") + "> 이 리스트의 A컷 (최근 2장)</label></div>") +
+      (opts.special === false ? "" : '<div class="opts"><label class="chk"><input type="checkbox" id="gLiked"' + (picked.has("좋음") ? " checked" : "") + "> 이 컷에서 좋음 누른 결과 (최근 2장) — 고른 느낌을 다음 생성에 반영</label>" +
+        '<label class="chk"><input type="checkbox" id="gHeart"' + (picked.has("하트") ? " checked" : "") + "> 이 리스트의 셀렉트 (최근 2장)</label></div>") +
       (body || '<p class="muted noref">프로젝트의 아트워크·레퍼런스·01_시안 폴더에 이미지가 없습니다. 브리프에서 넣거나 라이브러리에서 가져오세요.</p>') +
       '<div class="row end"><button class="btn" id="rNo">취소</button><button class="btn primary" id="rYes">적용</button></div>', "wide");
     const bindPick = () => m.querySelectorAll(".refpick input").forEach((x) => (x.onchange = () => x.closest("label").classList.toggle("on", x.checked)));
@@ -539,7 +539,7 @@ Object.assign(ACT, {
     $("#dAsk", m).onclick = () => { closeDialog(); ACT.genAskDiag(d); };
   },
   async genAskDiag(d) { await toggleAssist(true); sendAssist("진단 기록 " + d.name + " 화면을 보고, 왜 실패했는지와 내가 무엇을 하면 되는지 알려줘."); },
-  async genAskErr(d) { const it = G().items.find((x) => x.id === d.id); await toggleAssist(true); sendAssist("'" + it.title + "' 장면 생성이 실패했어. 오류: " + it.error + "\n원인과 해결 방법을 알려줘."); },
+  async genAskErr(d) { const it = G().items.find((x) => x.id === d.id); await toggleAssist(true); sendAssist("'" + it.title + "' 컷 생성이 실패했어. 오류: " + it.error + "\n원인과 해결 방법을 알려줘."); },
   async genCodexLogin() {
     try {
       GEN.planner = await busy("브라우저에서 ChatGPT 계정으로 로그인해 주세요. 로그인이 끝나면 자동으로 연결됩니다.", () => call("codex:login"));
@@ -570,10 +570,10 @@ Object.assign(ACT, {
     if (P && P.engine === "claude" && !P.found) return ACT.genPlannerHelp();
     await saveGen();
     let opts = {};
-    if (d.task === "scenes") { opts = await genAskDialog("Claude로 장면 만들기", "브리프·제작 리스트·자료와 스타일 바이블을 읽고 장면을 제안합니다. 기존 장면은 그대로 두고 뒤에 추가합니다.", "각 막마다 한 장씩, 무대 배경용 1920×1080", true); if (!opts) return; }
+    if (d.task === "scenes") { opts = await genAskDialog("Claude로 컷 만들기", "브리프·제작 리스트·자료와 스타일 바이블을 읽고 컷을 제안합니다. 기존 컷은 그대로 두고 뒤에 추가합니다.", "각 막마다 한 장씩, 무대 배경용 1920×1080", true); if (!opts) return; }
     if (d.task === "variants") {
       const it = G().items.find((x) => x.id === d.item);
-      if (!String(it.prompt || it.desc || it.title).trim()) return toast("장면 제목이나 설명을 먼저 써 주세요.", true);
+      if (!String(it.prompt || it.desc || it.title).trim()) return toast("컷 제목이나 설명을 먼저 써 주세요.", true);
       if (it.variants.length && !confirm("기존 방향 변주를 새로 바꿀까요?")) return;
       opts = { count: 4 };
     }
@@ -605,12 +605,12 @@ Object.assign(ACT, {
   genSel(d) { if (GEN.sel.has(d.id)) GEN.sel.delete(d.id); else GEN.sel.add(d.id); render(); },
   genSelAll() { if (GEN.sel.size === G().items.length) GEN.sel.clear(); else G().items.forEach((x) => GEN.sel.add(x.id)); render(); },
   async genAdd() {
-    const it = { id: newId(), title: "장면 " + (G().items.length + 1), desc: "", prompt: "", refs: [], results: [], status: "대기", stage: "탐색", round: 1, variants: [], history: [] };
+    const it = { id: newId(), title: "컷 " + (G().items.length + 1), desc: "", prompt: "", refs: [], results: [], status: "대기", stage: "탐색", round: 1, variants: [], history: [] };
     G().items.push(it); GEN.sel.add(it.id); GEN.cur = it.id; S.tab = "scenes"; await saveGen(); render();
   },
   async genDel(d) {
     const it = G().items.find((x) => x.id === d.id);
-    if (it && it.results.length && !confirm("이 장면을 리스트에서 뺄까요? 받은 이미지 파일은 04_생성 폴더에 그대로 남습니다.")) return;
+    if (it && it.results.length && !confirm("이 컷을 리스트에서 뺄까요? 받은 이미지 파일은 04_생성 폴더에 그대로 남습니다.")) return;
     G().items = G().items.filter((x) => x.id !== d.id); GEN.sel.delete(d.id); GEN.cur = null; await saveGen(); render();
   },
   async genVarOn(d) { const v = G().items.find((x) => x.id === d.item).variants.find((x) => x.id === d.v); v.on = !v.on; await saveGen(); render(); },
@@ -622,9 +622,9 @@ Object.assign(ACT, {
   async genRun() {
     await saveGen();
     const items = G().items.filter((x) => GEN.sel.has(x.id));
-    if (!items.length) return toast("생성할 장면에 체크하세요.", true);
+    if (!items.length) return toast("생성할 컷에 체크하세요.", true);
     const empty = items.filter((x) => !(x.stage === "탐색" && x.variants.some((v) => v.on)) && !String(x.prompt || "").trim());
-    if (empty.length) return toast("프롬프트가 비어 있는 장면이 있습니다: " + empty.map((x) => x.title).join(", "), true);
+    if (empty.length) return toast("프롬프트가 비어 있는 컷이 있습니다: " + empty.map((x) => x.title).join(", "), true);
     if (!GEN.planner) GEN.planner = await call("planner:status").catch(() => null);
     GEN.flow = await call("flow:status").catch(() => GEN.flow);
     const pick = await genRunDialog(items);
@@ -644,10 +644,10 @@ Object.assign(ACT, {
   },
   async genPick(d) {
     const it = G().items.find((x) => x.id === d.item);
-    if (it && it.results.some((r) => r.aFile) && !confirm("이 장면에는 이미 A컷이 있습니다. 한 장 더 A컷으로 받을까요?")) return;
+    if (it && it.results.some((r) => r.aFile) && !confirm("이 컷에는 이미 셀렉트가 있습니다. 한 장 더 셀렉트로 받을까요?")) return;
     const rr = it && it.results.find((x) => x.mediaId === d.media);
     const isGpt = rr && /^(ChatGPT|Gemini)/.test(String(rr.model || ""));
-    S.gen = await busy(isGpt ? "A컷으로 저장하는 중입니다." : "Flow에서 하트를 누르고 2K로 받는 중입니다. 1~2분 걸릴 수 있습니다.", () => call("gen:pick", { id: S.cur.id, itemId: d.item, mediaId: d.media }));
+    S.gen = await busy(isGpt ? "셀렉트로 저장하는 중입니다." : "Flow에서 하트를 누르고 2K로 받는 중입니다. 1~2분 걸릴 수 있습니다.", () => call("gen:pick", { id: S.cur.id, itemId: d.item, mediaId: d.media }));
     const r = G().items.find((x) => x.id === d.item).results.find((x) => x.mediaId === d.media);
     if (r && r.aUrl && !r.fitFile) {
       const [w, h] = FIT[S.cur.project.ratio || "16:9"] || FIT["16:9"];
@@ -655,7 +655,7 @@ Object.assign(ACT, {
         const blob = await IMGT.cover(r.aUrl, w, h);
         const file = await upload(blob, "fit.png");
         S.gen = await call("gen:saveFit", { id: S.cur.id, itemId: d.item, mediaId: d.media, file, w, h });
-        toast("A컷 저장 — 2K 원본과 " + w + "×" + h + " 버전을 01_시안에 넣었습니다.");
+        toast("셀렉트 저장 — 2K 원본과 " + w + "×" + h + " 버전을 01_시안에 넣었습니다.");
       } catch { toast("2K 원본은 저장했지만 " + w + "×" + h + " 버전을 만들지 못했습니다.", true); }
     }
     render();
@@ -670,7 +670,7 @@ Object.assign(ACT, {
       '<div class="row end"><button class="btn' + (r.liked ? " on" : "") + '" id="zLike">' + ico("thumb") + (r.liked ? "좋음 취소" : "좋음") + "</button>" +
       '<button class="btn accent" id="zFb">' + ico("msg") + "이 이미지로 피드백</button>" +
       '<button class="btn danger" id="zDel">' + ico("trash") + "삭제</button>" +
-      (r.aFile ? "" : '<button class="btn" id="zPick">' + ico("heart") + "A컷으로</button>") + '<button class="btn" id="zNo">닫기</button></div>', "wide");
+      (r.aFile ? "" : '<button class="btn" id="zPick">' + ico("heart") + "셀렉트로</button>") + '<button class="btn" id="zNo">닫기</button></div>', "wide");
     $("#zFb", m).onclick = () => ACT.genFeedbackFrom(d);
     $("#zDel", m).onclick = () => { closeDialog(); ACT.genTrash(d); };
     $("#zNo", m).onclick = closeDialog;
@@ -680,7 +680,7 @@ Object.assign(ACT, {
 
   async genOutFit() {
     const sel = pickedAcuts();
-    if (!sel.length) return toast("규격을 맞출 A컷을 고르세요.", true);
+    if (!sel.length) return toast("규격을 맞출 셀렉트를 고르세요.", true);
     const [w, h] = specWH();
     await busy("규격에 맞추는 중입니다.", async () => {
       for (const a of sel) {
@@ -693,7 +693,7 @@ Object.assign(ACT, {
   },
   async genOutStrip() {
     const sel = pickedAcuts();
-    if (!sel.length) return toast("이어 붙일 A컷을 고르세요. 화면 순서대로 붙습니다.", true);
+    if (!sel.length) return toast("이어 붙일 셀렉트를 고르세요. 화면 순서대로 붙습니다.", true);
     const [w, h] = specWH();
     const blend = Math.max(0, Number($("#gBlend").value) || 0);
     await busy("가로로 이어 붙이는 중입니다.", async () => {

@@ -395,7 +395,7 @@ Object.assign(ACT, {
 function teamWorkCardsHtml() {
   if (!(TM.state === "on" && TM.me)) return "";
   const users = TM.users.slice().sort((a, b) => (a.id === TM.me.id ? -1 : b.id === TM.me.id ? 1 : ((TM.presence[b.id] || {}).online ? 1 : 0) - ((TM.presence[a.id] || {}).online ? 1 : 0)));
-  const ST5 = ["lab", "plan", "gen", "review", "dock"], NM = ["방향", "장면", "그리기", "고르기", "납품"];
+  const ST5 = ["lab", "plan", "gen", "review", "dock"], NM = ["방향", "컷", "그리기", "고르기", "납품"];
   return '<div class="twcards">' + users.map((u) => {
     const p = TM.presence[u.id] || {}, st = presenceOf(p), w = (TM.work || {})[u.id], me = u.id === TM.me.id;
     const steps = w && w.pid ? '<div class="twsteps">' + ST5.map((k, i) => { const v = (w.P || {})[k] || 0, cur = w.stage === k; return '<span class="tws' + (v >= 100 ? " done" : cur ? " cur" : "") + '"><i data-w="' + v + '"></i><b>' + NM[i] + "</b></span>"; }).join("") + "</div>" : "";

@@ -239,7 +239,7 @@ class Workspace {
     writeJson(path.join(dir, "project.json"), pr);
     // brief.md is kept in sync so the Claude workflow can read the same project
     const md = [
-      "# " + pr.name, "- 상태: " + (pr.status || ""), "- 장르: " + (pr.genre || ""), "- 스타일: " + (pr.styles || []).join(", "),
+      "# " + pr.name, "- 상태: " + (pr.status || ""), "- 출력 유형: " + ({ image: "STILL 스틸", video: "MOTION 모션", stage3d: "PREVIZ 3D 프리비즈", edit: "EDIT 편집·후반", plan: "DOCS 기획 문서" }[pr.mode] || ""), "- 분야: " + (pr.field || pr.genre || ""), "- 납품일: " + (pr.due || ""), "- 장르: " + (pr.genre || ""), "- 스타일: " + (pr.styles || []).join(", "),
       "- 용도: " + (pr.purpose || ""), "- 길이: " + (pr.seconds || "") + "초", "- 화면 비율: " + (pr.ratio || ""),
       "- 기획 의도·내용: " + String(pr.intent || "").replace(/\r?\n/g, " "), "- 필수 요소: " + String(pr.must || "").replace(/\r?\n/g, " "),
       "- 피할 것: " + String(pr.avoid || "").replace(/\r?\n/g, " "),

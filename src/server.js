@@ -192,6 +192,13 @@ handle("brain:cuts", async ({ id, sectionIndex, look }) => {
 
 // ---------- performance materials -> production list ----------
 handle("materials:add", ({ id, files }) => workspace().addMaterials(id, files.map(uploaded)));
+// 새 프로덕션·명령창 첨부: 이미지는 레퍼런스, 나머지는 00_자료로
+handle("project:addMaterials", ({ id, paths }) => {
+  const ws = workspace(), files = (paths || []).map(uploaded);
+  const imgs = files.filter((f) => /\.(png|jpe?g|webp|gif)$/i.test(f)), docs = files.filter((f) => !imgs.includes(f));
+  const a = imgs.length ? ws.addProjectRefs(id, imgs) : [], b = docs.length ? ws.addMaterials(id, docs) : [];
+  return { refs: a, materials: b };
+});
 handle("plan:save", ({ id, plan }) => workspace().savePlan(id, plan));
 // before an analysis replaces the list, keep the old one next to it
 handle("plan:backup", ({ id, plan }) => {

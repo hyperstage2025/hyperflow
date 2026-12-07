@@ -597,7 +597,7 @@ function setAll(patch) { if (!cur) return; for (const F of cur.fx) Object.assign
 function setMoveMode(mode) { if (cur) cur.tc.setMode(mode === "rotate" ? "rotate" : "translate"); }
 function getSpec() { return cur ? JSON.parse(JSON.stringify(Object.assign({}, cur.spec, { light: cur.light, look: cur.look }))) : null; }
 
-// ---------- 조명 장면 ----------
+// ---------- 조명 컷 ----------
 // 조명기가 (x,y,z) 를 보게 팬·틸트 계산
 function aimAt(f, x, y, z) { const dx = x - f.x, dy = y - f.y, dz = z - f.z; return { pan: +(Math.atan2(dx, -dy) / D2R).toFixed(1), tilt: +(Math.atan2(-dz, Math.hypot(dx, dy)) / D2R).toFixed(1) }; }
 function stageArea(c) {

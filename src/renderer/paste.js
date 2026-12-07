@@ -53,6 +53,9 @@ function where(kind) {
 }
 
 document.addEventListener("paste", async (e) => {
+  // 명령창·휴대폰 명령 칸·새 프로덕션 창이 먼저 받은 붙여넣기는 건드리지 않는다
+  if (e.defaultPrevented) return;
+  if (e.target && e.target.closest && e.target.closest("#wchat, #pcmd, .np")) return;
   const t = e.target;
   const typing = t && (t.tagName === "INPUT" || t.tagName === "TEXTAREA" || t.isContentEditable);
   const modal = $("#modal");
@@ -119,10 +122,10 @@ document.addEventListener("paste", async (e) => {
         const room = Math.max(0, 4 - it.refs.length);
         it.refs = it.refs.concat(names.slice(0, room));
         await saveGen(); render();
-        return toast(room ? "'" + it.title + "' 장면 레퍼런스에 " + Math.min(room, names.length) + "장 붙였습니다." : "이 장면은 레퍼런스가 이미 4개라 프로젝트 레퍼런스 폴더에만 넣었습니다.", !room);
+        return toast(room ? "'" + it.title + "' 컷 레퍼런스에 " + Math.min(room, names.length) + "장 붙였습니다." : "이 컷은 레퍼런스가 이미 4개라 프로젝트 레퍼런스 폴더에만 넣었습니다.", !room);
       }
     }
     if (typeof reloadProject === "function" && S.tab === "brief") await reloadProject(); else render();
-    toast("붙여넣은 이미지 " + names.length + "장을 프로젝트 레퍼런스 폴더에 넣었습니다. 장면·바이블에서 고를 수 있습니다.");
+    toast("붙여넣은 이미지 " + names.length + "장을 프로젝트 레퍼런스 폴더에 넣었습니다. 컷·바이블에서 고를 수 있습니다.");
   } catch (err) { /* call/upload already showed the message */ }
 });

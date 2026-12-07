@@ -1,5 +1,5 @@
 /* 하이퍼 공장 — 진행 지도 (귀여운 아이소메트릭 일러스트 공장)
-   방향 연구소(방향 잡기) → 장면 설계실(장면) → 그리기 스테이지(그리기·Flow) → 검수 라인(고르기) → 출하장(납품), 옆에 휴게실.
+   방향 연구소(룩 개발) → 컷 설계실(컷) → 그리기 스테이지(그리기·Flow) → 검수 라인(고르기) → 출하장(납품), 옆에 휴게실.
    기계마다 진행률(%) 게이지, 공정 사이 하트 튜브 컨베이어는 진행률만큼 불이 켜지고 일하는 중이면 빨리 흐른다.
    방향키/WASD로 '나'를 움직여 기계 앞에서 Enter(들어가기)·Space(부탁/쓰다듬기), 1~8 이모티콘, C 응원하기.
    재미: 레벨·별조각·스티커북·친밀도·응원 부스트·피버 타임·이모티콘 반응·잡담·시간대·별조각 줍기·꾸미기 해금·효과음 */
@@ -64,11 +64,11 @@ function follow(a, sp, dt) {
 const INK = "#2d2a5e", LW = 0.55;
 
 const ST = {
-  lab: { fp: [2, 2, 6, 5], h: 18, name: "방향 연구소", sub: "① 방향 잡기", role: "direction", tab: "setup", spot: [4.2, 6.3], emo: "🎨" },
-  plan: { fp: [9, 2, 13, 5], h: 16, name: "장면 설계실", sub: "② 장면", role: "planning", tab: "scenes", spot: [11, 6.3], emo: "📖" },
-  gen: { fp: [16, 3, 20, 8], h: 16, name: "그리기 스테이지", sub: "③ 그리기 · Flow", role: "generate", tab: "queue", spot: [20.6, 9.6], emo: "⚡" },
-  review: { fp: [15, 13, 19, 17], h: 12, name: "검수 라인", sub: "④ 고르기", role: "review", tab: "pick", spot: [17, 18.3], emo: "🔍" },
-  dock: { fp: [4, 13, 8, 17], h: 12, name: "출하장", sub: "⑤ 납품", role: "review", tab: "deliver", spot: [6, 18.3], emo: "📦" },
+  lab: { fp: [2, 2, 6, 5], h: 18, name: "방향 연구소", sub: "02 룩 개발", role: "direction", tab: "setup", spot: [4.2, 6.3], emo: "🎨" },
+  plan: { fp: [9, 2, 13, 5], h: 16, name: "컷 설계실", sub: "03 스토리보드", role: "planning", tab: "scenes", spot: [11, 6.3], emo: "📖" },
+  gen: { fp: [16, 3, 20, 8], h: 16, name: "그리기 스테이지", sub: "04 생성 · Flow", role: "generate", tab: "queue", spot: [20.6, 9.6], emo: "⚡" },
+  review: { fp: [15, 13, 19, 17], h: 12, name: "검수 라인", sub: "05 리뷰·셀렉", role: "review", tab: "pick", spot: [17, 18.3], emo: "🔍" },
+  dock: { fp: [4, 13, 8, 17], h: 12, name: "출하장", sub: "06 딜리버리", role: "review", tab: "deliver", spot: [6, 18.3], emo: "📦" },
 };
 const ORDER = ["lab", "plan", "gen", "review", "dock"];
 const WANDER = [[4, 26.5], [12.5, 29], [16, 26.5], [35, 31], [33, 25], [44, 27], [48, 26.5], [46, 11], [49, 15]];
@@ -107,11 +107,11 @@ function stationInfo(rs) {
     review: n ? Math.round((withA / n) * 100) : 0,
     dock: outs ? 100 : 0,
   };
-  const dockSt = outs ? { done: true, kind: "done", say: "납품 파일 " + outs + "개 출하했어요.", act: ["납품 보기", "tab", { tab: "deliver" }] }
-    : n && withA === n ? { kind: "alert", say: "A컷이 다 모였어요. 규격 맞춰 출하할까요?", act: ["납품하러 가기", "tab", { tab: "deliver" }] }
-    : { kind: "idle", say: "A컷이 모이면 선물 상자에 담아 출하할게요." };
+  const dockSt = outs ? { done: true, kind: "done", say: "딜리버리 파일 " + outs + "개 출하했어요.", act: ["딜리버리 보기", "tab", { tab: "deliver" }] }
+    : n && withA === n ? { kind: "alert", say: "셀렉트가 다 모였어요. 규격 맞춰 출하할까요?", act: ["납품하러 가기", "tab", { tab: "deliver" }] }
+    : { kind: "idle", say: "셀렉트가 모이면 선물 상자에 담아 출하할게요." };
   const S2 = { lab: o.direction, plan: o.planning, gen: o.generate, review: Object.assign({}, o.review, o.review.done && !outs ? { done: false } : {}), dock: dockSt };
-  const cnt = { lab: b.locked ? "고정" : b.summary ? "초안" : "", plan: n ? n + "장면" : "", gen: n ? withRes + "/" + n : "", review: n ? "A컷 " + withA + "/" + n : "", dock: outs ? outs + "개" : "" };
+  const cnt = { lab: b.locked ? "고정" : b.summary ? "초안" : "", plan: n ? n + "컷" : "", gen: n ? withRes + "/" + n : "", review: n ? "셀렉트 " + withA + "/" + n : "", dock: outs ? outs + "개" : "" };
   return { P, st: S2, cnt, total: Math.round(ORDER.reduce((s, k) => s + P[k], 0) / ORDER.length) };
 }
 
@@ -140,7 +140,7 @@ function globalInfo() {
   const total = act.length ? Math.round(act.reduce((a, x) => a + (x.w.total || 0), 0) / act.length) : 0;
   return { P, st, cnt, total, works };
 }
-const STAGE_LABEL = { lab: "① 방향 잡기", plan: "② 장면", gen: "③ 그리기", review: "④ 고르기", dock: "⑤ 납품" };
+const STAGE_LABEL = { lab: "02 룩 개발", plan: "03 스토리보드", gen: "04 생성", review: "05 리뷰·셀렉", dock: "06 딜리버리" };
 const STAGE_TAB = { lab: "setup", plan: "scenes", gen: "queue", review: "pick", dock: "deliver" };
 function workLine(w) {
   if (!w || !w.pid) return "작업 중인 프로젝트 없음";
@@ -538,7 +538,7 @@ function teamFactory(opts) {
   const nB = Object.keys(fun.badges || {}).length, nAll = (fun.stickers || []).length || 19;
   const hud = '<div class="fhud cute"><div class="fh-l"><span class="fh-lv" title="별조각 ' + L.next + '개 더 모으면 레벨 업"><b>Lv.' + L.lv + "</b><span>" + L.name + '</span><i><u data-w="' + L.pct + '"></u></i></span>' +
     '<span class="fh-title">' + (global ? "하이퍼 팩토리 <em>" + esc((window.TM && TM.me ? (TM.users.filter((u) => (TM.presence[u.id] || {}).online).length) + "명 출근 중" : "팀 공간")) : "하이퍼 공장 <em>" + esc(S.cur.project.name || "")) + "</em></span>" +
-    '<span class="fh-rate" title="' + (global ? "지금 작업 중인 팀 프로젝트들의 평균 진행률" : "다섯 공정의 평균 진행률") + '"><span>가동률</span><i><b data-w="' + info.total + '"></b></i><em>' + info.total + "%</em></span></div>" +
+    '<span class="fh-rate" title="' + (global ? "지금 작업 중인 팀 프로덕션들의 평균 진행률" : "다섯 공정의 평균 진행률") + '"><span>가동률</span><i><b data-w="' + info.total + '"></b></i><em>' + info.total + "%</em></span></div>" +
     '<div class="fh-r"><span class="fh-time ' + tod + '">' + { morning: "🌅", day: "☀️", evening: "🌇", night: "🌙" }[tod] + " " + clock() + "</span>" +
     '<button class="fh-pill star" data-act="funBook" title="별조각 · 스티커북">⭐<b>' + (fun.stars || 0) + "</b><span>스티커 " + nB + "/" + nAll + "</span></button>" +
     '<button class="fh-ib" data-act="fxTheme" title="밤/낮 바꾸기">' + (darkTheme() ? "🌙" : "☀️") + "</button>" +
@@ -987,7 +987,7 @@ function updateNear() {
     if (FX.global) {
       const here = st.here || [];
       el.innerHTML = '<div class="fpn"><span class="fl-emo">' + s.emo + "</span><b>" + s.name + "</b><span>" + s.sub + "</span></div>" +
-        (here.length ? '<div class="fwork">' + here.map((x) => '<div class="fw"><span class="fpav">' + avatarSvg(x.u.avatar, x.w.busy ? "work" : "idle") + "</span><div><b>" + esc(x.u.name) + "</b><span>" + esc(x.w.name) + " · " + (x.w.total || 0) + "%" + (x.w.busy && x.w.active ? " · 🎨 그리는 중" : "") + "</span></div></div>").join("") + "</div>" : "<p>지금 이 공정에 있는 팀 프로젝트가 없어요.</p>") +
+        (here.length ? '<div class="fwork">' + here.map((x) => '<div class="fw"><span class="fpav">' + avatarSvg(x.u.avatar, x.w.busy ? "work" : "idle") + "</span><div><b>" + esc(x.u.name) + "</b><span>" + esc(x.w.name) + " · " + (x.w.total || 0) + "%" + (x.w.busy && x.w.active ? " · 🎨 그리는 중" : "") + "</span></div></div>").join("") + "</div>" : "<p>지금 이 공정에 있는 팀 프로덕션이 없어요.</p>") +
         '<div class="fpk"><kbd>Enter</kbd> 내 프로젝트의 ' + s.sub.replace(/^[①-⑤] /, "") + " 화면으로</div>";
       el.classList.add("on"); return;
     }
@@ -1082,7 +1082,7 @@ function confetti(n) {
 const CHAT = {
   sora: ["이 색 조합 괜찮네요.", "레퍼런스 더 모아 둘게요.", "톤이 흔들리면 바로 말해 주세요.", "하트 디스펜서 소리 좋네요."],
   jihyun: ["헉!! 튜브에 하트 지나간다!!", "손가락 개수는 항상 세 봐요!!", "방금 뭐 지나갔어요?!", "검수 구슬 반짝반짝!!"],
-  suho: ["더 그리고 싶다!!", "번개 무대 오늘 컨디션 최고!", "응원해 주면 두 배로 달려요!", "다음 장면 언제 와요?!"],
+  suho: ["더 그리고 싶다!!", "번개 무대 오늘 컨디션 최고!", "응원해 주면 두 배로 달려요!", "다음 컷 언제 와요?!"],
   yeojin: ["커피 한 잔 할래요~?", "이야기는 천천히 익혀야 맛있어요~", "구름 러그 폭신폭신~", "대본 읽다가 졸 뻔했어요~"],
 };
 const TOD_LINE = { morning: { sora: "좋은 아침이에요.", jihyun: "헉 벌써 아침이에요!!", suho: "아침이다! 공장 가동!", yeojin: "아침은 천천히~" },
@@ -1199,7 +1199,7 @@ Object.assign(ACT, {
     const fr = Object.keys(CHARS).map((k) => '<div class="sbf"><div class="pav">' + avatarSvg("npc-" + k, "happy") + "</div><b>" + CHARS[k].name + "</b>" + hearts(k) + "</div>").join("");
     const unlock = [[10, "🌷 화분"], [30, "🍬 뽑기 기계"], [60, "💖 하트 간판 · 로봇 청소기"], [100, "🪩 파티 조명"]].map(([n, name]) => '<span class="ul' + (v.stars >= n ? " on" : "") + '">⭐' + n + " " + name + "</span>").join("");
     const m = dialogBox('<div class="bookh"><h2>스티커북</h2><span class="fh-pill star">⭐<b>' + v.stars + '</b><span>별조각</span></span><span class="fh-pill lv">Lv.' + L.lv + " " + L.name + "</span>" + (v.streak ? '<span class="muted">🔥 ' + v.streak + "일 연속 출근</span>" : "") + "</div>" +
-      '<p class="sub">일하면 별조각이 쌓여요 — 그림 1 · 좋음 1 · 피드백 2 · A컷 5 · 납품 10 · 매일 출근 3 · 바닥 별조각 1 · 응원 1 · 피버 타임 3. 처음 해 본 일은 스티커가 되고, 별조각이 모이면 레벨이 오르고 공장이 꾸며집니다.</p>' +
+      '<p class="sub">일하면 별조각이 쌓여요 — 그림 1 · 좋음 1 · 피드백 2 · 셀렉트 5 · 납품 10 · 매일 출근 3 · 바닥 별조각 1 · 응원 1 · 피버 타임 3. 처음 해 본 일은 스티커가 되고, 별조각이 모이면 레벨이 오르고 공장이 꾸며집니다.</p>' +
       '<div class="unlocks">' + unlock + '</div><div class="sbgrid">' + grid + '</div><h3>친구 친밀도</h3><div class="sbfr">' + fr + '</div><div class="row end"><button class="btn primary" id="sbOk">닫기</button></div>', "wide");
     paintC(m);
     $("#sbOk", m).onclick = closeDialog;

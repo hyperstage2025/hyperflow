@@ -7,7 +7,7 @@
   const full = () => { try { return localStorage.getItem("hfPhoneFull") === "1"; } catch { return false; } };
   const on = () => narrow.matches && (location.pathname.startsWith("/pc/") || isTouch) && !full();
   const M = (window.PM = { tab: "home", pid: null, sub: "ad", filter: "all", orders: {}, spec: {}, loaded: 0, loading: false, view: null, rot: false, show: "basic", v3: "front" });
-  const AD_ROLE = { direction: "아트디렉터", planning: "기획", generate: "그리기", review: "검수" };
+  const AD_ROLE = { direction: "AI 디렉터", planning: "기획", generate: "그리기", review: "검수" };
   const ST = { "완료": "ok", "진행 중": "run", "정리 중": "run", "그리는 중": "run", "승인 대기": "warn", "멈춤": "err", "오류": "err" };
   const MODE_L = { image: "IMAGE", video: "VIDEO", stage3d: "3D STAGE", plan: "DOCS" };
   const I = {
@@ -29,7 +29,49 @@
   const pillS = (t, c) => '<span class="ppill ' + (c || "") + '">' + esc(t) + "</span>";
   const root = document.createElement("div"); root.id = "phone"; document.body.appendChild(root);
   // 다시 그려도 지워지면 안 되는 것: 메신저 칸, 3D 화면
-  const KEEP = { tdock: Object.assign(document.createElement("div"), { id: "tdock", className: "tdock ptdock" }), p3d: Object.assign(document.createElement("div"), { id: "p3dHost", className: "p3d" }) };
+  // 모든 화면 하단에 고정되는 명령 칸 (첨부: 사진·파일 여러 개, 붙여넣기) — 다시 그려도 쓰던 글·첨부가 남는다
+  const pcmd = Object.assign(document.createElement("div"), { id: "pcmd", className: "pcmd" });
+  pcmd.innerHTML = '<div class="pcmd-h"><span>COMMAND · 명령</span><span id="pcmdTo"></span></div><div class="pcmd-box"><div class="pcmd-att" id="pcmdAtt"></div>' +
+    '<div class="pcmd-row"><button class="pcmd-ib" id="pcmdPick" aria-label="사진·파일 첨부 (여러 개)"><svg class="pi" viewBox="0 0 24 24"><path d="M15.5 6.5 8.4 13.6a2.3 2.3 0 0 0 3.3 3.3l7.4-7.4a4.4 4.4 0 0 0-6.2-6.2l-7.5 7.5a6.4 6.4 0 0 0 9 9l5.4-5.4"/></svg></button>' +
+    '<textarea id="pcmdText" rows="1" placeholder="작업 지시 · 붙여넣기 가능"></textarea>' +
+    '<button class="pcmd-go" id="pcmdGo" aria-label="지시 보내기"><svg class="pi" viewBox="0 0 24 24"><path d="M12 19V5M5.5 11.5 12 5l6.5 6.5"/></svg></button></div></div>';
+  const PC = (window.PCMD = { att: [], busy: false });
+  const pcTarget = () => (M.tab === "proj" && M.pid ? M.pid : null);
+  function pcPaint() {
+    const box = pcmd.querySelector("#pcmdAtt");
+    box.innerHTML = PC.att.map((a, i) => '<span class="pcmd-chip">' + (a.thumb ? '<img src="' + esc(a.thumb) + '" alt="">' : "") + "<em>" + esc(a.name) + '</em><button data-i="' + i + '" aria-label="빼기">×</button></span>').join("");
+    box.querySelectorAll("button").forEach((b) => (b.onclick = () => { const a = PC.att.splice(+b.dataset.i, 1)[0]; if (a && a.thumb) try { URL.revokeObjectURL(a.thumb); } catch {} pcPaint(); }));
+    const to = pcTarget(); pcmd.querySelector("#pcmdTo").textContent = to ? "→ " + pname(to) : "알아서";
+    pcmd.querySelector("#pcmdGo").disabled = PC.busy;
+    pcmd.querySelector("#pcmdText").placeholder = PC.busy ? "처리하는 중…" : to ? pname(to) + "에 지시 · 붙여넣기 가능" : "작업 지시 · 붙여넣기 가능";
+  }
+  async function pcAdd(list) {
+    const arr = [...(list || [])].filter(Boolean).slice(0, Math.max(0, 20 - PC.att.length)); if (!arr.length) return;
+    try { await busy("첨부 올리는 중…", async () => { for (let i = 0; i < arr.length; i++) { const f = arr[i]; const name = f.name && !/^image\.(png|jpe?g)$/i.test(f.name) ? f.name : "붙여넣기_" + Date.now().toString(36) + "_" + i + ".png"; PC.att.push({ name, path: await upload(f, name), thumb: /^image\//.test(f.type || "") ? URL.createObjectURL(f) : "" }); } }); } catch {}
+    pcPaint();
+  }
+  pcmd.querySelector("#pcmdPick").onclick = () => { const i = document.createElement("input"); i.type = "file"; i.multiple = true; i.onchange = () => pcAdd(i.files); i.click(); };
+  pcmd.addEventListener("paste", (e) => { const fs = [...((e.clipboardData && e.clipboardData.files) || [])]; if (fs.length) { e.preventDefault(); pcAdd(fs); } });
+  const pcText = pcmd.querySelector("#pcmdText");
+  pcText.addEventListener("input", () => { pcText.style.height = "auto"; pcText.style.height = Math.min(110, pcText.scrollHeight) + "px"; });
+  pcText.addEventListener("keydown", (e) => { if (e.key === "Enter" && !e.shiftKey && !e.isComposing && !/Mobi|Android|iPhone/i.test(navigator.userAgent)) { e.preventDefault(); pcSend(); } });
+  pcmd.querySelector("#pcmdGo").onclick = () => pcSend();
+  async function pcSend() {
+    const text = pcText.value.trim(); if ((!text && !PC.att.length) || PC.busy) return;
+    const pid = pcTarget(), files = PC.att.map((a) => ({ name: a.name, path: a.path }));
+    PC.busy = true; pcPaint(); pcText.blur();
+    try {
+      M.wchat = await call("work:send", { pid, text, files });
+      pcText.value = ""; pcText.style.height = "auto"; PC.att.forEach((a) => { if (a.thumb) try { URL.revokeObjectURL(a.thumb); } catch {} }); PC.att = [];
+      const last = M.wchat[M.wchat.length - 1];
+      if (last && last.opened) { S.projects = await call("projects:list"); if (last.opened !== M.pid) { M.tab = "proj"; M.pid = last.opened; M.sub = "ad"; try { await openProject(last.opened); } catch {} } }
+      if (last && last.text) toast(last.text.slice(0, 140));
+      await loadAll(true);
+      if (M.pid) { try { HM.orders = await call("ad:list", { id: M.pid }); M.orders[M.pid] = HM.orders; } catch {} }
+    } catch (e) { toast(e.message || String(e), true); }
+    PC.busy = false; pcPaint(); paint();
+  }
+  const KEEP = { pcmd, tdock: Object.assign(document.createElement("div"), { id: "tdock", className: "tdock ptdock" }), p3d: Object.assign(document.createElement("div"), { id: "p3dHost", className: "p3d" }) };
   let mounted3d = null;
   const keepSlot = (k) => '<div data-keep="' + k + '"></div>';
 
@@ -61,8 +103,8 @@
     const last = o.reports[o.reports.length - 1];
     const steps = '<div class="psteps">' + o.steps.map((s) => '<i class="' + (ST[s.status] || "") + '" title="' + esc(AD_ROLE[s.role] || "") + '"></i>').join("") + "</div>";
     const acts = o.status === "승인 대기"
-      ? '<div class="pacts"><button class="pbtn pri" data-act="mDraw" data-pid="' + esc(pid) + '" data-order="' + esc(o.id) + '">' + ic("heart") + "확인하고 그리기</button>" +
-        '<button class="pbtn" data-act="mSkip" data-pid="' + esc(pid) + '" data-order="' + esc(o.id) + '">이번엔 안 그리기</button></div>'
+      ? '<div class="pacts"><button class="pbtn pri" data-act="mDraw" data-pid="' + esc(pid) + '" data-order="' + esc(o.id) + '">' + ic("heart") + "승인하고 생성</button>" +
+        '<button class="pbtn" data-act="mSkip" data-pid="' + esc(pid) + '" data-order="' + esc(o.id) + '">이번엔 생성 안 함</button></div>'
       : o.status === "멈춤" ? '<div class="pacts"><button class="pbtn" data-act="mRetry" data-pid="' + esc(pid) + '" data-order="' + esc(o.id) + '">다시 이어서</button><button class="pbtn" data-act="mRemove" data-pid="' + esc(pid) + '" data-order="' + esc(o.id) + '">지우기</button></div>'
       : o.status !== "정리 중" && o.status !== "진행 중" && o.status !== "그리는 중" ? '<div class="pacts"><button class="pbtn" data-act="mRemove" data-pid="' + esc(pid) + '" data-order="' + esc(o.id) + '">보고 지우기</button></div>' : "";
     return '<div class="porder ' + (ST[o.status] || "") + '">' +
@@ -77,9 +119,7 @@
       '<div class="pstat"><div><b>' + w.length + "</b><span>승인 대기</span></div><div><b>" + r.length + "</b><span>진행 중</span></div><div><b>" + (S.projects || []).length + "</b><span>프로젝트</span></div></div></div>";
     const sec = (t, body) => '<section class="psec"><h3>' + t + "</h3>" + body + "</section>";
     const lastAi = (M.wchat || []).filter((m) => m.role === "assistant" && m.text).slice(-1)[0];
-    const chat = '<div class="pask pwc"><div class="pal">무엇을 할까요?</div><textarea id="adText" rows="2" placeholder="예) 목포 야행 오프닝 영상 시안 만들어줘 / share에서 도면 찾아줘">' + esc(M.wdraft || "") + "</textarea>" +
-      '<button class="pbtn pri wide" data-act="mWork"' + (M.wbusy ? " disabled" : "") + ">" + ic("send") + (M.wbusy ? "처리하는 중…" : "보내기") + "</button>" +
-      (lastAi ? '<div class="prep pwlast">' + esc(lastAi.text).slice(0, 300).replace(/\n/g, "<br>") + "</div>" : "") + "</div>";
+    const chat = lastAi ? '<div class="pask pwc"><div class="pal">최근 답</div><div class="prep pwlast">' + esc(lastAi.text).slice(0, 300).replace(/\n/g, "<br>") + "</div></div>" : "";
     const wait = w.length ? sec("확인이 필요해요", w.map((x) => orderCard(x.pid, x.o, true)).join("")) : "";
     const run = r.length ? sec("팀이 하는 중", r.map((x) => orderCard(x.pid, x.o, true)).join("")) : "";
     const empty = !w.length && !r.length ? '<div class="pempty">' + (M.loaded ? "지금 기다리는 승인이나 진행 중인 일이 없어요." : "불러오는 중…") + "</div>" : "";
@@ -95,13 +135,13 @@
   function projectsView() {
     loadAll(false);
     const ps = S.projects || [];
-    return (ps.length ? '<div class="plist">' + ps.map(projRow).join("") + "</div>" : '<div class="pempty">아직 프로젝트가 없어요. 새 프로젝트는 PC에서 만들어 주세요.</div>');
+    return (ps.length ? '<div class="plist">' + ps.map(projRow).join("") + "</div>" : '<div class="pempty">아직 프로젝트가 없어요. 새 프로덕션은 PC에서 만들어 주세요.</div>');
   }
   const results = () => { try { return S.gen ? G().items.flatMap((it) => (it.results || []).filter((r) => r.url).map((r) => ({ it, r }))) : []; } catch { return []; } };
   function projectView() {
     if (!S.cur || S.cur.id !== M.pid) return '<div class="pempty">불러오는 중…</div>';
     const has3d = !!M.spec[M.pid];
-    const seg = [["ad", "지시 · 보고"], ["res", "결과"], ["scn", "장면"]].concat(has3d ? [["3d", "무대 3D"]] : []);
+    const seg = [["ad", "지시 · 보고"], ["res", "결과"], ["scn", "컷"]].concat(has3d ? [["3d", "무대 3D"]] : []);
     if (M.sub === "3d" && !has3d) M.sub = "ad";
     const head = '<div class="pseg">' + seg.map(([k, l]) => '<button class="' + (M.sub === k ? "on" : "") + '" data-act="mSub" data-s="' + k + '">' + l + "</button>").join("") + "</div>";
     const gs = S.gen && S.gen.state || {};
@@ -110,34 +150,32 @@
   }
   function adView() {
     const busyNow = HM.orders.some((o) => o.status === "정리 중" || o.status === "진행 중");
-    const ex = ["전체적으로 더 어둡고 차갑게 다시 그려줘", "장면 4개 더 만들어서 그려줘", "좋음 누른 느낌으로 한 번 더"];
-    return '<div class="pask"><div class="pal">아트디렉터에게 지시</div>' +
-      '<textarea id="adText" rows="3" placeholder="예) 오프닝은 파란 우주 톤으로 장면 4개 그려줘">' + esc(HM.draft || "") + "</textarea>" +
-      '<div class="pex">' + ex.map((t) => '<button data-act="adEx" data-t="' + esc(t) + '">' + esc(t) + "</button>").join("") + "</div>" +
-      '<button class="pbtn pri wide" data-act="mSend"' + (HM.sending || busyNow ? " disabled" : "") + ">" + ic("send") + (busyNow ? "팀이 일하는 중이에요" : "지시 보내기") + "</button>" +
-      '<p class="pnote">그림은 항상 장면 설명과 프롬프트를 확인하고 승인한 뒤에만 그려요.</p></div>' +
+    const ex = ["전체적으로 더 어둡고 차갑게 다시 그려줘", "컷 4개 더 만들어서 그려줘", "좋음 누른 느낌으로 한 번 더"];
+    return '<div class="pask"><div class="pal">이 프로덕션에 지시</div>' +
+      '<div class="pex">' + ex.map((t) => '<button data-act="pcEx" data-t="' + esc(t) + '">' + esc(t) + "</button>").join("") + "</div>" +
+      '<p class="pnote">아래 명령 칸에 적으면 이 프로덕션으로 가요' + (busyNow ? " · 지금 팀이 앞 지시를 처리하는 중이에요" : "") + '. 생성은 항상 컷 설명과 프롬프트를 확인하고 승인한 뒤에만 시작해요.</p></div>' +
       (HM.orders.length ? '<section class="psec"><h3>팀 보고</h3>' + HM.orders.slice(0, 8).map((o) => orderCard(M.pid, o, false)).join("") + "</section>" : "");
   }
   function resView() {
     const all = results().reverse();
     const f = M.filter, list = resList();
     const sc = M.scn && S.gen ? G().items.find((x) => x.id === M.scn) : null;
-    const chips = (sc ? '<div class="pchips"><button class="on" data-act="mScnOff">장면: ' + esc(sc.title || "") + " ✕</button></div>" : "") + '<div class="pchips">' + [["all", "전체 " + all.length], ["like", "좋음 " + all.filter((x) => x.r.liked).length], ["a", "A컷 " + all.filter((x) => x.r.aFile).length]]
+    const chips = (sc ? '<div class="pchips"><button class="on" data-act="mScnOff">컷: ' + esc(sc.title || "") + " ✕</button></div>" : "") + '<div class="pchips">' + [["all", "전체 " + all.length], ["like", "좋음 " + all.filter((x) => x.r.liked).length], ["a", "셀렉트 " + all.filter((x) => x.r.aFile).length]]
       .map(([k, l]) => '<button class="' + (f === k ? "on" : "") + '" data-act="mFilter" data-f="' + k + '">' + l + "</button>").join("") + "</div>";
-    if (!list.length) return chips + '<div class="pempty">' + (all.length ? "여기에 해당하는 그림이 없어요." : "아직 만든 그림이 없어요. 지시·보고 탭에서 아트디렉터에게 맡겨 보세요.") + "</div>";
+    if (!list.length) return chips + '<div class="pempty">' + (all.length ? "여기에 해당하는 그림이 없어요." : "아직 만든 그림이 없어요. 지시·보고 탭에서 AI 디렉터에게 맡겨 보세요.") + "</div>";
     return chips + '<div class="pgrid">' + list.map(({ it, r }, i) => '<button class="pcell' + (r.aFile ? " a" : "") + '" data-act="mView" data-i="' + i + '"><img src="' + esc(r.fitUrl || r.url) + '" alt="" loading="lazy">' +
       (r.aFile ? '<em class="pa">A</em>' : r.liked ? '<em class="pl">' + ic("thumb") + "</em>" : "") + "<span>" + esc(it.title) + "</span></button>").join("") + "</div>";
   }
   function scnView() {
     const items = S.gen ? G().items : [];
-    if (!items.length) return '<div class="pempty">아직 장면이 없어요.</div>';
+    if (!items.length) return '<div class="pempty">아직 컷이 없어요.</div>';
     return '<div class="pscn">' + items.map((it) => {
       const rs = (it.results || []), a = rs.filter((r) => r.aFile).length, last = rs.filter((r) => r.url).slice(-1)[0];
       const open = M.scnOpen === it.id, pr = it.prompt || ((it.variants || []).find((v) => v.on) || {}).prompt || "";
-      // 장면을 누르면 그 장면 그림만 모아 보고, 그림을 누르면 바로 크게 본다. 그림이 없으면 설명·프롬프트를 펼친다
+      // 컷을 누르면 그 컷 그림만 모아 보고, 그림을 누르면 바로 크게 본다. 그림이 없으면 설명·프롬프트를 펼친다
       return '<div class="psc' + (open ? " open" : "") + '" data-act="mScn" data-id="' + esc(it.id) + '"><span class="pth"' + (last ? ' data-act="mScnView" data-id="' + esc(it.id) + '"' : "") + ">" + (last ? '<img src="' + esc(last.fitUrl || last.url) + '" alt="" loading="lazy">' : "") + '</span><div class="prt"><b>' + esc(it.title) + "</b><em>" + esc(it.desc || "") + "</em>" +
         (open && pr ? '<p class="pscp">' + esc(pr) + "</p>" : "") +
-        '<div class="psm">' + pillS(it.stage || "탐색") + (rs.length ? pillS("결과 " + rs.length + " · 보기") : pillS("아직 그림 없음")) + (a ? pillS("A컷 " + a, "ok") : "") + (it.error ? pillS("오류", "err") : "") + "</div></div></div>";
+        '<div class="psm">' + pillS(it.stage || "탐색") + (rs.length ? pillS("결과 " + rs.length + " · 보기") : pillS("아직 그림 없음")) + (a ? pillS("셀렉트 " + a, "ok") : "") + (it.error ? pillS("오류", "err") : "") + "</div></div></div>";
     }).join("") + "</div>";
   }
   function s3View() {
@@ -165,9 +203,9 @@
     return '<div class="plist">' +
       row("mFactory", "proj", "하이퍼 팩토리", "팀원 작업 현황 · 공장 둘러보기") +
       row("mBoard\" data-t=\"cal", "cal", "캘린더", "프로젝트 마감일·팀 일정") +
-      row("mBoard\" data-t=\"note", "note", "알림장", "내일 팀원에게 보낼 지시를 미리 예약") +
-      row("mBoard\" data-t=\"wish", "wish", "위시 리스트", "사무실 필요 물품·메모") +
-      row("mBoard\" data-t=\"proj", "proj", "팀 프로젝트", "공개 프로젝트와 진행 상황") +
+      row("mBoard\" data-t=\"note", "note", "예약 지시", "내일 팀원에게 보낼 지시를 미리 예약") +
+      row("mBoard\" data-t=\"wish", "wish", "요청 보드", "사무실 필요 물품·메모") +
+      row("mBoard\" data-t=\"proj", "proj", "팀 프로덕션", "공개 프로젝트와 진행 상황") +
       row("mBell", "bell", "알림 " + (bellOn ? "켜짐 · 시험 알림 보내기" : "켜기"), "그리기 끝·승인 요청을 휴대폰으로 알려 드려요") +
       row("mAssist", "help", "AI 도우미", "궁금한 것을 물어보세요") +
       row("trashOpen", "trash", "프로젝트 휴지통", "삭제한 프로젝트 되돌리기 · 완전 삭제") +
@@ -183,7 +221,7 @@
       '<div class="pvimg"><img src="' + esc(r.aUrl || r.fitUrl || r.url) + '" alt="">' + (i > 0 ? '<button class="pnav l" data-act="mStep" data-d="-1">' + ic("l") + "</button>" : "") + (i < list.length - 1 ? '<button class="pnav r" data-act="mStep" data-d="1">' + ic("r") + "</button>" : "") + "</div>" +
       '<div class="pvinfo"><b>' + esc(it.title) + "</b>" + (it.desc ? "<p>" + esc(it.desc) + "</p>" : "") + "</div>" +
       '<div class="pvacts"><button class="pbtn' + (r.liked ? " on" : "") + '" data-act="mLike" data-item="' + esc(it.id) + '" data-media="' + esc(r.mediaId) + '">' + ic("thumb") + (r.liked ? "좋음 취소" : "좋음") + "</button>" +
-      (r.aFile ? '<span class="pbtn on">' + ic("heart") + "A컷 확정됨</span>" : '<button class="pbtn pri" data-act="mPick" data-item="' + esc(it.id) + '" data-media="' + esc(r.mediaId) + '">' + ic("heart") + "A컷으로</button>") + "</div></div>";
+      (r.aFile ? '<span class="pbtn on">' + ic("heart") + "셀렉트 확정됨</span>" : '<button class="pbtn pri" data-act="mPick" data-item="' + esc(it.id) + '" data-media="' + esc(r.mediaId) + '">' + ic("heart") + "셀렉트로</button>") + "</div></div>";
   }
   const resList = () => { const all = results().reverse(), f = M.filter; return all.filter(({ it, r }) => (!M.scn || it.id === M.scn) && (f === "like" ? r.liked : f === "a" ? r.aFile : true)); };
 
@@ -191,9 +229,9 @@
   function paint() {
     if (!on()) return;
     const a = document.activeElement;
-    if (a && (a.id === "adText" || a.id === "tinput") && root.contains(a)) { M.dirty = true; return; }
+    if (a && (a.id === "adText" || a.id === "tinput" || a.id === "pcmdText") && root.contains(a)) { M.dirty = true; return; }
     const inProj = (M.tab === "proj" && M.pid) || (M.tab === "more" && M.more);
-    const title = M.tab === "more" && M.more ? ({ cal: "캘린더", note: "알림장", wish: "위시 리스트", proj: "팀 프로젝트" })[M.more] : inProj ? esc(pname(M.pid)) : M.tab === "proj" ? "프로젝트" : M.tab === "more" ? "더보기" : M.tab === "chat" ? "팀 메신저" : '<span class="pbrand">HYPER<span>FLOW</span></span>';
+    const title = M.tab === "more" && M.more ? ({ cal: "캘린더", note: "예약 지시", wish: "요청 보드", proj: "팀 프로덕션" })[M.more] : inProj ? esc(pname(M.pid)) : M.tab === "proj" ? "프로젝트" : M.tab === "more" ? "더보기" : M.tab === "chat" ? "팀 메신저" : '<span class="pbrand">HYPER<span>FLOW</span></span>';
     const top = '<header class="ptop">' + (inProj ? '<button class="pib" data-act="mBack">' + ic("back") + "</button>" : "") + '<div class="ptt">' + title + "</div>" +
       (inProj && M.tab === "proj" ? '<button class="pib" data-act="mMenu" aria-label="프로젝트 메뉴">' + ic("more") + "</button>" : "") +
       '<button class="pib" data-act="mRefresh" aria-label="새로고침"><svg class="pi" viewBox="0 0 24 24"><path d="M19 12a7 7 0 1 1-2.1-5"/><path d="M19 4v4h-4"/></svg></button></header>';
@@ -204,11 +242,13 @@
       '<button class="' + (M.tab === k ? "on" : "") + '" data-act="mTab" data-tab="' + k + '">' + ic(i) + "<span>" + l + "</span>" + (k === "home" && wn ? "<em>" + wn + "</em>" : k === "chat" && unread() ? "<em>" + unread() + "</em>" : "") + "</button>").join("") + "</nav>";
     const scroll = root.querySelector(".pbody"), keep = scroll && root.dataset.key === M.tab + M.pid + M.sub ? scroll.scrollTop : 0;
     for (const el of Object.values(KEEP)) if (el.parentNode) el.remove();
-    root.innerHTML = top + '<main class="pbody' + (M.tab === "chat" ? " pchat" : "") + '">' + body + "</main>" + tabs + (M.view != null ? viewer() : "");
+    const dock = M.tab !== "chat" && M.view == null && S.settings && S.settings.setupDone ? '<div data-keep="pcmd"></div>' : "";
+    root.innerHTML = top + '<main class="pbody' + (M.tab === "chat" ? " pchat" : "") + '">' + body + "</main>" + dock + tabs + (M.view != null ? viewer() : "");
     root.querySelectorAll("[data-keep]").forEach((x) => x.replaceWith(KEEP[x.dataset.keep]));
     if (KEEP.tdock.isConnected && typeof renderDrawer === "function") { if (!KEEP.tdock.firstChild || M.chatFresh) { M.chatFresh = false; renderDrawer(); } }
     if (KEEP.p3d.isConnected) mount3d(); else if (mounted3d) { try { window.S3D_VIEW.dispose(); } catch {} mounted3d = null; KEEP.p3d.innerHTML = ""; }
     root.dataset.key = M.tab + M.pid + M.sub;
+    if (pcmd.isConnected) pcPaint();
     root.querySelector(".pbody").scrollTop = keep;
     const v = root.querySelector("#pView"); if (v) swipe(v);
   }
@@ -224,7 +264,7 @@
     el.addEventListener("touchstart", (e) => { x0 = e.touches[0].clientX; }, { passive: true });
     el.addEventListener("touchend", (e) => { if (x0 == null) return; const dx = e.changedTouches[0].clientX - x0; x0 = null; if (Math.abs(dx) > 50) ACT.mStep({ d: dx < 0 ? "1" : "-1" }); });
   }
-  document.addEventListener("focusout", (e) => { if (e.target && (e.target.id === "adText" || e.target.id === "tinput") && M.dirty) { M.dirty = false; setTimeout(paint, 50); } });
+  document.addEventListener("focusout", (e) => { if (e.target && (e.target.id === "adText" || e.target.id === "tinput" || e.target.id === "pcmdText") && M.dirty) { M.dirty = false; setTimeout(paint, 50); } });
 
   // 기존 화면 그리기를 감싼다: 휴대폰이면 휴대폰 화면만
   const orig = window.render;
@@ -261,6 +301,7 @@
       catch (e) { toast(e.message || String(e), true); }
       M.wbusy = false; paint();
     }),
+    pcEx: safe((d) => { pcText.value = d.t; pcText.focus(); }),
     mTab: safe((d) => { M.more = null; M.tab = d.tab; if (d.tab !== "proj") M.pid = null; M.view = null; if (d.tab === "chat") M.chatFresh = true; paint(); }),
     mTeamPick: safe(() => { if (typeof teamPicker === "function") teamPicker(); }),
     m3View: safe((d) => { M.v3 = d.k; window.S3D_VIEW && window.S3D_VIEW.view(d.k); paint(); }),
@@ -296,7 +337,7 @@
     mViewClose: safe(() => { M.view = null; paint(); }),
     mStep: safe((d) => { const n = resList().length; M.view = Math.max(0, Math.min(n - 1, (M.view || 0) + Number(d.d))); paint(); }),
     mLike: safe(async (d) => { await ACT.genLike(d); paint(); }),
-    mPick: safe(async (d) => { if (!confirm("이 그림을 A컷으로 확정할까요? Flow에서 하트를 누르고 2K로 받아요.")) return; await ACT.genPick(d); paint(); }),
+    mPick: safe(async (d) => { if (!confirm("이 그림을 셀렉트로 확정할까요? Flow에서 하트를 누르고 2K로 받아요.")) return; await ACT.genPick(d); paint(); }),
     mBell: safe(() => { const b = document.getElementById("mbBell"); if (b) b.click(); else toast("알림은 https 주소로 들어왔을 때 켤 수 있어요.", true); setTimeout(paint, 1500); }),
     mAssist: safe(async () => { if (typeof toggleAssist === "function") await toggleAssist(true); }),
     mFactory: safe(() => { try { localStorage.setItem("hfPhoneFull", "1"); } catch {} S.view = "factory"; window.render(); toast("위쪽 📱 버튼으로 휴대폰 화면에 돌아갈 수 있어요. 공장은 옆으로 밀어 둘러봐요."); }),

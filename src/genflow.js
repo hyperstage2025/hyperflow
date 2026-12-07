@@ -689,7 +689,7 @@ module.exports = function register({ handle, workspace, progress, settings }) {
   const chatFile = (id) => path.join(genDir(id, true), "대화기록.json");
   handle("assist:history", ({ id }) => (id ? readJson(chatFile(id), []) : []));
   handle("assist:clear", ({ id }) => { if (id) fs.writeFileSync(chatFile(id), "[]", "utf8"); return []; });
-  handle("assist:chat", async ({ id, message, logs }) => {
+  handle("assist:chat", async ({ id, message, logs, attach }) => {
     const msg = String(message || "").trim();
     if (!msg) throw new Error("메시지를 입력하세요.");
     const eng = engine();
@@ -726,6 +726,9 @@ module.exports = function register({ handle, workspace, progress, settings }) {
       hist = readJson(chatFile(id), []);
     }
     if (Array.isArray(logs) && logs.length) { lines.push("", "## 최근 작업 기록 (오래된 것 → 최근)"); for (const l of logs.slice(-30)) lines.push("- " + l.t + " " + (l.error ? "[오류] " : "") + l.msg); }
+    // 명령창에 첨부한 파일 (이미지는 그대로 보여 주고, 문서는 경로를 알려 준다)
+    const att = (Array.isArray(attach) ? attach : []).filter((f) => { try { return fs.statSync(f).isFile(); } catch { return false; } }).slice(0, 20);
+    if (att.length) { lines.push("", "## 사용자가 이번 메시지에 첨부한 파일 (Read 도구로 열어 볼 수 있다)"); for (const f of att) lines.push("- " + f); images = images.concat(att.filter((f) => IMG.test(f)).slice(0, 6)); }
     const convo = hist.slice(-12).map((h) => (h.role === "user" ? "사용자: " : "도우미: ") + h.text).join("\n\n");
     const prompt = "# 앱 상태\n" + lines.join("\n") + (convo ? "\n\n# 이전 대화\n" + convo : "") + "\n\n# 사용자의 새 메시지\n" + msg;
     let text;
@@ -996,10 +999,42 @@ module.exports = function register({ handle, workspace, progress, settings }) {
     });
     const done = vtrack.filter((t) => !(t.status === "대기" || t.status === "생성 중")).slice(-8).reverse().map((t) => ({ project: t.project, scene: t.scene, tool: t.tool, status: t.status, took: t.endAt && t.startAt ? t.endAt - t.startAt : 0, error: t.error || "" }));
     const rw = typeof runway.step === "string" ? runway.step : "";
-    return { running: vstate.running, rows, done, avg, totalLeft: acc, runwayStep: vstate.running && vstate.tool === "runway" ? rw : "", runwayHint: vstate.running && vstate.tool === "runway" ? runway.hint || "" : "", waitImages: waitQ.map((q) => ({ project: q.name, scenes: q.scenes })), imageNow: state.running ? pname(state.project) : "" };
+    return { running: vstate.running, rows, done, avg, totalLeft: acc, runwayStep: vstate.running && vstate.tool === "runway" ? rw : "", runwayHint: vstate.running && vstate.tool === "runway" ? runway.hint || "" : "", waitImages: waitQ.map((q) => ({ project: q.name, scenes: q.scenes, total: q.total })), imageNow: state.running ? pname(state.project) : "", imageProg: state.running ? state.prog || null : null, imageStep: state.running ? flow.step || "" : "" };
   }
   function vtell() { try { progress({ type: "vqueue", q: vqueue() }); } catch {} }
   handle("vid:queue", () => vqueue());
+  // ---------- 대시보드: 모든 프로덕션의 단계·승인 대기·최근 보고 ----------
+  const STAGES = ["브리프", "룩 개발", "스토리보드", "생성", "리뷰·셀렉", "딜리버리"];
+  handle("overview:get", () => {
+    const ws = workspace(); const prods = [], approvals = [], reports = [];
+    for (const p of ws.listProjects()) {
+      let job = { items: [] }; try { job = read(p.id); } catch {}
+      const dir = projDir(p.id);
+      const plan = readJson(path.join(dir, "제작리스트.json"), null);
+      const bible = readJson(path.join(genDir(p.id), BIBLE), null);
+      const res = job.items.reduce((n, it) => n + (it.results || []).length, 0);
+      const sel = job.items.reduce((n, it) => n + (it.results || []).filter((r) => r.aFile).length, 0);
+      const odir = path.join(dir, "05_납품");
+      const outs = fs.existsSync(odir) ? fs.readdirSync(odir).filter((f) => !f.startsWith(".")).length : 0;
+      let stage = 0;
+      if (bible && (bible.summary || bible.locked)) stage = 1;
+      if (job.items.length) stage = 2;
+      if (res) stage = 3;
+      if (sel) stage = 4;
+      if (outs) stage = 5;
+      const running = state.running && state.project === p.id, queued = waitQ.some((q) => q.id === p.id) || vwaitQ.some((q) => q.id === p.id);
+      prods.push({ id: p.id, name: p.name, mode: p.mode, field: readJson(path.join(dir, "project.json"), {}).field || "", due: p.due, visibility: p.visibility, shared: p.shared, thumb: p.thumb, stage, stageName: STAGES[stage], cuts: job.items.length, results: res, selects: sel, outs, planItems: plan && plan.items ? plan.items.length : 0, running, queued, planning: plans.get(p.id) || "" });
+      const orders = readJson(path.join(genDir(p.id), "작업지시.json"), null);
+      for (const o of (orders && orders.orders) || []) {
+        if (o.status === "승인 대기") approvals.push({ pid: p.id, project: p.name, orderId: o.id, text: o.text, at: o.at });
+        const last = (o.reports || []).slice(-1)[0];
+        if (last) reports.push({ pid: p.id, project: p.name, text: last.text, kind: last.kind || "", at: last.at || o.at, status: o.status });
+      }
+    }
+    const when = (at) => { const m = /(\d{4})\.\s*(\d+)\.\s*(\d+)\.?\s*(\d+):(\d+)(?::(\d+))?/.exec(String(at || "")); return m ? new Date(+m[1], m[2] - 1, +m[3], +m[4], +m[5], +(m[6] || 0)).getTime() : new Date(at).getTime() || 0; };
+    reports.sort((a, b) => when(b.at) - when(a.at));
+    return { prods, approvals, reports: reports.slice(0, 8), stages: STAGES };
+  });
   handle("vid:stop", ({ id } = {}) => {
     const qi = id ? vwaitQ.findIndex((q) => q.id === id) : -1;
     if (qi >= 0) { const q = vwaitQ.splice(qi, 1)[0]; for (const tk of q.track) tk.status = "취소"; vtell(); event({ log: q.name + ": 기다리던 영상을 취소했어요.", changed: true }); return true; }

@@ -43,7 +43,7 @@ function vqHtml() {
   const q = VQ.q; if (!q) return "";
   const TL = { runway: "Runway · Unlimited", flow: "Flow · Veo" };
   const rows = q.rows || [];
-  const waitImg = (q.waitImages || []).map((w) => "<li>" + esc(w.project) + " · 장면 " + w.scenes + "개</li>").join("");
+  const waitImg = (q.waitImages || []).map((w) => "<li>" + esc(w.project) + " · 컷 " + w.scenes + "개</li>").join("");
   return '<div class="ubox"><div class="uh"><b>영상 만드는 순서</b>' + (rows.length ? pill("전체 약 " + mins(q.totalLeft), "run") : "") + "</div>" +
     (q.runwayStep ? '<div class="ul">Runway 지금 단계: <b>' + esc(q.runwayStep) + "</b>" + (q.runwayHint ? " · 화면 표시: " + esc(q.runwayHint) : "") + "</div>" : "") +
     (rows.length ? '<ol class="vql">' + rows.map((r) => '<li class="' + (r.status === "생성 중" ? "on" : "") + '"><b>' + r.order + ". " + esc(r.scene) + "</b><small>" + esc(r.project) + " · " + esc(TL[r.tool] || r.tool) + "</small><em>" +
@@ -72,11 +72,11 @@ setInterval(() => usageRefresh(true), 10 * 60 * 1000);
 
 // ---------- 내 스타일 ----------
 const TST = (window.TST = { v: null, loading: false });
-const SIG = { like: ["좋음", "ok"], acut: ["A컷", "pink"], feedback: ["피드백", ""], direction: ["디렉션", ""], dislike: ["지움", "warn"] };
+const SIG = { like: ["좋음", "ok"], acut: ["셀렉트", "pink"], feedback: ["피드백", ""], direction: ["디렉션", ""], dislike: ["지움", "warn"] };
 function viewTaste() {
   if (!TST.v && !TST.loading) { TST.loading = true; call("taste:get").then((v) => { TST.v = v; TST.loading = false; if (S.view === "taste") render(); }).catch(() => { TST.loading = false; }); }
   const v = TST.v;
-  const head = '<div class="row spread"><div><h1>내 스타일</h1><p class="sub">좋음·A컷으로 고른 그림, 지운 그림, 피드백과 디렉션을 모아 소라가 당신의 취향을 정리합니다. 모든 프로젝트의 기획에 참고되고(프로젝트마다 끌 수 있음), 언제든 처음부터 다시 배울 수 있어요.</p></div>' +
+  const head = '<div class="row spread"><div><h1>내 스타일</h1><p class="sub">좋음·셀렉트로 고른 그림, 지운 그림, 피드백과 디렉션을 모아 소라가 당신의 취향을 정리합니다. 모든 프로덕션의 기획에 참고되고(프로젝트마다 끌 수 있음), 언제든 처음부터 다시 배울 수 있어요.</p></div>' +
     '<div class="row">' + btn("지금 다시 정리", "tasteLearn", { ic: "spark", cls: "primary" }) + btn("초기화", "tasteReset", { ic: "trash", cls: "ghost danger" }) + "</div></div>";
   if (!v) return head + '<div class="card row"><span class="spin"></span><span class="muted">불러오는 중…</span></div>';
   const p = v.profile;
@@ -86,7 +86,7 @@ function viewTaste() {
       (p.avoid && p.avoid.length ? '<div class="tl"><span>피함</span>' + p.avoid.map((x) => '<span class="chip">' + esc(x) + "</span>").join("") + "</div>" : "") +
       (p.promptHints ? '<div class="tl"><span>프롬프트 힌트</span><code>' + esc(p.promptHints) + "</code></div>" : "") +
       '<div class="muted small">' + esc(p.updatedAt || "") + " · 기록 " + (p.basedOn || 0) + "개로 정리</div>"
-      : '<div class="th">아직 정리한 취향이 없어요</div><p class="muted">후보에서 <b>좋음</b>이나 <b>A컷</b>을 고르고, 피드백을 남기면 기록이 쌓여요. 새 기록이 6개 쌓일 때마다 소라가 쉬는 시간에 알아서 다시 정리합니다.</p>') +
+      : '<div class="th">아직 정리한 취향이 없어요</div><p class="muted">후보에서 <b>좋음</b>이나 <b>셀렉트</b>을 고르고, 피드백을 남기면 기록이 쌓여요. 새 기록이 6개 쌓일 때마다 소라가 쉬는 시간에 알아서 다시 정리합니다.</p>') +
     "</div></div>";
   const counts = '<div class="tcounts">' + Object.keys(SIG).map((k) => '<div class="tc"><b>' + (v.counts[k] || 0) + "</b><span>" + SIG[k][0] + "</span></div>").join("") +
     '<div class="tc"><b>' + v.newSince + "</b><span>정리 후 새 기록</span></div></div>";

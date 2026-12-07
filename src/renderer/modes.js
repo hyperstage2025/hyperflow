@@ -1,26 +1,28 @@
-/* 모드 먼저 — "무엇을 만들까요?"에서 고르고, 꼭 필요한 것만 묻고 저장하면 그 일의 단계만 보여 준다.
-   이미지(공연 영상 시안) · AI 영상 · 무대 3D · 자료 정리. 같은 프로젝트에서 다른 작업도 더할 수 있다. */
-/* global S, G, GEN, ACT, $, esc, ico, btn, call, toast, render, dialogBox, closeDialog, openProject, saveProject, main */
+/* 출력 유형 먼저 — 새 프로덕션에서 출력 유형(STILL·MOTION·PREVIZ·EDIT·DOCS)과 분야를 고르면
+   그 일에 맞는 파이프라인 단계로 안내한다. 같은 프로덕션에서 다른 출력도 더할 수 있다. (설계안 2026-12) */
+/* global S, G, GEN, ACT, $, esc, ico, btn, call, toast, render, dialogBox, closeDialog, openProject, saveProject, main, upload, busy */
 
 const MODES = {
-  image: { label: "IMAGE", ko: "이미지 · 키비주얼", ic: "spark", cls: "image", desc: "AI 이미지 생성부터 셀렉트, 레이어 분리, 규격 출력까지",
-    steps: [["setup", "방향 잡기"], ["scenes", "장면"], ["queue", "그리기"], ["pick", "고르기"], ["edit", "레이어 편집"], ["deliver", "납품"]] },
-  video: { label: "VIDEO", ko: "AI 영상 · 모션", ic: "play", cls: "video", desc: "셀렉트한 이미지를 Veo 3.1 Lite 모션으로, AE·프리미어 편집까지",
-    steps: [["setup", "방향 잡기"], ["scenes", "장면"], ["queue", "그리기"], ["pick", "시작 그림 고르기"], ["acuts", "영상 만들기"], ["edit", "편집 · 프리미어"]] },
-  stage3d: { label: "3D STAGE", ko: "무대 3D · 조명", ic: "board", cls: "stage3d", desc: "도면 치수로 무대 모델링, 조명 디자인, 프리비즈 렌더", steps: [["stage3d", "무대 3D"]] },
-  plan: { label: "DOCS", ko: "자료 분석 · 제작 리스트", ic: "list", cls: "deliver", desc: "대본·큐시트·기획서를 분석해 제작 리스트와 일정 정리", steps: [["plan", "자료 · 제작 리스트"]] },
+  image: { label: "STILL", ko: "스틸 · 키비주얼", ic: "image", cls: "image", desc: "키비주얼 · 시안 · 포스터 — 생성부터 셀렉트, 레이어 분리, 규격 출력까지",
+    steps: [["setup", "룩 개발"], ["scenes", "스토리보드"], ["queue", "생성"], ["pick", "리뷰 · 셀렉"], ["edit", "레이어 편집"], ["deliver", "딜리버리"]] },
+  video: { label: "MOTION", ko: "모션 · AI 영상", ic: "film", cls: "video", desc: "셀렉트한 컷을 Veo 3.1 Lite 모션으로 — 아쉬운 컷만 Runway Unlimited",
+    steps: [["setup", "룩 개발"], ["scenes", "스토리보드"], ["queue", "생성"], ["pick", "시작 컷 셀렉"], ["acuts", "모션"], ["edit", "편집 · 후반"]] },
+  stage3d: { label: "PREVIZ", ko: "3D 프리비즈", ic: "board", cls: "stage3d", desc: "도면 치수로 무대·공간 모델링, 조명, 프리비즈 렌더", steps: [["stage3d", "3D 프리비즈"]] },
+  edit: { label: "EDIT", ko: "편집 · 후반", ic: "list", cls: "video", desc: "컷 편집 · 자막 · 송출본 — 프리미어·AE 시퀀스로 정리",
+    steps: [["plan", "브리프"], ["edit", "편집 · 후반"], ["deliver", "딜리버리"]] },
+  plan: { label: "DOCS", ko: "기획 문서", ic: "doc", cls: "deliver", desc: "큐시트 · 제안서 · 콘티 — 자료를 분석해 산출물 목록과 일정 정리", steps: [["plan", "브리프 · 산출물 목록"]] },
 };
-const MODE_FLOW = { image: "Brief → Scene → Generate → Select → Layer → Delivery", video: "Brief → Scene → Generate → Select → Motion → Edit", stage3d: "Drawing → Spec → Lighting → Render", plan: "Docs → Breakdown → Schedule" };
-const SCREENS = [["16:9", "1920x1080", "16:9 (1920×1080)"], ["16:9", "13680x540", "와이드 13680×540"], ["9:16", "1080x1920", "세로 9:16"], ["", "", "직접 입력"]];
+const FIELDS = ["무대·LED", "브랜드 필름", "홍보·광고", "행사·컨퍼런스", "소셜 숏폼", "미디어파사드·전시", "기타"];
+const SCREENS = [["16:9", "3840x2160", "16:9 · 3840×2160"], ["16:9", "1920x1080", "16:9 · 1920×1080"], ["9:16", "1080x1920", "9:16 · 1080×1920"], ["16:9", "13680x540", "LED 와이드 · 13680×540"], ["", "", "직접 입력"]];
 const METHODS = {
   ai: { label: "AI 영상 그대로", desc: "Veo 3.1 Lite로 만든 영상을 그대로 써요" },
   ps: { label: "레이어 분리 → 포토샵", desc: "피사체·배경을 마스크 레이어 PSD로 나눠 직접 고쳐요" },
   ae: { label: "레이어 분리 → 애프터 이펙트", desc: "레이어 PSD로 깊이감 카메라 움직임 — 글자·로고는 AE에서" },
-  premiere: { label: "프리미어로 길게 (편집)", desc: "장면 순서대로 영상·컷을 이어 붙인 시퀀스 — 긴 영상에" },
+  premiere: { label: "프리미어 시퀀스 (편집)", desc: "컷 순서대로 영상을 이어 붙인 시퀀스 — 긴 영상에" },
 };
 const curMode = () => (S.cur && S.cur.project && MODES[S.cur.project.mode] ? S.cur.project.mode : "");
 
-// 지금 화면이 모드의 몇 번째 단계인가
+// 지금 화면이 출력 유형의 몇 번째 단계인가
 function modeStepIndex() {
   const m = MODES[curMode()]; if (!m) return -1;
   const tab = S.tab === "acuts" || (S.tab === "pick" && GEN.pickSub === "acuts") ? "acuts" : ["brief", "bible", "direct"].includes(S.tab) ? "setup" : S.tab === "cands" ? "pick" : S.tab;
@@ -37,26 +39,7 @@ window.modeTitle = (tab) => {
 };
 /* global TAB_TITLE */
 
-// ---------- 왼쪽 메뉴 (모드 프로젝트) ----------
-const _homeSide = window.homeSideHtml;
-window.homeSideHtml = function () {
-  const mode = curMode();
-  if (!mode) return _homeSide();
-  const m = MODES[mode], at = modeStepIndex();
-  const steps = m.steps.map(([t, l], i) => '<button class="navi mstep' + (i === at ? " on" : "") + '" data-act="modeGo" data-i="' + i + '"><b>' + (i + 1) + "</b><span>" + esc(l) + "</span></button>").join("");
-  const wait = window.adWaiting && adWaiting();
-  const extra = (S.cur.project.extraModes || []).filter((x) => x !== mode && MODES[x]);
-  return '<div class="navproj"><div class="pm">프로젝트</div><div class="pn">' + esc(S.cur.project.name) + '</div><div class="mtag ' + m.cls + '">' + esc(m.label) + "</div></div>" +
-    '<nav class="pnav mpnav">' + steps + "</nav>" +
-    (extra.length ? '<div class="navg">이 프로젝트의 다른 작업</div>' + extra.map((x) => '<button class="navi" data-act="modeSet" data-m="' + x + '">' + ico(MODES[x].ic) + "<span>" + esc(MODES[x].label) + "</span></button>").join("") : "") +
-    '<div class="hfoot">' +
-    '<button class="navi' + (S.tab === "home" ? " on" : "") + '" data-act="tab" data-tab="home" data-nk="home">' + ico("msg") + "<span>팀에게 지시 · 보고</span>" + (wait ? '<em class="nb hot">승인</em>' : "") + "</button>" +
-    '<button class="navi" data-act="modeAdd">' + ico("plus") + "<span>이 프로젝트로 다른 작업</span></button>" +
-    '<button class="navi" data-nav="settings">' + ico("gear") + "<span>설정</span></button>" +
-    '<button class="navi back" data-act="back">' + ico("back") + "<span>모든 프로젝트</span></button></div>";
-};
-
-// 아래쪽 '다음 단계' (방향 잡기는 자체 '다음 단계로' 버튼이 있다)
+// 아래쪽 '다음 단계'
 window.modeNextBar = function () {
   const m = MODES[curMode()]; if (!m || S.tab === "setup" || S.tab === "home") return "";
   const i = modeStepIndex(); if (i < 0 || i >= m.steps.length - 1) return "";
@@ -64,66 +47,100 @@ window.modeNextBar = function () {
   return '<div class="mnext"><span class="muted">' + (i + 1) + " / " + m.steps.length + " 단계</span>" + btn("다음: " + nx[1] + " →", "modeGo", { cls: "primary", data: { i: i + 1 } }) + "</div>";
 };
 
-// ---------- 프로젝트 안 '홈' ----------
-const _tabHome = window.tabHome;
+// ---------- 프로덕션 안 '개요' ----------
 window.tabHome = function () {
-  const mode = curMode();
+  const mode = curMode(), p = S.cur.project;
   if (!mode) {
-    // 모드를 아직 안 고른 예전 프로젝트: 여기서 고른다
-    const cards = Object.entries(MODES).map(([k, x]) => '<button class="hcard" data-act="modeSet" data-m="' + k + '"><i class="hic ' + x.cls + '">' + ico(x.ic) + "</i><b>" + esc(x.label) + '<span class="mko">' + esc(x.ko || "") + "</span></b><p>" + esc(x.desc) + '</p><div class="hcf"><span>' + esc(MODE_FLOW[k]) + "</span></div></button>").join("");
-    return '<div class="home"><div class="crumb">' + esc(S.cur.project.name) + '</div><h1 class="hh">작업 종류 고르기</h1><p class="sub">고르면 그 워크플로의 단계만 보여요. 나중에 다른 작업을 더할 수도 있어요.</p><div class="hcards">' + cards + "</div>" +
+    const cards = Object.entries(MODES).map(([k, x]) => '<button class="hcard" data-act="modeSet" data-m="' + k + '"><span class="en">' + esc(x.label) + "</span><b>" + esc(x.ko) + "</b><p>" + esc(x.desc) + "</p></button>").join("");
+    return '<div class="home"><div class="crumb">' + esc(p.name) + '</div><h1 class="hh">출력 유형 고르기</h1><p class="sub">고르면 그 일에 맞는 단계로 안내해요. 나중에 다른 출력을 더할 수도 있어요.</p><div class="hcards">' + cards + "</div>" +
       '<div class="mhomead">' + (window.adPanel ? adPanel() : "") + "</div></div>";
   }
   const m = MODES[mode];
-  return '<div class="home"><div class="crumb">' + esc(S.cur.project.name) + " · " + esc(m.label) + '</div><h1 class="hh">팀에게 지시 · 보고</h1><p class="sub">한 번만 말하면 아트디렉터가 나눠서 진행하고 여기로 보고해요.</p>' +
-    (window.adPanel ? adPanel() : "") + '<div class="mnext">' + btn("작업 단계로 돌아가기 →", "modeGo", { cls: "primary", data: { i: Math.max(0, S.lastStep || 0) } }) + "</div></div>";
+  const extra = (p.extraModes || []).filter((x) => x !== mode && MODES[x]);
+  return '<div class="home"><div class="crumb">' + esc([p.field, m.label].filter(Boolean).join(" · ")) + '</div><h1 class="hh">' + esc(p.name) + '</h1><p class="sub">AI 디렉터에게 한 번 지시하면 브리프부터 딜리버리까지 나눠서 진행하고 여기로 보고해요.</p>' +
+    (window.adPanel ? adPanel() : "") +
+    '<div class="mnext">' + btn("작업 단계로 →", "modeGo", { cls: "primary", data: { i: Math.max(0, S.lastStep || 0) } }) +
+    extra.map((x) => btn(MODES[x].label + " · " + MODES[x].ko, "modeSet", { data: { m: x } })).join("") + btn("+ 다른 출력 더하기", "modeAdd", { cls: "ghost" }) + "</div></div>";
 };
 
-// ---------- 처음 화면 '무엇을 만들까요?' ----------
-const _viewProjects = window.viewProjects;
+// ---------- 프로덕션 목록 ----------
 function modeProjects() {
-  const cards = Object.entries(MODES).map(([k, x]) => '<button class="mcard" data-act="modeNew" data-m="' + k + '"><i class="hic ' + x.cls + '">' + ico(x.ic) + '</i><div><b>' + esc(x.label) + '<span class="mko">' + esc(x.ko || "") + "</span></b><em>" + esc(x.desc) + '</em><div class="mflow">' + esc(MODE_FLOW[k]) + "</div></div></button>").join("");
-  const tag = (p) => (MODES[p.mode] ? '<span class="tag on">' + esc(MODES[p.mode].label) + "</span>" : '<span class="tag">모드 고르기 전</span>');
-  const list = S.projects.map((p) => '<div class="card proj" data-act="open" data-id="' + esc(p.id) + '">' + '<button class="pdel" data-act="projTrash" data-id="' + esc(p.id) + '" title="프로젝트 삭제 (휴지통으로)" aria-label="프로젝트 삭제"><svg class="ico" viewBox="0 0 24 24"><path d="M5 7h14M10 7V5h4v2M7 7l1 12h8l1-12"/></svg></button>' + '<div class="thumb">' + (p.thumb ? '<img src="' + esc(p.thumb) + '" alt="">' : "") + '</div><div class="body"><div class="name">' + esc(p.name) + "</div>" + tag(p) + (p.genre ? '<span class="tag">' + esc(p.genre) + "</span>" : "") + "</div></div>").join("");
-  return '<div class="mstart"><div class="mkick">NEW PROJECT</div><h1 class="hh">새 작업</h1><p class="sub">작업 종류를 고르면 그 워크플로의 단계만 보여요. 오른쪽 작업 채팅에 말로 맡겨도 돼요.</p><div class="mcards">' + cards + "</div>" +
-    '<div class="hh2row"><h2 class="hh2">프로젝트</h2><button class="btn" data-act="trashOpen">휴지통</button></div>' + (list ? '<div class="grid">' + list + "</div>" : '<p class="muted">아직 프로젝트가 없어요.</p>') + "</div>";
+  const STG = ["브리프", "룩 개발", "스토리보드", "생성", "리뷰·셀렉", "딜리버리"];
+  const ov = (window.OV && OV.d && OV.d.prods) || [];
+  if (window.ovLoad) ovLoad();
+  const info = (id) => ov.find((x) => x.id === id);
+  const rows = S.projects.map((p) => {
+    const o = info(p.id), st = o ? o.stage : -1;
+    return '<div class="card proj" data-act="open" data-id="' + esc(p.id) + '">' + '<button class="pdel" data-act="projTrash" data-id="' + esc(p.id) + '" title="프로덕션 삭제 (휴지통으로)" aria-label="프로덕션 삭제"><svg class="ico" viewBox="0 0 24 24"><path d="M5 7h14M10 7V5h4v2M7 7l1 12h8l1-12"/></svg></button>' +
+      '<div class="thumb">' + (p.thumb ? '<img src="' + esc(p.thumb) + '" alt="">' : "") + '</div><div class="body"><div class="name">' + esc(p.name) + "</div>" +
+      (MODES[p.mode] ? '<span class="tag on">' + esc(MODES[p.mode].label) + "</span>" : "") + ((o && o.field) || p.genre ? '<span class="tag">' + esc((o && o.field) || p.genre) + "</span>" : "") +
+      (st >= 0 ? '<span class="tag">' + String(st + 1).padStart(2, "0") + " " + STG[st] + "</span>" : "") + (p.visibility === "team" ? '<span class="tag ok">팀 공개</span>' : "") + (p.due ? '<span class="tag">마감 ' + esc(p.due.slice(5).replace("-", "/")) + "</span>" : "") + "</div></div>";
+  }).join("");
+  return '<div class="mstart"><div class="row spread"><div><div class="mkick">PRODUCTIONS</div><h1 class="hh">프로덕션</h1><p class="sub">출력 유형과 분야를 고르면 브리프·룩 개발·스토리보드까지 AI가 먼저 잡아 둬요. 오른쪽 명령창에 말로 맡겨도 돼요.</p></div>' +
+    '<div class="row"><button class="btn" data-act="trashOpen">휴지통</button><button class="btn primary" data-act="newProject">+ 새 프로덕션</button></div></div>' +
+    (rows ? '<div class="grid">' + rows + "</div>" : '<p class="muted">아직 프로덕션이 없어요.</p>') + "</div>";
 }
 window.viewProjects = modeProjects;
-/* viewProjects 는 app.js 안에서 이름으로 불린다 → 전역 함수를 바꿔 둔다 */
 try { viewProjects = modeProjects; } catch {} // eslint-disable-line no-global-assign
 
-// 고른 뒤: 꼭 필요한 것만 묻고 저장
-function modeWizard(mode) {
-  const m = MODES[mode];
+// ---------- 새 프로덕션 (설계안: 출력 유형 · 분야 · 규격·일정 + 자료) ----------
+function newProduction(preset) {
   return new Promise((resolve) => {
-    let scr = 0;
-    const chips = SCREENS.map(([r, s, l], i) => '<button class="chip' + (i === 0 ? " on" : "") + '" data-i="' + i + '">' + l + "</button>").join("");
-    const needScreen = mode === "image" || mode === "video";
-    const methods = mode === "video" ? ["ai", "ae", "premiere"] : mode === "image" ? ["ai", "ps"] : [];
-    const mm = dialogBox('<div class="mwz"><div class="mwzh"><i class="hic ' + m.cls + '">' + ico(m.ic) + "</i><div><div class=\"muted\">새 프로젝트</div><h2>" + esc(m.label) + "</h2></div></div>" +
-      '<label class="f"><span>프로젝트 이름</span><input id="mwName" placeholder="예) 2026 전국체전 개막식"></label>' +
-      (mode !== "plan" ? '<label class="f"><span>' + (mode === "stage3d" ? "어떤 무대인지 한 줄로 (선택)" : "어떤 느낌이면 좋을지 한 줄로") + '</span><input id="mwIntent" placeholder="' + (mode === "stage3d" ? "예) 실내 체육관, 중앙 런웨이, 메인 LED 20m" : "예) 제주 바다와 별자리, 푸른 톤, 웅장하게") + '"></label>' : "") +
-      (needScreen ? '<label class="f"><span>화면 (LED 규격)</span><div class="chips" id="mwScr">' + chips + '</div><input id="mwCustom" class="hidden" placeholder="가로x세로 예) 7680x1080"></label>' : "") +
-      (mode === "video" ? '<label class="f"><span>전체 길이</span><div class="row"><input id="mwSec" type="number" min="5" value="30" class="mwsec"><span class="muted">초 — 1분이 넘으면 프리미어 편집을 추천해요</span></div></label>' : "") +
-      (methods.length ? '<label class="f"><span>제작 방식 — 나중에 바꿀 수 있어요</span><div class="mmeths">' + methods.map((k, i) => '<button class="mmeth' + (i === 0 ? " on" : "") + '" data-k="' + k + '"><b>' + esc(METHODS[k].label) + "</b><em>" + esc(METHODS[k].desc) + "</em></button>").join("") + "</div></label>" : "") +
-      '<div class="row spread mwzf"><button class="btn ghost" id="mwNo">← 다른 걸 만들래요</button><button class="btn primary big" id="mwYes">저장하고 시작하기 →</button></div></div>', "wide");
-    let method = methods[0] || "";
-    mm.querySelectorAll("#mwScr .chip").forEach((b) => (b.onclick = () => { scr = +b.dataset.i; mm.querySelectorAll("#mwScr .chip").forEach((x) => x.classList.toggle("on", x === b)); $("#mwCustom", mm).classList.toggle("hidden", scr !== 3); }));
-    mm.querySelectorAll(".mmeth").forEach((b) => (b.onclick = () => { method = b.dataset.k; mm.querySelectorAll(".mmeth").forEach((x) => x.classList.toggle("on", x === b)); }));
-    const sec = $("#mwSec", mm);
-    if (sec) sec.oninput = () => { if (Number(sec.value) >= 60 && method === "ai") { const b = mm.querySelector('.mmeth[data-k="premiere"]'); if (b) b.click(); } };
-    $("#mwNo", mm).onclick = () => { closeDialog(); resolve(null); };
-    $("#mwYes", mm).onclick = () => {
-      const name = $("#mwName", mm).value.trim();
-      if (!name) return toast("프로젝트 이름을 넣어 주세요.", true);
-      let ratio = "16:9", screen = "";
-      if (needScreen) { if (scr < 3) { ratio = SCREENS[scr][0]; screen = SCREENS[scr][1]; } else { const v = ($("#mwCustom", mm).value || "").replace(/\s/g, "").replace("×", "x"); const mt = /^(\d+)x(\d+)$/.exec(v); if (!mt) return toast("가로x세로로 적어 주세요. 예) 7680x1080", true); screen = mt[1] + "x" + mt[2]; ratio = +mt[1] >= +mt[2] ? "16:9" : "9:16"; } }
-      closeDialog();
-      resolve({ name, mode, method, ratio, screen, intent: $("#mwIntent", mm) ? $("#mwIntent", mm).value.trim() : "", seconds: sec ? Number(sec.value) || 30 : 30 });
+    const st = { mode: preset && MODES[preset] ? preset : "video", field: "", scr: 0, files: [], vis: "private" };
+    const typeCards = () => Object.entries(MODES).map(([k, x]) => '<button class="np-type' + (st.mode === k ? " on" : "") + '" data-m="' + k + '"><span class="en">' + x.label + "</span><b>" + esc(x.ko) + "</b><em>" + esc(x.desc) + "</em></button>").join("");
+    const fieldChips = () => FIELDS.map((f) => '<button class="chip' + (st.field === f ? " on" : "") + '" data-f="' + esc(f) + '">' + esc(f) + "</button>").join("");
+    const trend = () => (st.field === "무대·LED" ? ["STAGE STYLE · 무대 원칙", "LED 비율에 맞춘 조형적 배치(대칭·반복·레이어)로 구성하고, 인물은 사물·빛·공간으로 상징합니다."]
+      : st.field ? ["TREND SCAN · 분야 트렌드", "만들기를 누르면 「" + st.field + "」 분야의 최근 흐름을 반영해 방향을 잡고, 어떤 트렌드를 근거로 했는지 브리프 첫 줄에 적어 둡니다."]
+      : ["FIELD · 분야", "분야를 고르면 그 분야에 맞는 원칙이나 트렌드를 기준으로 방향을 잡아요."]);
+    const today = new Date(); const d7 = new Date(today.getTime() + 7 * 86400000).toISOString().slice(0, 10);
+    const m = dialogBox('<div class="np"><div class="np-main"><span class="en">NEW PRODUCTION</span><h2>새 프로덕션</h2><p class="sub">무엇을 만들지와 어느 분야인지만 고르면, 브리프·룩 개발·스토리보드까지 AI가 먼저 잡아 둡니다.</p>' +
+      '<label class="f"><span>프로덕션 이름</span><input id="npName" placeholder="예) 2027 신년 하례회 오프닝"></label>' +
+      '<div class="np-lbl en">01 · OUTPUT 출력 유형</div><div class="np-types" id="npTypes">' + typeCards() + "</div>" +
+      '<div class="np-lbl en">02 · FIELD 분야</div><div class="chips" id="npFields">' + fieldChips() + "</div>" +
+      '<div class="np-lbl en">03 · SPEC 규격 · 일정</div><div class="np-grid">' +
+      '<label class="f"><span>납품 규격</span><select id="npScr">' + SCREENS.map(([, , l], i) => '<option value="' + i + '">' + l + "</option>").join("") + '</select><input id="npCustom" class="hidden" placeholder="가로x세로 예) 7680x1080"></label>' +
+      '<label class="f"><span>러닝타임 (초)</span><input id="npSec" type="number" min="1" value="30"></label>' +
+      '<label class="f"><span>납품일</span><input id="npDue" type="date" value="' + d7 + '"></label>' +
+      '<label class="f np-wide"><span>작업 폴더 (선택 · 공유 드라이브 경로)</span><input id="npFolder" placeholder="예) \\\\NAS\\share\\2026\\신년 하례회"></label>' +
+      '<label class="f"><span>공개 범위</span><select id="npVis"><option value="private">비공개</option><option value="team">팀 공개 · 함께 작업</option></select></label></div>' +
+      '<div class="row end np-foot"><button class="btn ghost" id="npNo">취소</button><button class="btn primary big" id="npYes">만들고 브리프 시작</button></div></div>' +
+      '<aside class="np-side"><span class="en">BRIEF INPUT · 자료</span><div class="np-drop" id="npDrop" tabindex="0">기획서 · 큐시트 · 레퍼런스를 끌어다 놓거나 <b>Ctrl+V</b>로 붙여넣기<br><small>여러 파일 한 번에 · PDF · PPTX · DOCX · HWPX · 이미지</small><div id="npFiles" class="np-files"></div><button class="btn small" id="npPick">파일 고르기</button></div>' +
+      '<label class="f"><span>한 줄 방향</span><textarea id="npIntent" rows="3" placeholder="예) 지역 산업과 자연을 잇는 따뜻한 톤"></textarea></label>' +
+      '<div class="np-note"><span class="en" id="npTt"></span><p id="npTb"></p></div>' +
+      '<div class="np-note"><span class="en">HOUSE RULES · 기본 원칙</span><p>무대·LED: 인물 없이 조형적 배치<br>그 밖의 분야: 분야 트렌드 근거를 함께 제시<br>생성은 항상 승인 후 · 렌더 큐로 순서대로</p></div></aside></div>', "wide np-dlg");
+    const paintTrend = () => { const [t, b] = trend(); $("#npTt", m).textContent = t; $("#npTb", m).textContent = b; };
+    const paintFiles = () => { $("#npFiles", m).innerHTML = st.files.map((f, i) => '<span class="np-chip">' + esc(f.name) + '<button data-i="' + i + '" aria-label="빼기">×</button></span>').join(""); $("#npFiles", m).querySelectorAll("button").forEach((b) => (b.onclick = (e) => { e.stopPropagation(); st.files.splice(+b.dataset.i, 1); paintFiles(); })); };
+    const bind = () => {
+      m.querySelectorAll(".np-type").forEach((b) => (b.onclick = () => { st.mode = b.dataset.m; $("#npTypes", m).innerHTML = typeCards(); bind(); }));
+      m.querySelectorAll("#npFields .chip").forEach((b) => (b.onclick = () => { st.field = st.field === b.dataset.f ? "" : b.dataset.f; $("#npFields", m).innerHTML = fieldChips(); bind(); paintTrend(); }));
     };
-    setTimeout(() => $("#mwName", mm) && $("#mwName", mm).focus(), 50);
+    bind(); paintTrend();
+    const addFiles = async (list) => {
+      const arr = [...list]; if (!arr.length) return;
+      await busy("자료 올리는 중…", async () => { for (const f of arr) st.files.push({ name: f.name || "붙여넣은 이미지.png", path: await upload(f, f.name || "붙여넣은 이미지.png") }); });
+      paintFiles();
+    };
+    $("#npPick", m).onclick = (e) => { e.preventDefault(); const i = document.createElement("input"); i.type = "file"; i.multiple = true; i.onchange = () => addFiles(i.files); i.click(); };
+    const dz = $("#npDrop", m);
+    dz.ondragover = (e) => { e.preventDefault(); dz.classList.add("over"); };
+    dz.ondragleave = () => dz.classList.remove("over");
+    dz.ondrop = (e) => { e.preventDefault(); dz.classList.remove("over"); addFiles(e.dataTransfer.files); };
+    m.addEventListener("paste", (e) => { const fs = [...((e.clipboardData && e.clipboardData.files) || [])]; if (fs.length) { e.preventDefault(); addFiles(fs); } });
+    $("#npScr", m).onchange = () => { st.scr = +$("#npScr", m).value; $("#npCustom", m).classList.toggle("hidden", st.scr !== SCREENS.length - 1); };
+    $("#npNo", m).onclick = () => { closeDialog(); resolve(null); };
+    $("#npYes", m).onclick = () => {
+      const name = $("#npName", m).value.trim();
+      if (!name) return toast("프로덕션 이름을 넣어 주세요.", true);
+      let [ratio, screen] = SCREENS[st.scr];
+      if (st.scr === SCREENS.length - 1) { const v = ($("#npCustom", m).value || "").replace(/\s/g, "").replace("×", "x"); const mt = /^(\d+)x(\d+)$/.exec(v); if (!mt) return toast("가로x세로로 적어 주세요. 예) 7680x1080", true); screen = mt[1] + "x" + mt[2]; ratio = +mt[1] >= +mt[2] ? "16:9" : "9:16"; }
+      closeDialog();
+      resolve({ name, mode: st.mode, field: st.field, ratio, screen, seconds: Number($("#npSec", m).value) || 30, due: $("#npDue", m).value || "", folder: $("#npFolder", m).value.trim(), visibility: $("#npVis", m).value, intent: $("#npIntent", m).value.trim(), files: st.files,
+        method: st.mode === "edit" ? "premiere" : st.mode === "video" && Number($("#npSec", m).value) >= 60 ? "premiere" : "ai" });
+    };
+    setTimeout(() => $("#npName", m) && $("#npName", m).focus(), 50);
   });
 }
+window.newProduction = newProduction;
 
 // ---------- 동작 ----------
 const _open = ACT.open;
@@ -142,16 +159,21 @@ Object.assign(ACT, {
     await _open(d);
     if (curMode()) { let i = 0; try { i = Number(localStorage.getItem("hfStep:" + S.cur.id)) || 0; } catch {} goStep(i); }
   },
+  async newProject(d) { return ACT.modeNew({ m: (d && d.m) || "" }); },
   async modeNew(d) {
-    const w = await modeWizard(d.m); if (!w) return;
+    const w = await newProduction(d && d.m); if (!w) return;
     let id;
-    try { id = await call("project:create", { data: { name: w.name, mode: w.mode, method: w.method, ratio: w.ratio, screen: w.screen, intent: w.intent, seconds: w.seconds, genre: "", styles: [] } }); }
+    try { id = await call("project:create", { data: { name: w.name, mode: w.mode, field: w.field, method: w.method, ratio: w.ratio, screen: w.screen, intent: w.intent, seconds: w.seconds, due: w.due, genre: w.field, styles: [] } }); }
     catch { return; }
+    // 자료는 00_자료로, 작업 폴더·공개 범위는 따로 저장
+    if (w.files.length) await call("project:addMaterials", { id, paths: w.files.map((f) => f.path) }).catch((e) => toast("자료를 옮기지 못했어요: " + e.message, true));
+    if (w.folder) await call("project:setFolder", { id, folder: w.folder }).catch((e) => toast("작업 폴더를 연결하지 못했어요: " + e.message, true));
+    if (w.visibility === "team") await call("collab:share", { id, on: true }).catch(() => {});
     S.projects = await call("projects:list");
     S.tab = "home"; S.sec = 0;
     await _open({ id });
     goStep(0);
-    toast(MODES[w.mode].label + " 프로젝트를 만들었어요. 1단계부터 차례대로 하면 돼요.");
+    toast(MODES[w.mode].label + " 프로덕션을 만들었어요." + (w.files.length ? " 자료 " + w.files.length + "개를 브리프에 넣었어요." : ""));
   },
   modeGo(d) { goStep(Number(d.i) || 0); },
   async modeSet(d) {
@@ -164,12 +186,11 @@ Object.assign(ACT, {
   modeAdd() {
     const mode = curMode();
     const opts = Object.entries(MODES).filter(([k]) => k !== mode);
-    const m = dialogBox("<h2>이 프로젝트로 다른 작업</h2><p class=\"sub\">같은 프로젝트의 자료·그림을 그대로 쓰면서 다른 작업으로 넘어가요. 지금 작업은 왼쪽 메뉴에 남아요.</p><div class=\"mcards one\">" +
-      opts.map(([k, x]) => '<button class="mcard" data-m="' + k + '"><i class="hic ' + x.cls + '">' + ico(x.ic) + "</i><div><b>" + esc(x.label) + "</b><em>" + esc(x.desc) + "</em></div></button>").join("") +
-      '</div><div class="row spread"><button class="btn ghost" id="maAll">전체 메뉴 보기</button><button class="btn" id="maNo">닫기</button></div>');
+    const m = dialogBox("<h2>다른 출력 더하기</h2><p class=\"sub\">같은 프로덕션의 자료·컷을 그대로 쓰면서 다른 출력으로 넘어가요.</p><div class=\"mcards one\">" +
+      opts.map(([k, x]) => '<button class="mcard" data-m="' + k + '"><div><b>' + esc(x.label) + '<span class="mko">' + esc(x.ko) + "</span></b><em>" + esc(x.desc) + "</em></div></button>").join("") +
+      '</div><div class="row end"><button class="btn" id="maNo">닫기</button></div>');
     m.querySelectorAll(".mcard").forEach((b) => (b.onclick = () => { closeDialog(); ACT.modeSet({ m: b.dataset.m }); }));
     $("#maNo", m).onclick = closeDialog;
-    $("#maAll", m).onclick = () => { closeDialog(); ACT.fullNav({ on: "1" }); };
   },
 });
 

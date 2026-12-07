@@ -53,7 +53,7 @@ function renderAssist() {
     '<div class="asbody" id="asBody">' + (msgs || '<div class="asempty"><b>무엇이든 물어보세요</b><p class="muted">지금 앱 상태, 작업 기록, Flow 실패 화면(진단 기록)을 보고 답합니다. 생성이 안 될 때 원인을 묻거나 프롬프트 수정을 부탁할 수 있습니다.</p></div>') +
     (AS.busy ? '<div class="am assistant"><div class="ab typing"><span></span><span></span><span></span></div></div>' : "") + "</div>" +
     quickChips() +
-    '<div class="asin"><textarea id="asText" rows="2" placeholder="예: 3막이 왜 실패했어? / 이 장면 프롬프트를 더 어둡게 바꿔줘"></textarea><button class="btn primary" id="asSend"' + (AS.busy ? " disabled" : "") + ">" + ico("send") + "</button></div>";
+    '<div class="asin"><textarea id="asText" rows="2" placeholder="예: 3막이 왜 실패했어? / 이 컷 프롬프트를 더 어둡게 바꿔줘"></textarea><button class="btn primary" id="asSend"' + (AS.busy ? " disabled" : "") + ">" + ico("send") + "</button></div>";
   const body = $("#asBody"); body.scrollTop = body.scrollHeight;
   $("#asClose").onclick = () => toggleAssist(false);
   $("#asClear").onclick = async () => { if (!confirm("이 프로젝트의 대화 기록을 지울까요?")) return; AS.msgs = await call("assist:clear", { id: S.cur && S.cur.id }); renderAssist(); };
@@ -98,7 +98,7 @@ async function runAction(a) {
     renderAssist(); return;
   }
   if (a.type === "set_prompt") {
-    if (!confirm("이 장면의 프롬프트를 바꿀까요?\n\n" + a.prompt)) return;
+    if (!confirm("이 컷의 프롬프트를 바꿀까요?\n\n" + a.prompt)) return;
     S.gen = await call("assist:setPrompt", { id: S.cur.id, scene: a.scene, prompt: a.prompt });
     GEN.cur = a.scene; S.tab = "scenes"; render(); toast("프롬프트를 바꿨습니다. 이전 프롬프트는 기록에 남아 있습니다."); return;
   }

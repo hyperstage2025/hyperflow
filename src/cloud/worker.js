@@ -94,7 +94,7 @@ function asset(pathname) {
   return new Response(body, { headers: h });
 }
 
-const WORKER_VER = 6; // 앱(teamclient.js)의 WORKER_VER과 같게
+const WORKER_VER = 7; // 앱(teamclient.js)의 WORKER_VER과 같게
 export default {
   async fetch(req, env) {
     const url = new URL(req.url);

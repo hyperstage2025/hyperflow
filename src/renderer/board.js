@@ -1,4 +1,4 @@
-/* 팀 보드 — 하이퍼 팩토리 안: 캘린더 · 알림장 · 위시 리스트 · 팀 프로젝트(공개/비공개) */
+/* 팀 보드 — 하이퍼 팩토리 안: 캘린더 · 예약 지시 · 요청 보드 · 팀 프로덕션(공개/비공개) */
 /* global S, TM, ACT, esc, ico, btn, call, toast, render, dialogBox, closeDialog, tmUser, av, saveProject */
 (function () {
   const BD = (window.BD = { tab: "cal", month: "", wcat: "물품" });
@@ -64,8 +64,8 @@
       '<div class="bto"><label class="chk"><input type="checkbox" id="bnAll"> 전체방</label>' + users.map((u) => '<label class="chk"><input type="checkbox" class="bnU" value="' + esc(u.id) + '"> ' + esc(u.name) + "</label>").join("") + "</div>" +
       '<textarea id="bnText" rows="4" placeholder="예) 소라: 목포 야행 오프닝 B컷 3개 정리해서 오전 중 공유&#10;수호: 전국체전 큐시트 최종본 확인"></textarea>' +
       '<div class="row"><label class="f inl"><span>보낼 때</span><input id="bnDate" type="date" value="' + ymd(tm) + '"><input id="bnTime" type="time" value="09:00"></label><span class="sp"></span>' + btn("예약하기", "bdNoteAdd", { cls: "primary" }) + "</div></div>" +
-      (pending.length ? "<h4>보낼 예정</h4>" + pending.map((n) => '<div class="bnrow"><div class="bnt"><small>' + esc(when(n.sendAt)) + " → " + esc(toTxt(n)) + "</small><p>" + esc(n.text).replace(/\n/g, "<br>") + "</p></div>" + btn("지금 보내기", "bdNoteNow", { cls: "small ghost", data: { id: n.id } }) + btn("취소", "bdNoteDel", { cls: "small ghost", data: { id: n.id } }) + "</div>").join("") : '<p class="muted">예약된 알림장이 없어요.</p>') +
-      (sent.length ? "<h4>보낸 알림장</h4>" + sent.map((n) => '<div class="bnrow sent"><div class="bnt"><small>✓ ' + esc(when(n.sentAt || n.sendAt)) + " → " + esc(toTxt(n)) + "</small><p>" + esc(n.text).replace(/\n/g, "<br>") + "</p></div></div>").join("") : "") + "</div>";
+      (pending.length ? "<h4>보낼 예정</h4>" + pending.map((n) => '<div class="bnrow"><div class="bnt"><small>' + esc(when(n.sendAt)) + " → " + esc(toTxt(n)) + "</small><p>" + esc(n.text).replace(/\n/g, "<br>") + "</p></div>" + btn("지금 보내기", "bdNoteNow", { cls: "small ghost", data: { id: n.id } }) + btn("취소", "bdNoteDel", { cls: "small ghost", data: { id: n.id } }) + "</div>").join("") : '<p class="muted">예약된 예약 지시이 없어요.</p>') +
+      (sent.length ? "<h4>보낸 예약 지시</h4>" + sent.map((n) => '<div class="bnrow sent"><div class="bnt"><small>✓ ' + esc(when(n.sentAt || n.sendAt)) + " → " + esc(toTxt(n)) + "</small><p>" + esc(n.text).replace(/\n/g, "<br>") + "</p></div></div>").join("") : "") + "</div>";
   }
   function wishHtml() {
     const cats = ["물품", "메모", "할 일"], ws = B().wish;
@@ -73,12 +73,12 @@
     return '<div class="bwish"><div class="row bwadd"><select id="bwCat">' + cats.map((c) => "<option" + (BD.wcat === c ? " selected" : "") + ">" + c + "</option>").join("") + '</select><input id="bwText" class="grow" placeholder="예) A4 용지 2박스 / HDMI 10m 케이블 / 프로젝터 램프 교체"><input id="bwQty" placeholder="수량" class="bwq">' + btn("추가", "bdWishAdd", { cls: "primary" }) + "</div>" +
       (ws.length ? cats.map(group).join("") : '<p class="muted">사무실에 필요한 물건이나 메모를 팀이 함께 적어 두세요.</p>') + "</div>";
   }
-  // 팀 프로젝트 탭은 collab.js 가 그린다 (함께 작업)
+  // 팀 프로덕션 탭은 collab.js 가 그린다 (함께 작업)
   const projHtml = () => (window.collabHtml ? window.collabHtml() : "");
   window.boardHtml = function () {
-    const tabs = [["cal", "캘린더"], ["note", "알림장"], ["wish", "위시 리스트"], ["proj", "팀 프로젝트"]];
+    const tabs = [["cal", "일정"], ["note", "예약 지시"], ["wish", "요청 보드"], ["proj", "팀 프로덕션"]];
     const head = '<div class="btabs">' + tabs.map(([k, l]) => '<button class="' + (BD.tab === k ? "on" : "") + '" data-act="bdTab" data-t="' + k + '">' + l + (k === "note" && on() && B().notes.some((n) => !n.sent) ? " <i>" + B().notes.filter((n) => !n.sent).length + "</i>" : "") + "</button>").join("") + "</div>";
-    if (!on() && BD.tab !== "cal") return '<div id="tboard">' + head + '<div class="card muted">팀 메신저에 들어가면 알림장·위시 리스트·팀 프로젝트를 함께 써요.</div></div>';
+    if (!on() && BD.tab !== "cal") return '<div id="tboard">' + head + '<div class="card muted">팀 메신저에 들어가면 예약 지시·요청 보드·팀 프로덕션을 함께 써요.</div></div>';
     const body = BD.tab === "note" ? notesHtml() : BD.tab === "wish" ? wishHtml() : BD.tab === "proj" ? projHtml() : calHtml();
     return '<div id="tboard">' + head + body + "</div>";
   };
@@ -87,9 +87,9 @@
 
   // 팩토리 화면에 붙이기
   const _vf = window.viewFactory;
-  // 팩토리: 메신저는 오른쪽 패널로, 팀 보드는 '캘린더 · 팀 보드' 메뉴로 옮겼다
+  // 팩토리: 메신저는 오른쪽 패널로, 팀 보드는 '일정 · 팀 보드' 메뉴로 옮겼다
   window.viewFactory = function () { return _vf().replace('<div class="hfwrap', '<div class="hfwrap nodock').replace(/<div class="hfside">[\s\S]*$/, "</div>"); };
-  window.viewBoard = function () { return '<div class="bdpage"><h1>캘린더 · 팀 보드</h1><p class="sub">프로젝트 마감과 팀 일정, 내일 보낼 알림장, 사무실 위시 리스트를 한곳에서 봐요.</p>' + window.boardHtml() + "</div>"; };
+  window.viewBoard = function () { return '<div class="bdpage"><h1>일정 · 팀 보드</h1><p class="sub">프로젝트 마감과 팀 일정, 내일 보낼 예약 지시, 사무실 요청 보드를 한곳에서 봐요.</p>' + window.boardHtml() + "</div>"; };
 
   // 처음 켤 때(또는 새 창)도 팀 서버가 준 보드를 쓴다
   if (typeof window.applyWelcome === "function") { const _aw = window.applyWelcome; window.applyWelcome = function (d) { const r = _aw.apply(this, arguments); if (d && d.board) TM.board = d.board; return r; }; }
@@ -140,7 +140,7 @@
       send({ t: "board:set", kind: "notes", item: { to, text, sendAt: at } }); toast("예약했어요. " + new Date(at).toLocaleString("ko-KR", { month: "numeric", day: "numeric", hour: "2-digit", minute: "2-digit" }) + "에 보내요.");
     },
     bdNoteNow(d) { const n = B().notes.find((x) => x.id === d.id); if (n) send({ t: "board:set", kind: "notes", item: Object.assign({}, n, { sendAt: Date.now() }) }); },
-    bdNoteDel(d) { if (!confirm("이 알림장 예약을 취소할까요?")) return; send({ t: "board:del", kind: "notes", id: d.id }); },
+    bdNoteDel(d) { if (!confirm("이 예약 지시 예약을 취소할까요?")) return; send({ t: "board:del", kind: "notes", id: d.id }); },
     bdWishAdd() { const text = val("bwText"); if (!text) return; send({ t: "board:set", kind: "wish", item: { text, cat: val("bwCat") || BD.wcat, qty: val("bwQty") } }); const i = document.getElementById("bwText"); if (i) { i.value = ""; i.focus(); } const q = document.getElementById("bwQty"); if (q) q.value = ""; },
     bdWishDel(d) { send({ t: "board:del", kind: "wish", id: d.id }); },
   });

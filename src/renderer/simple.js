@@ -1,4 +1,4 @@
-/* 쉬운 화면 — 5단계 메뉴, ① 방향 잡기(공연 정보·레퍼런스·스타일·대본·방향 바꾸기 한 화면), ④ 고르기(후보+A컷) */
+/* 쉬운 화면 — 5단계 메뉴, 02 룩 개발(공연 정보·레퍼런스·스타일·대본·방향 바꾸기 한 화면), 05 리뷰·셀렉(후보+셀렉트) */
 /* global S, G, GEN, ACT, $, esc, ico, btn, pill, call, toast, render, field, toolSelect, tabPlan, tabBible, tabDirect, tabCands, tabAcuts, pageActions, PASTE_KEY, listText */
 
 // 예전 메뉴 이름 → 새 화면 (다른 화면의 버튼들이 예전 이름으로 이동해도 맞게 간다)
@@ -11,7 +11,7 @@ function normTab() {
 }
 window.normTab = normTab;
 
-// ---------- ① 방향 잡기 ----------
+// ---------- 02 룩 개발 ----------
 const SEC_OPEN = new Set();
 function secStatus() {
   const p = S.cur.project, b = (G() && G().bible) || {};
@@ -74,9 +74,9 @@ function tabSetup() {
     acc("info", 1, "공연 정보", "무슨 공연인지, 어떤 느낌을 원하는지", infoBody()) +
     acc("refs", 2, "참고 이미지", "아트워크와 레퍼런스 — 복사해서 붙여넣어도 돼요", refsBody()) +
     acc("stage", 3, "무대 디자인", "무대 시안·렌더·도면을 넣으면 영상이 무대에 어울리게 기획돼요", stageBody()) +
-    acc("style", 4, "스타일 정하기", "레퍼런스를 보고 색·질감·구도 규칙을 만들고 고정하면 모든 장면이 같은 톤", styleBody()) +
-    acc("script", "+", "대본·자료로 장면 만들기", "선택 · 대본·큐시트를 넣으면 만들 것 목록을 정리", tabPlan()) +
-    acc("direct", "+", "진행 중 방향 바꾸기", "선택 · \"더 차갑게\"처럼 적으면 바이블·장면 수정안", tabDirect()) + "</div>" + setupGoBar();
+    acc("style", 4, "스타일 정하기", "레퍼런스를 보고 색·질감·구도 규칙을 만들고 고정하면 모든 컷이 같은 톤", styleBody()) +
+    acc("script", "+", "대본·자료로 컷 만들기", "선택 · 대본·큐시트를 넣으면 만들 것 목록을 정리", tabPlan()) +
+    acc("direct", "+", "진행 중 방향 바꾸기", "선택 · \"더 차갑게\"처럼 적으면 바이블·컷 수정안", tabDirect()) + "</div>" + setupGoBar();
   if (GEN.sec) { const k = GEN.sec; GEN.sec = null; setTimeout(() => { const e = document.querySelector('.acc[data-sec="' + k + '"]'); if (e) e.scrollIntoView({ block: "start", behavior: "smooth" }); }, 60); }
   return html;
 }
@@ -86,15 +86,15 @@ document.addEventListener("toggle", (e) => {
   if (d.dataset && d.dataset.more === "bible") GEN.bibleOpen = d.open;
 }, true);
 
-// ---------- ④ 고르기 ----------
+// ---------- 05 리뷰·셀렉 ----------
 function tabPick() {
   const g = G();
   const res = (g.items || []).reduce((n, it) => n + it.results.length, 0);
   const a = (g.items || []).reduce((n, it) => n + it.results.filter((r) => r.aFile).length, 0);
   const sub = GEN.pickSub === "acuts" ? "acuts" : "cands";
   const seg = '<div class="seg"><button class="' + (sub === "cands" ? "on" : "") + '" data-act="pickSub" data-s="cands">후보 <em>' + res + "</em></button>" +
-    '<button class="' + (sub === "acuts" ? "on" : "") + '" data-act="pickSub" data-s="acuts">A컷 <em>' + a + "</em></button>" +
-    '<span class="muted seghint">' + (sub === "cands" ? "좋음 = 다음 생성 참고 · A컷 = 최종 확정(2K 저장) · 🗑 = 휴지통" : "확정한 컷은 01_시안 폴더에 저장돼 있어요.") + "</span></div>";
+    '<button class="' + (sub === "acuts" ? "on" : "") + '" data-act="pickSub" data-s="acuts">셀렉트 <em>' + a + "</em></button>" +
+    '<span class="muted seghint">' + (sub === "cands" ? "좋음 = 다음 생성 참고 · 셀렉트 = 최종 확정(2K 저장) · 🗑 = 휴지통" : "확정한 컷은 01_시안 폴더에 저장돼 있어요.") + "</span></div>";
   return seg + (sub === "acuts" ? tabAcuts() : tabCands());
 }
 
@@ -117,7 +117,7 @@ window.simpleActions = (tab) => {
 
 
 // ---------- ③ 무대 디자인 ----------
-// 무대 시안·렌더·사진(무대디자인 폴더)과 무대 3D의 LED 크기가 장면 기획·스타일 바이블에 함께 들어간다.
+// 무대 시안·렌더·사진(무대디자인 폴더)과 무대 3D의 LED 크기가 컷 기획·스타일 바이블에 함께 들어간다.
 async function stageLoad(force) {
   if (!S.cur) return;
   if (!force && GEN.stage && GEN.stage.pid === S.cur.id) return;
@@ -133,19 +133,19 @@ function stageBody() {
   const t = (r) => '<div class="t"><img src="' + esc(r.url) + '" alt="">' + (r.group === "무대디자인" ? '<button data-act="stageRemove" data-path="' + esc(r.path) + '" title="삭제">×</button>' : '<span class="cap">무대 3D</span>') + "</div>";
   const led = st.led ? '<div class="stinfo"><b>무대 3D에서 읽은 LED</b> 가로 ' + st.led.w + "m × 높이 " + st.led.h + "m · 비율 약 " + st.led.ratio + ":1 · 바닥에서 " + st.led.bottom + "m</div>"
     : '<div class="stinfo muted">무대 3D에서 도면을 세우면 LED 크기·비율도 자동으로 반영돼요. ' + btn("무대 3D 열기", "tab", { cls: "small ghost", data: { tab: "stage3d", nk: "stage3d" } }) + "</div>";
-  return '<p class="muted">우리는 무대에 걸리는 영상을 만들어요. 무대 시안·렌더·현장 사진을 넣으면 스타일 바이블과 장면 기획이 무대의 색·재질·구조와 LED 비율에 맞춰 나와요.</p>' +
+  return '<p class="muted">우리는 무대에 걸리는 영상을 만들어요. 무대 시안·렌더·현장 사진을 넣으면 스타일 바이블과 컷 기획이 무대의 색·재질·구조와 LED 비율에 맞춰 나와요.</p>' +
     '<div class="drop" data-drop="stageDesign"><div class="row spread"><span class="hint">무대 디자인 이미지를 끌어다 놓거나 복사해서 붙여넣기(' + PASTE_KEY + ")</span>" + btn("파일 선택", "stagePick", { cls: "small" }) + "</div>" +
     '<div class="thumbs">' + st.images.map(t).join("") + "</div></div>" + led;
 }
-// 방향 잡기 맨 아래: 정한 내용으로 바로 다음 단계
+// 룩 개발 맨 아래: 정한 내용으로 바로 다음 단계
 function setupGoBar() {
   const st = secStatus(), ok = (k) => st[k][1] === "ok";
   const ready = ok("info") || ok("refs");
   const g = G(), b = (g && g.bible) || {}, items = (g && g.items) || [];
-  const what = [b.locked ? "고정된 스타일로" : b.promptCore ? "스타일을 고정하고" : "스타일 바이블을 만들어 고정하고", items.length ? "장면 " + items.length + "개를" : "장면을 만든 뒤", "그릴 준비까지 (그리기는 승인 후)"].join(" ");
+  const what = [b.locked ? "고정된 스타일로" : b.promptCore ? "스타일을 고정하고" : "스타일 바이블을 만들어 고정하고", items.length ? "컷 " + items.length + "개를" : "컷을 만든 뒤", "그릴 준비까지 (그리기는 승인 후)"].join(" ");
   const chk = ["info", "refs", "stage", "style"].map((k) => '<span class="sgk ' + (ok(k) ? "ok" : "") + '">' + (ok(k) ? "✓ " : "· ") + { info: "공연 정보", refs: "참고 이미지", stage: "무대 디자인", style: "스타일" }[k] + "</span>").join("");
   return '<div class="setupgo"><div class="grow"><div class="sgt">이 방향으로 작업 시작</div><div class="sgd">' + esc(what) + '</div><div class="sgks">' + chk + "</div></div>" +
-    (items.length ? '<label class="sgn">장면 <b>' + items.length + "개</b> 있음</label>" : '<label class="sgn">장면 수 <input id="sgCount" type="number" min="1" max="12" value="6"></label>') +
+    (items.length ? '<label class="sgn">컷 <b>' + items.length + "개</b> 있음</label>" : '<label class="sgn">컷 수 <input id="sgCount" type="number" min="1" max="12" value="6"></label>') +
     '<button class="btn primary big" data-act="setupGo"' + (ready ? "" : ' title="공연 정보나 참고 이미지를 먼저 넣어 주세요"') + ">" + ico("arrow") + "다음 단계로</button></div>";
 }
 Object.assign(ACT, {
@@ -159,6 +159,6 @@ Object.assign(ACT, {
     try { if (window.HM) HM.orders = await call("ad:start", { id: S.cur.id, count: n }); else await call("ad:start", { id: S.cur.id, count: n }); }
     catch (e) { return toast(e.message || String(e), true); }
     S.tab = "scenes"; S.navKey = "image"; render(); main.scrollTop = 0;
-    toast("시작했어요. 스타일 → 장면까지 팀이 이어서 하고, 그리기 전에 승인을 받을게요. 진행 상황은 홈의 팀 보고에 올라와요.");
+    toast("시작했어요. 스타일 → 컷까지 팀이 이어서 하고, 그리기 전에 승인을 받을게요. 진행 상황은 홈의 팀 보고에 올라와요.");
   },
 });

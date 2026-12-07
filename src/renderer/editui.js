@@ -19,26 +19,26 @@ window.tabEdit = function () {
   const imgs = st.sources.filter((x) => x.kind === "image"), vids = st.sources.filter((x) => x.kind === "video");
   let panel = "";
   if (method === "ai") {
-    panel = '<div class="card"><b>AI 영상 그대로</b><p class="muted">A컷을 시작 장면으로 만든 영상을 그대로 납품해요. 손으로 고칠 곳이 많다면 아래 다른 방식을 골라 주세요.</p>' +
+    panel = '<div class="card"><b>AI 영상 그대로</b><p class="muted">셀렉트를 시작 컷으로 만든 영상을 그대로 납품해요. 손으로 고칠 곳이 많다면 아래 다른 방식을 골라 주세요.</p>' +
       btn("영상 만들기로", "sugGo", { cls: "primary", data: { go: "acuts", k: "_" } }) + "</div>";
   } else if (method === "ps") {
-    const list = imgs.length ? '<div class="edgrid">' + imgs.map((x) => '<label class="edpick' + (ED.sel.has(x.key) ? " on" : "") + '"><input type="checkbox" class="edSel" data-k="' + esc(x.key) + '"' + (ED.sel.has(x.key) ? " checked" : "") + '><img src="' + esc(x.url) + '" alt=""><span>' + esc(x.scene) + "</span></label>").join("") + "</div>" : '<p class="muted">아직 A컷 이미지가 없어요. 고르기에서 A컷을 먼저 정해 주세요.</p>';
-    panel = '<div class="card"><div class="row spread"><b>A컷 → 레이어 PSD</b><span class="muted">' + ED.sel.size + "장 고름</span></div>" +
+    const list = imgs.length ? '<div class="edgrid">' + imgs.map((x) => '<label class="edpick' + (ED.sel.has(x.key) ? " on" : "") + '"><input type="checkbox" class="edSel" data-k="' + esc(x.key) + '"' + (ED.sel.has(x.key) ? " checked" : "") + '><img src="' + esc(x.url) + '" alt=""><span>' + esc(x.scene) + "</span></label>").join("") + "</div>" : '<p class="muted">아직 셀렉트 이미지가 없어요. 고르기에서 셀렉트를 먼저 정해 주세요.</p>';
+    panel = '<div class="card"><div class="row spread"><b>셀렉트 → 레이어 PSD</b><span class="muted">' + ED.sel.size + "장 고름</span></div>" +
       '<p class="muted">포토샵이 열려 장마다 <b>피사체(레이어 마스크) · 배경(빈 자리 채움) · 원본(숨김)</b> 레이어로 나눠 저장해요. 픽셀을 잘라내지 않고 마스크라서, 잘못 잘린 곳은 마스크로 바로 고치면 돼요.</p>' + list +
       '<div class="row end">' + btn("모두 고르기", "edAll", { cls: "ghost small" }) + btn("레이어 PSD 만들기", "edPsd", { cls: "primary", ic: "image" }) + "</div></div>";
   } else if (method === "ae") {
     const psds = st.outputs.filter((x) => x.kind === "ps");
-    const list = psds.length ? '<div class="edlist">' + psds.map((x) => '<label class="edrow"><input type="checkbox" class="edPsd" data-p="' + esc(x.path) + '"' + (ED.psdSel.has(x.path) || !ED.psdSel.size ? " checked" : "") + "> " + esc(x.name) + "</label>").join("") + "</div>" : '<p class="muted">레이어 PSD가 아직 없어요. 먼저 A컷을 레이어로 나눠야 해요.</p>';
+    const list = psds.length ? '<div class="edlist">' + psds.map((x) => '<label class="edrow"><input type="checkbox" class="edPsd" data-p="' + esc(x.path) + '"' + (ED.psdSel.has(x.path) || !ED.psdSel.size ? " checked" : "") + "> " + esc(x.name) + "</label>").join("") + "</div>" : '<p class="muted">레이어 PSD가 아직 없어요. 먼저 셀렉트를 레이어로 나눠야 해요.</p>';
     panel = '<div class="card"><b>레이어 PSD → 애프터 이펙트</b><p class="muted">PSD마다 컴프를 만들고, 배경과 피사체를 깊이를 다르게 두어 카메라가 천천히 다가가는 움직임(2.5D)을 넣어요. 글자·로고는 AE에서 얹으면 돼요. <b>렌더는 걸지 않아요</b> — 확인 후에 직접 걸어 주세요.</p>' + list +
       '<div class="row"><label class="f edsec"><span>컷 길이 (초)</span><input id="edSec" type="number" min="1" value="10"></label><label class="f edsec"><span>프레임</span><select id="edFps"><option>30</option><option>29.97</option><option>25</option><option>24</option><option>60</option></select></label></div>' +
-      '<div class="row end">' + (psds.length ? "" : btn("A컷을 먼저 레이어로 나누기", "edMethod", { cls: "ghost", data: { k: "ps" } })) + btn("애프터 이펙트 프로젝트 만들기", "edAe", { cls: "primary", ic: "film" }) + "</div></div>";
+      '<div class="row end">' + (psds.length ? "" : btn("셀렉트를 먼저 레이어로 나누기", "edMethod", { cls: "ghost", data: { k: "ps" } })) + btn("애프터 이펙트 프로젝트 만들기", "edAe", { cls: "primary", ic: "film" }) + "</div></div>";
   } else {
     if (!ED.order) { const by = new Map(); for (const x of st.sources) { const c = by.get(x.order); if (!c || (x.kind === "video" && (c.kind !== "video" || x.a))) by.set(x.order, x); } ED.order = [...by.values()].sort((a, b) => a.order - b.order).map((x) => x.key); }
     const byKey = new Map(st.sources.map((x) => [x.key, x]));
     const rows = ED.order.map((k, i) => { const x = byKey.get(k); if (!x) return ""; return '<div class="edrow2">' + (x.kind === "video" ? '<span class="edk v">영상</span>' : '<span class="edk">컷</span>') + '<img src="' + esc(x.kind === "image" ? x.url : "") + '" alt="" class="' + (x.kind === "video" ? "hidden" : "") + '"><b>' + (i + 1) + ". " + esc(x.scene) + '</b><span class="muted grow">' + esc(x.name) + "</span>" + btn("↑", "edUp", { cls: "ghost small", data: { i } }) + btn("↓", "edDown", { cls: "ghost small", data: { i } }) + btn("빼기", "edDrop", { cls: "ghost small", data: { i } }) + "</div>"; }).join("");
     const unused = st.sources.filter((x) => !ED.order.includes(x.key));
-    panel = '<div class="card"><b>프리미어 시퀀스 (긴 영상)</b><p class="muted">장면 순서대로 A컷 영상(없으면 A컷 이미지)을 이어 붙인 시퀀스를 만들어요. 프리미어에서 <b>파일 → 가져오기</b>로 열면 타임라인에 그대로 깔려요. 순서·길이·전환·음악은 프리미어에서 고치면 돼요.</p>' +
-      (rows || '<p class="muted">이어 붙일 A컷이나 영상이 없어요.</p>') +
+    panel = '<div class="card"><b>프리미어 시퀀스 (긴 영상)</b><p class="muted">컷 순서대로 셀렉트 영상(없으면 셀렉트 이미지)을 이어 붙인 시퀀스를 만들어요. 프리미어에서 <b>파일 → 가져오기</b>로 열면 타임라인에 그대로 깔려요. 순서·길이·전환·음악은 프리미어에서 고치면 돼요.</p>' +
+      (rows || '<p class="muted">이어 붙일 셀렉트나 영상이 없어요.</p>') +
       (unused.length ? '<details class="s3det"><summary>더 넣을 수 있는 것 ' + unused.length + "개</summary>" + unused.map((x) => '<div class="edrow2"><span class="edk' + (x.kind === "video" ? " v" : "") + '">' + (x.kind === "video" ? "영상" : "컷") + "</span><b>" + esc(x.scene) + '</b><span class="muted grow">' + esc(x.name) + "</span>" + btn("넣기", "edAdd", { cls: "ghost small", data: { k: x.key } }) + "</div>").join("") + "</details>" : "") +
       '<div class="row"><label class="f edsec"><span>컷(이미지) 길이 (초)</span><input id="edStill" type="number" min="1" value="5"></label><label class="f edsec"><span>영상 길이 (초)</span><input id="edVid" type="number" min="1" value="8"></label><label class="f edsec"><span>프레임</span><select id="edFps2"><option>30</option><option>29.97</option><option>25</option><option>24</option><option>60</option></select></label><label class="f edsec"><span>화면</span><input id="edSize" value="' + esc(p.screen || "1920x1080") + '"></label></div>' +
       '<div class="row end">' + btn("프리미어 시퀀스 만들기", "edPr", { cls: "primary", ic: "board" }) + "</div></div>";
@@ -55,7 +55,7 @@ Object.assign(ACT, {
   async edMethod(d) { S.cur.project.method = d.k; await saveProject(); render(); },
   edAll() { for (const x of ED.st.sources) if (x.kind === "image") ED.sel.add(x.key); render(); },
   async edPsd() {
-    const keys = [...ED.sel]; if (!keys.length) return toast("나눌 A컷을 골라 주세요.", true);
+    const keys = [...ED.sel]; if (!keys.length) return toast("나눌 셀렉트를 골라 주세요.", true);
     if (!ED.st.ps) return toast("이 PC에서 포토샵을 찾지 못했어요.", true);
     try { const r = await busy("포토샵에서 레이어를 나누는 중입니다. 장당 20~40초 걸려요. 포토샵 창은 건드리지 말아 주세요.", () => call("edit:psd", { id: S.cur.id, keys })); ED.st.outputs = r.outputs; toast("PSD " + r.made.length + "개를 만들었어요." + (r.notes ? " " + r.notes : "")); } catch { /* 표시됨 */ }
     render();

@@ -312,27 +312,28 @@ class Runway extends Site {
 
 // ======================= Gemini (구글 구독, 웹) =======================
 const G = {
-  editor: (H) => H.qa("rich-textarea [contenteditable=true], div.ql-editor[contenteditable=true], [role=textbox][contenteditable=true]").find(H.vis) || null,
+  // 2026-12 Gemini 화면 개편: 입력칸이 aria-label "Gemini 프롬프트 입력" 인 contenteditable DIV 로 바뀜
+  editor: (H) => H.qa("rich-textarea [contenteditable], div.ql-editor[contenteditable], [role=textbox][contenteditable], [contenteditable][aria-label*=프롬프트], [contenteditable][aria-label*=prompt i], [contenteditable][aria-label*=Gemini], textarea[aria-label*=Gemini], textarea[aria-label*=프롬프트]").filter((e) => e.getAttribute("contenteditable") !== "false").find(H.vis) || null,
   send: (H) => H.qa("button").filter(H.vis).find((b) => /메시지 보내기|보내기|send message|^send$/i.test(b.getAttribute("aria-label") || "") ) || null,
   stop: (H) => H.qa("button").filter(H.vis).find((b) => /대답 생성 중지|생성 중지|stop response|stop generating|^stop$/i.test(b.getAttribute("aria-label") || "")) || null,
-  uploadMenu: (H) => H.qa("button").filter(H.vis).find((b) => /파일 업로드 메뉴|업로드 메뉴|upload file menu|open upload|파일 추가|add files|도구 추가/i.test(b.getAttribute("aria-label") || "")) || null,
-  uploadItem: (H) => H.qa("[role=menuitem], button, [role=option]").filter(H.vis).find((b) => /^(파일 업로드|업로드|upload files?|파일)$/i.test(H.txt(b).replace(/^[^A-Za-z가-힣]+/, "").trim()) || /파일 업로드|upload files?/i.test(b.getAttribute("aria-label") || "")) || null,
+  uploadMenu: (H) => H.qa("button").filter(H.vis).find((b) => /파일 업로드 메뉴|업로드 메뉴|업로드 및 도구|upload file menu|upload and tools|open upload|파일 추가|add files|도구 추가/i.test(b.getAttribute("aria-label") || "")) || null,
+  uploadItem: (H) => H.qa("[role=menuitem], button, [role=option]").filter(H.vis).find((b) => /^(파일 업로드|업로드|upload files?|파일|사진 및 파일|파일 및 사진|사진|이미지 업로드)$/i.test(H.txt(b).replace(/^[^A-Za-z가-힣]+/, "").trim()) || /파일 업로드|upload files?|사진 및 파일|이미지 업로드/i.test(b.getAttribute("aria-label") || "")) || null,
   state: (H) => {
-    const rs = H.qa("model-response");
+    const rs = H.qa("model-response, [data-test-id=model-response], div.model-response-text");
     const last = rs[rs.length - 1];
     const body = last ? (last.querySelector("message-content") || last) : null;
     const imgs = last ? H.qa("img", last).filter((im) => im.naturalWidth >= 256 && !/avatar|profile|logo|favicon/i.test(im.src + " " + (im.alt || ""))) : [];
     const stop = H.qa("button").filter(H.vis).find((b) => /대답 생성 중지|생성 중지|stop response|stop generating|^stop$/i.test(b.getAttribute("aria-label") || ""));
     const signIn = /accounts\.google\.com/.test(location.href) || !!H.find("a, button", /^(로그인|sign in)$/i);
     return { n: rs.length, text: body ? (body.innerText || "").trim() : "", busy: !!stop, imgs: imgs.map((im) => im.currentSrc || im.src), signIn, alerts: H.alerts(),
-      editor: !!H.qa("rich-textarea [contenteditable=true], div.ql-editor[contenteditable=true], [role=textbox][contenteditable=true]").find(H.vis),
+      editor: !!H.qa("rich-textarea [contenteditable], div.ql-editor[contenteditable], [role=textbox][contenteditable], [contenteditable][aria-label*=프롬프트], [contenteditable][aria-label*=prompt i], [contenteditable][aria-label*=Gemini], textarea[aria-label*=Gemini], textarea[aria-label*=프롬프트]").filter((e) => e.getAttribute("contenteditable") !== "false").find(H.vis),
       chips: H.qa("uploader-file-preview, [data-test-id*=file-preview], .file-preview, img[src^='blob:']").filter(H.vis).length };
   },
   imgDownload: (H) => {
-    const rs = H.qa("model-response"); const last = rs[rs.length - 1]; if (!last) return null;
+    const rs = H.qa("model-response, [data-test-id=model-response], div.model-response-text"); const last = rs[rs.length - 1]; if (!last) return null;
     return H.qa("button", last).find((b) => /원본 크기|전체 크기|full.?size|download full|다운로드|download/i.test(b.getAttribute("aria-label") || b.getAttribute("mattooltip") || "")) || null;
   },
-  imgHover: (H) => { const rs = H.qa("model-response"); const last = rs[rs.length - 1]; if (!last) return null; return H.qa("img", last).find((im) => im.naturalWidth >= 256) || null; },
+  imgHover: (H) => { const rs = H.qa("model-response, [data-test-id=model-response], div.model-response-text"); const last = rs[rs.length - 1]; if (!last) return null; return H.qa("img", last).find((im) => im.naturalWidth >= 256) || null; },
 };
 
 class Gemini extends Site {
@@ -352,10 +353,20 @@ class Gemini extends Site {
     await this.page(true); await this.front();
     this.step = "새 대화 열기";
     await this.goto(this.home);
+    await this.dismissGeminiPopups();
     const ok = await this.waitUntil(G.editor, [], 30000);
     const st = await this.run(G.state);
     if (st.signIn) throw new Error("Gemini 창에서 구글 로그인이 필요합니다. 열린 창에서 로그인한 뒤 다시 실행하세요.");
     if (!ok) throw new Error("Gemini 입력칸을 찾지 못했습니다. Gemini 창을 확인하세요.");
+  }
+
+  // 새 기능 안내·동의 창(나중에/닫기/시작하기)이 입력칸을 가리면 닫는다 — 시작하기는 누르지 않는다
+  async dismissGeminiPopups() {
+    for (let i = 0; i < 3; i++) {
+      await sleep(900);
+      const hit = await this.click((H) => H.qa("button").filter(H.vis).find((b) => /^(나중에|닫기|아니요|not now|no thanks|dismiss|close|got it|확인)$/i.test((H.txt(b) || b.getAttribute("aria-label") || "").trim())) || null, [], "안내 창 닫기").then(() => true).catch(() => false);
+      if (!hit) break;
+    }
   }
 
   async upload(files) {

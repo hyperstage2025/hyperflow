@@ -1,6 +1,6 @@
 // ---------- 영상 만들기 (Flow · Veo 3.1 Lite / Runway · Unlimited) + Gemini·Runway 연결 카드 ----------
-// 후보·A컷 이미지를 시작 장면으로 영상 클립을 만든다. 생성은 확인창에서 승인해야만 시작된다 (한 번에 하나씩).
-// 결과는 프로젝트의 03_영상 폴더에 저장되고 A컷 화면 아래 '영상'에 모인다.
+// 후보·셀렉트 이미지를 시작 컷으로 영상 클립을 만든다. 생성은 확인창에서 승인해야만 시작된다 (한 번에 하나씩).
+// 결과는 프로젝트의 03_영상 폴더에 저장되고 셀렉트 화면 아래 '영상'에 모인다.
 const VID_MODELS = [
   { id: "Veo 3.1 Lite", desc: "기본 · 빠르고 크레딧 적게", def: true },
   { id: "Veo 3.1 Fast", desc: "더 선명 · 크레딧 더 씀" },
@@ -33,7 +33,7 @@ function sitesCards() {
   return '<div class="sect"><h2>Gemini · Runway</h2><div class="two">' + gemCard + rwCard + "</div>" + chkHtml + "</div>";
 }
 
-// ---------- A컷 화면 아래: 영상 ----------
+// ---------- 셀렉트 화면 아래: 영상 ----------
 function videoCard(it, v) {
   return '<div class="vcard' + (v.aFile ? " a" : v.liked ? " liked" : "") + '">' +
     (v.url ? '<video class="vplay" controls preload="metadata" src="' + esc(v.aUrl || v.url) + '"></video>' : '<div class="vplay muted">파일 없음</div>') +
@@ -43,8 +43,8 @@ function videoCard(it, v) {
     (v.aFile ? '<div class="files"><span>' + ico("check") + esc(v.aFile) + "</span></div>" : "") +
     '<div class="row">' +
     '<button class="ib' + (v.liked ? " on" : "") + '" data-act="genVidLike" data-item="' + it.id + '" data-vid="' + esc(v.id) + '" title="좋음">' + ico("thumb") + "</button>" +
-    (v.aFile ? '<button class="ib a on" data-act="genShow" data-path="' + esc(projPath("03_영상", v.aFile)) + '" title="A컷 영상 파일 위치">' + ico("heart") + "</button>"
-      : '<button class="ib a" data-act="genVidPick" data-item="' + it.id + '" data-vid="' + esc(v.id) + '" title="A컷 영상으로 확정' + (v.tool === "flow" ? " — Flow 하트 + 1080p 다운로드" : "") + '">' + ico("heart") + "</button>") +
+    (v.aFile ? '<button class="ib a on" data-act="genShow" data-path="' + esc(projPath("03_영상", v.aFile)) + '" title="셀렉트 영상 파일 위치">' + ico("heart") + "</button>"
+      : '<button class="ib a" data-act="genVidPick" data-item="' + it.id + '" data-vid="' + esc(v.id) + '" title="셀렉트 영상으로 확정' + (v.tool === "flow" ? " — Flow 하트 + 1080p 다운로드" : "") + '">' + ico("heart") + "</button>") +
     (v.tool === "flow" ? btn("Runway로 다시", "genVidRedo", { cls: "small ghost", data: { item: it.id, vid: v.id }, title: "같은 시작 이미지로 Runway(Unlimited)에서 다시 만듭니다" }) : btn("다시 만들기", "genVidRedo", { cls: "small ghost", data: { item: it.id, vid: v.id } })) +
     btn("파일 위치", "genShow", { cls: "small ghost", data: { path: projPath("03_영상", v.file) } }) +
     '<button class="ib del" data-act="genVidDel" data-item="' + it.id + '" data-vid="' + esc(v.id) + '" title="삭제 — 03_영상/_휴지통으로">' + ico("trash") + "</button>" +
@@ -54,10 +54,10 @@ function videoSection() {
   const vs = allVideos().slice().reverse();
   const running = vidRunning();
   return '<div class="sect"><div class="sh"><h2>영상 <span class="muted">' + vs.length + "개 · 03_영상 폴더</span></h2>" +
-    (running ? btn("영상 중지", "genVidStop", { ic: "stop", cls: "small danger" }) : btn("A컷 모두 영상으로", "genVideoAll", { ic: "film", cls: "small", title: "아직 영상이 없는 A컷을 한 번에" })) + "</div>" +
+    (running ? btn("영상 중지", "genVidStop", { ic: "stop", cls: "small danger" }) : btn("셀렉트 모두 영상으로", "genVideoAll", { ic: "film", cls: "small", title: "아직 영상이 없는 셀렉트를 한 번에" })) + "</div>" +
     (running ? '<div class="card nowc"><div class="nwh"><span class="spin"></span><b>영상 만드는 중</b>' + (GEN.progress ? '<span class="muted">' + GEN.progress.n + " / " + GEN.progress.total + "</span>" : "") + "</div></div>" : "") +
     (vs.length ? '<div class="vgrid">' + vs.map(({ it, v }) => videoCard(it, v)).join("") + "</div>"
-      : '<div class="card muted">후보나 A컷 카드의 ' + ico("film") + " 버튼을 누르면 그 이미지를 시작 장면으로 영상을 만듭니다. 기본은 Flow · Veo 3.1 Lite, 잘 안 나온 컷은 Runway로 다시 만들 수 있습니다.</div>") + "</div>";
+      : '<div class="card muted">후보나 셀렉트 카드의 ' + ico("film") + " 버튼을 누르면 그 이미지를 시작 컷으로 영상을 만듭니다. 기본은 Flow · Veo 3.1 Lite, 잘 안 나온 컷은 Runway로 다시 만들 수 있습니다.</div>") + "</div>";
 }
 
 // ---------- 확인창 ----------
@@ -68,7 +68,7 @@ function genVideoDialog(targets, opts) {
     let model = VID_MODELS.some((x) => x.id === (S.settings && S.settings.videoModel)) ? S.settings.videoModel : VID_MODELS[0].id;
     const rwModel = (GEN.sites && GEN.sites.runwayModel) || "";
     const shared = targets.length === 1 ? (targets[0].prompt || "") : "";
-    const rows = targets.map((t, i) => '<div class="vrow">' + (t.img ? '<img src="' + esc(t.img) + '" alt="">' : "") + '<div class="vrowb"><div class="vrowt"><span class="muted">' + String(i + 1).padStart(2, "0") + "</span> <b>" + esc(t.title || "장면") + "</b></div>" +
+    const rows = targets.map((t, i) => '<div class="vrow">' + (t.img ? '<img src="' + esc(t.img) + '" alt="">' : "") + '<div class="vrowb"><div class="vrowt"><span class="muted">' + String(i + 1).padStart(2, "0") + "</span> <b>" + esc(t.title || "컷") + "</b></div>" +
       (targets.length > 1 ? '<textarea class="vpEach" data-i="' + i + '" rows="2" placeholder="움직임 프롬프트(영어) — 비우면 아래 공통 프롬프트">' + esc(t.prompt || "") + "</textarea>" : "") + "</div></div>").join("");
     const m = dialogBox("<h2>영상을 만들까요?</h2>" +
       '<div class="toolpick"><button class="tp' + (tool === "flow" ? " on" : "") + '" data-tool="flow"><b>Google Flow</b><span id="vFlowSub">' + esc(model) + "</span></button>" +
@@ -84,7 +84,7 @@ function genVideoDialog(targets, opts) {
     };
     const note = () => {
       $("#vNote", m).textContent = tool === "flow"
-        ? "Google Flow · " + model + " · 이미지를 시작 장면으로 한 개씩 순서대로 · 총 " + targets.length + "개 · 크레딧은 Flow 화면 표시 기준입니다. 결과는 03_영상에 저장됩니다."
+        ? "Google Flow · " + model + " · 이미지를 시작 컷으로 한 개씩 순서대로 · 총 " + targets.length + "개 · 크레딧은 Flow 화면 표시 기준입니다. 결과는 03_영상에 저장됩니다."
         : "Runway · Unlimited(Explore) 모드 전용 · 총 " + targets.length + "개 · 크레딧 모드로 보이면 생성하지 않고 멈춥니다. 모델은 Runway 화면 설정" + (rwModel ? "(" + rwModel + "이 아니면 멈춤)" : "") + "을 씁니다. 대기열에 따라 오래 걸릴 수 있습니다.";
     };
     m.querySelectorAll(".tp").forEach((b) => (b.onclick = () => { tool = b.dataset.tool; m.querySelectorAll(".tp").forEach((x) => x.classList.toggle("on", x === b)); models(); note(); }));
@@ -106,13 +106,13 @@ async function startVideos(targets, opts) {
   const pick = await genVideoDialog(targets, opts);
   if (!pick) return;
   if (pick.tool === "flow" && !G().flowUrl && !(GEN.flow && GEN.flow.pinned)) { S.tab = "queue"; render(); return toast("먼저 진행 단계에서 Flow '생성할 창 지정'을 해 주세요.", true); }
-  // 쓴 프롬프트는 장면에 기억해 둔다 (다음에 다시 쓸 때 채워짐)
+  // 쓴 프롬프트는 컷에 기억해 둔다 (다음에 다시 쓸 때 채워짐)
   targets.forEach((t, i) => { const it = G().items.find((x) => x.id === t.itemId); if (it && pick.prompts[i]) it.videoPrompt = pick.prompts[i]; });
   await saveGen();
   const r = await call("vid:run", { id: S.cur.id, approved: true, jobs: targets.map((t, i) => ({ itemId: t.itemId, mediaId: t.mediaId || "", source: t.source || "", tool: pick.tool, model: pick.model, prompt: pick.prompts[i] })) });
   if (r && r.queued) { G().video = { queued: r.queued }; S.tab = "acuts"; render(); return toast("다른 영상을 만드는 중이라 " + r.queued + "번째로 기다려요. 왼쪽 아래 사용량을 누르면 순서와 남은 시간을 볼 수 있어요."); }
   G().video = { running: true }; S.tab = "acuts"; render();
-  toast("영상 생성을 시작했습니다. A컷 화면 아래 '영상'에 모입니다.");
+  toast("영상 생성을 시작했습니다. 셀렉트 화면 아래 '영상'에 모입니다.");
 }
 
 Object.assign(ACT, {
@@ -156,7 +156,7 @@ Object.assign(ACT, {
       const r = it.results.filter((x) => x.aFile).pop();
       if (r) targets.push({ itemId: it.id, mediaId: r.mediaId, title: it.title, img: r.fitUrl || r.aUrl || r.url, prompt: it.videoPrompt || "" });
     }
-    if (!targets.length) return toast("영상이 없는 A컷이 없습니다.", true);
+    if (!targets.length) return toast("영상이 없는 셀렉트가 없습니다.", true);
     await startVideos(targets);
   },
   async genVidRedo(d) {
@@ -168,8 +168,8 @@ Object.assign(ACT, {
   async genVidLike(d) { const v = G().items.find((x) => x.id === d.item).videos.find((x) => x.id === d.vid); S.gen = await call("vid:like", { id: S.cur.id, itemId: d.item, vid: d.vid, on: !v.liked }); render(); },
   async genVidPick(d) {
     const v = G().items.find((x) => x.id === d.item).videos.find((x) => x.id === d.vid);
-    S.gen = await busy(v.tool === "flow" ? "Flow에서 하트를 누르고 A컷 영상을 받는 중입니다. 몇 분 걸릴 수 있습니다." : "A컷 영상으로 저장하는 중입니다.", () => call("vid:pick", { id: S.cur.id, itemId: d.item, vid: d.vid }));
-    render(); toast("A컷 영상을 03_영상에 저장했습니다.");
+    S.gen = await busy(v.tool === "flow" ? "Flow에서 하트를 누르고 셀렉트 영상을 받는 중입니다. 몇 분 걸릴 수 있습니다." : "셀렉트 영상으로 저장하는 중입니다.", () => call("vid:pick", { id: S.cur.id, itemId: d.item, vid: d.vid }));
+    render(); toast("셀렉트 영상을 03_영상에 저장했습니다.");
   },
   async genVidDel(d) {
     if (!confirm("이 영상을 03_영상/_휴지통으로 옮길까요?")) return;
