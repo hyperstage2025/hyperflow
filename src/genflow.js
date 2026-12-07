@@ -284,7 +284,9 @@ module.exports = function register({ handle, workspace, progress, settings }) {
   });
   handle("planner:setEngine", ({ engine: e }) => { settings.update({ plannerEngine: e === "codex" || e === "gemini" ? e : "claude" }); return engine(); });
   handle("plan:run", async ({ id, task, itemId, note, count }) => {
-    if (plans.has(id)) throw new Error("이 프로젝트에서 기획 담당이 이미 작업 중입니다. 끝난 뒤 다시 해 주세요.");
+    // 같은 프로덕션의 기획이 돌고 있으면 막지 않고 끝날 때까지 순서를 기다린다 (동시 작업)
+    if (plans.has(id)) event({ log: "같은 프로덕션의 기획이 끝나면 이어서 할게요 — 순서를 기다리는 중." });
+    while (plans.has(id)) await new Promise((r) => setTimeout(r, 1500));
     const job = read(id), bible = readBible(id), dir = projDir(id);
     const it = itemId ? job.items.find((x) => x.id === itemId) : null;
     if (itemId && !it) throw new Error("장면을 찾을 수 없습니다.");
@@ -491,7 +493,7 @@ module.exports = function register({ handle, workspace, progress, settings }) {
 
   // proposals: the planner suggests, the user approves in the app, then apply-handlers write
   async function propose(id, task, ctx, images, label) {
-    if (plans.has(id)) throw new Error("이 프로젝트에서 기획 담당이 이미 작업 중입니다.");
+    while (plans.has(id)) await new Promise((r) => setTimeout(r, 1500));
     const eng = engine();
     plans.set(id, label);
     event({ log: "기획 담당(" + engName(eng) + "): " + label + " 중… (보통 30초~2분)" });
@@ -824,7 +826,6 @@ module.exports = function register({ handle, workspace, progress, settings }) {
     const fModel = FLOW_MODELS.includes(model) ? model : flowModel();
     if (!useGpt && settings) { try { settings.update({ flowModel: fModel }); } catch {} }
     if (!approved) throw new Error("생성 승인이 확인되지 않았습니다.");
-    if (waitQ.some((q) => q.id === id) || (state.running && state.project === id)) throw new Error("이 프로젝트는 이미 그리는 중이거나 순서를 기다리고 있어요. 끝난 뒤 다시 실행하세요.");
     const job = read(id);
     if (!useGpt && !job.flowUrl && !flow.pinned) throw new Error("연결된 Flow 프로젝트가 없습니다. 'Flow 열기' → 프로젝트를 연 뒤 '이 Flow 프로젝트 연결'을 누르세요.");
     if (useGpt && !useGem) { const st = codex.status(true); if (!st.found) throw new Error("ChatGPT용 Codex CLI가 설치되어 있지 않습니다."); if (!st.loggedIn) throw new Error("Codex에 ChatGPT 계정으로 로그인하지 않았습니다. 진행 단계의 ChatGPT 카드에서 [ChatGPT 로그인]을 눌러 주세요."); }

@@ -11,7 +11,7 @@ const crypto = require("crypto");
 
 const CHUNK = 128 * 1024; // 팀 서버 한 번에 256KB 제한 → base64 로 늘어나도 넉넉하게
 const WINDOW = 8 * 1024 * 1024; // 받는 쪽 확인 없이 먼저 보낼 수 있는 양
-const MAX_TOTAL = 8 * 1024 * 1024 * 1024;
+const MAX_TOTAL = Infinity; // 용량 제한 없음 (팀 서버를 거쳐 조각으로 바로 전송, 서버에는 남지 않음)
 const UPLOADS = path.join(os.tmpdir(), "hyperstudio-uploads");
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const readJ = (f, fb) => { try { return JSON.parse(fs.readFileSync(f, "utf8").replace(/^﻿/, "")); } catch { return fb; } };
@@ -131,7 +131,6 @@ module.exports = function collab({ handle, progress, workspace, settings, platfo
     const files = (Array.isArray(paths) ? paths : [paths]).slice(0, 200).map((p) => { const f = canSend(p); let st; try { st = fs.statSync(f); } catch { throw new Error("파일을 찾지 못했어요: " + path.basename(f)); } if (!st.isFile()) throw new Error("폴더는 보낼 수 없어요. 파일을 골라 주세요: " + path.basename(f)); return { path: f, name: path.basename(f), size: st.size }; });
     if (!files.length) throw new Error("보낼 파일을 골라 주세요.");
     const total = files.reduce((a, f) => a + f.size, 0);
-    if (total > MAX_TOTAL) throw new Error("한 번에 8GB까지 보낼 수 있어요.");
     return { files, total };
   }
   const inboxRoot = () => path.join(os.homedir(), "Downloads", "하이퍼플로우 받은 파일");

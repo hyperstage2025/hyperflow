@@ -171,6 +171,11 @@ let tmBound = false;
 function ensureDrawer() {
   if (!$("#tdrawer")) { const d = document.createElement("div"); d.id = "tdrawer"; document.body.appendChild(d); }
   if (tmBound) return; tmBound = true;
+  const inChat = (e) => TM.view === "chat" && TM.open && e.target && e.target.closest && e.target.closest("#tdrawer, #tdock");
+  document.addEventListener("paste", (e) => { if (!inChat(e)) return; const fs2 = [...((e.clipboardData && e.clipboardData.files) || [])]; if (!fs2.length) return; e.preventDefault(); e.stopPropagation(); chatFiles(fs2); }, true);
+  document.addEventListener("dragover", (e) => { if (!inChat(e)) return; e.preventDefault(); const d = e.target.closest("#tdrawer, #tdock"); d && d.classList.add("tdragon"); }, true);
+  document.addEventListener("dragleave", (e) => { const d = e.target && e.target.closest && e.target.closest("#tdrawer, #tdock"); if (d && !d.contains(e.relatedTarget)) d.classList.remove("tdragon"); }, true);
+  document.addEventListener("drop", (e) => { if (!inChat(e) || !e.dataTransfer || !e.dataTransfer.files.length) return; e.preventDefault(); e.stopPropagation(); const d = e.target.closest("#tdrawer, #tdock"); d && d.classList.remove("tdragon"); chatFiles(e.dataTransfer.files); }, true);
   document.addEventListener("click", (e) => { if (e.target.closest("#tdrawer, #tdock, #twork")) onDrawerClick(e); });
   document.addEventListener("keydown", (e) => {
     if (e.target.id === "tinput" && e.key === "Enter" && !e.shiftKey && !e.isComposing) { e.preventDefault(); sendInput(); }
@@ -220,7 +225,7 @@ function renderChat() {
     (all ? "" : '<button class="tknock" data-t="knock" data-id="' + u.id + '">🚪<span>노크</span></button>') + (dockEl() ? "" : '<button class="tx" data-t="close">✕</button>') + "</div>" +
     '<div class="tmsgs">' + (body || '<div class="tempty small">' + (all ? "전체방에 첫 인사를 남겨 보세요 👋" : esc(u.name) + "님과의 첫 대화예요. 노크로 먼저 불러도 좋아요!") + "</div>") + '<div class="ttyping"></div></div>' +
     '<div class="tquick">' + ["👍", "❤️", "🎉", "😂", "🙏", "👀", "☕", "🔥"].map((e) => '<button data-t="emo" data-e="' + e + '">' + e + "</button>").join("") + "</div>" +
-    '<div class="tin"><textarea id="tinput" rows="1" placeholder="메시지 입력 (Enter 보내기 · Shift+Enter 줄바꿈)"></textarea><button class="btn primary" data-t="send">보내기</button></div>';
+    '<div class="tin"><button class="tclip" data-t="attach" title="파일 보내기 (여러 개 · 용량 제한 없음)" aria-label="파일 보내기">📎</button><textarea id="tinput" rows="1" placeholder="메시지 입력 · 파일은 Ctrl+V 붙여넣기나 끌어다 놓기 (용량 제한 없음)"></textarea><button class="btn primary" data-t="send">보내기</button></div>';
   const box = $(".tmsgs", d); box.scrollTop = box.scrollHeight;
   renderTyping();
   if (!dockEl() || TM.focusChat) setTimeout(() => { const i = $("#tinput"); if (i) i.focus(); TM.focusChat = false; }, 30);
@@ -241,6 +246,19 @@ async function teamOpen(k) {
   renderChat(); renderSideTeam();
 }
 window.teamOpen = teamOpen;
+// 대화방에서 바로 파일 보내기 — 붙여넣기 · 끌어다 놓기 · 📎. 받는 사람이 받기를 누르면 팀 서버를 거쳐 바로 전송(서버에 남지 않음)
+async function chatFiles(list) {
+  const files = [...(list || [])]; if (!files.length || !TM.open) return;
+  const k = TM.open, to = k === "all" ? tmOthers().map((u) => u.id) : [k];
+  if (!to.length) return toast("보낼 팀원이 없어요.", true);
+  const tot = files.reduce((a, f) => a + (f.size || 0), 0), mb = (n) => (n >= 1073741824 ? (n / 1073741824).toFixed(1) + "GB" : n >= 1048576 ? Math.round(n / 1048576) + "MB" : Math.max(1, Math.round(n / 1024)) + "KB");
+  let paths = [];
+  try { paths = await busy("파일 " + files.length + "개 (" + mb(tot) + ")를 보낼 준비 중…", () => Promise.all(files.map((f) => upload(f, f.name)))); } catch { return; }
+  for (const id of to) { try { await call("drop:send", { to: id, paths, note: "" }); } catch (e) { toast((tmUser(id).name || "") + "님에게 보내지 못했어요: " + e.message, true); } }
+  call("team:send", { t: "msg", to: k, text: "📦 파일 " + files.length + "개 보냄 · " + mb(tot) + "\n" + files.slice(0, 5).map((f) => "· " + f.name).join("\n") + (files.length > 5 ? "\n외 " + (files.length - 5) + "개" : "") }).catch(() => {});
+  toast(k === "all" ? "팀원 " + to.length + "명에게 파일을 보냈어요. 받기를 누르면 전송돼요." : tmUser(k).name + "님에게 파일을 보냈어요. 받기를 누르면 전송돼요.");
+}
+window.chatFiles = chatFiles;
 function sendInput() {
   const i = $("#tinput"); if (!i) return;
   const text = i.value.trim(); if (!text) return;
@@ -257,6 +275,7 @@ async function onDrawerClick(e) {
   else if (t === "knock") { e.stopPropagation(); teamKnock(b.dataset.id).catch(() => {}); }
   else if (t === "open") teamOpen(b.dataset.id);
   else if (t === "send") sendInput();
+  else if (t === "attach") { const i = document.createElement("input"); i.type = "file"; i.multiple = true; i.onchange = () => chatFiles(i.files); i.click(); }
   else if (t === "emo") call("team:send", { t: "msg", to: TM.open, text: b.dataset.e, kind: "emo" }).catch(() => {});
 }
 async function setStatus(s, auto) {

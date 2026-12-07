@@ -27,8 +27,8 @@
 #wchat .wcsend:disabled { opacity: .4; cursor: default; }
 #wchat .wcsend .ico { width: 17px; height: 17px; }
 #wchat .wcmsg { flex: 1; }
-#wchat .wcdock { flex: 1; min-height: 0; display: flex; flex-direction: column; border: 0; border-radius: 0; box-shadow: none; background: transparent; position: static; width: auto; height: auto; }
-#wchat .wcdock .wcempty { margin: auto; padding: 24px; }
+#wchat .wcdock, .hubx .wcdock { flex: 1; min-height: 0; display: flex; flex-direction: column; border: 0; border-radius: 0; box-shadow: none; background: transparent; position: static; width: auto; height: auto; }
+#wchat .wcdock .wcempty, .hubx .wcdock .wcempty { margin: auto; padding: 24px; }
 /* 좁은 화면: 펼치면 위에 겹친다 */
 @media (max-width: 1180px) { #wchat.wcd.open { position: fixed; right: 0; top: 0; bottom: 0; box-shadow: -20px 0 60px rgba(0, 0, 0, .5); } body.wc-open #main { margin-right: 60px; } }
 #wchat .wch { display: flex; align-items: center; gap: 4px; padding: 10px 8px 10px 10px; border-bottom: 1px solid var(--line); }
@@ -96,32 +96,36 @@
 .mflow, .hcf { letter-spacing: .02em; }
 
 /* 오른쪽 패널의 메신저: 어두운 화면에 맞춤 */
-#wchat .wcdock { flex: 1; min-height: 0; height: auto; border: 0; border-radius: 0; box-shadow: none; background: var(--bg); color: var(--text); display: flex; flex-direction: column; }
-#wchat .wcdock .tdh { border-bottom: 1px solid var(--line); padding: 12px 14px; }
-#wchat .wcdock .tdh-t span, #wchat .wcdock .tr-t span { color: var(--dim); }
-#wchat .wcdock .tdh select { background: var(--raise); color: var(--text); border: 1px solid var(--line2); font-size: 14px; padding: 4px 8px; }
-#wchat .wcdock .tx { color: var(--dim); font-size: 20px; padding: 6px 10px; }
-#wchat .wcdock .tlist { padding: 8px 10px; }
-#wchat .wcdock .tsec { color: var(--faint); }
-#wchat .wcdock .trow { padding: 10px; border-radius: 14px; }
-#wchat .wcdock .trow:active, #wchat .wcdock .trow:hover { background: var(--panel); }
-#wchat .wcdock .trow.all { background: var(--panel); border: 1px solid var(--line); margin-bottom: 4px; }
-#wchat .wcdock .trow .tdot { border-color: var(--bg); }
-#wchat .wcdock .tr-t b { font-size: 15px; }
-#wchat .wcdock .tr-last { color: var(--faint) !important; }
-#wchat .wcdock .tknock { background: var(--raise); color: var(--text); border: 1px solid var(--line2); box-shadow: none; padding: 6px 10px; }
-#wchat .wcdock .tempty { color: var(--dim); }
-#wchat .wcdock .tmsgs { background: #0e0f12; padding: 12px; }
-#wchat .wcdock .tday { background: var(--raise); color: var(--dim); }
-#wchat .wcdock .tm-x { background: var(--panel2); border: 1px solid var(--line2); color: var(--text); font-size: 15px; }
-#wchat .wcdock .tm.mine .tm-x { background: #2a2f4a; border-color: rgba(150, 165, 255, .35); }
-#wchat .wcdock .tm.emo .tm-x { background: none; border: 0; }
-#wchat .wcdock .tm-b em, #wchat .wcdock .tm-time { color: var(--faint); }
-#wchat .wcdock .tknockline { background: var(--warn-bg); color: var(--warn); border-color: rgba(232, 189, 106, .4); }
-#wchat .wcdock .tquick { border-top: 1px solid var(--line); overflow-x: auto; }
-#wchat .wcdock .tquick button { background: var(--panel); font-size: 20px; padding: 4px 8px; }
-#wchat .wcdock .tin { padding: 8px 10px calc(8px); border-top: 1px solid var(--line); }
-#wchat .wcdock .tin textarea { background: var(--well); color: var(--text); border: 1px solid var(--line2); font-size: 16px; border-radius: 12px; }
-#wchat .wcdock .tin .btn { min-height: 42px; }
-#wchat .wcdock .tin .btn { background: var(--text); color: #111; border: 0; border-radius: 12px; padding: 0 16px; font-weight: 700; }
-#wchat .wcdock { background: transparent; color: var(--text); }
+#wchat .wcdock, .hubx .wcdock { flex: 1; min-height: 0; height: auto; border: 0; border-radius: 0; box-shadow: none; background: var(--bg); color: var(--text); display: flex; flex-direction: column; }
+#wchat .wcdock .tdh, .hubx .wcdock .tdh { border-bottom: 1px solid var(--line); padding: 12px 14px; }
+#wchat .wcdock .tdh-t span, #wchat .wcdock .tr-t span, .hubx .wcdock .tdh-t span, .hubx .wcdock .tr-t span { color: var(--dim); }
+#wchat .wcdock .tdh select, .hubx .wcdock .tdh select { background: var(--raise); color: var(--text); border: 1px solid var(--line2); font-size: 14px; padding: 4px 8px; }
+#wchat .wcdock .tx, .hubx .wcdock .tx { color: var(--dim); font-size: 20px; padding: 6px 10px; }
+#wchat .wcdock .tlist, .hubx .wcdock .tlist { padding: 8px 10px; }
+#wchat .wcdock .tsec, .hubx .wcdock .tsec { color: var(--faint); }
+#wchat .wcdock .trow, .hubx .wcdock .trow { padding: 10px; border-radius: 14px; }
+#wchat .wcdock .trow:active, #wchat .wcdock .trow:hover, .hubx .wcdock .trow:active, .hubx .wcdock .trow:hover { background: var(--panel); }
+#wchat .wcdock .trow.all, .hubx .wcdock .trow.all { background: var(--panel); border: 1px solid var(--line); margin-bottom: 4px; }
+#wchat .wcdock .trow .tdot, .hubx .wcdock .trow .tdot { border-color: var(--bg); }
+#wchat .wcdock .tr-t b, .hubx .wcdock .tr-t b { font-size: 15px; }
+#wchat .wcdock .tr-last, .hubx .wcdock .tr-last { color: var(--faint) !important; }
+#wchat .wcdock .tknock, .hubx .wcdock .tknock { background: var(--raise); color: var(--text); border: 1px solid var(--line2); box-shadow: none; padding: 6px 10px; }
+#wchat .wcdock .tempty, .hubx .wcdock .tempty { color: var(--dim); }
+#wchat .wcdock .tmsgs, .hubx .wcdock .tmsgs { background: #0e0f12; padding: 12px; }
+#wchat .wcdock .tday, .hubx .wcdock .tday { background: var(--raise); color: var(--dim); }
+#wchat .wcdock .tm-x, .hubx .wcdock .tm-x { background: var(--panel2); border: 1px solid var(--line2); color: var(--text); font-size: 15px; }
+#wchat .wcdock .tm.mine .tm-x, .hubx .wcdock .tm.mine .tm-x { background: #2a2f4a; border-color: rgba(150, 165, 255, .35); }
+#wchat .wcdock .tm.emo .tm-x, .hubx .wcdock .tm.emo .tm-x { background: none; border: 0; }
+#wchat .wcdock .tm-b em, #wchat .wcdock .tm-time, .hubx .wcdock .tm-b em, .hubx .wcdock .tm-time { color: var(--faint); }
+#wchat .wcdock .tknockline, .hubx .wcdock .tknockline { background: var(--warn-bg); color: var(--warn); border-color: rgba(232, 189, 106, .4); }
+#wchat .wcdock .tquick, .hubx .wcdock .tquick { border-top: 1px solid var(--line); overflow-x: auto; }
+#wchat .wcdock .tquick button, .hubx .wcdock .tquick button { background: var(--panel); font-size: 20px; padding: 4px 8px; }
+#wchat .wcdock .tin, .hubx .wcdock .tin { padding: 8px 10px calc(8px); border-top: 1px solid var(--line); }
+#wchat .wcdock .tin textarea, .hubx .wcdock .tin textarea { background: var(--well); color: var(--text); border: 1px solid var(--line2); font-size: 16px; border-radius: 12px; }
+#wchat .wcdock .tin .btn, .hubx .wcdock .tin .btn { min-height: 42px; }
+#wchat .wcdock .tin .btn, .hubx .wcdock .tin .btn { background: var(--text); color: #111; border: 0; border-radius: 12px; padding: 0 16px; font-weight: 700; }
+#wchat .wcdock, .hubx .wcdock { background: transparent; color: var(--text); }
+/* 대화방 파일 보내기 */
+.tin .tclip { flex: none; width: 42px; border-radius: 12px; border: 1px solid var(--line2); background: var(--raise, #1e2130); color: var(--text); font-size: 18px; cursor: pointer; }
+.tdragon .tmsgs { outline: 2px dashed #8b9bff; outline-offset: -8px; }
+.tdragon .tmsgs::after { content: "놓으면 이 대화방 상대에게 파일을 보내요"; position: sticky; bottom: 8px; align-self: center; padding: 6px 14px; border-radius: 99px; background: #8b9bff; color: #0d0e11; font-size: 12.5px; font-weight: 700; }

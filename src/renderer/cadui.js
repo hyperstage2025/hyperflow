@@ -163,7 +163,17 @@
   }
   // 프로젝트 화면 render 뒤에 붙이기
   const _render = window.render;
-  window.render = function () { const r = _render.apply(this, arguments); if (S.view === "project" && S.tab === "cad") { document.getElementById("main").classList.add("fit"); setTimeout(mount, 0); } return r; };
+  window.render = function () {
+    const r = _render.apply(this, arguments);
+    if (S.view === "project" && S.tab === "cad") {
+      document.getElementById("main").classList.add("fit");
+      // 이미 만든 3D 창은 같은 순간에 바로 다시 붙여 깜빡이지 않게
+      const slot = document.querySelector('.cadw [data-slot="cadvp"]');
+      if (slot && CU.ed && CU.pid === pid() && CU.host) { slot.replaceWith(CU.host); paintSide(); paintTool(CU.ed.tool); paintSave(); bindBar(); }
+      else setTimeout(mount, 0);
+    }
+    return r;
+  };
 
   // ---------- 동작 ----------
   Object.assign(ACT, {

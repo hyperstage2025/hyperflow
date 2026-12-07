@@ -558,7 +558,10 @@ function s3SaveSoon() {
 function s3Mount3D(force) {
   const box = document.getElementById("s3View");
   if (!box || !S3.spec) return;
-  if (!force && S3.host && S3.hostSpec === S3.spec) { if (S3.host.parentNode !== box) { box.appendChild(S3.host); window.dispatchEvent(new Event("resize")); } return; }
+  // 반짝임(검게 깜빡임) 방지: 같은 사양이면 새로 세우지 않고 그대로 다시 붙인다 (내용 비교 — 다시 읽어 온 같은 사양도 같은 것으로)
+  const sig = JSON.stringify(S3.spec);
+  if (!force && S3.host && (S3.hostSpec === S3.spec || S3.hostSig === sig)) { S3.hostSpec = S3.spec; if (S3.host.parentNode !== box) box.appendChild(S3.host); return; }
+  S3.hostSig = sig;
   const go = () => {
     const V = window.S3D_VIEW;
     if (S3.host) S3.host.remove();
@@ -777,3 +780,9 @@ document.addEventListener("keydown", (e) => {
   if (typeof S === "undefined" || S.tab !== "stage3d" || !document.getElementById("s3View")) return;
   if (S3.part) { e.preventDefault(); ACT.s3PartDel(); } else if ((S3.multi || []).length > 1) { e.preventDefault(); ACT.s3MultiDel(); } else if (S3.sel && ACT.s3FxDel) { e.preventDefault(); ACT.s3FxDel(); }
 });
+
+// 화면을 다시 그릴 때 3D 창이 잠깐 빠졌다 붙으며 검게 깜빡이지 않도록, render 바로 뒤(같은 순간)에 붙인다
+(function () {
+  const _r = window.render;
+  window.render = function () { const r = _r.apply(this, arguments); try { if (S.view === "project" && S.tab === "stage3d" && S3.host && S3.spec) s3Mount3D(); } catch {} return r; };
+})();

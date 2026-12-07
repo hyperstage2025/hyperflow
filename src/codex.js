@@ -177,6 +177,8 @@ let running = null;
 function gptModel() { try { return String(require("./settings").load().gptModel || "").trim(); } catch { return ""; } }
 async function exec(prompt, opts = {}) {
   const model = opts.model !== undefined ? opts.model : gptModel();
+  // 다른 ChatGPT 작업이 돌고 있으면 막지 않고 차례를 기다린다 (동시 작업)
+  while (running) { try { await running; } catch {} await new Promise((r) => setTimeout(r, 200)); }
   try { return await exec1(prompt, Object.assign({}, opts, { model })); }
   catch (e) {
     // 고른 모델을 이 계정·Codex가 아직 못 쓰면 기본 모델로 한 번 더

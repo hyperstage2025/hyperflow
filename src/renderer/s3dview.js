@@ -454,7 +454,8 @@ function mount(container, model) {
   rebuildLights(c);
   views.front();
   tick();
-  const ro = new ResizeObserver(() => { const w = container.clientWidth, h = container.clientHeight; if (!w || !h) return; renderer.setSize(w, h); composer.setSize(w, h); camera.aspect = w / h; if (!c.seatMode) camera.fov = fovFor(w / h); camera.updateProjectionMatrix(); });
+  let lastWH = W + "x" + H;
+  const ro = new ResizeObserver(() => { const w = container.clientWidth, h = container.clientHeight; if (!w || !h) return; const k = w + "x" + h; if (k === lastWH) return; lastWH = k; renderer.setSize(w, h); composer.setSize(w, h); camera.aspect = w / h; if (!c.seatMode) camera.fov = fovFor(w / h); camera.updateProjectionMatrix(); try { composer.render(); } catch {} });
   ro.observe(container);
   c.ro = ro; c.stop = () => cancelAnimationFrame(raf); c.pmrem = pmrem;
   setLed(model.ledMode != null ? model.ledMode : "demo");

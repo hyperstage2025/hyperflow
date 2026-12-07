@@ -487,11 +487,11 @@ const server = http.createServer(async (req, res) => {
     // raw file upload: body is the file, ?name= its original name; returns the saved path
     if (req.method === "POST" && u.pathname === "/upload") {
       const name = path.basename(u.searchParams.get("name") || "file").replace(/[\\/:*?"<>|]/g, "_");
-      const buf = await readBody(req, 2 * 1024 * 1024 * 1024);
+      // 용량 제한 없이: 메모리에 모으지 않고 바로 파일로 흘려 쓴다
       const dir = path.join(UPLOADS, Date.now().toString(36) + Math.random().toString(36).slice(2, 6));
       fs.mkdirSync(dir, { recursive: true });
       const dest = path.join(dir, name);
-      fs.writeFileSync(dest, buf);
+      await new Promise((ok, bad) => { const ws2 = fs.createWriteStream(dest); req.pipe(ws2); ws2.on("finish", ok); ws2.on("error", bad); req.on("error", bad); });
       return json(res, 200, { ok: true, data: dest });
     }
 

@@ -100,7 +100,6 @@ function genVideoDialog(targets, opts) {
   });
 }
 async function startVideos(targets, opts) {
-  if (vidRunning()) return toast("이미 영상을 만드는 중입니다. 끝나거나 중지한 뒤 다시 하세요.", true);
   if (!GEN.sites) GEN.sites = await call("sites:status").catch(() => null);
   GEN.flow = await call("flow:status").catch(() => GEN.flow);
   const pick = await genVideoDialog(targets, opts);
