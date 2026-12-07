@@ -31,7 +31,7 @@ function canvasTex(w, h, draw, repeat) {
   draw(c.getContext("2d"), w, h);
   const t = new THREE.CanvasTexture(c);
   t.wrapS = t.wrapT = THREE.RepeatWrapping; if (repeat) t.repeat.set(repeat[0], repeat[1]);
-  t.anisotropy = 8;
+  t.anisotropy = 8; t.generateMipmaps = true; t.minFilter = THREE.LinearMipmapLinearFilter; t.magFilter = THREE.LinearFilter;
   return t;
 }
 function noiseTex(base, amp, n) {
@@ -47,17 +47,17 @@ function makeMaterials() {
     for (let x = 0; x < w; x++) { const v = 10 + 8 * Math.sin((x / w) * Math.PI * 4) ** 2; g.fillStyle = "rgb(" + v + "," + v + "," + (v + 1) + ")"; g.fillRect(x, 0, 1, h); }
   }, [1, 1]);
   return {
-    hall: new THREE.MeshStandardMaterial({ color: 0x2b2c30, roughness: 0.82, metalness: 0, map: noiseTex("#8a8a8a", 26, 40) }),
+    hall: new THREE.MeshStandardMaterial({ color: 0x2b2c30, roughness: 0.82, metalness: 0, map: noiseTex("#8a8a8a", 10, 10) }),
     deckTop: new THREE.MeshStandardMaterial({ color: 0x0c0c0e, roughness: 0.3, metalness: 0, transparent: true, opacity: 0.8 }),
     deckTopSolid: new THREE.MeshStandardMaterial({ color: 0x0c0c0e, roughness: 0.38, metalness: 0 }),
     skirt: new THREE.MeshStandardMaterial({ color: 0x0b0b0c, roughness: 1, metalness: 0, map: velour }),
-    alu: new THREE.MeshStandardMaterial({ color: 0xd4d7dc, roughness: 0.3, metalness: 1 }),
-    truss: new THREE.MeshStandardMaterial({ color: 0xc9ccd1, roughness: 0.32, metalness: 1 }),
+    alu: new THREE.MeshStandardMaterial({ color: 0xd4d7dc, roughness: 0.48, metalness: 0.85 }),
+    truss: new THREE.MeshStandardMaterial({ color: 0xc9ccd1, roughness: 0.5, metalness: 0.85 }),
     blackMetal: new THREE.MeshStandardMaterial({ color: 0x18191c, roughness: 0.45, metalness: 0.7 }),
     ledFrame: new THREE.MeshStandardMaterial({ color: 0x111215, roughness: 0.55, metalness: 0.6 }),
-    seat: new THREE.MeshStandardMaterial({ color: 0x5c0c14, roughness: 0.92, metalness: 0, map: noiseTex("#b0b0b0", 30, 6) }),
+    seat: new THREE.MeshStandardMaterial({ color: 0x5c0c14, roughness: 0.92, metalness: 0, map: noiseTex("#b0b0b0", 12, 4) }),
     seatFrame: new THREE.MeshStandardMaterial({ color: 0x1a1a1d, roughness: 0.5, metalness: 0.6 }),
-    wall: new THREE.MeshStandardMaterial({ color: 0x1d1e22, roughness: 0.95, metalness: 0, map: noiseTex("#9a9a9a", 18, 8) }),
+    wall: new THREE.MeshStandardMaterial({ color: 0x1d1e22, roughness: 0.95, metalness: 0, map: noiseTex("#9a9a9a", 10, 4) }),
     fixture: new THREE.MeshStandardMaterial({ color: 0x141416, roughness: 0.42, metalness: 0.55 }),
     fixtureSel: new THREE.MeshStandardMaterial({ color: 0x2b3a8a, roughness: 0.4, metalness: 0.5, emissive: 0x2e4dff, emissiveIntensity: 0.6 }),
   };
@@ -249,7 +249,7 @@ function buildStage(c, sp) {
   c.decks.forEach((t, i) => {
     const g = new THREE.ShapeGeometry(t.shape), dz = 0.008 + i * 0.004;
     if (t === mainDeck && !LITE) {
-      const refl = new Reflector(g.clone(), { textureWidth: 1024, textureHeight: 1024, color: 0x7a7a80, clipBias: 0.003 });
+      const refl = new Reflector(g.clone(), { textureWidth: 1024, textureHeight: 1024, color: 0x7a7a80, clipBias: 0.003, multisample: LITE ? 0 : 4 });
       refl.position.z = t.z + dz; add(tagPart(refl, "decks", i)); c.reflector = refl;
       const film = new THREE.Mesh(g, M.deckTop); film.position.z = t.z + dz + 0.01; film.receiveShadow = true; film.renderOrder = 1; add(tagPart(film, "decks", i)); c.film = film;
     } else { const m = new THREE.Mesh(g, M.deckTopSolid); m.position.z = t.z + dz; m.receiveShadow = true; add(tagPart(m, "decks", i)); }
@@ -337,6 +337,12 @@ function buildStage(c, sp) {
   const core = new THREE.Box3();
   for (const d of c.decks) for (const q of d.poly) core.expandByPoint(new THREE.Vector3(q[0], q[1], d.z));
   for (const L of c.leds) core.union(new THREE.Box3().setFromObject(L.scr));
+  // 상부 바텐(조명 걸이 파이프)
+  for (const [bi, t] of (sp.battens || []).entries()) {
+    const a = new THREE.Vector3(t.x1, t.y1, t.z), b2 = new THREE.Vector3(t.x2, t.y2, t.z), L = a.distanceTo(b2);
+    const pipe = new THREE.Mesh(new THREE.CylinderGeometry(0.024, 0.024, L, 10), M.blackMetal); pipe.position.copy(a.clone().add(b2).multiplyScalar(0.5));
+    pipe.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), b2.clone().sub(a).normalize()); pipe.castShadow = true; add(tagPart(pipe, "battens", bi));
+  }
   for (const t of sp.truss || []) { core.expandByPoint(new THREE.Vector3(t.x1, t.y1, t.z)); core.expandByPoint(new THREE.Vector3(t.x2, t.y2, t.z)); }
   c.core = core.isEmpty() ? box.clone() : core;
   // 벽 안쪽 범위 (카메라가 벽 밖으로 나가지 않게)
@@ -387,9 +393,11 @@ function mount(container, model) {
   const ctr = c.core.getCenter(new THREE.Vector3()); ctr.z = Math.max(1.6, (c.core.max.z || 4) * 0.42);
   controls.target.copy(ctr); c.target0 = ctr.clone();
   // 후처리: 빛 번짐
-  const composer = new EffectComposer(renderer); composer.setPixelRatio(renderer.getPixelRatio()); composer.setSize(W, H);
+  // 반짝거림 방지: 후처리에도 멀티샘플(MSAA) — 트러스·의자 가장자리가 움직일 때 지글거리지 않게
+  const rt = new THREE.WebGLRenderTarget(W * renderer.getPixelRatio(), H * renderer.getPixelRatio(), { type: THREE.HalfFloatType, samples: LITE ? 0 : 4 });
+  const composer = new EffectComposer(renderer, rt); composer.setPixelRatio(renderer.getPixelRatio()); composer.setSize(W, H);
   composer.addPass(new RenderPass(scene, camera));
-  const bloom = new UnrealBloomPass(new THREE.Vector2(W, H), 0.55, 0.5, 0.82); composer.addPass(bloom);
+  const bloom = new UnrealBloomPass(new THREE.Vector2(W, H), 0.45, 0.45, 0.9); composer.addPass(bloom);
   composer.addPass(new OutputPass());
   c.composer = composer; c.bloom = bloom;
   // 조명기
@@ -467,7 +475,7 @@ function applyLight() {
   c.mats.hall.color.set((c.look && c.look.hall) || "#2b2c30"); if (w > 0.5) c.mats.hall.color.lerp(new THREE.Color(0xb4b5ba), 0.45);
   const fog = Math.max(0, Math.min(1, L.haze)) * (1 - w);
   c.scene.fog = fog > 0.01 ? new THREE.FogExp2(c.scene.background.getHex(), (0.35 + fog * 1.4) / Math.max(20, c.size * 1.2)) : null;
-  c.bloom.strength = 0.25 + (1 - w) * 0.65; c.bloom.threshold = w > 0.5 ? 0.92 : 0.78;
+  c.bloom.strength = 0.2 + (1 - w) * 0.5; c.bloom.threshold = w > 0.5 ? 0.95 : 0.86;
   c.renderer.toneMappingExposure = 1.05;
   for (const F of c.fx) aimFixture(c, F);
 }
@@ -544,7 +552,7 @@ function selectMany(ids) { const c = cur; if (!c) return; c.multi = c.fx.filter(
 function selected() { return cur ? cur.multi.map((F) => F.f.id) : []; }
 function updateFixtures(ids, patch) { for (const id of ids) updateFixture(id, typeof patch === "function" ? patch(cur.fx.find((F) => F.f.id === id).f) : patch); if (cur) { paintSel(cur); attachSel(cur); } }
 // ---------- 무대 부품 고르기 · 지우기 · LED 옮기기 ----------
-const PART_LABEL = { decks: "무대 데크", leds: "LED 스크린", truss: "트러스", towers: "타워", walls: "벽", seats: "객석 블록", seatPts: "객석 (도면의 의자 점 전체)" };
+const PART_LABEL = { battens: "상부 바텐", decks: "무대 데크", leds: "LED 스크린", truss: "트러스", towers: "타워", walls: "벽", seats: "객석 블록", seatPts: "객석 (도면의 의자 점 전체)" };
 function partBounds(c, kind, i) {
   const b = new THREE.Box3(), sp = c.spec, v = (x, y, z) => b.expandByPoint(new THREE.Vector3(x, y, z));
   if (kind === "decks") { const d = sp.decks[i]; if (d) for (const q of d.poly) { v(q[0], q[1], d.z0 || 0); v(q[0], q[1], (d.z0 || 0) + d.h); } }

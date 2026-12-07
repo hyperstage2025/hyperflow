@@ -6,7 +6,7 @@ const fs = require("fs");
 const path = require("path");
 const os = require("os");
 const { Flow, FLOW_MODELS, DEFAULT_MODEL, VIDEO_MODELS, DEFAULT_VIDEO_MODEL } = require("./flow");
-const { Runway, Gemini } = require("./sites");
+const { Runway, Gemini, ClaudeUsage } = require("./sites");
 const planner = require("./planner");
 const codex = require("./codex");
 
@@ -423,12 +423,28 @@ module.exports = function register({ handle, workspace, progress, settings }) {
       }
       const cs = codex.status();
       if (cs.found && cs.loggedIn) { const g = await codex.rateLimits().catch(() => null); if (g && !g.error) usage.setGpt(g); }
+      const cw = usage.view().claudeWeb;
+      if ((!cw || Date.now() - (cw.at || 0) > 5 * 60e3) && (await flow.alive().catch(() => false))) {
+        const c = await claudeWeb().read().catch((e) => ({ error: e.message, at: Date.now() }));
+        if (c && !c.error) usage.setClaudeWeb(c.login ? { login: true, at: Date.now() } : c);
+      }
     } finally { usageBusy = false; }
     const v = usage.view();
     progress({ type: "usage", usage: v });
     return v;
   }
+  let _cw = null;
+  const claudeWeb = () => _cw || (_cw = new ClaudeUsage(flow));
   handle("usage:get", () => usage.view());
+  // Claude 사용량 연결: 전용 창에 claude.ai 사용량 화면을 띄워 로그인하게 한다
+  handle("usage:claudeConnect", async () => {
+    const cu = claudeWeb();
+    await cu.page(true); await cu.goto("https://claude.ai/settings/usage"); await cu.front();
+    try { await flow.show && flow.show(); } catch {}
+    const c = await cu.read().catch((e) => ({ error: e.message }));
+    if (c && !c.error) usage.setClaudeWeb(c.login ? { login: true, at: Date.now() } : c);
+    const v = usage.view(); progress({ type: "usage", usage: v }); return v;
+  });
   handle("fun:get", () => fun.view());
   handle("fun:event", ({ kind, who, emo }) => {
     if (!["visit", "collect", "pet", "cheer", "emote", "fever"].includes(kind)) throw new Error("알 수 없는 동작");
@@ -747,12 +763,45 @@ module.exports = function register({ handle, workspace, progress, settings }) {
     return reply;
   });
   // 아트디렉터 등 다른 기능이 기획 엔진에 직접 묻는다 (생성 아님). 답은 글자 그대로 돌려준다.
+  require("./plan2")({ handle, workspace, progress, planner, codex, gemini });
+  const askPlanner = async ({ id, prompt, rules, images }) => {
+    const eng = engine(), cwd = id ? projDir(id) : os.tmpdir(), imgs = Array.isArray(images) ? images : [];
+    const R = (rules ? rules + "\n\n" : "") + require("./house").HOUSE + "\n\n";
+    if (eng === "codex") return { engine: eng, text: await codex.exec(R + prompt, { cwd, images: imgs }) };
+    if (eng === "gemini") return { engine: eng, text: await gemini.ask(R + prompt, { images: imgs }) };
+    return { engine: eng, text: await planner.runPrompt(prompt, { cwd, rules: rules || "", timeoutMs: 300000 }) };
+  };
   handle("planner:ask", async ({ id, prompt, rules, images }) => {
     const eng = engine(), cwd = id ? projDir(id) : os.tmpdir(), imgs = Array.isArray(images) ? images : [];
     const R = (rules ? rules + "\n\n" : "") + require("./house").HOUSE + "\n\n";
     if (eng === "codex") return { engine: eng, text: await codex.exec(R + prompt, { cwd, images: imgs }) };
     if (eng === "gemini") return { engine: eng, text: await gemini.ask(R + prompt, { images: imgs }) };
     return { engine: eng, text: await planner.runPrompt(prompt, { cwd, rules: rules || "", timeoutMs: 300000 }) };
+  });
+  // AI 장면 제안 — 지시한 컷 외에 AI 디렉터가 스스로 판단한 더 나은 방향 2가지 (생성은 하지 않음)
+  const SUGGEST_RULES = [
+    "너는 영상 프로덕션의 AI 디렉터다. 사용자가 지시한 컷을 그대로 따르는 것 말고, 너의 판단으로 더 좋아질 수 있는 방향을 제안한다.",
+    "프로젝트 폴더의 brief.md, 04_생성/스타일바이블.json, 레퍼런스를 먼저 읽고 맥락(분야 · 무대 구조 · 화면 비율 · 앞뒤 컷)을 파악한다.",
+    "제안 2개: A는 지시의 의도는 지키되 완성도를 높이는 안(구도 · 연속성 · 무대 구조와의 연결), B는 더 과감한 안(트렌드 · 새로운 연출).",
+    "각 제안의 prompt는 이미지 생성용 영어로 짧게(40단어 이내) 핵심만. title · desc · why 는 한국어.",
+    "flow 에는 컷 사이 흐름 제안(예: 브릿지 컷 추가, 순서 바꾸기)이 있으면 한 문장, 없으면 빈 문자열.",
+    "답은 JSON 하나만: {\"ideas\":[{\"label\":\"A\",\"title\":,\"desc\":,\"prompt\":,\"why\":[\"짧은 이유 태그 2~3개\"]},{...}],\"flow\":\"\"}",
+  ].join("\n");
+  handle("suggest:cut", async ({ id, item }) => {
+    const job = read(id), i = job.items.findIndex((x) => x.id === item), it = job.items[i];
+    if (!it) throw new Error("컷을 찾을 수 없습니다.");
+    const near = (k) => { const x = job.items[k]; return x ? "- " + (k + 1) + ". " + (x.title || "") + " — " + (x.desc || "") : ""; };
+    const prompt = "# 지금 컷 (" + (i + 1) + "/" + job.items.length + ")\n- 제목: " + (it.title || "") + "\n- 설명(지시): " + (it.desc || "") + "\n- 지금 프롬프트: " + (it.prompt || "") +
+      "\n\n# 앞뒤 컷\n" + [near(i - 1), near(i + 1)].filter(Boolean).join("\n") +
+      (job.bible && job.bible.summary ? "\n\n# 스타일 바이블\n" + job.bible.summary : "") + "\n\n이 컷에 대한 AI 제안 2개를 JSON으로.";
+    const r = await askPlanner({ id, rules: SUGGEST_RULES, prompt });
+    let out;
+    try { const t = String(r.text || ""); const m = /```(?:json)?\s*([\s\S]*?)```/.exec(t); out = JSON.parse(m ? m[1] : t.slice(t.indexOf("{"), t.lastIndexOf("}") + 1)); }
+    catch { throw new Error("제안을 정리하지 못했습니다. 다시 시도해 주세요."); }
+    const ideas = (out.ideas || []).slice(0, 3).map((x, k) => ({ label: String(x.label || "ABC"[k]), title: String(x.title || ""), desc: String(x.desc || ""), prompt: String(x.prompt || ""), why: Array.isArray(x.why) ? x.why.slice(0, 4).map(String) : [] })).filter((x) => x.prompt);
+    const j2 = read(id), it2 = j2.items.find((x) => x.id === item);
+    if (it2) { it2.suggest = { at: now(), ideas, flow: String(out.flow || "") }; write(id, j2); }
+    return { ideas, flow: String(out.flow || ""), job: j2 };
   });
   handle("assist:setPrompt", ({ id, scene, prompt }) => {
     const job = read(id), it = job.items.find((x) => x.id === scene);
@@ -1006,7 +1055,8 @@ module.exports = function register({ handle, workspace, progress, settings }) {
   // ---------- 대시보드: 모든 프로덕션의 단계·승인 대기·최근 보고 ----------
   const STAGES = ["브리프", "룩 개발", "스토리보드", "생성", "리뷰·셀렉", "딜리버리"];
   handle("overview:get", () => {
-    const ws = workspace(); const prods = [], approvals = [], reports = [];
+    let ws; try { ws = workspace(); } catch { return { prods: [], approvals: [], reports: [], stages: [] }; }
+    const prods = [], approvals = [], reports = [];
     for (const p of ws.listProjects()) {
       let job = { items: [] }; try { job = read(p.id); } catch {}
       const dir = projDir(p.id);

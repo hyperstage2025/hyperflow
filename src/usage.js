@@ -30,6 +30,7 @@ function addClaude(w) {
 function claudeLimit(msg) { const u = load(); u.claudeLimit = { at: Date.now(), msg: String(msg || "").slice(0, 200) }; save(u); }
 function addDur(tool, ms) { const u = load(); u.durs = u.durs || {}; u.durs[tool] = (u.durs[tool] || []).concat([Math.round(ms)]).slice(-12); save(u); }
 function avgDur(tool, def) { const a = (load().durs || {})[tool] || []; if (!a.length) return def; const s = a.slice().sort((x, y) => x - y); return s[Math.floor(s.length / 2)]; }
+function setClaudeWeb(c) { const u = load(); u.claudeWeb = Object.assign({}, c); save(u); return view(); }
 function setGpt(g) { const u = load(); u.gpt = Object.assign({}, g, { at: Date.now() }); save(u); return view(); }
 function view() {
   const u = load();
@@ -39,7 +40,8 @@ function view() {
     flow: f ? Object.assign({}, f, { usedToday: u.flowStart != null && f.credits != null ? Math.max(0, u.flowStart - f.credits) : null }) : null,
     gpt: u.gpt || null,
     claude: u.claudeDay && u.claudeDay.day === u.day ? u.claudeDay : { runs: 0, tokens: 0, ms: 0 },
+    claudeWeb: u.claudeWeb || null,
     claudeLimit: u.claudeLimit && Date.now() - u.claudeLimit.at < 6 * 3600e3 ? u.claudeLimit : null,
   };
 }
-module.exports = { inc, setFlow, setGpt, addClaude, claudeLimit, addDur, avgDur, view };
+module.exports = { inc, setFlow, setGpt, setClaudeWeb, addClaude, claudeLimit, addDur, avgDur, view };

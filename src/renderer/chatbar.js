@@ -9,7 +9,7 @@
   const curPid = () => (S.view === "project" && S.cur ? S.cur.id : null);
   const targetPid = () => (CH.target === "auto" ? curPid() : CH.target === "new" ? null : CH.target);
   const pname = (id) => { const p = (S.projects || []).find((x) => x.id === id); return p ? p.name : id || ""; };
-  const visible = () => S.settings && S.settings.workspace && S.settings.setupDone && S.view !== "start" && !document.body.classList.contains("phone");
+  const visible = () => window.HF_APP !== "factory" && S.settings && S.settings.workspace && S.settings.setupDone && S.view !== "start" && !document.body.classList.contains("phone");
 
   async function load() {
     try { CH.msgs = await call("work:history"); } catch { CH.msgs = []; }
@@ -54,7 +54,7 @@
   // 고정(📌)이면 늘 펼쳐져 있고, 아니면 일이 생길 때 펼쳐졌다가 한동안 손대지 않으면 저절로 접힌다.
   const store = (k, v) => { try { if (v === undefined) return localStorage.getItem(k); localStorage.setItem(k, v); } catch {} return null; };
   CH.pin = store("hfWcPin") === "1"; CH.tab = store("hfWcTab") || "work"; CH.open = CH.pin || store("hfWcOpen") !== "0";
-  const tdock = Object.assign(document.createElement("div"), { id: "tdock", className: "tdock wcdock" });
+  const tdock = (window.__tdock = Object.assign(document.createElement("div"), { id: "tdock", className: "tdock wcdock" }));
   let idleT = null, hover = false;
   const unread = () => { try { return Object.values(window.TM && TM.unread || {}).reduce((a, b) => a + b, 0); } catch { return 0; } };
   function armIdle() {
@@ -123,7 +123,7 @@
     if (!visible()) { el.className = "hidden"; document.body.classList.remove("wc-open", "wc-rail"); return; }
     const sm = summary(), un = unread();
     const keepMsgScroll = el.querySelector("#wcMsgs");
-    if (tdock.parentNode) tdock.remove();
+    if (tdock.parentNode && !tdock.closest(".hubx")) tdock.remove();
     el.className = "wcd " + (CH.open ? "open" : "rail");
     document.body.classList.toggle("wc-open", CH.open); document.body.classList.toggle("wc-rail", !CH.open);
     if (!CH.open) {
@@ -139,7 +139,9 @@
       '<button class="ib" data-act="wcFold" title="접기">' + ico("back") + "</button></div>";
     el.innerHTML = tabs + (CH.tab === "msg" ? '<div class="wcmsg" data-slot="tdock"></div>' : workBody());
     if (CH.tab === "msg") {
-      const slot = el.querySelector('[data-slot="tdock"]'); slot.replaceWith(tdock);
+      const slot = el.querySelector('[data-slot="tdock"]');
+      if (tdock.closest(".hubx")) { slot.innerHTML = '<div class="wcempty"><b>팀 메신저</b><p>지금 팀 허브 화면에 크게 열려 있어요.</p></div>'; return; }
+      slot.replaceWith(tdock);
       if (window.TM && TM.state === "on" && TM.me) { if (typeof renderDrawer === "function") renderDrawer(); }
       else tdock.innerHTML = '<div class="wcempty"><b>팀 메신저</b><p>팀에 들어가면 팀원과 대화하고 노크할 수 있어요. 메신저 앱(휴대폰)과 같은 대화예요.</p><button class="btn primary" data-act="wcTeamPick">팀 메신저 들어가기</button></div>';
       return;

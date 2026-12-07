@@ -468,7 +468,7 @@ function s3Summary(sp) {
 }
 const S3_PART_FIELDS = {
   leds: [["w", "가로 m"], ["h", "세로 m"], ["bottom", "바닥에서 m"], ["x", "x m"], ["y", "y m"], ["rot", "회전 °"], ["curve", "곡률 °"]],
-  decks: [["h", "높이 m"], ["z0", "시작 높이 m"]], truss: [["z", "높이 m"], ["size", "굵기 m"]], towers: [["h", "높이 m"], ["x", "x m"], ["y", "y m"]],
+  battens: [["z", "높이 m"]], decks: [["h", "높이 m"], ["z0", "시작 높이 m"]], truss: [["z", "높이 m"], ["size", "굵기 m"]], towers: [["h", "높이 m"], ["x", "x m"], ["y", "y m"]],
   walls: [["h", "높이 m"], ["t", "두께 m"]], seats: [["rows", "줄"], ["cols", "칸"], ["rake", "단 높이 m"], ["x", "x m"], ["y", "y m"], ["rot", "회전 °"]],
 };
 function s3PartHtml() {

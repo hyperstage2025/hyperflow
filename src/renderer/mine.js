@@ -19,24 +19,35 @@ const tok = (n) => (n >= 1e6 ? (n / 1e6).toFixed(1) + "M" : n >= 1e3 ? Math.roun
 const mins = (ms) => { const m = Math.round((ms || 0) / 60000); return m < 1 ? "1분 안" : m < 60 ? m + "분" : Math.floor(m / 60) + "시간 " + (m % 60) + "분"; };
 const VQ = (window.VQ = { q: null });
 function usageHtml() {
-  const v = USG.v || {}, c = v.counts || {}, f = v.flow, g = v.gpt, cl = v.claude || {};
-  const flowVal = f && f.credits != null ? f.credits.toLocaleString() : "—";
-  const flowSub = f && f.credits != null ? "남음 · 오늘 −" + (f.usedToday || 0) : "오늘 " + (c.flowImages || 0) + "장";
+  const v = USG.v || {}, c = v.counts || {}, f = v.flow, g = v.gpt, cw = v.claudeWeb;
+  const q = VQ.q || {}, rows = q.rows || [];
+  const clamp = (x) => Math.max(0, Math.min(100, Math.round(x)));
+  const row = (o) => '<div class="rs-row' + (o.warn ? " warn" : "") + '"><div class="rs-t"><i class="rs-dot ' + (o.dot || "") + '"></i><b>' + o.name + "</b><span>" + o.left + "</span></div>" +
+    (o.pct == null ? "" : '<progress class="rs-bar' + (o.amber ? " amber" : "") + '" max="100" value="' + clamp(o.pct) + '"></progress>') +
+    '<div class="rs-s"><span>' + o.order + "</span><span>" + (o.time || "") + "</span></div></div>";
+  // Flow 이미지: 지금 진행 + 기다리는 프로덕션
+  const ip = q.imageProg, wi = q.waitImages || [];
+  const imgLeftN = (ip ? Math.max(0, ip.total - ip.n + 1) : 0) + wi.reduce((a, w) => a + (w.total || w.scenes || 0), 0);
+  const fl = row({ name: "Flow 이미지", dot: q.imageNow ? "on" : "", left: f && f.credits != null ? f.credits.toLocaleString() + " 남음" : "오늘 " + (c.flowImages || 0) + "장",
+    pct: ip ? (ip.n / ip.total) * 100 : null, order: q.imageNow ? "진행 " + (ip ? ip.n + "/" + ip.total : "") + " · 대기 " + wi.length : wi.length ? "대기 " + wi.length : "쉬는 중",
+    time: imgLeftN ? "약 " + mins(imgLeftN * 45000) : "" });
+  const vrow = (tool, name, amber) => {
+    const r = rows.filter((x) => x.tool === tool), cur = r.find((x) => x.status === "생성 중"), first = r[0];
+    const pctv = cur && q.avg ? (cur.elapsed / Math.max(1, cur.elapsed + cur.left)) * 100 : null;
+    return row({ name, amber, dot: cur ? (amber ? "amber" : "on") : "", left: cur ? "진행 " + clamp(pctv || 0) + "%" : r.length ? "대기 " + r.length : "—", pct: pctv,
+      order: r.length ? "순번 " + r.map((x) => x.order).join("·") + (r.length > 1 ? " · 대기 " + (r.length - (cur ? 1 : 0)) : "") : "쉬는 중",
+      time: r.length ? "남은 약 " + mins(r[r.length - 1].doneIn) : first ? "" : "" });
+  };
   const gp = g && g.primary ? g.primary : null, gs = g && g.secondary ? g.secondary : null;
-  const gptVal = gp ? pct(100 - (gp.usedPercent || 0)) : "—";
-  const gptSub = gp ? winName(gp.windowMins) + " 남음" + (gs ? " · 주간 " + pct(100 - (gs.usedPercent || 0)) : "") : "오늘 " + (c.gptImages || 0) + "장";
-  const warnG = gp && gp.usedPercent >= 80 ? " warn" : "";
-  const warnF = f && f.credits != null && f.credits < 100 ? " warn" : "";
-  const lim = v.claudeLimit;
-  const bar = (left) => (left == null ? "" : '<progress class="ubp" max="100" value="' + Math.max(0, Math.min(100, Math.round(left))) + '"></progress>');
-  const q = VQ.q, rows = (q && q.rows) || [], cur = rows[0];
-  const vrow = rows.length || (q && q.waitImages && q.waitImages.length) ? '<span class="ur vq">' + '<svg viewBox="0 0 24 24" class="ui"><rect x="3" y="6" width="13" height="12" rx="2" fill="none" stroke="#9aa6ff" stroke-width="2"/><path d="M16 10l5-3v10l-5-3z" fill="#9aa6ff"/></svg>' +
-    "<i>" + (cur && cur.tool === "runway" ? "Runway" : "영상") + "</i><b>" + (cur ? (cur.status === "생성 중" ? "약 " + mins(cur.left) : "대기") : "—") + "</b><em>" + (rows.length > 1 ? "뒤에 " + (rows.length - 1) + "개 · 전체 " + mins(q.totalLeft) : rows.length ? "마지막 영상" : "") + (q.waitImages && q.waitImages.length ? " · 그리기 대기 " + q.waitImages.length : "") + "</em></span>" : "";
-  return '<button class="usage" data-act="usageOpen" title="사용량 · 영상 순서 자세히">' +
-    '<span class="ur' + warnF + '">' + ICO_FLOW + "<i>Flow</i><b>" + flowVal + "</b><em>" + flowSub + "</em></span>" +
-    '<span class="ur' + warnG + '">' + ICO_GPT + "<i>GPT</i><b>" + gptVal + "</b><em>" + gptSub + "</em></span>" + (gp ? bar(100 - gp.usedPercent) : "") +
-    '<span class="ur' + (lim ? " warn" : "") + '">' + ICO_CLAUDE + "<i>Claude</i><b>" + (lim ? "한도" : (cl.runs || c.claude || 0) + "회") + "</b><em>" + (lim ? "도달 · 잠시 뒤 풀려요" : "오늘 · " + tok(cl.tokens) + " 토큰") + "</em></span>" +
-    vrow + "</button>";
+  const gpt = row({ name: "ChatGPT", dot: gp ? "on" : "", warn: gp && gp.usedPercent >= 80, left: gp ? pct(100 - (gp.usedPercent || 0)) + " 남음" : "오늘 " + (c.gptImages || 0) + "장",
+    pct: gp ? 100 - gp.usedPercent : null, order: gp ? winName(gp.windowMins) + " 한도" + (gs ? " · 주간 " + pct(100 - (gs.usedPercent || 0)) : "") : "연결 확인 필요", time: gp && gp.resetsAt ? resetText(gp.resetsAt).replace(" 초기화", "") + " 리셋" : "" });
+  const gem = row({ name: "Gemini", dot: "", left: "오늘 " + ((c.gemini || 0) + (c.geminiImages || 0)) + "회", pct: null, order: "기획 " + (c.gemini || 0) + " · 이미지 " + (c.geminiImages || 0), time: "" });
+  const cs = cw && cw.session, wk = cw && cw.weekly, lim = v.claudeLimit;
+  const cl = cw && cs ? row({ name: "Claude", dot: "on", warn: cs.pct >= 80 || !!lim, left: (100 - cs.pct) + "% 남음", pct: 100 - cs.pct,
+      order: "세션 " + cs.pct + "% 사용" + (wk ? " · 주간 " + wk.pct + "%" : ""), time: (cs.reset || "").replace(/에\s*초기화|초기화/, "").replace(/^Resets\s*/i, "").trim() + " 리셋" })
+    : row({ name: "Claude", dot: "", warn: !!lim, left: lim ? "한도 도달" : cw && cw.login ? "로그인 필요" : "연결 안 됨", pct: null, order: '<a class="rs-link" data-act="claudeConnect">사용량 연결</a>', time: "" });
+  return '<div class="usage rs" role="group" aria-label="프로그램별 사용량과 순번"><div class="rs-h"><span class="nen">RESOURCES</span><button class="rs-more" data-act="usageOpen">자세히</button></div>' +
+    fl + vrow("flow", "Flow 영상 · Veo") + vrow("runway", "Runway UNLIMITED", true) + gpt + gem + cl + "</div>";
 }
 window.usageHtml = usageHtml;
 function vqHtml() {
@@ -97,6 +108,11 @@ function viewTaste() {
 window.viewTaste = viewTaste;
 
 Object.assign(ACT, {
+  async claudeConnect() {
+    closeDialog();
+    toast("하이퍼 플로우 창에 claude.ai 사용량 화면을 엽니다. 처음이면 그 창에서 로그인해 주세요.");
+    try { USG.v = await call("usage:claudeConnect"); const el = $(".usage"); if (el) el.outerHTML = usageHtml(); const cw = USG.v.claudeWeb; toast(cw && cw.session ? "Claude 사용량을 읽었어요." : "로그인한 뒤 ‘자세히 → 새로 읽기’를 눌러 주세요."); } catch (e) { toast("Claude 사용량을 읽지 못했어요: " + e.message, true); }
+  },
   usageOpen() {
     const v = USG.v || {}, c = v.counts || {}, f = v.flow, g = v.gpt;
     const gl = (x) => x ? '<div class="ul"><b>' + pct(x.usedPercent) + "</b> 사용 · " + (winName(x.windowMins) || "한도") + (x.resetsAt ? " · " + resetText(x.resetsAt) : "") + '<div class="ubar"><i data-w="' + Math.min(100, Math.round(x.usedPercent || 0)) + '"></i></div></div>' : "";
@@ -111,10 +127,12 @@ Object.assign(ACT, {
       '<div class="muted small">오늘 GPT 이미지 ' + (c.gptImages || 0) + "장 · 기획 " + (c.codex || 0) + "회</div></div>" +
       '<div class="ubox"><div class="uh">' + ICO_CLAUDE + "<b>Claude</b></div>" +
       (v.claudeLimit ? '<div class="ul warn">구독 사용 한도에 도달했어요 (' + new Date(v.claudeLimit.at).toLocaleTimeString("ko-KR", { hour: "2-digit", minute: "2-digit" }) + "). 한도가 풀리면 다시 쓸 수 있어요.</div>" : "") +
-      '<div class="ul">오늘 기획 담당 <b>' + ((v.claude && v.claude.runs) || c.claude || 0) + "회</b> · 실제로 쓴 토큰 <b>" + tok(v.claude && v.claude.tokens) + "</b> · 일한 시간 " + mins(v.claude && v.claude.ms) + "</div>" +
-      '<div class="muted small">이 프로그램이 Claude Code로 쓴 실제 양이에요. 구독 전체의 남은 비율은 Claude가 프로그램에 알려 주지 않아서 Claude 앱의 설정 → 사용량에서 확인해 주세요.</div></div>' +
+      (v.claudeWeb && (v.claudeWeb.items || []).length ? v.claudeWeb.items.map((x) => '<div class="ul"><b>' + esc(x.label || "사용량") + "</b> · " + x.pct + "% 사용" + (x.reset ? " · " + esc(x.reset) : "") + '<div class="ubar"><i data-w="' + Math.min(100, Math.round(x.pct)) + '"></i></div></div>').join("") +
+        (v.claudeWeb.note ? '<div class="muted small">' + esc(v.claudeWeb.note) + "</div>" : "") + '<div class="muted small">claude.ai 설정 › 사용량에서 ' + new Date(v.claudeWeb.at).toLocaleTimeString("ko-KR", { hour: "2-digit", minute: "2-digit" }) + "에 읽은 값 (5분마다 새로 읽음)</div>"
+        : '<div class="muted">' + (v.claudeWeb && v.claudeWeb.login ? "하이퍼 플로우 창에서 claude.ai에 로그인하면 사용량을 읽어 옵니다." : "아직 연결 전이에요. 아래 ‘Claude 사용량 연결’을 누르고, 열리는 창에서 claude.ai에 한 번 로그인해 주세요.") + "</div>") +
+      '<div class="muted small">이 프로그램이 직접 쓴 양: 오늘 기획 ' + ((v.claude && v.claude.runs) || c.claude || 0) + "회 · 토큰 " + tok(v.claude && v.claude.tokens) + "</div></div>" +
       vqHtml() +
-      '<div class="row end"><button class="btn" id="uRe">' + ico("refresh") + '새로 읽기</button><button class="btn primary" id="uNo">닫기</button></div>');
+      '<div class="row end"><button class="btn" data-act="claudeConnect">Claude 사용량 연결</button><button class="btn" id="uRe">' + ico("refresh") + '새로 읽기</button><button class="btn primary" id="uNo">닫기</button></div>');
     setTimeout(() => m.querySelectorAll(".ubar i[data-w]").forEach((e) => { e.style.width = e.dataset.w + "%"; }), 0);
     $("#uNo", m).onclick = closeDialog;
     $("#uRe", m).onclick = async () => { closeDialog(); await usageRefresh(false); ACT.usageOpen(); };

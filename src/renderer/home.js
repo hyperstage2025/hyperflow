@@ -42,6 +42,7 @@ window.homeSideHtml = function () {
     const on = S.tab === tab && !(vid && nk === "image");
     return '<button class="navi pstep' + (on ? " on" : "") + '" data-act="tab" data-tab="' + tab + '" data-nk="' + nk + '"><i class="nn">' + n + "</i><span>" + ko + '</span><em class="nen">' + en + "</em>" + (extra || "") + "</button>";
   };
+  const on = (id) => !window.pluginOn || window.pluginOn(id);
   const tool = (tab, ko, ic, nk, extra) => '<button class="navi' + (S.tab === tab && (nk !== "video" || vid || tab !== "pick") ? " on" : "") + '" data-act="tab" data-tab="' + tab + '" data-nk="' + nk + '">' + ico(ic) + "<span>" + ko + "</span>" + (extra || "") + "</button>";
   const badge = (n, hot) => (n ? '<em class="nb' + (hot ? " hot" : "") + '">' + esc(n) + "</em>" : "");
   const p = S.cur.project;
@@ -57,8 +58,10 @@ window.homeSideHtml = function () {
     step("05", "pick", "리뷰 · 셀렉", "REVIEW", "image", badge(st.acut || "")) +
     step("06", "deliver", "딜리버리", "DELIVER", "deliver", badge(st.outs || "")) +
     '<div class="navg">TOOLS</div>' +
-    tool("acuts", "모션 · 영상", "film", "video", badge(st.vidRunning ? "진행" : st.clips || "", st.vidRunning)) +
-    tool("stage3d", "3D 프리비즈", "board", "stage3d") +
+    (on("video.motion") ? tool("acuts", "모션 · 영상", "film", "video", badge(st.vidRunning ? "진행" : st.clips || "", st.vidRunning)) : "") +
+    (on("stage.cad") ? tool("cad", "STAGE CAD · 모델러", "cube", "cad") : "") +
+    (on("stage.import") || on("stage.light") ? tool("stage3d", "도면 3D · 조명 렌더", "board", "stage3d") : "") +
+    (on("plan.multi") ? tool("plan2", "기획 스튜디오", "doc", "plan2") : "") +
     tool("concept", "시안", "image", "concept") +
     tool("board", "콘티 문서 (PPT)", "doc", "board") +
     "</nav>" +

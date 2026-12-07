@@ -173,7 +173,21 @@ function install({ onLog } = {}) {
 }
 
 let running = null;
-function exec(prompt, { cwd, images, timeoutMs, onLog } = {}) {
+// 고른 ChatGPT 모델 (설정 › ChatGPT 모델). 비우면 계정 기본 모델.
+function gptModel() { try { return String(require("./settings").load().gptModel || "").trim(); } catch { return ""; } }
+async function exec(prompt, opts = {}) {
+  const model = opts.model !== undefined ? opts.model : gptModel();
+  try { return await exec1(prompt, Object.assign({}, opts, { model })); }
+  catch (e) {
+    // 고른 모델을 이 계정·Codex가 아직 못 쓰면 기본 모델로 한 번 더
+    if (model && /model|not supported|unknown|does not exist|not available|지원/i.test(e.message || "")) {
+      if (opts.onLog) opts.onLog("ChatGPT 모델 '" + model + "'을(를) 쓸 수 없어 기본 모델로 다시 합니다.");
+      return exec1(prompt, Object.assign({}, opts, { model: "" }));
+    }
+    throw e;
+  }
+}
+function exec1(prompt, { cwd, images, timeoutMs, onLog, model } = {}) {
   try { require("./usage").inc("codex"); } catch {}
   if (running) return Promise.reject(new Error("ChatGPT(Codex)가 이미 다른 작업 중입니다. 끝난 뒤 다시 시도하세요."));
   const c = findCodex();
@@ -181,6 +195,7 @@ function exec(prompt, { cwd, images, timeoutMs, onLog } = {}) {
   const dir = cwd || fs.mkdtempSync(path.join(os.tmpdir(), "hs-codex-"));
   const outFile = path.join(os.tmpdir(), "hs-codex-last-" + Date.now() + ".txt");
   const args = ["exec", "--skip-git-repo-check", "--sandbox", "read-only", "--ephemeral", "--color", "never", "-o", outFile];
+  if (model) args.push("-m", model);
   const imgs = (images || []).filter((f) => fs.existsSync(f));
   if (imgs.length) args.push("-i", imgs.join(","));
   args.push("-");
@@ -291,4 +306,4 @@ function parseLimits(res) {
   return { primary: found[0] || null, secondary: found[1] || null };
 }
 
-module.exports = { findCodex, status, exec, image, codexHome, login, cancelLogin, install, rateLimits };
+module.exports = { findCodex, status, exec, gptModel, image, codexHome, login, cancelLogin, install, rateLimits };

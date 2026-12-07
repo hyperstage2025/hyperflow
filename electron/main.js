@@ -4,24 +4,41 @@ const path = require("path");
 require("../src/nowin");
 const http = require("http");
 
+// 같은 코드로 두 앱을 만든다: HYPER FLOW(작업) / HYPER FACTORY(팀 스튜디오). 설치 파일을 만들 때 package.json 의 hfApp 으로 정한다.
+let PKG = {}; try { PKG = require("../package.json"); } catch {}
+const FACTORY = process.env.HF_APP === "factory" || PKG.hfApp === "factory";
+const APP_NAME = FACTORY ? "HYPER FACTORY" : "하이퍼 플로우";
+if (FACTORY) { process.env.HF_APP = "factory"; process.env.HF_DATA = "HyperFactory"; if (!process.env.HS_PORT) process.env.HS_PORT = "4171"; }
 process.env.HS_NO_BROWSER = "1";
 process.env.HS_EMBEDDED = "1";
 process.env.HS_RESOURCES = app.isPackaged ? path.join(process.resourcesPath, "resources") : path.join(__dirname, "..", "resources");
 
-try { app.setPath("userData", path.join(app.getPath("appData"), "HyperStudio")); } catch {}
+try { app.setPath("userData", path.join(app.getPath("appData"), FACTORY ? "HyperFactory" : "HyperStudio")); } catch {}
+// HYPER FACTORY 처음 실행: 같은 PC의 하이퍼 플로우에서 팀 연결(서버 주소·내 캐릭터)을 이어받는다 (팀 서버 역할은 넘기지 않음)
+if (FACTORY) {
+  try {
+    const fs = require("fs"), dst = app.getPath("userData"), src = path.join(app.getPath("appData"), "HyperStudio");
+    fs.mkdirSync(dst, { recursive: true });
+    if (!fs.existsSync(path.join(dst, "team.json")) && fs.existsSync(path.join(src, "team.json"))) {
+      const t = JSON.parse(fs.readFileSync(path.join(src, "team.json"), "utf8")); t.hubEnabled = false;
+      fs.writeFileSync(path.join(dst, "team.json"), JSON.stringify(t, null, 2));
+    }
+    for (const f of ["fun.json"]) if (!fs.existsSync(path.join(dst, f)) && fs.existsSync(path.join(src, f))) fs.copyFileSync(path.join(src, f), path.join(dst, f));
+  } catch {}
+}
 let win = null, tray = null, hubOn = false, quitting = false;
-app.setAppUserModelId && app.setAppUserModelId("kr.hyperstage.hyperstudio");
+app.setAppUserModelId && app.setAppUserModelId(FACTORY ? "kr.hyperstage.hyperfactory" : "kr.hyperstage.hyperstudio");
 // 이 PC가 팀 서버면: 창을 닫아도 트레이에서 계속 돌고, 컴퓨터를 켜면 자동으로 시작
 process.on("hs-hub", (on) => {
   hubOn = !!on;
   try { app.setLoginItemSettings({ openAtLogin: hubOn, openAsHidden: true, args: hubOn ? ["--hidden"] : [] }); } catch {}
   if (hubOn && !tray) {
     try {
-      const icon = nativeImage.createFromPath(path.join(__dirname, "..", "build", "icon.png")).resize({ width: 16, height: 16 });
+      const icon = nativeImage.createFromPath(path.join(__dirname, "..", "build", FACTORY ? "factory.png" : "icon.png")).resize({ width: 16, height: 16 });
       tray = new Tray(icon);
-      tray.setToolTip("하이퍼 플로우 · 팀 서버 실행 중");
+      tray.setToolTip(APP_NAME + " · 팀 서버 실행 중");
       tray.setContextMenu(Menu.buildFromTemplate([
-        { label: "하이퍼 플로우 열기", click: showWin },
+        { label: APP_NAME + " 열기", click: showWin },
         { type: "separator" },
         { label: "종료 (팀 서버도 꺼짐)", click: () => { quitting = true; app.quit(); } },
       ]));
@@ -35,7 +52,7 @@ process.on("hs-notify", (n) => {
   try {
     if (win && win.isVisible() && !win.isMinimized() && win.isFocused()) return;
     if (!Notification.isSupported()) return;
-    const nt = new Notification({ title: n.title || "하이퍼 플로우", body: n.body || "", icon: path.join(__dirname, "..", "build", "icon.png"), silent: false });
+    const nt = new Notification({ title: n.title || APP_NAME, body: n.body || "", icon: path.join(__dirname, "..", "build", FACTORY ? "factory.png" : "icon.png"), silent: false });
     nt.on("click", () => showWin());
     nt.show();
     if (win && process.platform === "win32") win.flashFrame(true);
@@ -44,6 +61,7 @@ process.on("hs-notify", (n) => {
 function showWin() { if (!win) createWindow(); else { try { win.flashFrame(false); } catch {} win.show(); if (win.isMinimized()) win.restore(); win.focus(); } }
 const PORT = Number(process.env.HS_PORT) || 4170;
 const URL = "http://localhost:" + PORT + "/";
+const START = URL + (FACTORY ? "?app=factory" : "");
 
 function ping() {
   return new Promise((ok) => {
@@ -56,8 +74,8 @@ let shownOnce = false;
 function createWindow() {
   win = new BrowserWindow({
     width: 1500, height: 960, minWidth: 1100, minHeight: 700,
-    title: "HYPER FLOW", backgroundColor: "#16171a", show: false,
-    icon: path.join(__dirname, "..", "build", "icon.png"),
+    title: FACTORY ? "HYPER FACTORY" : "HYPER FLOW", backgroundColor: "#0d0e11", show: false,
+    icon: path.join(__dirname, "..", "build", FACTORY ? "factory.png" : "icon.png"),
     autoHideMenuBar: true,
     webPreferences: { contextIsolation: true, nodeIntegration: false, sandbox: true },
   });
@@ -69,7 +87,7 @@ function createWindow() {
     return { action: "deny" };
   });
   win.webContents.on("will-navigate", (e, url) => { if (!url.startsWith(URL)) { e.preventDefault(); if (/^https?:/.test(url)) shell.openExternal(url); } });
-  win.loadURL(URL);
+  win.loadURL(START);
   win.on("closed", () => { win = null; });
 }
 
@@ -80,11 +98,11 @@ function killOlder() {
   const me = process.pid;
   try {
     if (process.platform === "win32") {
-      for (const im of ["HyperStudio.exe", "HyperFlow.exe", "하이퍼스튜디오.exe", "하이퍼 플로우.exe"]) {
+      for (const im of FACTORY ? ["HyperFactory.exe"] : ["HyperStudio.exe", "HyperFlow.exe", "하이퍼스튜디오.exe", "하이퍼 플로우.exe"]) {
         require("child_process").spawnSync("taskkill", ["/F", "/T", "/IM", im, "/FI", "PID ne " + me], { windowsHide: true });
       }
     } else {
-      for (const name of ["HyperStudio", "HyperFlow", path.basename(process.execPath)]) {
+      for (const name of FACTORY ? ["HyperFactory"] : ["HyperStudio", "HyperFlow", path.basename(process.execPath)]) {
         const r = require("child_process").spawnSync("pgrep", ["-x", name], { encoding: "utf8" });
         for (const pid of String(r.stdout || "").split(/\s+/).map(Number).filter((x) => x && x !== me)) { try { process.kill(pid, "SIGKILL"); } catch {} }
       }
@@ -144,18 +162,18 @@ if (!gotLock) {
       Menu.setApplicationMenu(null);
     }
     if (await ping()) {
-      dialog.showErrorBox("하이퍼 플로우", "이미 실행 중인 하이퍼 플로우가 있습니다" + (process.platform === "win32" ? "(검은 명령 창)" : "") + ".\n그 창을 닫은 뒤 다시 실행하세요.");
+      dialog.showErrorBox(APP_NAME, "이미 실행 중인 " + APP_NAME + "가 있습니다" + (process.platform === "win32" ? "(검은 명령 창)" : "") + ".\n그 창을 닫은 뒤 다시 실행하세요.");
       app.quit(); return;
     }
     const started = new Promise((ok, bad) => {
       process.once("hs-listening", ok);
-      process.once("hs-port-busy", () => bad(new Error("4170 포트를 다른 프로그램이 쓰고 있습니다.")));
+      process.once("hs-port-busy", () => bad(new Error(PORT + " 포트를 다른 프로그램이 쓰고 있습니다.")));
     });
     try {
       require("../src/server.js");
       await started;
     } catch (e) {
-      dialog.showErrorBox("하이퍼 플로우를 시작하지 못했습니다", String(e && e.message || e));
+      dialog.showErrorBox(APP_NAME + "를 시작하지 못했습니다", String(e && e.message || e));
       app.quit(); return;
     }
     await freshScreen();

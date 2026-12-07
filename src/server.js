@@ -76,6 +76,19 @@ handle("settings:setWorkspace", ({ folder, create }) => {
   return settings.update({ workspace: dir });
 });
 handle("shell:open", ({ target }) => platform.openPath(workspace().inside(target)));
+// 하이퍼 플로우 → HYPER FACTORY 앱 열기 (같은 PC에 받아 둔 것을 찾는다)
+handle("factory:launch", () => {
+  const cand = [];
+  const dirs = [process.env.PORTABLE_EXECUTABLE_DIR, path.dirname(process.execPath), process.env.ProgramFiles && path.join(process.env.ProgramFiles, "HyperFactory"), process.env.LOCALAPPDATA && path.join(process.env.LOCALAPPDATA, "Programs", "HyperFactory"), process.env.USERPROFILE && path.join(process.env.USERPROFILE, "Desktop")].filter(Boolean);
+  for (const d of dirs) { try { for (const f of fs.readdirSync(d)) if (/^HyperFactory.*\.(exe|app)$/i.test(f)) cand.push(path.join(d, f)); } catch {} }
+  if (process.platform === "darwin") cand.push("/Applications/HyperFactory.app");
+  const exe = cand.filter((f) => fs.existsSync(f)).sort((a, b) => fs.statSync(b).mtimeMs - fs.statSync(a).mtimeMs)[0];
+  if (!exe) return { ok: false };
+  const { spawn } = require("child_process");
+  if (process.platform === "darwin") spawn("open", [exe], { detached: true, stdio: "ignore" }).unref();
+  else spawn(exe, [], { detached: true, stdio: "ignore", windowsHide: false }).unref();
+  return { ok: true, exe };
+});
 handle("shell:show", ({ target }) => platform.revealPath(workspace().inside(target)));
 handle("shell:url", ({ url }) => { if (/^https:\/\//.test(String(url))) platform.openUrl(url); return true; });
 // the system folder picker (only inside the desktop app)
@@ -413,6 +426,7 @@ require("./genflow")({ handle, workspace, progress, settings });
 require("./teamclient")({ handle, progress });
 const invoke = async (ch, a) => { const f = handlers.get(ch); if (!f) throw new Error("없는 기능: " + ch); return f(a || {}); };
 require("./stage3d")({ handle, workspace, progress, invoke });
+require("./cad")({ handle, workspace, progress, invoke });
 require("./director")({ handle, workspace, progress, invoke });
 require("./workchat")({ handle, invoke, progress, workspace });
 require("./share")({ handle, workspace, progress });

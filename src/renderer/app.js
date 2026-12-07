@@ -4,6 +4,9 @@ const $ = (sel, root) => (root || document).querySelector(sel);
 const main = $("#main");
 const esc = (s) => String(s == null ? "" : s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 
+// HYPER FACTORY 앱(같은 코드, 팀 스튜디오만 보이는 모드): 주소 끝 ?app=factory
+window.HF_APP = /[?&]app=factory\b/.test(location.search) ? "factory" : "flow";
+if (window.HF_APP === "factory") { document.documentElement.classList.add("app-factory"); document.title = "HYPER FACTORY"; }
 const S = { view: "projects", settings: null, tools: [], presets: { genres: [], styles: [], templates: [] }, projects: [], cur: null, tab: "brief", sec: 0 };
 
 // ---------- plumbing ----------
@@ -63,6 +66,7 @@ function onEvent(e) {
     const d = JSON.parse(e.data);
     if (d && typeof d === "object" && d.type === "gen") { if (window.onGenEvent) window.onGenEvent(d); return; }
     if (d && typeof d === "object" && d.type === "setup") { if (window.onSetupEvent) window.onSetupEvent(d); return; }
+    if (d && typeof d === "object" && d.type === "plan2") { window.dispatchEvent(new Event("hf-plan2")); return; }
     if (d && typeof d === "object" && d.type === "usage") { if (window.onUsageEvent) window.onUsageEvent(d.usage); return; }
     if (d && typeof d === "object" && d.type === "team") { if (window.onTeamEvent) window.onTeamEvent(d); return; }
     if (d && typeof d === "object" && d.type === "ad") { if (window.onAdEvent) window.onAdEvent(d); return; }
@@ -103,7 +107,8 @@ const closeDialog = () => $("#modal").classList.add("hidden");
 // ---------- loading ----------
 async function boot() {
   S.settings = await call("settings:get");
-  if (!S.settings.workspace || !S.settings.setupDone) S.view = "start";
+  if (window.HF_APP === "factory") S.view = "factory";
+  else if (!S.settings.workspace || !S.settings.setupDone) S.view = "start";
   else S.view = "overview";
   if (S.settings.workspace) await refreshAll().catch(() => {});
   render();
@@ -187,6 +192,7 @@ async function confirmGenerate(kind, items, refKind) {
 // left sidebar: the app menu, or — inside a project — the project's steps
 const ICON = {
   clip: '<path d="M15.5 6.5 8.4 13.6a2.3 2.3 0 0 0 3.3 3.3l7.4-7.4a4.4 4.4 0 0 0-6.2-6.2l-7.5 7.5a6.4 6.4 0 0 0 9 9l5.4-5.4"/>',
+  cube: '<path d="M12 2.5l8 4.5v9.5l-8 4.5-8-4.5V7z"/><path d="M4 7l8 4.5L20 7M12 11.5V21"/>',
   drop: '<path d="M3 8l9-5 9 5v8l-9 5-9-5z"/><path d="M3 8l9 5 9-5M12 13v8"/>',
   team: '<circle cx="9" cy="8" r="3"/><path d="M3.5 19a5.5 5.5 0 0 1 11 0"/><circle cx="17" cy="9" r="2.4"/><path d="M15.5 14.2A4.6 4.6 0 0 1 21 18.6"/>',
   pin: '<path d="M9 4h6l-1 6 3 3H7l3-3z"/><path d="M12 13v7"/>',
@@ -232,9 +238,11 @@ function sideHtml() {
 function render() {
   if (S.view === "project" && window.normTab) normTab();
   $("#side").innerHTML = sideHtml();
-  if (!S.settings.workspace || !S.settings.setupDone || S.view === "start") { main.innerHTML = viewStart(); main.classList.remove("wide"); return startTick(); }
+  if (window.HF_APP === "factory") S.view = "factory";
+  else if (!S.settings.workspace || !S.settings.setupDone || S.view === "start") { main.innerHTML = viewStart(); main.classList.remove("wide"); return startTick(); }
   main.innerHTML = { overview: () => (window.viewOverview ? viewOverview() : ""), queue: () => (window.viewQueue ? viewQueue() : ""), factory: () => viewFactory(), projects: viewProjects, project: viewProject, library: () => viewLibrary(), board: () => (window.viewBoard ? viewBoard() : ""), settings: viewSettings, taste: () => viewTaste() }[S.view]();
   main.classList.toggle("hf", S.view === "factory");
+  main.classList.toggle("fit", S.view === "factory");
   main.classList.toggle("wide", S.view === "factory" || S.view === "board" || S.view === "overview" || S.view === "queue" || (S.view === "project" && ["pick", "scenes", "dash", "setup", "stage3d", "home"].includes(S.tab)));
   if (S.view === "factory") setTimeout(() => { if (window.renderDrawer) renderDrawer(); if (window.renderWorkCards) renderWorkCards(); }, 0);
   if (S.view === "settings" && window.fillHubCard) setTimeout(fillHubCard, 0);
@@ -254,7 +262,7 @@ const field = (label, path, type, extra) => '<label class="f"><span>' + label + 
   (type === "area" ? '<textarea data-bind="' + path + '" ' + (extra || "") + ">" + esc(getPath(S.cur, path)) + "</textarea>"
     : '<input type="' + (type || "text") + '" data-bind="' + path + '" value="' + esc(getPath(S.cur, path)) + '" ' + (extra || "") + ">") + "</label>";
 
-const TAB_TITLE = { setup: "02 룩 개발", pick: "05 리뷰·셀렉", dash: "팀 현황", direct: "디렉팅", plan: "01 브리프 · 산출물 목록", brief: "브리프", bible: "룩 개발 · 스타일 바이블", scenes: "03 스토리보드", queue: "04 생성", cands: "후보", acuts: "셀렉트", concept: "시안", board: "콘티 문서 (PPT)", video: "모션 · 영상", stage3d: "3D 프리비즈", deliver: "06 딜리버리", edit: "편집 방식" };
+const TAB_TITLE = { setup: "02 룩 개발", pick: "05 리뷰·셀렉", dash: "팀 현황", direct: "디렉팅", plan: "01 브리프 · 산출물 목록", brief: "브리프", bible: "룩 개발 · 스타일 바이블", scenes: "03 스토리보드", queue: "04 생성", cands: "후보", acuts: "셀렉트", concept: "시안", board: "콘티 문서 (PPT)", video: "모션 · 영상", stage3d: "3D 프리비즈", cad: "STAGE CAD", plan2: "기획 스튜디오", deliver: "06 딜리버리", edit: "편집 방식" };
 const TAB_SUB = {
   dash: "네 친구가 순서대로 일을 맡아요. 지금 누구 차례인지, 다음에 뭘 하면 되는지 여기서 보면 됩니다.",
   setup: "공연 정보와 참고 이미지를 넣고 스타일을 정합니다. 위에서부터 차례로 채우면 돼요. 대본과 방향 바꾸기는 필요할 때만.",
@@ -273,9 +281,13 @@ const TAB_SUB = {
 function viewProject() {
   const pages = { setup: () => tabSetup(), pick: () => tabPick(), direct: () => tabDirect(), dash: tabDash, plan: tabPlan, brief: tabBrief, bible: tabBible, scenes: tabScenes, queue: tabQueue, cands: tabCands, acuts: tabAcuts, concept: tabConcept, board: tabBoard, video: tabVideo, stage3d: () => tabStage3d(), deliver: tabDeliver };
   pages.home = () => tabHome();
+  if (window.tabCad) pages.cad = () => tabCad();
+  if (window.tabPlan2) pages.plan2 = () => tabPlan2();
   if (window.tabEdit) pages.edit = () => tabEdit();
   if (!pages[S.tab]) S.tab = "home";
   if (S.tab === "home") return tabHome();
+  if (S.tab === "cad" && window.tabCad) return tabCad();
+  if (S.tab === "plan2" && window.tabPlan2) return tabPlan2();
   const head = '<header class="phead"><div><div class="crumb">' + esc(S.cur.project.name) + "</div><h1>" + (window.modeTitle ? modeTitle(S.tab) : TAB_TITLE[S.tab]) + "</h1>" + (TAB_SUB[S.tab] ? '<p class="sub">' + TAB_SUB[S.tab] + "</p>" : "") + "</div>" +
     '<div class="row">' + (S.tab === "pick" && window.simpleActions ? simpleActions("pick") : typeof pageActions === "function" ? pageActions(S.tab) : "") + '<button class="btn ghost" data-act="openFolder">' + ico("folder") + "폴더</button></div></header>";
   return head + (window.adBanner ? adBanner() : "") + (window.suggestBar ? suggestBar() : "") + pages[S.tab]() + (window.modeNextBar ? modeNextBar() : "");
@@ -387,7 +399,9 @@ function viewSettings() {
     '<label class="f"><span>이미지 생성</span><select data-set="imageTool">' + toolOpt(s.imageTool, "image") + "</select></label>" +
     '<label class="f"><span>영상 생성</span><select data-set="videoTool">' + toolOpt(s.videoTool, "video") + "</select></label>" +
     '<label class="f"><span>글 작성 (시안 방향, 컷 구성, 프롬프트)</span><select data-set="textTool"><option value="auto"' + (s.textTool === "auto" ? " selected" : "") + ">자동 (Claude Code 우선 · API 요금 없음)</option>" +
-    S.tools.filter((t) => t.supports.text).map((t) => '<option value="' + t.id + '"' + (s.textTool === t.id ? " selected" : "") + ">" + esc(t.label) + "</option>").join("") + "</select></label></div>" +
+    S.tools.filter((t) => t.supports.text).map((t) => '<option value="' + t.id + '"' + (s.textTool === t.id ? " selected" : "") + ">" + esc(t.label) + "</option>").join("") + "</select></label>" +
+    '<label class="f"><span>ChatGPT 모델 (기획·글·GPT 이미지)</span><select data-set="gptModel">' + [["", "계정 기본 모델"], ["gpt-6-astra", "GPT-6 Astra"], ["gpt-5.6-sol", "GPT-5.6 Sol"], ["gpt-5.5", "GPT-5.5"]].concat(s.gptModel && !["", "gpt-6-astra", "gpt-5.6-sol", "gpt-5.5"].includes(s.gptModel) ? [[s.gptModel, s.gptModel]] : []).map(([v, l]) => '<option value="' + v + '"' + ((s.gptModel || "") === v ? " selected" : "") + ">" + l + "</option>").join("") + "</select></label></div>" +
+    '<p class="muted small">Astra는 ChatGPT 요금제에 따라 쓸 수 없을 수 있어요. 쓸 수 없으면 자동으로 기본 모델로 다시 합니다.</p>' +
     '<p class="muted">어떤 값을 골라도 생성 직전에 도구와 개수를 확인하는 창이 항상 뜹니다.</p>' +
     "";
 }

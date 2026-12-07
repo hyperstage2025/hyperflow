@@ -465,4 +465,46 @@ class Gemini extends Site {
   }
 }
 
-module.exports = { Site, Runway, Gemini };
+
+// Claude 사용량 — claude.ai 설정 › 사용량 화면을 하이퍼 플로우 전용 창에서 읽는다 (사용자가 그 창에서 한 번 로그인)
+class ClaudeUsage extends Site {
+  constructor(flow) { super(flow, { name: "Claude", match: /claude\.ai/, home: "https://claude.ai/settings/usage" }); }
+  read() {
+    return this.queue(async () => {
+      await this.page(true);
+      const url = await this.run(() => location.href).catch(() => "");
+      if (!/\/settings\/usage/.test(url)) await this.goto("https://claude.ai/settings/usage");
+      const got = await this.waitUntil((H) => {
+        if (/\/login|\/signup/.test(location.pathname)) return { login: true };
+        const t = (document.querySelector("main") || document.body).innerText || "";
+        return /\d+\s*%\s*(사용됨|used)/i.test(t) ? { text: t } : null;
+      }, [], 20000, 800);
+      if (!got) throw new Error("Claude 사용량 화면을 읽지 못했습니다.");
+      if (got.login) return { login: true };
+      return Object.assign({ at: Date.now() }, parseClaudeUsage(got.text));
+    });
+  }
+}
+// 화면 글자에서 "현재 세션 / 오후 4:30에 초기화 / 28% 사용됨" 같은 묶음을 뽑는다
+function parseClaudeUsage(text) {
+  const lines = String(text).split(/\n+/).map((x) => x.trim()).filter(Boolean);
+  const items = [];
+  const isNote = (x) => /예상|expected|on track|순조/i.test(x);
+  let start = 0;
+  lines.forEach((ln, i) => {
+    const m = ln.match(/(\d+(?:\.\d+)?)\s*%\s*(사용됨|used)/i);
+    if (!m) return;
+    const seg = lines.slice(Math.max(start, i - 4), i).filter((x) => !/%/.test(x) && !isNote(x));
+    start = i + 1;
+    const reset = seg.filter((x) => /초기화|reset/i.test(x)).slice(-1)[0] || "";
+    const label = seg.filter((x) => x !== reset && !/^(설정|settings|사용량|usage|plan usage limits|플랜 사용 한도)$/i.test(x)).slice(-1)[0] || "";
+    items.push({ label: label.replace(/[›>]\s*$/, "").trim(), reset, pct: Number(m[1]) });
+  });
+  const find = (re) => items.find((x) => re.test(x.label));
+  const session = find(/세션|session/i) || items[0] || null;
+  const weekly = find(/주간|weekly|week/i) || items.find((x) => x !== session) || null;
+  const note = lines.find((x) => /예상|expected|on track|순조/i.test(x)) || "";
+  return { session, weekly, items: items.slice(0, 6), note: note.slice(0, 120) };
+}
+
+module.exports = { Site, Runway, Gemini, ClaudeUsage, parseClaudeUsage };

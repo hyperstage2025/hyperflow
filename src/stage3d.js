@@ -475,22 +475,39 @@ function readDxfText(file) {
 // ======================= 무대 사양 (부품 단위) =======================
 // 좌표: 미터, Z 위. 무대 앞 가운데 근처가 원점, x 오른쪽(객석에서 볼 때), y 무대 안쪽, 객석은 -y.
 const num = (v, d) => { const n = Number(v); return isFinite(n) ? n : d; };
+// 기본 조명: 무대 위 상부 바텐(배튼)에 매단다. 트러스가 있으면 트러스에도. 바닥(하단) 조명은 몇 대만 보조로.
+function deckBounds(sp) {
+  let x0 = -6, x1 = 6, y0 = 0, y1 = 6, z = 1;
+  const ds = sp.decks || [];
+  if (ds.length) { const xs = ds.flatMap((d) => (d.poly || []).map((q) => q[0])), ys = ds.flatMap((d) => (d.poly || []).map((q) => q[1])); if (xs.length) { x0 = Math.min(...xs); x1 = Math.max(...xs); y0 = Math.min(...ys); y1 = Math.max(...ys); } z = Math.max(...ds.map((d) => num(d.z0, 0) + num(d.h, 1))); }
+  return { x0, x1, y0, y1, z };
+}
+function autoBattens(sp) {
+  const b = deckBounds(sp), ledTop = Math.max(0, ...(sp.leds || []).map((l) => num(l.bottom, 1) + num(l.h, 4)));
+  const z = Math.max(7.5, ledTop + 1.5, b.z + 6), depth = b.y1 - b.y0, n = depth > 9 ? 4 : depth > 5 ? 3 : 2, out = [];
+  for (let k = 0; k < n; k++) { const y = b.y0 + 0.8 + ((depth - 1.6) * k) / Math.max(1, n - 1); out.push({ x1: b.x0 - 1, y1: +y.toFixed(2), x2: b.x1 + 1, y2: +y.toFixed(2), z: +z.toFixed(2), auto: true }); }
+  return out;
+}
 function autoRig(sp) {
   const out = [];
-  const add = (x, y, z, type, tilt) => out.push({ x, y, z, type, pan: 0, tilt: tilt == null ? 35 : tilt, color: "#ffffff", int: 1, on: true, zoom: type === "beam" ? 4 : type === "wash" ? 28 : 16 });
-  for (const t of sp.truss) {
-    const len = Math.hypot(t.x2 - t.x1, t.y2 - t.y1), n = Math.max(1, Math.min(14, Math.round(len / 2)));
-    for (let k = 0; k < n; k++) { const u = (k + 0.5) / n; add(t.x1 + (t.x2 - t.x1) * u, t.y1 + (t.y2 - t.y1) * u, t.z - 0.45, ["spot", "wash", "beam"][k % 3], 30); }
+  const add = (x, y, z, type, tilt, extra) => out.push(Object.assign({ x, y, z, type, pan: 0, tilt: tilt == null ? 35 : tilt, color: "#ffffff", int: 1, on: true, zoom: type === "beam" ? 4 : type === "wash" ? 28 : 16 }, extra || {}));
+  // 1) 상부 바텐 — 앞쪽 바텐은 무대 앞을 비추는 스폿·워시, 뒤쪽 바텐은 빔·워시
+  const bt = sp.battens || [];
+  bt.forEach((t, bi) => {
+    const len = Math.hypot(t.x2 - t.x1, t.y2 - t.y1), n = Math.max(2, Math.min(12, Math.round(len / 1.8)));
+    const front = bi === 0, back = bi === bt.length - 1 && bt.length > 1;
+    for (let k = 0; k < n; k++) { const u = (k + 0.5) / n; add(t.x1 + (t.x2 - t.x1) * u, t.y1 + (t.y2 - t.y1) * u, t.z - 0.45, front ? (k % 2 ? "wash" : "profile") : back ? (k % 2 ? "beam" : "wash") : ["spot", "wash"][k % 2], front ? 40 : back ? 15 : 25); }
+  });
+  // 2) 트러스가 있으면 트러스에도
+  for (const t of sp.truss || []) {
     if (out.length > 60) break;
+    const len = Math.hypot(t.x2 - t.x1, t.y2 - t.y1), n = Math.max(1, Math.min(10, Math.round(len / 2.4)));
+    for (let k = 0; k < n; k++) { const u = (k + 0.5) / n; add(t.x1 + (t.x2 - t.x1) * u, t.y1 + (t.y2 - t.y1) * u, t.z - 0.45, ["spot", "wash", "beam"][k % 3], 30); }
   }
-  if (!out.length) {
-    // 트러스가 없으면 무대 앞 바닥에 업라이트 + 무대 뒤 바닥에 빔
-    const d = sp.decks[0]; let x0 = -6, x1 = 6, y0 = 0, y1 = 6;
-    if (d) { const xs = (d.poly || []).map((q) => q[0]), ys = (d.poly || []).map((q) => q[1]); if (xs.length) { x0 = Math.min(...xs); x1 = Math.max(...xs); y0 = Math.min(...ys); y1 = Math.max(...ys); } }
-    const z = d ? num(d.z0, 0) + num(d.h, 1) : 0;
-    for (let k = 0; k < 8; k++) { const x = x0 + ((x1 - x0) * (k + 0.5)) / 8; add(x, y1 - 0.6, z + 0.2, "beam", -60); add(x, y0 + 0.4, z + 0.2, "wash", -70); }
-  }
-  return out.slice(0, 64).map((f, i) => Object.assign({ id: "f" + (i + 1) }, f));
+  // 3) 하단(바닥) 조명 — 보조로 무대 뒤쪽 바닥에 몇 대만
+  const b = deckBounds(sp), nf = 4;
+  for (let k = 0; k < nf; k++) add(b.x0 + ((b.x1 - b.x0) * (k + 0.5)) / nf, b.y1 - 0.6, b.z + 0.2, "beam", -60, { int: 0.6, floor: true });
+  return out.slice(0, 72).map((f, i) => Object.assign({ id: "f" + (i + 1) }, f));
 }
 function normalizeSpec(sp) {
   sp = sp || {};
@@ -504,7 +521,11 @@ function normalizeSpec(sp) {
   o.seats = (sp.seats || []).slice(0, 60).map((b, i) => ({ name: String(b.name || "객석 " + (i + 1)), x: num(b.x, 0), y: num(b.y, -10), w: Math.max(0.5, num(b.w, 10)), d: Math.max(0.5, num(b.d, 8)), rot: num(b.rot, 0), rows: Math.max(1, Math.min(80, Math.round(num(b.rows, 0)) || Math.round(Math.max(0.5, num(b.d, 8)) / 0.9))), cols: Math.max(1, Math.min(120, Math.round(num(b.cols, 0)) || Math.round(Math.max(0.5, num(b.w, 10)) / 0.55))), rake: Math.max(0, Math.min(0.6, num(b.rake, 0))), z0: num(b.z0, 0) }));
   o.seatPts = Array.isArray(sp.seatPts) ? sp.seatPts.slice(0, 20000) : [];
   const fx = (sp.fixtures || []).slice(0, 96).map((f, i) => ({ id: String(f.id || "f" + (i + 1)), type: ["spot", "wash", "beam", "profile", "blinder"].includes(f.type) ? f.type : "spot", x: num(f.x, 0), y: num(f.y, 0), z: num(f.z, 6), pan: num(f.pan, 0), tilt: num(f.tilt, 35), color: /^#[0-9a-f]{6}$/i.test(f.color || "") ? f.color : "#ffffff", int: Math.max(0, Math.min(2, num(f.int, 1))), on: f.on !== false, zoom: Math.max(2, Math.min(60, num(f.zoom, f.type === "beam" ? 4 : f.type === "wash" ? 28 : 16))) }));
-  o.fixtures = fx.length ? fx : autoRig(o);
+  o.battens = (sp.battens || []).slice(0, 30).map((t) => ({ x1: num(t.x1, -7), y1: num(t.y1, 2), x2: num(t.x2, 7), y2: num(t.y2, 2), z: Math.max(2, num(t.z, 8)), auto: !!t.auto })).filter((t) => Math.hypot(t.x2 - t.x1, t.y2 - t.y1) > 0.5);
+  const hadBattens = o.battens.length > 0;
+  if (!o.battens.length && (o.decks.length || o.leds.length)) o.battens = autoBattens(o);
+  // 사용자가 조명을 직접 고치지 않았고 예전 방식(바닥 위주)이면 상부 바텐 기준으로 다시 단다
+  o.fixtures = fx.length && (sp.userRig || hadBattens) ? fx : autoRig(o);
   o.light = Object.assign({ master: 1, work: 0.35, haze: 0.5, house: 0.15 }, sp.light || {});
   if (sp.lightScene !== undefined) o.lightScene = sp.lightScene;
   // 재질 (3D 화면에서 고른 무대 바닥·트러스·색 등)

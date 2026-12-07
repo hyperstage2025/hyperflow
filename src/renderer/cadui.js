@@ -1,0 +1,292 @@
+/* STAGE CAD 화면 — 프로덕션의 '무대 모델러' 탭 (도구 막대 · 부재 라이브러리 · 3D 뷰 · 속성 · 레이어 · 재질 · 수치 입력 · 도면) */
+/* global S, ACT, $, esc, ico, call, toast, render, busy, pickUpload, dialogBox, closeDialog */
+(function () {
+  const CU = (window.CU = { ed: null, pid: null, host: null, view: "model", saveT: null, savedAt: 0, dirty: false, sel: [], measure: "" });
+  const TOOLS = [
+    ["select", "선택", "Space", '<path d="M4 2l10 6-4.5 1.2L12 15l-2 1-2.3-5.6L4 13z"/>'],
+    ["line", "선", "L", '<path d="M3 15L15 3"/>'],
+    ["rect", "사각형", "R", '<rect x="3" y="4" width="12" height="10"/>'],
+    ["circle", "원", "C", '<circle cx="9" cy="9" r="6"/>'],
+    ["push", "밀고 당기기", "P", '<path d="M3 12h9v3H3zM7.5 10V3M5 5.5L7.5 3 10 5.5"/>'],
+    ["move", "이동 · 복사(Ctrl)", "M", '<path d="M9 2v14M2 9h14M9 2L7 4M9 2l2 2M9 16l-2-2M9 16l2-2M2 9l2-2M2 9l2 2M16 9l-2-2M16 9l-2 2"/>'],
+    ["rotate", "회전", "Q", '<path d="M14 9a5 5 0 11-1.5-3.5M14 3v3h-3"/>'],
+    ["scale", "크기 조절", "S", '<path d="M3 15V9M3 15h6M15 3v6M15 3H9M4 14L14 4"/>'],
+    ["offset", "오프셋", "F", '<rect x="2" y="2" width="14" height="14"/><rect x="5.5" y="5.5" width="7" height="7"/>'],
+    ["tape", "줄자 (Ctrl 안내선)", "T", '<path d="M2 12l10-10 4 4-10 10zM6 8l1.5 1.5M8.5 5.5L10 7M3.5 10.5L5 12"/>'],
+    ["dim", "치수", "D", '<path d="M3 6v8M15 6v8M3 10h12M5 8l-2 2 2 2M13 8l2 2-2 2"/>'],
+    ["paint", "페인트 (재질)", "B", '<path d="M3 10l6-6 5 5-6 6zM14 9c1 1.5 2 3 1.2 4.2-.8 1-2.2.2-1.6-1.3"/>'],
+    ["erase", "지우개", "E", '<path d="M3 12l6-7 6 5-5 5H6zM8 15h8"/>'],
+    ["orbit", "돌려 보기", "O", '<path d="M9 4a7 3 0 110 10 7 3 0 010-10zM9 2v14"/>'],
+    ["pan", "화면 이동", "H", '<path d="M6 9V4a1 1 0 012 0v4M8 8V3a1 1 0 012 0v5M10 8V4a1 1 0 012 0v5M12 9V6a1 1 0 012 0v5c0 3-2 5-5 5s-4-1-5-3l-2-3a1 1 0 011.5-1.3L6 10"/>'],
+  ];
+  const COMPS = [
+    ["deck", "무대 덱", "12000 × 8000 · H 1200", {}],
+    ["deck", "덱 1장", "1220 × 2440", { w: 1220, d: 2440, h: 600 }],
+    ["stairs", "계단", "W 1220 · 단 200", {}],
+    ["truss", "박스 트러스", "12m · 400", {}],
+    ["tower", "트러스 타워", "H 7000", {}],
+    ["led", "LED 월", "24 × 10장 · P3.9", {}],
+    ["light", "무빙 라이트", "Spot", {}],
+    ["speaker", "라인어레이", "8단", {}],
+    ["seats", "객석 블록", "10열 × 20석", {}],
+    ["person", "사람", "1.7 m · 크기 비교", {}],
+    ["person", "사람 (손 든)", "1.7 m", { pose: 1 }],
+    ["box", "상자", "1000 각", {}],
+    ["cyl", "원기둥", "Ø1000", {}],
+  ];
+  const svg = (d, s) => '<svg viewBox="0 0 18 18" width="' + (s || 18) + '" height="' + (s || 18) + '" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' + d + "</svg>";
+  const pid = () => (S.cur && S.cur.id) || null;
+
+  // ---------- 화면 ----------
+  window.tabCad = function () {
+    const v = CU.view;
+    return '<div class="cadw">' +
+      '<div class="cad-head"><div><span class="nen">STAGE CAD · ' + esc((S.cur && S.cur.project && S.cur.project.name) || "") + '</span><h1>무대 모델러</h1></div>' +
+      '<div class="cad-seg" role="tablist"><button role="tab" class="' + (v === "model" ? "on" : "") + '" data-act="cadView" data-v="model">3D 모델</button><button role="tab" class="' + (v === "sheet" ? "on" : "") + '" data-act="cadView" data-v="sheet">도면</button></div>' +
+      '<span class="cad-save" id="cadSave"></span>' +
+      '<div class="cad-hbtn"><button class="btn" data-act="cadSketch">러프 스케치로 세우기</button><button class="btn" data-act="cadFromSpec">도면 3D에서 가져오기</button>' +
+      '<button class="btn" data-act="cadExport" data-k="obj">OBJ</button><button class="btn" data-act="cadExport" data-k="dxf">DXF</button><button class="btn" data-act="cadExport" data-k="png">PNG</button>' +
+      (v === "model" ? '<button class="btn primary" data-act="cadView" data-v="sheet">도면 만들기</button>' : '<button class="btn primary" data-act="cadPrint">PDF로 저장 · 인쇄</button>') + "</div></div>" +
+      (v === "sheet" ? sheetHtml() :
+      '<div class="cad-body">' +
+        '<div class="cad-tools" role="toolbar" aria-label="모델링 도구">' + TOOLS.map(([k, l, key, d]) => '<button class="cad-tb" data-act="cadTool" data-t="' + k + '" title="' + l + " (" + key + ')" aria-label="' + l + '">' + svg(d) + "</button>").join("") +
+          '<span class="cad-tsep"></span><button class="cad-tb" data-act="cadUndo" title="실행 취소 (Ctrl+Z)" aria-label="실행 취소">' + svg('<path d="M6 5L3 8l3 3M3 8h8a4 4 0 010 8H8"/>') + '</button><button class="cad-tb" data-act="cadRedo" title="다시 실행 (Ctrl+Y)" aria-label="다시 실행">' + svg('<path d="M12 5l3 3-3 3M15 8H7a4 4 0 000 8h3"/>') + "</button></div>" +
+        '<aside class="cad-lib" aria-label="부재 라이브러리"><div class="nen">COMPONENTS · 무대 부재</div>' +
+          COMPS.map(([t, n, sub, p], i) => '<button class="cad-comp" data-act="cadPlace" data-i="' + i + '"><b>' + n + "</b><span>" + sub + "</span></button>").join("") +
+          '<p class="cad-note">누르고 3D 화면에 클릭하면 실제 치수로 놓여요. Shift를 누르고 클릭하면 계속 놓을 수 있어요.</p></aside>' +
+        '<section class="cad-vp" data-slot="cadvp" aria-label="3D 화면"></section>' +
+        '<aside class="cad-side" id="cadSide" aria-label="속성 · 레이어"></aside>' +
+      "</div>" +
+      '<div class="cad-bar"><span class="nen">VALUE</span><input id="cadVcb" class="cad-vcb" aria-label="수치 입력" placeholder="길이 · 가로,세로 · 각도 입력 후 Enter"><span class="cad-meas" id="cadMeas"></span>' +
+        '<label class="cad-chk"><input type="checkbox" id="cadSnap" checked> 스냅</label><label class="cad-chk">격자 <select id="cadGrid"><option>10</option><option selected>50</option><option>100</option><option>500</option></select> mm</label>' +
+        '<div class="cad-vb"><button data-act="cadCam" data-v="top">위</button><button data-act="cadCam" data-v="front">정면</button><button data-act="cadCam" data-v="right">측면</button><button data-act="cadCam" data-v="iso">ISO</button><button data-act="cadCam" data-v="fit" title="전체 보기 (Shift+Z)">전체</button><button data-act="cadOrtho" id="cadOrthoB">평행 투영</button><button data-act="cadSection" id="cadSecB">단면</button></div></div>') +
+      "</div>";
+  };
+  function sheetHtml() {
+    if (!CU.ed) return '<div class="card muted">3D 모델을 먼저 열어 주세요.</div>';
+    const svgs = CAD.sheetSVG(CU.ed.m, { project: (S.cur && S.cur.project && S.cur.project.name) || "", title: "무대 일반도" });
+    CU.lastSvg = svgs;
+    return '<div class="cad-sheetw"><div class="cad-sheet">' + svgs + '</div><aside class="cad-side"><div class="nen">SHEET</div><p class="cad-note">3D 모델에서 평면 · 정면 · 측면을 자동으로 그립니다. 모델을 고치면 도면도 바로 바뀌어요.</p>' +
+      '<button class="btn" data-act="cadExport" data-k="svg">SVG 저장</button><button class="btn" data-act="cadExport" data-k="dxf">DXF (평면) 저장</button><button class="btn primary" data-act="cadPrint">PDF로 저장 · 인쇄</button>' +
+      '<p class="cad-note">회사 도면 양식(타이틀 블록)은 다음 단계에서 넣을 수 있게 할게요. 지금은 기본 양식이에요.</p></aside></div>';
+  }
+  // 오른쪽: 선택한 부재 속성 · 레이어 · 재질
+  function sideHtml() {
+    const sel = CU.sel, ed = CU.ed;
+    const field = (label, key, val, step) => '<label class="cad-f"><span>' + label + '</span><input type="number" data-cad="' + key + '" value="' + Math.round(val * 100) / 100 + '" step="' + (step || 10) + '"></label>';
+    let props = "";
+    if (sel.length === 1) {
+      const e = sel[0], p = e.p, T = CAD.TYPES[e.type] || {};
+      props = '<div class="cad-sec"><div class="nen">PROPERTIES · ' + esc(T.ko || e.type) + '</div><label class="cad-f wide"><span>이름</span><input data-cad="name" value="' + esc(e.name || "") + '"></label>' +
+        '<div class="cad-grid">' + field("X", "x", e.x) + field("Y", "y", e.y) + field("Z (바닥)", "z", e.z) + field("회전°", "rz", e.rz || 0, 1) + "</div><div class=\"cad-grid\">" +
+        ["w:가로", "d:깊이", "h:높이", "r:반지름", "len:길이", "size:단면", "cols:가로 장수", "rows:세로 장수", "pw:패널 가로", "ph:패널 세로", "pitch:피치", "steps:단 수", "rise:단 높이", "run:단 깊이", "sp:좌석 간격", "gap:열 간격", "rake:단차", "n:단 수", "tilt:기울기°"]
+          .map((x) => x.split(":")).filter(([k]) => typeof p[k] === "number").map(([k, l]) => field(l, "p." + k, p[k], ["cols", "rows", "steps", "n"].includes(k) ? 1 : k === "pitch" ? 0.1 : 10)).join("") + "</div>" +
+        (e.type === "led" ? (() => { const L = CAD.ledInfo(p); return '<div class="cad-info"><b>' + L.W.toLocaleString() + " × " + L.H.toLocaleString() + " mm</b> · " + L.n + "장 · 해상도 <b>" + L.res[0] + " × " + L.res[1] + "</b></div>"; })() : "") +
+        (e.type === "person" ? '<label class="cad-f wide"><span>자세</span><select data-cad="p.pose"><option value="0"' + (p.pose ? "" : " selected") + '>서 있기</option><option value="1"' + (p.pose === 1 ? " selected" : "") + ">손 들기</option></select></label>" : "") +
+        '<div class="cad-grid"><label class="cad-f"><span>레이어</span><select data-cad="layer">' + ed.m.layers.map((l) => '<option' + (l.name === e.layer ? " selected" : "") + ">" + esc(l.name) + "</option>").join("") + '</select></label><label class="cad-f"><span>재질</span><select data-cad="mat">' + Object.entries(CAD.MATS).map(([k, m]) => '<option value="' + k + '"' + (k === e.mat ? " selected" : "") + ">" + m.ko + "</option>").join("") + "</select></label></div>" +
+        '<div class="cad-row"><button class="btn" data-act="cadDup">복제</button><button class="btn" data-act="cadDel">삭제</button></div></div>';
+    } else if (sel.length > 1) props = '<div class="cad-sec"><div class="nen">SELECTION</div><p>' + sel.length + '개를 골랐어요.</p><div class="cad-row"><button class="btn" data-act="cadGroup">묶기 (Ctrl+G)</button><button class="btn" data-act="cadUngroup">풀기</button><button class="btn" data-act="cadDel">삭제</button></div></div>';
+    else props = '<div class="cad-sec"><div class="nen">PROPERTIES</div><p class="cad-note">부재를 고르면 치수를 숫자로 바꿀 수 있어요. 도구를 쓰는 중에는 아래 VALUE 칸에 숫자를 치고 Enter.</p></div>';
+    const layers = '<div class="cad-sec"><div class="nen">LAYERS · 레이어</div>' + ed.m.layers.map((l, i) => '<label class="cad-ly"><input type="checkbox" data-cadly="' + i + '"' + (l.vis !== false ? " checked" : "") + '><i data-bg="' + (CAD.LAYER_COLORS[l.name] || "#8a90a0") + '"></i>' + esc(l.name) + '<em>' + ed.m.ents.filter((e) => e.layer === l.name).length + "</em></label>").join("") + '<button class="linkbtn" data-act="cadLayerAdd">+ 레이어</button></div>';
+    const allMats = Object.keys(CAD.MATS).concat(Object.keys(ed.m.mats || {}).filter((k) => !CAD.MATS[k]));
+    const md = CAD.matDef(ed.matPick), cm = (ed.m.mats || {})[ed.matPick] || {};
+    const sl = (label, key, val, min, max, step) => '<label class="cad-sl"><span>' + label + "</span><input type=\"range\" data-cadm=\"" + key + '" min="' + min + '" max="' + max + '" step="' + step + '" value="' + val + '"><em>' + val + "</em></label>";
+    const mats = '<div class="cad-sec"><div class="nen">MATERIALS · 재질</div><div class="cad-mats">' + allMats.map((k) => { const d = CAD.matDef(k); return '<button class="cad-mat' + (ed.matPick === k ? " on" : "") + '" data-act="cadMatPick" data-k="' + k + '" title="' + esc(d.ko || k) + '" aria-label="' + esc(d.ko || k) + '" data-bg="' + (d.color || "#ccc") + '"' + (d.map ? ' data-img="' + esc(d.map) + '"' : "") + "></button>"; }).join("") + '<button class="cad-mat add" data-act="cadMatNew" title="새 재질" aria-label="새 재질">+</button></div>' +
+      '<div class="cad-med"><div class="cad-medh"><b>' + esc(md.ko || ed.matPick) + "</b>" + (md.map ? '<span class="tag">텍스처</span>' : "") + "</div>" +
+      '<label class="cad-sl"><span>색</span><input type="color" data-cadm="color" value="' + (md.color || "#ffffff") + '"></label>' +
+      sl("거칠기 (roughness)", "rough", md.rough == null ? 0.8 : md.rough, 0, 1, 0.01) + sl("금속성 (metalness)", "metal", md.metal || 0, 0, 1, 0.01) +
+      (md.map ? sl("요철 (bump)", "bump", md.bump || 0, 0, 1, 0.05) + sl("텍스처 크기 mm", "scale", md.scale || 1000, 100, 6000, 50) : "") +
+      '<div class="cad-row"><button class="btn" data-act="cadTexRef">레퍼런스 사진으로 텍스처</button><button class="btn" data-act="cadTexAI">AI로 텍스처 만들기</button>' + (md.map ? '<button class="btn" data-act="cadTexClear">텍스처 빼기</button>' : "") + "</div>" +
+      '<div class="cad-row"><button class="btn primary" data-act="cadMatApply"' + (CU.sel.length ? "" : " disabled") + ">고른 부재에 입히기</button><button class=\"btn\" data-act=\"cadTool\" data-t=\"paint\">페인트 도구</button></div>" +
+      (Object.keys(cm).length && CAD.MATS[ed.matPick] ? '<button class="linkbtn" data-act="cadMatReset">기본값으로</button>' : "") + "</div></div>";
+    const stats = '<div class="cad-sec"><div class="nen">MODEL</div><p class="cad-note">부재 ' + ed.m.ents.length + "개 · 치수 " + (ed.m.dims || []).length + "개</p></div>";
+    return props + layers + mats + stats;
+  }
+  function paintSide() { const el = $("#cadSide"); if (el && CU.ed && CU.view === "model") { el.innerHTML = sideHtml(); el.querySelectorAll("[data-bg]").forEach((x) => { x.style.background = x.dataset.bg; if (x.dataset.img) { x.style.backgroundImage = "url(\"" + x.dataset.img + "\")"; x.style.backgroundSize = "cover"; } }); } }
+  function paintTool(t) { document.querySelectorAll(".cad-tb[data-t]").forEach((b) => b.classList.toggle("on", b.dataset.t === t)); }
+  function paintSave(txt) { const el = $("#cadSave"); if (el) el.textContent = txt || (CU.dirty ? "저장 중…" : CU.savedAt ? "저장됨 " + new Date(CU.savedAt).toLocaleTimeString("ko-KR", { hour: "2-digit", minute: "2-digit" }) : ""); }
+
+  // ---------- 편집기 붙이기 (render 뒤) ----------
+  async function mount() {
+    const slot = document.querySelector('.cadw [data-slot="cadvp"]');
+    if (!slot) return;
+    if (!window.CAD) { slot.innerHTML = '<div class="cad-load">3D 엔진을 불러오는 중…</div>'; window.addEventListener("cad-ready", () => render(), { once: true }); return; }
+    if (CU.ed && CU.pid === pid()) { slot.replaceWith(CU.host); CU.host.classList.add("cad-vp"); CU.ed.resize(); paintSide(); paintTool(CU.ed.tool); paintSave(); bindBar(); return; }
+    if (CU.loading === pid()) { if (CU.host && !CU.host.isConnected) slot.replaceWith(CU.host); return; }
+    CU.loading = pid();
+    if (CU.ed) { try { CU.ed.dispose(); } catch {} CU.ed = null; }
+    const host = (CU.host = document.createElement("section")); host.className = "cad-vp cad-host"; slot.replaceWith(host);
+    let model = null; try { model = (await call("cad:load", { id: pid() })).model; } catch {}
+    CU.pid = pid(); CU.loading = null;
+    if (!host.isConnected) { const s2 = document.querySelector('.cadw [data-slot="cadvp"]'); if (s2) s2.replaceWith(host); }
+    CU.ed = new CAD.Editor(host, model, {
+      onChange: () => { CU.dirty = true; paintSave(); clearTimeout(CU.saveT); CU.saveT = setTimeout(save, 900); paintSide(); },
+      onSelect: (s) => { CU.sel = s; paintSide(); },
+      onTool: (t) => paintTool(t),
+      onMeasure: (t) => { const el = $("#cadMeas"); if (el) el.textContent = "잰 길이 " + t; },
+      onType: (k) => { const v = $("#cadVcb"); if (v) { v.focus(); v.value += k; } },
+    });
+    if (!model) welcome();
+    paintSide(); paintTool("select"); paintSave(); bindBar();
+  }
+  function welcome() {
+    // 처음: 기본 무대 + 사람 한 명
+    const ed = CU.ed; ed.push();
+    const d = ed.add("deck", { x: 0, y: 4000, z: 0 }, {}, { name: "메인 무대" });
+    ed.add("person", { x: -2000, y: 1000, z: 1200 }, { h: 1700 }, { name: "사람 1.7m" });
+    ed.changed(); ed.zoomExtents();
+    toast("기본 무대(12 × 8m)와 사람 한 명을 놓았어요. 밀고 당기기(P)나 숫자로 바로 고칠 수 있어요.");
+  }
+  async function save() {
+    if (!CU.ed || !CU.pid) return;
+    try { await call("cad:save", { id: CU.pid, model: CU.ed.m }); CU.dirty = false; CU.savedAt = Date.now(); paintSave(); } catch (e) { paintSave("저장 실패: " + e.message); }
+  }
+  function bindBar() {
+    const v = $("#cadVcb"); if (v && !v.dataset.b) { v.dataset.b = 1; v.onkeydown = (e) => { if (e.key === "Enter") { if (CU.ed && CU.ed.vcb(v.value)) v.value = ""; else toast("지금 도구에 넣을 수 없는 값이에요.", true); CU.ed && CU.ed.canvas.focus(); } else if (e.key === "Escape") { v.value = ""; CU.ed && CU.ed.canvas.focus(); } }; }
+    const sn = $("#cadSnap"); if (sn) { sn.checked = !CU.ed || CU.ed.snapOn; sn.onchange = () => { CU.ed.snapOn = sn.checked; }; }
+    const gr = $("#cadGrid"); if (gr) { if (CU.ed) gr.value = String(CU.ed.grid); gr.onchange = () => { CU.ed.grid = Number(gr.value); }; }
+    const side = $("#cadSide");
+    if (side && !side.dataset.b) {
+      side.dataset.b = 1;
+      side.addEventListener("input", (e) => { const t = e.target; if (t.type === "range" && t.nextElementSibling) t.nextElementSibling.textContent = t.value; });
+      side.addEventListener("change", (e) => {
+        const t = e.target, ed = CU.ed; if (!ed) return;
+        if (t.dataset.cadly != null) { ed.m.layers[Number(t.dataset.cadly)].vis = t.checked; ed.rebuild(); CU.dirty = true; clearTimeout(CU.saveT); CU.saveT = setTimeout(save, 900); return; }
+        if (t.dataset.cadm) { const mk = ed.matPick; ed.m.mats = ed.m.mats || {}; const cur = Object.assign({}, ed.m.mats[mk] || {}); cur[t.dataset.cadm] = t.type === "range" ? Number(t.value) : t.value; ed.push(); ed.m.mats[mk] = cur; ed.changed(); return; }
+        const key = t.dataset.cad; if (!key || CU.sel.length !== 1) return;
+        const ent = CU.sel[0]; ed.push();
+        const val = t.type === "number" ? Number(t.value) : t.tagName === "SELECT" && key === "p.pose" ? Number(t.value) : t.value;
+        if (key.startsWith("p.")) ent.p[key.slice(2)] = val; else ent[key] = val;
+        ed.changed();
+      });
+    }
+  }
+  // 프로젝트 화면 render 뒤에 붙이기
+  const _render = window.render;
+  window.render = function () { const r = _render.apply(this, arguments); if (S.view === "project" && S.tab === "cad") { document.getElementById("main").classList.add("fit"); setTimeout(mount, 0); } return r; };
+
+  // ---------- 동작 ----------
+  Object.assign(ACT, {
+    cadView(d) { CU.view = d.v; render(); },
+    cadTool(d) { if (CU.ed) CU.ed.setTool(d.t); },
+    cadUndo() { CU.ed && CU.ed.undo(); },
+    cadRedo() { CU.ed && CU.ed.redo(); },
+    cadPlace(d) { const c = COMPS[Number(d.i)]; if (CU.ed && c) { CU.ed.place(c[0], c[3], { name: c[1] }); CU.ed.canvas.focus(); } },
+    cadCam(d) { if (!CU.ed) return; if (d.v === "fit") CU.ed.zoomExtents(); else CU.ed.view(d.v); },
+    cadOrtho() { if (!CU.ed) return; CU.ed.setOrtho(!CU.ed.ortho); const b = $("#cadOrthoB"); if (b) b.classList.toggle("on", CU.ed.ortho); },
+    cadSection() {
+      if (!CU.ed) return;
+      if (CU.ed.section) { CU.ed.setSection(false); $("#cadSecB").classList.remove("on"); return; }
+      const h = Number(prompt("단면 높이 (mm) — 이 높이 위를 잘라 보여 줘요", "1500")); if (!(h > 0)) return;
+      CU.ed.setSection(true, h); $("#cadSecB").classList.add("on");
+    },
+    cadMat(d) { if (!CU.ed) return; CU.ed.matPick = d.k; CU.ed.setTool("paint"); paintSide(); },
+    cadMatPick(d) { if (!CU.ed) return; CU.ed.matPick = d.k; paintSide(); },
+    cadMatNew() { const n = prompt("새 재질 이름 (예: 무대 바닥 나무)"); if (!n || !CU.ed) return; const k = "u" + Date.now().toString(36); CU.ed.push(); CU.ed.m.mats[k] = { ko: n.trim(), color: "#c8c8c8", rough: 0.7, metal: 0 }; CU.ed.matPick = k; CU.ed.changed(); },
+    cadMatApply() { const ed = CU.ed; if (!ed || !CU.sel.length) return; ed.push(); for (const e of ed.selected()) e.mat = ed.matPick; ed.changed(); toast("재질을 입혔어요."); },
+    cadMatReset() { const ed = CU.ed; if (!ed) return; ed.push(); delete ed.m.mats[ed.matPick]; ed.changed(); },
+    cadTexClear() { const ed = CU.ed; if (!ed) return; ed.push(); const c = Object.assign({}, ed.m.mats[ed.matPick] || {}); delete c.map; ed.m.mats[ed.matPick] = c; ed.changed(); },
+    async cadTexRef() {
+      const ed = CU.ed; if (!ed) return;
+      const refs = ((S.cur && S.cur.refs) || []).filter((r) => /\.(png|jpe?g|webp)$/i.test(r.name || r.path || ""));
+      const m = dialogBox('<h2>레퍼런스 사진으로 텍스처</h2><p class="muted">사진 가운데를 정사각형으로 잘라 반복되는 재질로 씁니다. 생성이 아니라서 크레딧을 쓰지 않아요.</p>' +
+        '<div class="cad-refs">' + refs.map((r, i) => '<button class="cad-ref" data-i="' + i + '"><img src="' + esc(r.url) + '" alt=""><span>' + esc(r.name || "") + "</span></button>").join("") + '<button class="cad-ref pick" data-i="-1"><b>+</b><span>다른 사진 고르기</span></button></div>' +
+        '<div class="row end"><button class="btn" id="trNo">닫기</button></div>');
+      $("#trNo", m).onclick = closeDialog;
+      m.querySelectorAll(".cad-ref").forEach((b) => (b.onclick = async () => {
+        closeDialog();
+        let url;
+        if (b.dataset.i === "-1") { const f = await pickUpload("image/png,image/jpeg,image/webp", false); if (!f.length) return; url = "/file?p=" + encodeURIComponent(f[0]); }
+        else url = refs[Number(b.dataset.i)].url;
+        try { const data = await squareTex(url); const r = await call("cad:saveTex", { id: CU.pid, name: "레퍼런스재질", dataUrl: data }); setTex(r.url); } catch (e) { toast("텍스처를 만들지 못했어요: " + e.message, true); }
+      }));
+    },
+    async cadTexAI() {
+      const ed = CU.ed; if (!ed) return;
+      const md = CAD.matDef(ed.matPick), refs = ((S.cur && S.cur.refs) || []).filter((r) => /\.(png|jpe?g|webp)$/i.test(r.name || r.path || ""));
+      const what = prompt("어떤 재질을 만들까요? (예: 오래된 나무 무대 바닥, 거친 콘크리트, 검정 벨벳)", md.ko || "");
+      if (!what) return;
+      const en = "Seamless tileable PBR texture, top-down flat orthographic photo, even soft lighting, no shadows, no perspective, no text, no objects. Material: " + what + ". Match the color palette and surface character of the reference image.";
+      const m = dialogBox('<h2>AI로 텍스처 만들기 — 생성 전 확인</h2><p>Flow · 나노바나나 2.1로 <b>이미지 1장</b>을 만듭니다.</p>' +
+        '<div class="card"><b>만들 것</b><p>' + esc(what) + ' — 이음매 없이 반복되는 정사각형 재질 그림 (위에서 본 평면, 그림자 · 글자 없음)</p><b>보내는 프롬프트</b><p class="mono small">' + esc(en) + "</p>" +
+        '<label class="f"><span>참고할 레퍼런스</span><select id="txRef"><option value="">없음</option>' + refs.map((r, i) => '<option value="' + i + '">' + esc(r.name || "") + "</option>").join("") + "</select></label></div>" +
+        '<div class="row end"><button class="btn" id="txNo">취소</button><button class="btn primary" id="txGo">승인하고 생성</button></div>');
+      $("#txNo", m).onclick = closeDialog;
+      $("#txGo", m).onclick = async () => {
+        const ri = $("#txRef", m).value, ref = ri === "" ? "" : refs[Number(ri)].path; closeDialog();
+        try { const r = await busy("텍스처를 만드는 중이에요 (보통 30초~1분).", () => call("cad:genTex", { id: CU.pid, ref, prompt: en, approved: true, name: what.slice(0, 20) })); setTex(r.url); toast("텍스처를 만들어 입혔어요. 크기 · 거칠기는 오른쪽에서 조절하세요."); }
+        catch (e) { toast("텍스처를 만들지 못했어요: " + e.message, true); }
+      };
+    },
+    cadDel() { CU.ed && CU.ed.del(); },
+    cadDup() { if (!CU.ed) return; CU.ed.copySel(); CU.ed.paste(); },
+    cadGroup() { CU.ed && CU.ed.group(); },
+    cadUngroup() { CU.ed && CU.ed.ungroup(); },
+    cadLayerAdd() { const n = prompt("새 레이어 이름"); if (n && CU.ed) { CU.ed.m.layers.push({ name: n.trim(), vis: true }); CU.ed.changed(true); paintSide(); } },
+    async cadExport(d) {
+      if (!CU.ed) return toast("3D 모델을 먼저 열어 주세요.", true);
+      const name = ((S.cur && S.cur.project && S.cur.project.name) || "무대") + "_STAGECAD";
+      let r;
+      if (d.k === "obj") r = await call("cad:saveFile", { id: CU.pid, name: name + ".obj", text: CAD.toOBJ(CU.ed) });
+      else if (d.k === "dxf") r = await call("cad:saveFile", { id: CU.pid, name: name + "_평면.dxf", text: CAD.toDXF(CU.ed.m) });
+      else if (d.k === "svg") r = await call("cad:saveFile", { id: CU.pid, name: name + "_도면.svg", text: CU.lastSvg || CAD.sheetSVG(CU.ed.m, {}) });
+      else if (d.k === "png") r = await call("cad:saveFile", { id: CU.pid, name: name + "_화면.png", dataUrl: CU.ed.shot() });
+      if (r) { toast("저장했어요: " + r.name); call("shell:show", { target: r.path }).catch(() => {}); }
+    },
+    async cadPrint() {
+      if (!CU.ed) return;
+      const svgs = CU.lastSvg || CAD.sheetSVG(CU.ed.m, { project: (S.cur && S.cur.project && S.cur.project.name) || "" });
+      const name = ((S.cur && S.cur.project && S.cur.project.name) || "무대") + "_도면.pdf";
+      try { const r = await busy("A3 PDF로 저장하는 중…", () => call("cad:pdf", { id: CU.pid, svg: svgs, name })); toast("PDF로 저장했어요: " + r.name); call("shell:show", { target: r.path }).catch(() => {}); }
+      catch (e) { toast("PDF를 만들지 못했어요 (" + e.message + "). SVG 저장을 써 주세요.", true); }
+    },
+    async cadFromSpec() {
+      if (!CU.ed) return;
+      let sp = null; try { sp = await call("s3d:spec", { id: CU.pid }); } catch {}
+      if (!sp) return toast("3D 프리비즈에서 도면으로 세운 무대가 아직 없어요. 도면은 '3D 프리비즈' 탭에서 넣어 주세요.", true);
+      loadSpec(sp, "도면에서 세운 무대");
+    },
+    async cadSketch() {
+      if (!CU.ed) return;
+      const files = await pickUpload("image/png,image/jpeg,image/webp", false); if (!files.length) return;
+      const m = dialogBox('<h2>러프 스케치로 무대 세우기</h2><p class="muted">그림의 비례로 대략적인 무대를 세워요. 세운 뒤에 모든 치수는 숫자로 고칠 수 있어요.</p>' +
+        '<label class="f"><span>기준 크기 — 메인 무대 가로 (m, 모르면 비워 두기)</span><input id="skW" type="number" step="0.5" placeholder="예: 12"></label>' +
+        '<label class="f"><span>메모 (무엇이 어디 있는지, 높이 등)</span><textarea id="skN" rows="3" placeholder="예: 뒤에 LED 큰 거 하나, 양옆 계단, 앞쪽 돌출 무대"></textarea></label>' +
+        '<div class="row end"><button class="btn" id="skNo">취소</button><button class="btn primary" id="skGo">세우기</button></div>');
+      $("#skNo", m).onclick = closeDialog;
+      $("#skGo", m).onclick = async () => {
+        const widthM = Number($("#skW", m).value) || 0, note = $("#skN", m).value.trim(); closeDialog();
+        try { const r = await busy("Claude가 스케치를 보고 비례를 잡는 중이에요. 보통 1~2분.", () => call("cad:fromSketch", { id: CU.pid, file: files[0], widthM, note })); loadSpec(r.spec, "스케치에서 세운 무대", r.spec.assumed); }
+        catch (e) { toast("스케치를 읽지 못했어요: " + e.message, true); }
+      };
+    },
+  });
+  // 사진 가운데를 정사각형 1024로 자르고 가장자리를 섞어 이음매를 줄인다
+  function squareTex(url) {
+    return new Promise((ok, bad) => {
+      const img = new Image(); img.onload = () => {
+        const n = 1024, s = Math.min(img.width, img.height), c = document.createElement("canvas"); c.width = c.height = n;
+        const g = c.getContext("2d"); g.drawImage(img, (img.width - s) / 2, (img.height - s) / 2, s, s, 0, 0, n, n);
+        // 반을 밀어 겹치고(오프셋) 가운데 이음매를 부드럽게 — 간단한 이음매 없애기
+        const off = document.createElement("canvas"); off.width = off.height = n; const o = off.getContext("2d");
+        o.drawImage(c, n / 2, n / 2, n / 2, n / 2, 0, 0, n / 2, n / 2); o.drawImage(c, 0, n / 2, n / 2, n / 2, n / 2, 0, n / 2, n / 2);
+        o.drawImage(c, n / 2, 0, n / 2, n / 2, 0, n / 2, n / 2, n / 2); o.drawImage(c, 0, 0, n / 2, n / 2, n / 2, n / 2, n / 2, n / 2);
+        const gr = g.createRadialGradient(n / 2, n / 2, n * 0.18, n / 2, n / 2, n * 0.5); gr.addColorStop(0, "rgba(0,0,0,1)"); gr.addColorStop(1, "rgba(0,0,0,0)");
+        const mask = document.createElement("canvas"); mask.width = mask.height = n; const mg = mask.getContext("2d"); mg.drawImage(c, 0, 0); mg.globalCompositeOperation = "destination-in"; mg.fillStyle = gr; mg.fillRect(0, 0, n, n);
+        o.drawImage(mask, 0, 0);
+        ok(off.toDataURL("image/png"));
+      };
+      img.onerror = () => bad(new Error("사진을 읽지 못했어요")); img.src = url;
+    });
+  }
+  function setTex(url) { const ed = CU.ed; ed.push(); const c = Object.assign({}, ed.m.mats[ed.matPick] || {}); c.map = url; c.color = "#ffffff"; if (c.scale == null) c.scale = 1200; if (c.bump == null) c.bump = 0.3; ed.m.mats[ed.matPick] = c; ed.changed(); }
+  function loadSpec(sp, label, assumed) {
+    const ed = CU.ed, m2 = CAD.fromSpec(sp);
+    const replace = !ed.m.ents.length || confirm(label + "을(를) 불러올게요.\n[확인] 지금 모델을 바꾸기 · [취소] 지금 모델에 더하기");
+    ed.push();
+    if (replace) { ed.m.ents = m2.ents; ed.m.dims = []; } else ed.m.ents.push(...m2.ents);
+    for (const l of m2.layers) if (!ed.m.layers.some((x) => x.name === l.name)) ed.m.layers.push(l);
+    ed.sel.clear(); ed.changed(); ed.zoomExtents();
+    toast(label + "을(를) 세웠어요 (부재 " + m2.ents.length + "개)." + (assumed && assumed.length ? " 가정: " + assumed.slice(0, 2).join(" · ") : ""));
+  }
+})();

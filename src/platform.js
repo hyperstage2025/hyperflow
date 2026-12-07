@@ -14,7 +14,7 @@ function dataRoot() {
   if (isMac) return path.join(os.homedir(), "Library", "Application Support");
   return process.env.APPDATA || process.env.XDG_CONFIG_HOME || path.join(os.homedir(), ".config");
 }
-const appDataDir = (...p) => path.join(dataRoot(), "HyperStudio", ...p);
+const appDataDir = (...p) => path.join(dataRoot(), process.env.HF_DATA || "HyperStudio", ...p);
 
 function run(cmd, args) {
   try { spawn(cmd, args, { detached: true, stdio: "ignore" }).unref(); } catch {}
