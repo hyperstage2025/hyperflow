@@ -163,7 +163,7 @@ function setupGoBar() {
   const what = [b.locked ? "고정된 스타일로" : b.promptCore ? "스타일을 고정하고" : "스타일 바이블을 만들어 고정하고", items.length ? "컷 " + items.length + "개를" : "컷을 만든 뒤", "그릴 준비까지 (그리기는 승인 후)"].join(" ");
   const chk = ["info", "refs", "style"].map((k) => '<span class="sgk ' + (ok(k) ? "ok" : "") + '">' + (ok(k) ? "✓ " : "· ") + { info: "기본 정보", refs: "참고 이미지", style: "스타일" }[k] + "</span>").join("");
   return '<div class="setupgo"><div class="grow"><div class="sgt">이 방향으로 작업 시작</div><div class="sgd">' + esc(what) + '</div><div class="sgks">' + chk + "</div></div>" +
-    (items.length ? '<label class="sgn">컷 <b>' + items.length + "개</b> 있음</label>" : '<label class="sgn">컷 수 <input id="sgCount" type="number" min="1" max="12" value="6"></label>') +
+    (items.length ? '<label class="sgn">컷 <b>' + items.length + "개</b> 있음</label>" : '<label class="sgn">컷 수 <input id="sgCount" type="text" inputmode="numeric" maxlength="2" value="6" placeholder="6" title="1~12 사이 숫자를 입력하세요"></label>') +
     '<button class="btn primary big" data-act="setupGo"' + (ready ? "" : ' title="작업 정보나 참고 이미지를 먼저 넣어 주세요"') + ">" + ico("arrow") + "다음 단계로</button></div>";
 }
 Object.assign(ACT, {
@@ -173,7 +173,7 @@ Object.assign(ACT, {
   async setupGo() {
     const st = secStatus();
     if (st.info[1] !== "ok" && st.refs[1] !== "ok") { SEC_OPEN.add("info"); render(); return toast("작업 정보나 참고 이미지를 먼저 넣어 주세요.", true); }
-    const n = $("#sgCount") ? Number($("#sgCount").value) || 6 : 0;
+    const n = $("#sgCount") ? Math.max(1, Math.min(12, parseInt(String($("#sgCount").value).replace(/[^0-9]/g, ""), 10) || 6)) : 0;
     try { await saveGen(); } catch {}
     try { if (window.HM) HM.orders = await call("ad:start", { id: S.cur.id, count: n }); else await call("ad:start", { id: S.cur.id, count: n }); }
     catch (e) { return toast(e.message || String(e), true); }
@@ -181,3 +181,5 @@ Object.assign(ACT, {
     toast("시작했어요. 스타일 → 컷까지 팀이 이어서 하고, 그리기 전에 승인을 받을게요. 진행 상황은 홈의 팀 보고에 올라와요.");
   },
 });
+// 컷 수: 숫자만 입력 (1~12)
+document.addEventListener("input", (e) => { if (e.target && e.target.id === "sgCount") { const v = e.target.value.replace(/[^0-9]/g, "").slice(0, 2); if (v !== e.target.value) e.target.value = v; } });
