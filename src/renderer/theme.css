@@ -560,3 +560,13 @@ html.shell-win #winctl { background: none !important; border: 0 !important; padd
 /* 위쪽 잡는 띠 넓힘 · 끄는 동안 글자 선택 막기 */
 html.shell-win #windrag, html.shell-mac #windrag { height: 30px !important; }
 body.windragging, body.windragging * { user-select: none !important; cursor: grabbing !important; }
+/* 글자 줄 정렬 정리: 제목 옆 단계 표시·알약이 위아래로 어긋나지 않게, 숫자 줄이 세로로 늘어지지 않게 */
+.track, .pill { vertical-align: middle; }
+.cgh > div, .cgh > .row { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; min-width: 0; }
+.cgh > div > b { font-size: 15px; line-height: 1.3; }
+.filters > .muted, .filters .muted { white-space: nowrap; flex: none; }
+.filters { flex-wrap: wrap; row-gap: 8px; }
+label.f > span, .f > span { overflow-wrap: anywhere; }
+.hmore label, .hmore .f { min-width: 0; }
+.edrow2, .edh, .sect h2 { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.pfmeta { flex-wrap: wrap; } .pfmeta label { white-space: nowrap; flex: none; display: inline-flex; align-items: center; }
