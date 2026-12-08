@@ -502,8 +502,8 @@ html.shell-win.app-factory #winctl { top: 8px; right: 10px; }
    (바탕화면·뒤 창이 은은하게 비침. 그라디언트 그림 배경은 쓰지 않음)
    ====================================================================== */
 html.glass { --frame: 0px; background: transparent !important; }
-html.glass body, html.glass.app-factory body, html.glass.theme-black body { background: rgba(14, 16, 34, 0.56) !important; }
-html.glass.theme-black body, html.glass.app-factory body { background: rgba(8, 8, 10, 0.55) !important; }
+html.glass body, html.glass.app-factory body, html.glass.theme-black body { background: rgba(14, 16, 34, var(--glass-a, 0.56)) !important; }
+html.glass.theme-black body, html.glass.app-factory body { background: rgba(8, 8, 10, var(--glass-a, 0.56)) !important; }
 html.glass body::after { display: none !important; }
 @media (min-width: 900px) {
   html.glass body { padding: 0 !important; }
@@ -530,3 +530,5 @@ body, button, input, select, textarea { font-family: "Pretendard Variable", Pret
 .cimg img { width: 100%; height: auto; max-height: 380px; object-fit: contain; }
 .qimg img { aspect-ratio: auto; height: auto; max-height: 260px; object-fit: contain; }
 .home .sth img, .slist .srow img { object-fit: contain; background: rgba(0, 0, 0, 0.25); }
+
+.glassset { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; } .glassset input[type=range] { flex: 1; min-width: 200px; accent-color: #8f9cff; } .glassset p { flex-basis: 100%; margin: 0; }

@@ -409,7 +409,7 @@ function viewSettings() {
   const T = S.setTab || "ai";
   const tabs = [["ai", "AI 연결"], ["look", "화면"], ["team", "팀 · 공유"], ["storage", "저장 공간"], ["plug", "작업 분야 · 기능"], ["folder", "작업 폴더"]];
   const head = "<h1>설정</h1>" + '<div class="settabs">' + tabs.map(([k, l]) => '<button class="' + (T === k ? "on" : "") + '" data-act="setTab" data-t="' + k + '">' + l + "</button>").join("") + "</div>";
-  if (T === "look") return head + (window.themeSettingsHtml ? themeSettingsHtml() : "") + '<div class="setquick"><button class="card setq" data-nav="start">' + ico("pulse") + '<div><b>시작 준비</b><span>Flow·Claude 연결, 팀, 작업 폴더 점검</span></div></button>' +
+  if (T === "look") return head + (window.glassSettingsHtml ? glassSettingsHtml() : "") + (window.themeSettingsHtml ? themeSettingsHtml() : "") + '<div class="setquick"><button class="card setq" data-nav="start">' + ico("pulse") + '<div><b>시작 준비</b><span>Flow·Claude 연결, 팀, 작업 폴더 점검</span></div></button>' +
     '<button class="card setq" data-nav="taste">' + ico("heart") + '<div><b>내 스타일</b><span>좋아한 그림으로 배운 취향</span></div></button></div>';
   if (T === "team") return head + (window.teamSettingsHtml ? teamSettingsHtml() : "") + (window.collabSettingsHtml ? collabSettingsHtml() : "") + (window.shareSettingsHtml ? shareSettingsHtml() : "");
   if (T === "plug") return head + "<!--plugins-->";

@@ -20,3 +20,21 @@
   };
   if (document.body) add(); else document.addEventListener("DOMContentLoaded", add);
 })();
+// 유리 투명도 — 설정 → 화면에서 조절 (값이 클수록 진하게 · 작을수록 바탕화면이 더 비침)
+(function () {
+  const get = () => { try { const v = Number(localStorage.getItem("hfGlass")); return v >= 0.15 && v <= 0.95 ? v : 0.56; } catch { return 0.56; } };
+  const apply = (v) => document.documentElement.style.setProperty("--glass-a", String(v));
+  apply(get());
+  window.glassSettingsHtml = function () {
+    if (!document.documentElement.classList.contains("glass")) return "";
+    const v = Math.round(get() * 100);
+    return '<h2>유리 투명도</h2><div class="card glassset"><input type="range" id="glassA" min="15" max="95" step="1" value="' + v + '"><span id="glassV">' + v + '%</span>' +
+      '<button class="btn small ghost" data-act="glassReset">기본값</button><p class="muted">값을 낮추면 바탕화면이 더 비치고, 높이면 진해져서 글자가 또렷해져요.</p></div>';
+  };
+  document.addEventListener("input", (e) => {
+    if (!e.target || e.target.id !== "glassA") return;
+    const v = Number(e.target.value) / 100; apply(v); try { localStorage.setItem("hfGlass", String(v)); } catch {}
+    const t = document.getElementById("glassV"); if (t) t.textContent = Math.round(v * 100) + "%";
+  });
+  window.addEventListener("load", () => { if (window.ACT) ACT.glassReset = () => { try { localStorage.removeItem("hfGlass"); } catch {} apply(0.56); if (window.render) render(); }; });
+})();
