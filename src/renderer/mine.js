@@ -53,9 +53,13 @@ function usageHtml() {
       order: "세션 " + cs.pct + "% 사용" + (wk ? " · 주간 " + wk.pct + "%" : ""), time: (cs.reset || "").replace(/에\s*초기화|초기화/, "").replace(/^Resets\s*/i, "").trim() + " 리셋" })
     : row({ name: "Claude", dot: "", warn: !!lim, left: lim ? "한도 도달" : cw && cw.login ? "로그인 필요" : "연결 안 됨", pct: null, order: '<a class="rs-link" data-act="claudeConnect">사용량 연결</a>', time: "" });
   // 줄이기: 직접 고른 적이 있으면 그대로, 없으면 화면 세로가 짧을 때(1000px 미만) 줄여서 시작
-  let fold = innerHeight < 1000; try { const v = localStorage.getItem("hfRsFold"); if (v != null) fold = v === "1"; } catch {}
-  return '<div class="usage rs' + (fold ? " fold" : "") + '" role="group" aria-label="프로그램별 사용량과 순번"><div class="rs-h"><span class="rs-t">AI 사용량</span><button class="rs-more" data-act="usageOpen">자세히</button><button class="rs-fold" data-act="usageFold" title="' + (fold ? "펼치기" : "줄이기") + '">' + (fold ? "▴" : "▾") + "</button></div>" +
-    fl + vrow("flow", "Flow 영상 · Veo") + vrow("runway", "Runway UNLIMITED", true) + hfRow + gpt + gem + cl + "</div>";
+  let fold = true; try { const v = localStorage.getItem("hfRsFold2"); if (v != null) fold = v === "1"; } catch {}
+  // 접으면 제목 한 줄 + 핵심 숫자만 (Claude · ChatGPT · Higgsfield)
+  const chip = (n, v, w) => v ? '<span class="rs-c' + (w ? " warn" : "") + '"><b>' + n + "</b>" + v + "</span>" : "";
+  const sum = '<div class="rs-sum">' + chip("Claude", cw && cs ? (100 - cs.pct) + "%" : "", cw && cs && cs.pct >= 80) + chip("GPT", gp ? pct(100 - (gp.usedPercent || 0)) : "", gp && gp.usedPercent >= 80) +
+    chip("HF", hfv && hfv.balance != null ? Math.round(hfv.balance).toLocaleString() : "", hfv && hfv.balance != null && hfv.balance < 2500) + "</div>";
+  return '<div class="usage rs' + (fold ? " fold" : "") + '" role="group" aria-label="프로그램별 사용량과 순번"><div class="rs-h" data-act="usageFold" title="' + (fold ? "펼치기" : "접기") + '"><span class="rs-t">AI 사용량</span>' + (fold ? sum : "") + '<button class="rs-more" data-act="usageOpen">자세히</button><button class="rs-fold" data-act="usageFold" aria-label="' + (fold ? "펼치기" : "접기") + '"><svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="' + (fold ? "M6 15l6-6 6 6" : "M6 9l6 6 6-6") + '"/></svg></button></div>' +
+    (fold ? "" : fl + vrow("flow", "Flow 영상 · Veo") + vrow("runway", "Runway UNLIMITED", true) + hfRow + gpt + gem + cl) + "</div>";
 }
 window.usageHtml = usageHtml;
 function vqHtml() {
@@ -117,7 +121,7 @@ window.viewTaste = viewTaste;
 
 Object.assign(ACT, {
   // Higgsfield: 로그인할 때만 창을 띄우고, 잔액은 사이트 데이터로 읽는다
-  usageFold() { const el0 = $(".usage"); const f = !!(el0 && el0.classList.contains("fold")); try { localStorage.setItem("hfRsFold", f ? "0" : "1"); } catch {} const el = $(".usage"); if (el) el.outerHTML = usageHtml(); },
+  usageFold() { const el0 = $(".usage"); const f = !!(el0 && el0.classList.contains("fold")); try { localStorage.setItem("hfRsFold2", f ? "0" : "1"); } catch {} document.querySelectorAll(".usage.rs").forEach((el) => { el.outerHTML = usageHtml(); }); },
   async hfConnect() {
     // 먼저 창 없이 읽어 보고, 로그인이 필요할 때만 창을 띄운다
     const first = await busy("Higgsfield 잔액을 읽는 중입니다.", () => call("hf:balance")).catch(() => null);

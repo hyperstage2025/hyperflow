@@ -294,7 +294,9 @@ function aiConnHtml() {
   return '<div class="three">' + flowCard + plCard + cxCard + "</div>" + (typeof sitesCards === "function" ? sitesCards() : "") + checkCard + (S.cur ? diagSec : "");
 }
 // ---------- 02 생성: 장면별로 만든 영상·이미지 목록 ----------
-function tabQueue() {
+// 04 영상: 채택 컷이 있거나 영상이 있는 장면만, 영상 중심으로
+function tabVideos() { return tabQueue(true); }
+function tabQueue(videoOnly) {
   const g = G();
   const pr = GEN.progress && (!GEN.progress.project || !S.cur || GEN.progress.project === S.cur.id) ? GEN.progress : null;
   const running = isRunning(), planning = g.state && g.state.planning, vrun = !!(g.video && g.video.running);
@@ -302,7 +304,7 @@ function tabQueue() {
     (vrun ? '<div class="nwh"><span class="spin"></span><b>영상 만드는 중</b><span class="muted">' + esc((g.video && g.video.label) || "") + "</span></div>" : "") +
     (planning ? '<div class="nwh"><span class="spin"></span><b>기획 담당 작업 중</b><span class="muted">' + esc(planning) + "</span></div>" : "") + "</div>" : "";
   const f = GEN.qf || "all";
-  const items = g.items.filter((it) => f === "all" ? true : f === "vid" ? (it.videos || []).length : f === "pick" ? (it.videos || []).some((v) => v.aFile) : !(it.videos || []).length);
+  const items = g.items.filter((it) => (!videoOnly || (it.videos || []).length || it.results.some((r) => r.aFile)) && (f === "all" ? true : f === "vid" ? (it.videos || []).length : f === "pick" ? (it.videos || []).some((v) => v.aFile) : !(it.videos || []).length));
   const nV = g.items.reduce((n, it) => n + (it.videos || []).length, 0), nA = g.items.filter((it) => (it.videos || []).some((v) => v.aFile)).length;
   const tabs = '<div class="qtabs">' + [["all", "전체 " + g.items.length], ["vid", "영상 있는 장면"], ["pick", "채택 영상 " + nA], ["none", "아직 영상 없음"]].map(([k, l]) => '<button class="qt' + (f === k ? " on" : "") + '" data-act="genQf" data-f="' + k + '">' + esc(l) + "</button>").join("") +
     '<span class="muted">영상 ' + nV + "개 · 장면 " + g.items.length + "개</span></div>";

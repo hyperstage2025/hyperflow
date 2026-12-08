@@ -6,7 +6,7 @@ const MODES = {
   image: { label: "STILL", ko: "스틸 · 키비주얼", ic: "image", cls: "image", desc: "키비주얼 · 시안 · 포스터 — 생성부터 채택 컷, 레이어 분리, 규격 출력까지",
     steps: [["scenes", "스토리보드"], ["queue", "생성"], ["pick", "고르기"], ["edit", "완성 방식 · 레이어"]] },
   video: { label: "MOTION", ko: "모션 · AI 영상", ic: "film", cls: "video", desc: "채택한 컷을 Veo 3.1 Lite 모션으로 — 아쉬운 컷만 Runway Unlimited",
-    steps: [["scenes", "스토리보드"], ["queue", "생성"], ["pick", "시작 컷 고르기"], ["acuts", "모션"], ["edit", "완성 방식 · 후반"]] },
+    steps: [["scenes", "스토리보드"], ["queue", "생성"], ["pick", "시작 컷 고르기"], ["videos", "영상"], ["edit", "완성 방식 · 후반"]] },
   stage3d: { label: "PREVIZ", ko: "3D 프리비즈", ic: "board", cls: "stage3d", desc: "도면 치수로 무대·공간 모델링, 조명, 프리비즈 렌더", steps: [["stage3d", "3D 프리비즈"]] },
   edit: { label: "EDIT", ko: "편집 · 후반", ic: "list", cls: "video", desc: "컷 편집 · 자막 · 송출본 — 프리미어·AE 시퀀스로 정리",
     steps: [["plan", "브리프"], ["edit", "편집 · 후반"]] },
@@ -119,7 +119,7 @@ function sceneRows() {
 }
 
 // ---------- 진행 막대: 자료 → 기획 정리 → 스타일 → 장면 → 이미지·승인 → 영상·승인 ----------
-const KTAB = ["plan", "brief", "bible", "scenes", "pick", "acuts"];
+const KTAB = ["plan", "brief", "bible", "scenes", "pick", "videos"];
 function kickFlow(p, force) {
   const g = (S.gen && S.gen.items) ? S.gen : { items: [], bible: {} };
   const res = (g.items || []).flatMap((it) => it.results || []);

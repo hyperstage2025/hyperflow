@@ -509,3 +509,17 @@ input[type=number] { -moz-appearance: textfield; appearance: textfield; }
 .zoom { display: grid; place-items: center; max-height: 68vh; }
 .zoom img { width: auto !important; max-width: 100%; max-height: 68vh; object-fit: contain; }
 .dialog.gallery { background: rgba(14, 17, 34, .96) !important; } html.theme-black .dialog.gallery { background: rgba(18, 18, 22, .97) !important; }
+/* AI 사용량: 접기 = 제목 한 줄 + 핵심 숫자 / 왼쪽 바에서는 따로 스크롤하지 않고 바닥에 붙어 같은 바처럼 */
+.usage.rs .rs-h { display: flex; align-items: center; gap: 8px; cursor: pointer; }
+.usage.rs .rs-sum { display: flex; gap: 6px; flex: 1; min-width: 0; overflow: hidden; }
+.usage.rs .rs-c { display: inline-flex; gap: 4px; font-size: 11.5px; padding: 2px 7px; border-radius: 999px; background: rgba(255,255,255,.06); white-space: nowrap; color: var(--dim, #a9b2d8); }
+.usage.rs .rs-c b { font-weight: 600; color: var(--text, #e8e9ec); }
+.usage.rs .rs-c.warn { background: rgba(255,120,120,.14); color: #ff9c9c; }
+.usage.rs.fold { padding-top: 10px; padding-bottom: 10px; }
+.usage.rs.fold .rs-t { flex: none; }
+.usage.rs .rs-fold { display: grid; place-items: center; width: 24px; height: 24px; border-radius: 7px; border: 0; background: rgba(255,255,255,.06); color: inherit; cursor: pointer; }
+#side > .usage.rs { position: sticky; bottom: -14px; z-index: 3; max-height: none !important; overflow: visible !important; margin: 10px 0 -14px; width: auto; border-radius: 14px 14px 0 0; border-width: 1px 0 0; background: rgba(12, 15, 32, .92) !important; backdrop-filter: blur(14px); padding-left: 10px; padding-right: 10px; }
+html.theme-black #side > .usage.rs { background: rgba(14, 14, 17, .95) !important; }
+/* 승인 알림 줄: 좁은 화면에서 글이 세로로 길게 늘어지지 않게 — 버튼은 아래 줄로 */
+.adbar { flex-wrap: wrap; }
+.adbar > .grow { flex: 1 1 260px; min-width: 220px; }

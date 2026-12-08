@@ -48,7 +48,7 @@ window.homeSideHtml = function () {
     item("scenes", "스토리보드", "storyb", "image", badge(st.scenes || "")) +
     item("queue", "생성", "spark", "image", badge(st.running ? "진행" : "", st.running)) +
     item("pick", "고르기", "check", "image", badge(st.acut || "")) +
-    (on("video.motion") ? item("acuts", "영상", "motion", "video", badge(st.vidRunning ? "진행" : st.clips || "", st.vidRunning)) : "") +
+    (on("video.motion") ? item("videos", "영상", "motion", "video", badge(st.vidRunning ? "진행" : st.clips || "", st.vidRunning)) : "") +
     '<details class="navmore"' + (["cad", "stage3d", "plan2", "concept", "board", "edit"].includes(S.tab) ? " open" : "") + '><summary class="navg">더 보기</summary>' +
     tool("edit", "완성 방식 · 후반", "film", "edit") +
     (on("stage.cad") ? tool("cad", "STAGE CAD · 모델러", "cube", "cad") : "") +
@@ -75,7 +75,7 @@ window.tabHome = function () {
   const imgState = st.running ? ["진행 중", "go"] : st.acut ? ["채택 컷 " + st.acut + "장", "ok"] : st.scenes ? ["컷 " + st.scenes + "개", ""] : ["시작 전", ""];
   const cards = '<div class="hcards">' +
     card("image", imgNextTab(), "spark", "이미지 만들기", "컷을 정하고 Flow·Gemini로 후보를 생성한 뒤, 마음에 드는 것만 채택 컷으로 받아요.", "채택 컷 " + st.acut + "장", imgState[0], imgState[1]) +
-    card("video", "acuts", "play", "영상 만들기", "채택 컷을 시작 컷으로 Veo 3.1 Lite 영상을 만들어요. 아쉬운 컷만 Runway로 다시.", "클립 " + st.clips + "개", st.vidRunning ? "진행 중" : st.clips ? "있음" : "대기", st.vidRunning ? "go" : st.clips ? "ok" : "") +
+    card("video", "videos", "play", "영상 만들기", "채택 컷을 시작 컷으로 Veo 3.1 Lite 영상을 만들어요. 아쉬운 컷만 Runway로 다시.", "클립 " + st.clips + "개", st.vidRunning ? "진행 중" : st.clips ? "있음" : "대기", st.vidRunning ? "go" : st.clips ? "ok" : "") +
     card("stage3d", "stage3d", "board", "무대 3D", "도면을 넣으면 3D 무대가 서고, 조명을 켜서 돌려 보고 렌더까지.", "도면 → 3D", "열기", "") +
     "</div>";
   const recent = st.res.filter((x) => x.r.url).slice(-8).reverse();
@@ -165,7 +165,7 @@ window.adBanner = function () {
   if (!o) return "";
   const last = o.reports[o.reports.length - 1];
   const now = o.steps.find((s) => s.status === "진행 중");
-  if (o.status === "승인 대기") return '<div class="adbar warn">' + face("generate", "alert") + '<div class="grow"><b>' + esc(whoName("generate")) + "</b> " + esc(last ? last.text : "그릴 준비가 됐어요.") + "</div>" +
+  if (o.status === "승인 대기") return '<div class="adbar warn">' + face("generate", "alert") + '<div class="grow"><b>' + esc(whoName("generate")) + "</b> " + esc(last ? last.text : "생성 준비가 됐어요.") + "</div>" +
     btn(o.auto ? ({ text: "기획 확인", plan: "계획 보고 승인", video: "영상 승인", pick: "고른 컷으로 계속" })[o.gate] || "확인" : "승인하고 생성", "adDraw", { cls: "primary small", ic: "play", data: { order: o.id } }) + btn(o.auto ? "여기서 멈추기" : "이번엔 생성하지 않기", "adSkip", { cls: "ghost small", data: { order: o.id } }) + "</div>";
   return '<div class="adbar">' + face(now ? now.role : "direction", "work") + '<div class="grow"><b>' + esc(now ? whoName(now.role) : whoName("direction")) + "</b> " + esc(now ? now.title + " 하는 중이에요…" : "일을 나누는 중이에요…") +
     ' <span class="muted">' + o.steps.map((s) => (s.status === "완료" ? "✓ " : s.status === "진행 중" ? "▸ " : "· ") + s.title).join("  ") + "</span></div>" + btn("팀 보고 보기", "tab", { cls: "ghost small", data: { tab: "home", nk: "home" } }) + "</div>";

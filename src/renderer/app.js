@@ -342,7 +342,7 @@ const field = (label, path, type, extra) => '<label class="f"><span>' + label + 
   (type === "area" ? '<textarea data-bind="' + path + '" ' + (extra || "") + ">" + esc(getPath(S.cur, path)) + "</textarea>"
     : '<input type="' + (type || "text") + '" data-bind="' + path + '" value="' + esc(getPath(S.cur, path)) + '" ' + (extra || "") + ">") + "</label>";
 
-const TAB_TITLE = { setup: "직접 고치기", pick: "03 고르기", dash: "팀 현황", direct: "디렉팅", plan: "작업 설명 · 산출물 목록", brief: "작업 설명", bible: "스타일 방향", scenes: "01 스토리보드", queue: "02 생성", cands: "후보", acuts: "채택 컷", concept: "시안", board: "콘티 문서 (PPT)", video: "모션 · 영상", stage3d: "3D 프리비즈", cad: "STAGE CAD", plan2: "기획 스튜디오", edit: "편집 방식" };
+const TAB_TITLE = { setup: "직접 고치기", pick: "03 고르기", dash: "팀 현황", direct: "디렉팅", plan: "작업 설명 · 산출물 목록", brief: "작업 설명", bible: "스타일 방향", scenes: "01 스토리보드", queue: "02 생성", videos: "04 영상", cands: "후보", acuts: "채택 컷", concept: "시안", board: "콘티 문서 (PPT)", video: "모션 · 영상", stage3d: "3D 프리비즈", cad: "STAGE CAD", plan2: "기획 스튜디오", edit: "편집 방식" };
 const TAB_SUB = {
   dash: "네 친구가 순서대로 일을 맡아요. 지금 누구 차례인지, 다음에 뭘 하면 되는지 여기서 보면 됩니다.",
   setup: "작업 설명과 스타일 방향은 오른쪽 채팅에서 정해요. 자료를 넣고 말하면 카드로 정리돼요.",
@@ -351,6 +351,7 @@ const TAB_SUB = {
   plan: "대본·큐시트·기획안을 넣으면 만들어야 할 것과 내용을 정리합니다.",
   brief: "작업의 의도, 필수 요소, 피할 것, 원본 아트워크와 레퍼런스.",
   bible: "모든 컷을 하나의 아트워크로 묶는 규칙. 고정하면 모든 생성에 자동으로 적용됩니다.",
+  videos: "채택 컷으로 만든 영상을 장면별로 모아 봐요. 영상 만들기 · 다시 만들기 · 채택도 여기서 해요.",
   scenes: "만들 컷 목록입니다. 컷을 누르면 오른쪽에서 프롬프트를 보고, 결과에 피드백해서 다시 만들 수 있어요.",
   queue: "장면마다 만든 영상과 채택 이미지를 한눈에 봅니다. AI 연결·기본 모델은 설정에서 한 번만 정하면 돼요.",
   cands: "생성된 후보입니다. 좋음을 누르면 다음 라운드에 반영되고, 채택 컷으로 확정하면 2K로 받습니다.",
@@ -358,7 +359,7 @@ const TAB_SUB = {
   concept: "시안 방향을 정리하고 확정합니다.", board: "확정한 시안으로 컷을 구성합니다.", video: "컷을 영상으로 만듭니다.", stage3d: "무대 도면(DWG·DXF·PDF·JPG·PNG)을 3D로 세우고, 조명을 켜서 돌려 보고 렌더까지 만듭니다.",
 };
 function viewProject() {
-  const pages = { setup: () => { if (GEN.sec || S.setupStay) { S.setupStay = true; return tabSetup(); } S.tab = "home"; if (window.CH) { CH.open = true; CH.tab = "work"; } return tabHome(); }, pick: () => tabPick(), direct: () => tabDirect(), dash: tabDash, plan: tabPlan, brief: tabBrief, bible: tabBible, scenes: tabScenes, queue: tabQueue, cands: tabCands, acuts: tabAcuts, concept: tabConcept, board: tabBoard, video: tabVideo, stage3d: () => tabStage3d(), deliver: tabDeliver };
+  const pages = { setup: () => { if (GEN.sec || S.setupStay) { S.setupStay = true; return tabSetup(); } S.tab = "home"; if (window.CH) { CH.open = true; CH.tab = "work"; } return tabHome(); }, pick: () => tabPick(), direct: () => tabDirect(), dash: tabDash, plan: tabPlan, brief: tabBrief, bible: tabBible, scenes: tabScenes, queue: tabQueue, videos: () => tabVideos(), cands: tabCands, acuts: tabAcuts, concept: tabConcept, board: tabBoard, video: tabVideo, stage3d: () => tabStage3d(), deliver: tabDeliver };
   pages.home = () => tabHome();
   if (window.tabCad) pages.cad = () => tabCad();
   if (window.tabPlan2) pages.plan2 = () => tabPlan2();
