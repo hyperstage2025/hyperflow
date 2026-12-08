@@ -54,7 +54,7 @@
 
   window.viewFactory = function () {
     const tab = HUB.tab, app = window.HF_APP === "factory";
-    const head = '<div class="hub-head">' + (app ? '<div class="hx-brand"><svg viewBox="0 0 26 26" width="26" height="26" aria-hidden="true"><rect x="1" y="1" width="24" height="24" rx="7" fill="none" stroke="#5FD6C2" stroke-width="2"/><path d="M9 19V7h8M9 13h6" stroke="#ECEEF3" stroke-width="2" stroke-linecap="round" fill="none"/></svg><div><b>HYPER FACTORY</b><span class="en">TEAM STUDIO</span></div></div>' : '<div><span class="en">TEAM HUB · HYPER FACTORY</span><h1>팀 허브</h1></div>') +
+    const head = '<div class="hub-head">' + (app ? '<div class="hx-brand"><svg viewBox="0 0 26 26" width="26" height="26" aria-hidden="true"><rect x="1" y="1" width="24" height="24" rx="7" fill="none" stroke="#5FD6C2" stroke-width="2"/><path d="M9 19V7h8M9 13h6" stroke="#ECEEF3" stroke-width="2" stroke-linecap="round" fill="none"/></svg><div><b>HYPER FACTORY</b><span class="en">TEAM STUDIO</span></div></div>' : '<div><span class="en">TEAM · HYPER FACTORY</span><h1>하이퍼 팩토리</h1></div>') +
       '<div class="hub-tabs" role="tablist">' + TABS.map(([k, l]) => '<button role="tab" class="' + (tab === k ? "on" : "") + '" data-act="hubTab" data-t="' + k + '">' + l + "</button>").join("") +
       '<button data-act="dropOpen">' + ico("drop") + "파일 전송</button></div>" +
       (app ? (window.TM && TM.me ? '<span class="hx-me">' + esc(TM.me.name) + "</span>" : "") : '<button class="btn" data-act="hubStandalone">HYPER FACTORY 열기 ↗</button>') + "</div>";

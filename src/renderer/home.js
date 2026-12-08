@@ -56,7 +56,7 @@ window.homeSideHtml = function () {
     (on("plan.multi") ? tool("plan2", "기획 스튜디오", "doc", "plan2") : "") +
     tool("concept", "시안", "image", "concept") + tool("board", "콘티 문서 (PPT)", "doc", "board") + "</details>" +
     '<div class="navg">TEAM</div>' +
-    '<button class="navi nvc" data-nav="factory"><i class="nci">' + ico("team") + "</i><span>팀 허브</span></button>" +
+    '<button class="navi nvc" data-nav="factory"><i class="nci">' + ico("team") + "</i><span>하이퍼 팩토리</span></button>" +
     '<button class="navi nvc" data-nav="overview"><i class="nci">' + ico("grid") + "</i><span>대시보드</span></button></nav>" +
     (window.usageHtml && (!window.rsInSide || rsInSide()) ? usageHtml() : "") +
     '<div class="hfoot"><button class="navi nvc" data-nav="settings"><i class="nci">' + ico("gear") + "</i><span>설정</span></button></div>";

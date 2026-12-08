@@ -6,7 +6,7 @@
     // [id, group, 이름, 설명, 필요한 플러그인]
     ["core.director", "core", "명령창 · AI 디렉터", "하단 명령창 하나로 지시하고, AI 디렉터가 담당을 나눠 진행 · 보고합니다."],
     ["core.queue", "core", "렌더 큐 · 사용량", "프로그램별 진행 · 대기 순번 · 남은 시간 · 한도를 왼쪽 바와 큐 화면에 표시합니다."],
-    ["core.team", "core", "팀 허브", "메신저 · 일정 · 예약 지시 · 요청 보드 · 파일 전송. HYPER FACTORY와 연결됩니다."],
+    ["core.team", "core", "하이퍼 팩토리", "메신저 · 일정 · 예약 지시 · 요청 보드 · 파일 전송. HYPER FACTORY와 연결됩니다."],
     ["video.image", "video", "AI 이미지 생성", "Flow(나노바나나 2.1) 기본, Gemini · ChatGPT 선택. 생성 전 컷 설명과 프롬프트 승인."],
     ["video.motion", "video", "AI 영상 생성", "Veo 3.1 Lite 기본, 다시 만들 컷만 Runway UNLIMITED. Higgsfield 모든 모델(크레딧, 승인 후)."],
     ["video.suggest", "video", "AI 장면 제안", "지시한 컷 외에 AI 디렉터가 더 나은 연출 · 구도 · 전환을 따로 제안합니다.", "video.image"],
@@ -47,7 +47,7 @@
       '<label class="f ob-co"><span>회사 · 팀 이름</span><input id="obCo" value="' + esc(OB.company || (S.settings && S.settings.company) || "") + '" placeholder="예: HYPERSTAGE"></label>' +
       '<div class="ob-grid">' + ROLES.map(([k, en, ko, desc, g]) => '<button class="ob-card' + (sel.has(k) ? " on" : "") + '" aria-pressed="' + sel.has(k) + '" data-act="obRole" data-k="' + k + '"><div class="ob-ch"><span class="nen">' + en + '</span><i>' + (sel.has(k) ? "✓" : "") + "</i></div><b>" + ko + "</b><p>" + desc + "</p></button>").join("") + "</div>" +
       '<div class="ob-foot"><span class="muted">고른 분야 ' + sel.size + "개 · 플러그인 " + ids.length + '개가 켜집니다</span><button class="btn" data-act="obSkip">나중에 고르기 (모두 켜기)</button><button class="btn primary" data-act="obDone">이렇게 시작하기</button></div></main>' +
-      '<aside class="ob-side"><span class="nen">INSTALL PREVIEW</span><h2>이렇게 시작합니다</h2><div class="ob-pg"><div class="ob-pgh"><b>공통 (항상 포함)</b><span class="nen">CORE</span></div><div class="muted small">대시보드 · 프로덕션 · 명령창 · AI 디렉터 · 렌더 큐 · 에셋 · 팀 허브</div></div>' + groups +
+      '<aside class="ob-side"><span class="nen">INSTALL PREVIEW</span><h2>이렇게 시작합니다</h2><div class="ob-pg"><div class="ob-pgh"><b>공통 (항상 포함)</b><span class="nen">CORE</span></div><div class="muted small">대시보드 · 프로덕션 · 명령창 · AI 디렉터 · 렌더 큐 · 에셋 · 하이퍼 팩토리</div></div>' + groups +
       '<p class="muted small">메뉴 · 새 프로덕션 기본값 · AI 디렉터의 제안 방식이 고른 분야에 맞춰 바뀝니다.</p></aside></div>';
   };
   async function saveSet(patch) { S.settings = await call("settings:update", patch); }

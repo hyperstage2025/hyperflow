@@ -264,7 +264,7 @@ function sideHtml() {
   const ws = S.settings && S.settings.workspace ? '<div class="side-foot" title="' + esc(S.settings.workspace) + '">' + ico("folder") + "<span>" + esc(S.settings.workspace.split(/[\\/]/).filter(Boolean).slice(-2).join(" / ")) + "</span></div>" : "";
   if (S.view === "project" && S.cur && window.homeSideHtml) return brand + homeSideHtml();
   // 주 메뉴 — 설계안: 대시보드 · 프로덕션 · 렌더 큐 · 에셋 · 팀 허브 · 일정 · 설정
-  const items = [["overview", "대시보드", "OVERVIEW", "grid"], ["projects", "프로덕션", "PRODUCTIONS", "film"], ["queue", "렌더 큐", "QUEUE", "list"], ["library", "에셋 라이브러리", "ASSETS", "lib"], ["factory", "팀 허브", "TEAM", "team"], ["board", "일정", "SCHEDULE", "calendar"], ["settings", "설정", "SETTINGS", "gear"]];
+  const items = [["overview", "대시보드", "OVERVIEW", "grid"], ["projects", "프로덕션", "PRODUCTIONS", "film"], ["queue", "렌더 큐", "QUEUE", "list"], ["library", "에셋 라이브러리", "ASSETS", "lib"], ["factory", "하이퍼 팩토리", "TEAM", "team"], ["board", "일정", "SCHEDULE", "calendar"], ["settings", "설정", "SETTINGS", "gear"]];
   return brand + '<nav class="pnav">' + items.map(([k, label, en, ic]) => '<button class="navi' + (S.view === k ? " on" : "") + '" data-nav="' + k + '">' + ico(ic) + "<span>" + label + '</span><em class="nen">' + en + "</em></button>").join("") + "</nav>" +
     (S.settings && S.settings.setupDone ? (window.teamSideHtml ? teamSideHtml() : "") + (window.usageHtml && (!window.rsInSide || rsInSide()) ? usageHtml() : "") + '<button class="navguide" data-act="tourOpen">' + ico("help") + "사용 가이드</button>" : "") + ws;
 }

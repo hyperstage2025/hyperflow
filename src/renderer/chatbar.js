@@ -204,7 +204,7 @@
     el.innerHTML = '<div class="wcbox">' + tabs + (CH.tab === "msg" ? '<div class="wcmsg" data-slot="tdock"></div>' : workBody()) + "</div>" + (rsHere() && window.usageHtml ? '<div class="wcres">' + usageHtml() + "</div>" : "");
     if (CH.tab === "msg") {
       const slot = el.querySelector('[data-slot="tdock"]');
-      if (tdock.closest(".hubx")) { slot.innerHTML = '<div class="wcempty"><b>팀 메신저</b><p>지금 팀 허브 화면에 크게 열려 있어요.</p></div>'; return; }
+      if (tdock.closest(".hubx")) { slot.innerHTML = '<div class="wcempty"><b>팀 메신저</b><p>지금 하이퍼 팩토리 화면에 크게 열려 있어요.</p></div>'; return; }
       slot.replaceWith(tdock);
       if (window.TM && TM.state === "on" && TM.me) { if (typeof renderDrawer === "function") renderDrawer(); }
       else tdock.innerHTML = '<div class="wcempty"><b>팀 메신저</b><p>팀에 들어가면 팀원과 대화하고 노크할 수 있어요. 메신저 앱(휴대폰)과 같은 대화예요.</p><button class="btn primary" data-act="wcTeamPick">팀 메신저 들어가기</button></div>';
