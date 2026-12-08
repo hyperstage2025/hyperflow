@@ -32,7 +32,8 @@ app.setAppUserModelId && app.setAppUserModelId(FACTORY ? "kr.hyperstage.hyperfac
 process.on("hs-hub", (on) => {
   hubOn = !!on;
   try { app.setLoginItemSettings({ openAtLogin: hubOn, openAsHidden: true, args: hubOn ? ["--hidden"] : [] }); } catch {}
-  if (hubOn && !tray) {
+  if (hubOn && !tray && FACTORY) ensureTray();
+  if (hubOn && !tray && !FACTORY) {
     try {
       const icon = nativeImage.createFromPath(path.join(__dirname, "..", "build", FACTORY ? "factory.png" : "icon.png")).resize({ width: 16, height: 16 });
       tray = new Tray(icon);
@@ -45,7 +46,7 @@ process.on("hs-hub", (on) => {
       tray.on("click", showWin);
     } catch {}
   }
-  if (!hubOn && tray) { tray.destroy(); tray = null; }
+  if (!hubOn && tray && !FACTORY) { tray.destroy(); tray = null; }
 });
 const { Notification } = require("electron");
 process.on("hs-notify", (n) => {
@@ -58,7 +59,97 @@ process.on("hs-notify", (n) => {
     if (win && process.platform === "win32") win.flashFrame(true);
   } catch {}
 });
-function showWin() { if (!win) createWindow(); else { try { win.flashFrame(false); } catch {} win.show(); if (win.isMinimized()) win.restore(); win.focus(); } }
+function showWin() { closeMini(); if (!win) createWindow(); else { try { win.flashFrame(false); } catch {} win.show(); if (win.isMinimized()) win.restore(); win.focus(); } }
+// ---- 트레이 · 작게 보기 · 항상 위 · 다른 앱 열기 ----
+let hinted = false;
+function trayHint() {
+  if (hinted || process.platform !== "win32") return; hinted = true;
+  try { if (tray && tray.displayBalloon) tray.displayBalloon({ title: "hyperfactory", content: "창을 닫아도 오른쪽 아래 트레이에서 계속 실행돼요. 아이콘을 누르면 다시 열려요." }); } catch {}
+}
+function trayMenu() {
+  return Menu.buildFromTemplate([
+    { label: "hyperfactory 열기", click: showWin },
+    { label: "작게 보기", click: openMini },
+    { label: "항상 위에 두기", type: "checkbox", checked: !!(win && win.isAlwaysOnTop()), click: (m) => setOnTop(m.checked) },
+    { type: "separator" },
+    { label: "hyperflow 열기", click: () => openOther().catch((e) => dialog.showErrorBox("hyperflow를 열지 못했어요", e.message)) },
+    { type: "separator" },
+    { label: hubOn ? "종료 (팀 서버도 꺼짐)" : "종료", click: () => { quitting = true; app.quit(); } },
+  ]);
+}
+function ensureTray() {
+  if (tray) { try { tray.setContextMenu(trayMenu()); } catch {} return; }
+  try {
+    const icon = nativeImage.createFromPath(path.join(__dirname, "..", "build", FACTORY ? "factory.png" : "icon.png")).resize({ width: 16, height: 16 });
+    tray = new Tray(icon); tray.setToolTip(FACTORY ? "hyperfactory" : APP_NAME);
+    tray.setContextMenu(trayMenu()); tray.on("click", showWin);
+  } catch {}
+}
+function setOnTop(on) { if (win) win.setAlwaysOnTop(!!on); saveWinPrefs({ onTop: !!on }); if (tray && FACTORY) tray.setContextMenu(trayMenu()); return !!on; }
+let mini = null;
+function closeMini() { if (mini) { try { mini.destroy(); } catch {} mini = null; } }
+function openMini() {
+  if (mini) return;
+  const { screen } = require("electron"); const wa = screen.getPrimaryDisplay().workArea;
+  const pr = winPrefs(), w = 236, h = 58;
+  mini = new BrowserWindow({ width: w, height: h, x: (pr.mini && pr.mini.x) || wa.x + wa.width - w - 18, y: (pr.mini && pr.mini.y) || wa.y + wa.height - h - 18,
+    frame: false, transparent: true, resizable: false, alwaysOnTop: true, skipTaskbar: true, show: false, hasShadow: false,
+    webPreferences: { contextIsolation: true, nodeIntegration: false, sandbox: true } });
+  const logo = (global.HF_LOGO_SVG || "");
+  const html = '<!doctype html><meta charset="utf-8"><style>html,body{margin:0;background:transparent;font:13px "Segoe UI","Malgun Gothic",sans-serif;overflow:hidden}' +
+    '.p{display:flex;align-items:center;gap:10px;height:54px;margin:2px;padding:0 12px 0 0;border-radius:16px;background:rgba(16,17,20,.94);border:1px solid rgba(255,255,255,.14);color:#eef;box-sizing:border-box}' +
+    '.g{width:14px;height:100%;-webkit-app-region:drag;cursor:move;border-radius:16px 0 0 16px;background:repeating-linear-gradient(90deg,transparent 0 5px,rgba(255,255,255,.08) 5px 6px)}' +
+    'a{display:flex;align-items:center;gap:10px;color:inherit;text-decoration:none;flex:1}b{display:block;font-size:13px}span{font-size:11px;color:#9aa0ae}.i{width:34px;height:34px;border-radius:9px;background:#1b1c21;display:grid;place-items:center;font:900 italic 20px "Segoe UI";color:#fff}</style>' +
+    '<div class="p"><div class="g"></div><a href="https://hf.local/restore"><div class="i">' + (logo || "F") + '</div><div><b>hyperfactory</b><span>눌러서 크게 보기</span></div></a></div>';
+  mini.loadURL("data:text/html;charset=utf-8," + encodeURIComponent(html));
+  mini.webContents.on("will-navigate", (e) => { e.preventDefault(); showWin(); });
+  mini.on("moved", () => { try { saveWinPrefs({ mini: mini.getBounds() }); } catch {} });
+  mini.once("ready-to-show", () => mini.showInactive());
+  if (win) win.hide();
+}
+// 다른 앱(hyperflow ↔ hyperfactory) 찾기: 이 앱이 있는 폴더 → 설치 폴더 → 예전에 고른 위치 → 직접 고르기
+async function openOther() {
+  const cp = require("child_process");
+  const want = FACTORY ? /^(HyperFlow|HyperStudio|하이퍼 ?플로우|하이퍼스튜디오).*\.exe$/i : /^HyperFactory.*\.exe$/i;
+  if (process.platform === "darwin") {
+    for (const n of FACTORY ? ["하이퍼 플로우", "HyperFlow", "HyperStudio"] : ["HyperFactory", "하이퍼 팩토리"]) {
+      const r = cp.spawnSync("open", ["-a", n]); if (r.status === 0) return { ok: true };
+    }
+    throw new Error((FACTORY ? "hyperflow" : "hyperfactory") + " 앱을 응용 프로그램 폴더에서 찾지 못했어요.");
+  }
+  const pr = winPrefs();
+  const dirs = [process.env.PORTABLE_EXECUTABLE_DIR, path.dirname(process.execPath), pr.otherDir,
+    process.env.LOCALAPPDATA && path.join(process.env.LOCALAPPDATA, "Programs", FACTORY ? "hyperstudio" : "hyperfactory"),
+    process.env.LOCALAPPDATA && path.join(process.env.LOCALAPPDATA, "Programs")].filter(Boolean);
+  let best = null;
+  for (const d of dirs) {
+    let list = []; try { list = fsx.readdirSync(d); } catch { continue; }
+    for (const f of list) { if (!want.test(f)) continue; const fp = path.join(d, f); let st; try { st = fsx.statSync(fp); } catch { continue; } if (!best || st.mtimeMs > best.t) best = { p: fp, t: st.mtimeMs }; }
+    if (best) break;
+  }
+  let exe = best && best.p;
+  if (!exe && pr.otherExe && fsx.existsSync(pr.otherExe)) exe = pr.otherExe;
+  if (!exe) {
+    const r = await dialog.showOpenDialog(win || undefined, { title: (FACTORY ? "hyperflow" : "hyperfactory") + " 실행 파일 고르기", filters: [{ name: "프로그램", extensions: ["exe"] }], properties: ["openFile"] });
+    if (r.canceled || !r.filePaths[0]) throw new Error("실행 파일을 고르지 않았어요.");
+    exe = r.filePaths[0];
+  }
+  saveWinPrefs({ otherExe: exe, otherDir: path.dirname(exe) });
+  cp.spawn(exe, [], { detached: true, stdio: "ignore", cwd: path.dirname(exe) }).unref();
+  return { ok: true, exe };
+}
+process.on("hs-win", (cmd, done) => {
+  const fin = (p) => Promise.resolve(p).then((r) => done(null, r), (e) => done(e.message || String(e)));
+  if (cmd === "other") return fin(openOther());
+  if (cmd === "mini") { openMini(); return done(null, { ok: true }); }
+  if (cmd === "top") return done(null, { onTop: setOnTop(!(win && win.isAlwaysOnTop())) });
+  if (cmd === "state") return done(null, { onTop: !!(win && win.isAlwaysOnTop()), factory: FACTORY });
+  if (cmd === "dockRight" || cmd === "dockLeft") {
+    const { screen } = require("electron"); const wa = screen.getDisplayMatching(win.getBounds()).workArea, b = win.getBounds();
+    win.setBounds({ x: cmd === "dockRight" ? wa.x + wa.width - b.width : wa.x, y: wa.y, width: b.width, height: wa.height }); return done(null, { ok: true });
+  }
+  done("알 수 없는 명령");
+});
 const PORT = Number(process.env.HS_PORT) || 4170;
 const URL = "http://localhost:" + PORT + "/";
 const START = URL + (FACTORY ? "?app=factory" : "");
@@ -71,16 +162,30 @@ function ping() {
 }
 
 let shownOnce = false;
+const fsx = require("fs");
+const WIN_FILE = () => path.join(app.getPath("userData"), "window.json");
+function winPrefs() { try { return JSON.parse(fsx.readFileSync(WIN_FILE(), "utf8")); } catch { return {}; } }
+function saveWinPrefs(patch) { try { fsx.writeFileSync(WIN_FILE(), JSON.stringify(Object.assign(winPrefs(), patch))); } catch {} }
 function createWindow() {
-  win = new BrowserWindow({
-    width: 1500, height: 960, minWidth: 1100, minHeight: 700,
-    title: FACTORY ? "HYPER FACTORY" : "HYPER FLOW", backgroundColor: "#0d0e11", show: false,
+  const { screen } = require("electron");
+  const wa = screen.getPrimaryDisplay().workArea, pr = winPrefs();
+  // hyperfactory: 카카오톡처럼 화면 오른쪽에 세로로 길게 붙는 작은 창
+  const fb = FACTORY ? Object.assign({ width: 420, height: Math.min(900, wa.height - 40) }, pr.bounds || {}) : null;
+  if (fb && !pr.bounds) { fb.x = wa.x + wa.width - fb.width - 16; fb.y = wa.y + Math.round((wa.height - fb.height) / 2); }
+  win = new BrowserWindow(Object.assign(FACTORY ? Object.assign({ minWidth: 360, minHeight: 520 }, fb) : { width: 1500, height: 960, minWidth: 1100, minHeight: 700 }, {
+    title: FACTORY ? "hyperfactory" : "hyperflow", backgroundColor: FACTORY ? "#0a0a0c" : "#070b1d", show: false,
+    alwaysOnTop: !!(FACTORY && pr.onTop),
     icon: path.join(__dirname, "..", "build", FACTORY ? "factory.png" : "icon.png"),
     autoHideMenuBar: true,
     webPreferences: { contextIsolation: true, nodeIntegration: false, sandbox: true },
-  });
+  }));
+  if (FACTORY) {
+    let t = null; const keep = () => { clearTimeout(t); t = setTimeout(() => { try { if (win && !win.isMinimized() && !win.isMaximized()) saveWinPrefs({ bounds: win.getBounds() }); } catch {} }, 400); };
+    win.on("resize", keep); win.on("move", keep);
+    ensureTray();
+  }
   win.once("ready-to-show", () => { if (!(hubOn && process.argv.includes("--hidden") && !shownOnce)) win.show(); shownOnce = true; });
-  win.on("close", (e) => { if (hubOn && !quitting) { e.preventDefault(); win.hide(); } });
+  win.on("close", (e) => { if ((hubOn || FACTORY) && !quitting) { e.preventDefault(); win.hide(); if (FACTORY) trayHint(); } });
   // links that leave the app open in the normal browser
   win.webContents.setWindowOpenHandler(({ url }) => {
     if (/^https?:/.test(url) && !url.startsWith(URL)) shell.openExternal(url);
@@ -179,5 +284,5 @@ if (!gotLock) {
     await freshScreen();
     createWindow();
   });
-  app.on("window-all-closed", () => { if (!hubOn) app.quit(); });
+  app.on("window-all-closed", () => { if (!hubOn && !FACTORY) app.quit(); });
 }

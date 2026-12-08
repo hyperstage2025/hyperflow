@@ -92,7 +92,7 @@
   el.addEventListener("mouseleave", () => { hover = false; armIdle(); });
   const kickoffPending = () => !!(curPid() && S.cur && S.cur.project && S.cur.project.kickoff);
   function workBody() {
-    const ex = kickoffPending() ? ["이 자료로 기획부터 영상까지 쭉 가 줘", "30초 · 16:9로 만들 거야", "기획만 먼저 정리해 줘"] : curPid() ? ["이대로 이어서 진행해줘", "스타일 방향 잡아줘", "컷 6개로 나눠줘", "이 이미지들 영상으로만 만들어줘", "지금 어디까지 됐어?"] : ["오프닝 영상 시안 만들어줘", "share에서 무대 도면 찾아줘", "자료 분석해서 산출물 목록 만들어줘"];
+    const ex = kickoffPending() ? ["이 자료로 기획부터 영상까지 쭉 가 줘", "30초 · 16:9로 만들 거야", "기획만 먼저 정리해 줘"] : curPid() ? ["이대로 이어서 진행해줘", "좋음·채택 아닌 이미지 다 지워줘", "기획 바뀌었어, 장면 새 기획에 맞게 정리해줘", "2번 장면 맨 앞으로 옮겨줘", "비율 9:16으로 바꿔줘", "지금 어디까지 됐어?"] : ["오프닝 영상 시안 만들어줘", "share에서 무대 도면 찾아줘", "자료 분석해서 산출물 목록 만들어줘"];
     return '<div class="wctg">' + targetSel() + "</div>" +
       '<div class="wcmsgs" id="wcMsgs">' + (CH.msgs.length ? CH.msgs.map(msgHtml).join("") : '<div class="wcempty"><b>말로 지시하세요</b><p>일을 맡기면 AI 디렉터가 나눠서 진행하고, 진행 상황과 승인 요청이 여기로 돌아와요. 질문·파일 찾기도 여기서 해요. 파일은 끌어다 놓거나 Ctrl+V로 붙여넣으면 함께 보내져요.</p></div>') +
       (CH.busy ? '<div class="wcm ai"><div class="wcb typing"><span></span><span></span><span></span></div></div>' : "") + "</div>" +

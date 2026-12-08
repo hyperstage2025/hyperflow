@@ -203,7 +203,8 @@ class Flow {
     const count = Number((/x(\d)\b/.exec(text || "") || [])[1]) || 1;
     const model = modelOf(text);
     const vmodel = videoModelOf(text);
-    return { text, count, model, vmodel, video: /^\s*(동영상|video)/i.test(text || "") || (!!vmodel && !model), nano21: model === "Nano Banana 2.1", pro: model === "Nano Banana Pro" };
+    const crop = (/crop_(16_9|9_16|square|portrait|landscape|4_3|3_4|1_1)/.exec(text || "") || [])[1] || "";
+    return { text, count, model, vmodel, crop, video: /^\s*(동영상|video)/i.test(text || "") || (!!vmodel && !model), nano21: model === "Nano Banana 2.1", pro: model === "Nano Banana Pro" };
   }
 
   // Flow 설정 패널에서 이미지 모드 + 원하는 모델로 맞춘다 (설정 트리거 → 이미지 → 모델 제품군 선택 → 메뉴 항목)
@@ -243,6 +244,58 @@ class Flow {
     set = this.parseSettings((await this.status()).settings);
     if (set.model !== model || set.video) throw new Error("Flow 모델을 " + model + "로 바꾸지 못했습니다" + (res ? " (" + res + ")" : "") + ". 현재: " + (set.text || "확인 불가") + ". Flow 창 설정에서 직접 바꾼 뒤 다시 실행하세요.");
     this.log("· 모델: " + model);
+    return set;
+  }
+
+  // 프로젝트 비율(예 "16:9", "9:16", "21:9", "13680:540") → Flow가 가진 비율 중 가장 가까운 것
+  flowCrop(ratio) {
+    const m = String(ratio || "").split(/[:x×\/]/).map(Number);
+    const r = m[0] > 0 && m[1] > 0 ? m[0] / m[1] : 16 / 9;
+    const opts = [["16_9", 16 / 9], ["landscape", 4 / 3], ["square", 1], ["portrait", 3 / 4], ["9_16", 9 / 16]];
+    // 아주 넓은 LED(21:9, 25:1 등)는 Flow 최대 가로 비율인 16:9로 만들고 납품 단계에서 맞춘다
+    let best = opts[0], d = Infinity;
+    for (const o of opts) { const x = Math.abs(Math.log(r / o[1])); if (x < d) { d = x; best = o; } }
+    return best[0];
+  }
+  cropLabel(c) { return { "16_9": "16:9", landscape: "4:3", square: "1:1", portrait: "3:4", "9_16": "9:16", "4_3": "4:3", "3_4": "3:4", "1_1": "1:1" }[c] || c; }
+
+  // 설정 패널에서 화면 비율을 프로젝트 비율로 맞춘다 (이미지·영상 모드 공통)
+  async ensureRatio(ratio) {
+    if (!ratio) return;
+    const want = this.flowCrop(ratio);
+    const same = (c) => c === want || (want === "landscape" && c === "4_3") || (want === "portrait" && c === "3_4") || (want === "square" && c === "1_1");
+    let set = this.parseSettings((await this.status()).settings);
+    if (same(set.crop)) return set;
+    this.step = "화면 비율을 " + this.cropLabel(want) + "로 맞추는 중";
+    this.log("· " + this.step);
+    const res = await this.run(`
+      const S = (ms) => new Promise((r) => setTimeout(r, ms));
+      const want = ${JSON.stringify(want)};
+      const alias = { landscape: ['landscape', '4_3', '4:3'], portrait: ['portrait', '3_4', '3:4'], square: ['square', '1_1', '1:1'], '16_9': ['16_9', '16:9'], '9_16': ['9_16', '9:16'] }[want];
+      const hit = (el) => { const t = ((el.innerText || '') + ' ' + (el.getAttribute('aria-label') || '')).replace(/\\s+/g, ' '); return alias.some((a) => a.includes(':') ? t.includes(a) : t.includes('crop_' + a)); };
+      const trig = __qa('button').find((b) => b.getAttribute('aria-label') === '설정 트리거');
+      if (!trig) return '설정 버튼을 찾지 못했습니다';
+      const ov = () => document.querySelector('.cdk-overlay-container') || document.body;
+      const cands = () => [...ov().querySelectorAll('button, [role=radio], [role=tab], [role=option], [role=menuitem], [role=menuitemradio]')];
+      const isRatioCtl = (el) => /crop_|\\b\\d+:\\d+\\b|비율|aspect/i.test((el.innerText || '') + ' ' + (el.getAttribute('aria-label') || ''));
+      if (!cands().some(isRatioCtl)) { trig.click(); await S(700); }
+      let opt = cands().find((el) => hit(el) && (el.getAttribute('role') === 'radio' || el.getAttribute('role') === 'tab' || el.getAttribute('role') === 'option' || /menuitem/.test(el.getAttribute('role') || '')));
+      if (!opt) {
+        // 비율이 드롭다운 안에 있는 경우: 비율 버튼을 열고 항목을 고른다
+        const dd = cands().find((el) => el.getAttribute('aria-haspopup') && isRatioCtl(el));
+        if (dd) { dd.click(); await S(600); opt = [...document.querySelectorAll('[role=menuitem], [role=menuitemradio], [role=option], .mat-mdc-menu-item, button')].find(hit); }
+      }
+      if (!opt) { const seen = cands().filter(isRatioCtl).map((e) => (e.innerText || e.getAttribute('aria-label') || '').replace(/\\s+/g, ' ').trim()).slice(0, 8); document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })); return '비율 항목을 찾지 못했습니다 (' + seen.join(' / ') + ')'; }
+      if (opt.getAttribute('aria-checked') !== 'true' && opt.getAttribute('aria-selected') !== 'true') { opt.click(); await S(700); }
+      document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+      await S(300);
+      if (cands().some((b) => b.getAttribute('aria-label') === '모델 제품군 선택')) { trig.click(); await S(300); }
+      return '';
+    `);
+    await this.closeDialogs().catch(() => {});
+    set = this.parseSettings((await this.status()).settings);
+    if (!same(set.crop)) throw new Error("Flow 화면 비율을 " + this.cropLabel(want) + "로 바꾸지 못했습니다" + (res ? " (" + res + ")" : "") + ". 현재: " + (set.text || "확인 불가") + ". Flow 창 설정에서 직접 바꾼 뒤 다시 실행하세요.");
+    this.log("· 화면 비율: " + this.cropLabel(want));
     return set;
   }
 
@@ -396,10 +449,11 @@ class Flow {
 
   // ---------- generate ----------
   // refs: [{file} | {mediaId}] ; returns the new media ids
-  async generate({ url, prompt, refs, timeoutMs, model }) {
+  async generate({ url, prompt, refs, timeoutMs, model, ratio }) {
     await this.ensureProject(url);
     await this.closeDialogs();
-    const set = await this.ensureModel(model);
+    await this.ensureModel(model);
+    const set = (await this.ensureRatio(ratio)) || this.parseSettings((await this.status()).settings);
     this.step = "프롬프트 비우기";
     this.refFailed = 0;
     await this.clearPrompt();
@@ -710,10 +764,11 @@ class Flow {
   }
 
   // 시작 프레임(레퍼런스)을 붙여 Veo로 영상 한 번 생성 → 새 영상 키 목록
-  async generateVideo({ url, prompt, refs, model, timeoutMs }) {
+  async generateVideo({ url, prompt, refs, model, timeoutMs, ratio }) {
     await this.ensureProject(url);
     await this.closeDialogs();
     await this.ensureVideoModel(model || DEFAULT_VIDEO_MODEL);
+    await this.ensureRatio(ratio);
     this.step = "프롬프트 비우기";
     await this.clearPrompt();
     let k = 0;

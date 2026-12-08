@@ -251,12 +251,14 @@ module.exports = function register({ handle, workspace, progress, settings }) {
     return p;
   };
 
+  const projRatio = (pid) => { try { return readJson(path.join(projDir(pid), "project.json"), {}).ratio || "16:9"; } catch (e) { return "16:9"; } };
+
   // 시안·스토리보드의 이미지 생성도 같은 Flow 창과 같은 줄(한 번에 하나)로 처리
   require("./providers/flowimage").setRunner((projectId, prompt, refs, progressFn) => queue(async () => {
     const job = read(projectId);
     if (!job.flowUrl) throw new Error("이 프로젝트에 연결된 Flow 프로젝트가 없습니다. AI 생성 → 진행 단계에서 'Flow 열기' 후 프로젝트를 연결하세요.");
     if (progressFn) progressFn("Flow에서 이미지를 생성하는 중입니다.");
-    const ids = await flow.generate({ url: job.flowUrl, prompt, refs: (refs || []).map((f) => ({ file: f })), model: flowModel() });
+    const ids = await flow.generate({ url: job.flowUrl, prompt, refs: (refs || []).map((f) => ({ file: f })), model: flowModel(), ratio: projRatio(projectId) });
     return flow.fetchPreview(ids[0]);
   }));
 
@@ -906,7 +908,7 @@ module.exports = function register({ handle, workspace, progress, settings }) {
               fs.writeFileSync(path.join(genDir(id, true), name), img.buffer);
               saved.push({ mediaId: m, file: name, at: now(), round: it.round, stage: it.stage, variant: g.variant, prompt, refs: files.map((f) => path.relative(projDir(id), f)), model: useHf ? "Higgsfield · " + model : useGem ? GEM_MODEL : GPT_MODEL, liked: false, hearted: false });
             }
-            const ids = useGpt ? [] : await flow.generate({ url: cur.flowUrl, prompt, refs, model: fModel });
+            const ids = useGpt ? [] : await flow.generate({ url: cur.flowUrl, prompt, refs, model: fModel, ratio: projRatio(id) });
             for (const m of ids) {
               const img = await flow.fetchPreview(m);
               const name = safe(it.title) + "_R" + it.round + "_" + m.slice(0, 8) + img.ext;
@@ -1015,7 +1017,7 @@ module.exports = function register({ handle, workspace, progress, settings }) {
       // Flow에 이미 있는 이미지면 업로드 없이 그대로 붙인다
       const refs = r && r.mediaId && !/^(gpt|gem|hf)-/.test(r.mediaId) ? [{ mediaId: r.mediaId }] : src ? [{ file: src }] : [];
       try {
-        const keys = await queue(() => flow.generateVideo({ url: job.flowUrl, prompt: pr, refs, model: vm }));
+        const keys = await queue(() => flow.generateVideo({ url: job.flowUrl, prompt: pr, refs, model: vm, ratio: ratio || projRatio(id) }));
         vkey = keys[0];
         out = await queue(() => flow.fetchVideo(vkey));
       } catch (e) { await snap(id, "영상실패", e); throw e; }
@@ -1268,7 +1270,7 @@ module.exports = function register({ handle, workspace, progress, settings }) {
     const job = projectId ? read(projectId) : { flowUrl: "" };
     const url = job.flowUrl || flow.pinnedUrl;
     if (!url && !flow.pinned) throw new Error("이 프로젝트에 연결된 Flow 프로젝트가 없습니다. AI 생성 → 진행 단계에서 '생성할 창 지정'을 먼저 하세요.");
-    const keys = await queue(() => flow.generateVideo({ url, prompt, refs: startImage ? [{ file: startImage }] : [], model: DEFAULT_VIDEO_MODEL }));
+    const keys = await queue(() => flow.generateVideo({ url, prompt, refs: startImage ? [{ file: startImage }] : [], model: DEFAULT_VIDEO_MODEL, ratio: projectId ? projRatio(projectId) : "" }));
     return queue(() => flow.fetchVideo(keys[0]));
   });
   require("./providers/runway").setRunner(async (startImage, prompt, progressFn) => {

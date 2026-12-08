@@ -314,7 +314,9 @@ function tabQueue() {
       '<span class="muted">이미지 ' + it.results.length + " · 영상 " + vids.length + (vids.some((v) => v.aFile) ? " · 채택 ✓" : "") + "</span><span class=\"grow\"></span>" +
       btn("컷 열기", "genOpenScene", { cls: "small ghost", data: { id: it.id } }) +
       (hasA ? btn(vids.length ? "영상 더 만들기" : "영상 만들기", "genVideo", { cls: "small" + (vids.length ? "" : " primary"), ic: "play", data: { item: it.id, media: aRes.mediaId } }) : '<span class="muted small">이미지를 채택하면 영상을 만들 수 있어요</span>') + "</div>" +
-      '<div class="qstrip">' + (aImg && aImg.url ? '<div class="qimg"><img src="' + esc(aImg.url) + '" alt="" data-act="genZoom" data-item="' + it.id + '" data-media="' + esc(aImg.mediaId) + '"><span>' + (aImg.aFile ? "채택 이미지" : "이미지") + "</span></div>" : "") +
+      '<div class="qstrip">' + (aImg && aImg.url ? '<div class="qimg"><img src="' + esc(aImg.url) + '" alt="" data-act="genZoom" data-item="' + it.id + '" data-media="' + esc(aImg.mediaId) + '"><div class="qil"><span>' + (aImg.aFile ? "채택 이미지" : "이미지") + (it.results.length > 1 ? " · 1/" + it.results.length : "") + '</span>' +
+        (it.results.length > 1 ? '<button class="ib" data-act="genCandsOf" data-id="' + it.id + '" title="이 장면 이미지 ' + it.results.length + '장 모두 보기">' + ico("grid") + "</button>" : "") +
+        '<button class="ib del" data-act="genTrash" data-item="' + it.id + '" data-media="' + esc(aImg.mediaId) + '" title="이 이미지 삭제 — 휴지통으로 (되돌릴 수 있음)">' + ico("trash") + "</button></div></div>" : "") +
       (vids.length ? vids.map((v) => videoCard(it, v)).join("") : '<div class="qempty muted">아직 만든 영상이 없어요</div>') + "</div></div>";
   }).join("");
   const log = '<details class="sect qlog"><summary>작업 기록</summary><div class="card logc" id="genLog">' + logHtml(40) + "</div></details>";

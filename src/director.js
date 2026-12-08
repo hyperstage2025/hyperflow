@@ -23,7 +23,20 @@ const RULES = [
   " \"scenes\":{\"add\":새로 만들 장면 수(없으면 0, 최대 12),\"note\":\"장면 기획 메모(한국어)\"},",
   " \"rewrite\":기존 장면 프롬프트를 이번 지시에 맞게 고쳐야 하면 true,",
   " \"draw\":\"none | new | changed | all\" (그림을 만들어 보라는 뜻이면 new/changed/all, 아니면 none),",
+  " \"ops\":[바로 처리할 정리 작업 목록, 없으면 []],",
+  " \"sync\":기획·작업 설명이 바뀌어 기존 장면 구성을 새 기획에 맞게 정리(빼기·고치기·추가·순서)해야 하면 true,",
   " \"plan\":[\"역할 이름: 할 일 한 줄\", ...]}",
+  "ops 항목 형식 (scene은 장면 제목이나 1부터 세는 번호, 여러 장면이면 scenes 배열; 모든 장면이면 \"*\"):",
+  " {\"op\":\"trash\",\"scene\":..,\"which\":\"all|unliked|failed|old\"}  — 이미지 지우기(휴지통). unliked=좋음·채택 컷이 아닌 것, old=최신 라운드가 아닌 것",
+  " {\"op\":\"delScene\",\"scene\":..} — 장면 자체를 빼기(이미지는 휴지통으로)",
+  " {\"op\":\"rename\",\"scene\":..,\"title\":\"새 제목\"}",
+  " {\"op\":\"desc\",\"scene\":..,\"desc\":\"장면 설명(한국어)\",\"prompt\":\"영어 프롬프트(바꿀 때만)\"}",
+  " {\"op\":\"move\",\"scene\":..,\"to\":번호}",
+  " {\"op\":\"stage\",\"scene\":..,\"stage\":\"탐색|수렴|확정\"}",
+  " {\"op\":\"brief\",\"field\":\"intent|ratio|seconds|screen|must|avoid|due|purpose\",\"value\":\"..\"} — 작업 설명 고치기",
+  " {\"op\":\"restore\"} — 휴지통 이미지 모두 되돌리기",
+  " {\"op\":\"open\",\"tab\":\"home|brief|bible|scenes|pick|acuts|cands\"} — 그 화면 열어 보여주기",
+  "지우기·정리·이름·순서·작업 설명 변경처럼 생성이 아닌 일은 묻지 말고 ops로 바로 처리한다. 사용자가 '기획 바뀌었어', '내용 바뀌었으니 정리해' 처럼 말하면 brief ops로 작업 설명을 고치고 sync를 true로 한다.",
   "규칙: 지시가 모호하면 가장 자연스러운 해석을 택하고 plan에 그 해석을 적는다. 이미지에 글자·로고·실존 인물 얼굴을 넣는 계획은 세우지 않는다.",
   "장면이 하나도 없는데 그림을 원하면 scenes.add를 3~6으로 잡는다. 스타일 바이블이 고정되지 않았고 그림을 원하면 bible을 make로 한다.",
 ].join("\n");
@@ -42,8 +55,8 @@ module.exports = function ({ handle, invoke, workspace, progress }) {
   const queue = new Map(); // id -> [fn]
   function enqueue(id, fn) { if (!queue.has(id)) queue.set(id, []); queue.get(id).push(fn); }
   function kick(id) { setTimeout(() => { if (busy.has(id)) return; const q = queue.get(id); const fn = q && q.shift(); if (fn) fn(); }, 300); }
-  const ping = (id, notify) => {
-    progress({ type: "ad", project: id });
+  const ping = (id, notify, extra) => {
+    progress(Object.assign({ type: "ad", project: id }, extra || {}));
     if (notify) try { process.emit("hs-notify", notify); } catch {}
   };
 
@@ -82,9 +95,121 @@ module.exports = function ({ handle, invoke, workspace, progress }) {
       "## 스타일 바이블", b.locked ? "고정됨 — " + (b.summary || "") : b.summary ? "초안만 있음 — " + b.summary : "없음",
       "## 켜진 디렉션", notes || "없음",
       "## 장면 " + items.length + "개",
-      items.map((it) => "- " + it.title + " · 결과 " + it.results.length + "장 · A컷 " + it.results.filter((r) => r.aFile).length).join("\n") || "없음",
+      items.map((it, i) => (i + 1) + ". " + it.title + " · " + (it.stage || "탐색") + " · 결과 " + it.results.length + "장 · 좋음 " + it.results.filter((r) => r.liked).length + " · A컷 " + it.results.filter((r) => r.aFile).length).join("\n") || "없음",
       "## 제작 리스트 (작업 폴더 자료로 만든 것)", planText(id),
     ].join("\n");
+  }
+
+  // ---------- 바로 처리하는 정리 작업 (생성이 아니라 승인 없이) ----------
+  const norm = (t) => String(t || "").replace(/[\s_·\-()'"]+/g, "").toLowerCase();
+  function pickScenes(items, op) {
+    const refs = [].concat(op.scenes || [], op.scene != null ? [op.scene] : []);
+    if (!refs.length || refs.some((r) => r === "*" || /^(전체|모두|모든\s*장면|all)$/i.test(String(r)))) return items.slice();
+    const out = [];
+    for (const r of refs) {
+      const n = Number(String(r).replace(/[^\d]/g, ""));
+      let hit = /^\s*\d+\s*(번)?\s*(장면|컷)?\s*$/.test(String(r)) && n >= 1 ? items[n - 1] : null;
+      if (!hit) hit = items.find((x) => x.id === r) || items.find((x) => norm(x.title) === norm(r)) || items.find((x) => norm(r) && (norm(x.title).includes(norm(r)) || norm(r).includes(norm(x.title))));
+      if (hit && !out.includes(hit)) out.push(hit);
+    }
+    return out;
+  }
+  const latest = (it) => it.results.reduce((m, r) => Math.max(m, r.round || 1), 0);
+  function whichResults(it, which) {
+    const keep = (r) => r.liked || r.aFile;
+    if (which === "unliked") return it.results.filter((r) => !keep(r));
+    if (which === "old") { const L = latest(it); return it.results.filter((r) => (r.round || 1) < L && !keep(r)); }
+    if (which === "failed") return it.results.filter((r) => !r.file && !r.url);
+    return it.results.slice();
+  }
+  async function dropScenes(id, list) {
+    const picks = [];
+    for (const it of list) for (const r of it.results) picks.push({ itemId: it.id, mediaId: r.mediaId });
+    if (picks.length) await invoke("gen:trash", { id, picks });
+    const g = await invoke("gen:read", { id });
+    const gone = new Set(list.map((x) => x.id));
+    g.items = g.items.filter((x) => !gone.has(x.id));
+    await invoke("gen:save", { id, job: g });
+    return picks.length;
+  }
+  const BRIEF_FIELDS = ["intent", "ratio", "seconds", "screen", "must", "avoid", "due", "purpose", "name"];
+  async function applyOps(id, ops) {
+    const done = [];
+    let open = "";
+    for (const op of (ops || []).slice(0, 30)) {
+      if (!op || typeof op !== "object") continue;
+      const g = await invoke("gen:read", { id });
+      const items = g.items || [];
+      if (op.op === "trash") {
+        const its = pickScenes(items, op);
+        const picks = [];
+        for (const it of its) for (const r of whichResults(it, op.which || "all")) picks.push({ itemId: it.id, mediaId: r.mediaId });
+        if (picks.length) { await invoke("gen:trash", { id, picks }); done.push("이미지 " + picks.length + "장을 휴지통으로 옮겼어요" + (its.length === 1 ? " (" + its[0].title + ")" : "")); }
+        else done.push("지울 이미지가 없었어요");
+      } else if (op.op === "delScene") {
+        const its = pickScenes(items, op);
+        if (!its.length) { done.push("뺄 장면을 찾지 못했어요: " + (op.scene || "")); continue; }
+        const n = await dropScenes(id, its);
+        done.push("장면 " + its.map((x) => "'" + x.title + "'").join(", ") + "을(를) 뺐어요" + (n ? " (이미지 " + n + "장은 휴지통)" : ""));
+      } else if (["rename", "desc", "move", "stage"].includes(op.op)) {
+        const its = pickScenes(items, op);
+        if (!its.length) { done.push("장면을 찾지 못했어요: " + (op.scene || "")); continue; }
+        for (const it of its) {
+          if (op.op === "rename" && op.title) { done.push("'" + it.title + "' → '" + op.title + "'"); it.title = String(op.title); }
+          if (op.op === "desc") { if (op.desc) it.desc = String(op.desc); if (op.prompt) { it.history = (it.history || []).concat([{ round: it.round, prompt: it.prompt, at: now() }]); it.prompt = String(op.prompt); } done.push("'" + it.title + "' 설명" + (op.prompt ? "·프롬프트" : "") + "을 고쳤어요"); }
+          if (op.op === "stage" && /^(탐색|수렴|확정)$/.test(op.stage)) { it.stage = op.stage; done.push("'" + it.title + "' → " + op.stage + " 단계"); }
+        }
+        if (op.op === "move") {
+          const it = its[0], to = Math.max(1, Math.min(items.length, Number(op.to) || 1));
+          g.items = items.filter((x) => x !== it); g.items.splice(to - 1, 0, it);
+          done.push("'" + it.title + "'을(를) " + to + "번째로 옮겼어요");
+        }
+        await invoke("gen:save", { id, job: g });
+      } else if (op.op === "brief" && BRIEF_FIELDS.includes(op.field)) {
+        const d = await invoke("project:read", { id });
+        const pj = Object.assign({}, d.project || d);
+        pj[op.field] = op.field === "seconds" ? Number(op.value) || pj.seconds : String(op.value || "");
+        await invoke("project:save", { id, project: pj });
+        done.push("작업 설명의 " + ({ intent: "기획 내용을", ratio: "화면 비율을", seconds: "길이를", screen: "화면을", must: "필수 요소를", avoid: "피할 것을", due: "마감을", purpose: "목적을", name: "이름을" })[op.field] + " 바꿨어요" + (op.field === "ratio" ? " — 다음 생성부터 " + op.value + " 비율로 만들어요" : ""));
+      } else if (op.op === "restore") {
+        await invoke("gen:restore", { id, keys: [] }); done.push("휴지통 이미지를 되돌렸어요");
+      } else if (op.op === "open" && op.tab) open = String(op.tab);
+    }
+    return { done, open };
+  }
+
+  const SYNC_RULES = [
+    "너는 영상 제작팀의 기획 담당이다. 바뀐 작업 설명·제작 리스트에 맞게 기존 장면 구성을 정리한다.",
+    "답은 JSON 하나만: {\"remove\":[뺄 장면 번호],\"update\":[{\"n\":번호,\"title\":\"새 제목(바꿀 때만)\",\"desc\":\"한국어 장면 설명\",\"prompt\":\"영어 프롬프트(짧게 핵심만, 바꿀 때만)\"}],\"order\":[정리 후 순서대로 남길 기존 번호],\"add\":새로 더 필요한 장면 수(0~8),\"addNote\":\"새 장면 기획 메모\",\"summary\":\"사용자에게 할 한국어 1~2문장\"}",
+    "새 기획과 맞는 장면은 그대로 둔다(update에 넣지 않음). 좋음·채택 컷이 있는 장면은 새 기획과 정말 맞지 않을 때만 뺀다. 이미지에 글자·로고·실존 인물 얼굴을 넣지 않는다.",
+  ].join("\n");
+  async function syncScenes(id, note) {
+    const g = await invoke("gen:read", { id });
+    const items = g.items || [];
+    const list = items.map((it, i) => (i + 1) + ". " + it.title + " — " + String(it.desc || "").slice(0, 120) + " | prompt: " + String(it.prompt || "").slice(0, 160) + " | 결과 " + it.results.length + "장, 좋음 " + it.results.filter((r) => r.liked).length + ", 채택 " + it.results.filter((r) => r.aFile).length).join("\n");
+    const r = await invoke("planner:ask", { id, rules: SYNC_RULES, prompt: context(id, g) + "\n\n## 지금 장면 (번호)\n" + (list || "없음") + "\n\n## 바뀐 내용\n" + note });
+    const j = parseJson(r.text);
+    const at = (n) => items[Number(n) - 1];
+    const rm = [...new Set((j.remove || []).map(at).filter(Boolean))];
+    let changed = 0;
+    for (const u of j.update || []) { const it = at(u.n); if (!it || rm.includes(it)) continue; if (u.title) it.title = String(u.title); if (u.desc) it.desc = String(u.desc); if (u.prompt && u.prompt !== it.prompt) { it.history = (it.history || []).concat([{ round: it.round, prompt: it.prompt, at: now() }]); it.prompt = String(u.prompt); } changed++; }
+    let order = (j.order || []).map(at).filter((x) => x && !rm.includes(x));
+    order = [...new Set(order)].concat(items.filter((x) => !rm.includes(x) && !order.includes(x)));
+    g.items = order.concat(rm);
+    await invoke("gen:save", { id, job: g });
+    const trashed = rm.length ? await dropScenes(id, rm) : 0;
+    let added = [];
+    const add = Math.max(0, Math.min(8, Number(j.add) || 0));
+    if (add) {
+      const before = new Set((await invoke("gen:read", { id })).items.map((x) => x.id));
+      const g2 = await invoke("plan:run", { id, task: "scenes", note: [j.addNote, "바뀐 기획: " + note, "장면 수: " + add + "개"].filter(Boolean).join("\n"), count: add });
+      added = g2.items.filter((x) => !before.has(x.id));
+    }
+    const parts = [];
+    if (rm.length) parts.push("뺀 장면 " + rm.length + "개(" + rm.map((x) => x.title).slice(0, 4).join(", ") + ")" + (trashed ? " — 이미지 " + trashed + "장은 휴지통" : ""));
+    if (changed) parts.push("고친 장면 " + changed + "개");
+    if (added.length) parts.push("새 장면 " + added.length + "개(" + added.map((x) => x.title).slice(0, 4).join(", ") + ")");
+    return { text: (j.summary ? j.summary + "\n" : "") + (parts.length ? parts.join(" · ") : "지금 장면 구성이 새 기획과 맞아서 바꾼 게 없어요."), added: added.map((x) => x.id), changed: (j.update || []).map((u) => at(u.n)).filter(Boolean).map((x) => x.id) };
   }
 
   // ---------- 단계 실행 ----------
@@ -105,7 +230,15 @@ module.exports = function ({ handle, invoke, workspace, progress }) {
         if (s.key === "draw" || s.key === "review") break; // 여기부터는 사용자 승인·생성 뒤에
         setStep(id, orderId, s.key, "진행 중");
         try {
-          if (s.key === "dir") {
+          if (s.key === "ops") {
+            const r = await applyOps(id, plan.ops);
+            update(id, orderId, (x) => { step(x, "ops").status = "완료"; if (r.open) x.open = r.open; report(x, "planning", r.done.length ? r.done.map((t) => "· " + t).join("\n") : "정리할 게 없었어요."); });
+            ping(id, null, { refresh: true, open: r.open || "" });
+          } else if (s.key === "sync") {
+            const r = await syncScenes(id, [plan.syncNote, o.text].filter(Boolean).join("\n"));
+            update(id, orderId, (x) => { x.newScenes = (x.newScenes || []).concat(r.added); x.changedScenes = (x.changedScenes || []).concat(r.changed); step(x, "sync").status = "완료"; report(x, "planning", r.text); });
+            ping(id, null, { refresh: true });
+          } else if (s.key === "dir") {
             const r = await invoke("dir:add", { id, text: plan.direction });
             noteId = r.note.id;
             update(id, orderId, (x) => { step(x, "dir").status = "완료"; report(x, "direction", "방향을 기록했어요: " + plan.direction + " — 앞으로 모든 기획에 먼저 반영돼요."); });
@@ -124,6 +257,7 @@ module.exports = function ({ handle, invoke, workspace, progress }) {
             const g = await invoke("plan:run", { id, task: "scenes", note: [plan.scenes && plan.scenes.note, "이번 지시: " + o.text, "장면 수: " + n + "개"].filter(Boolean).join("\n"), count: n });
             const add = g.items.filter((x) => !startIds.has(x.id));
             update(id, orderId, (x) => { x.newScenes = add.map((y) => y.id); step(x, "scenes").status = "완료"; report(x, "planning", "장면 " + add.length + "개를 만들었어요: " + add.map((y) => y.title).join(", ")); });
+            ping(id, null, { refresh: true });
           } else if (s.key === "rewrite") {
             if (!noteId) { const r = await invoke("dir:add", { id, text: o.text }); noteId = r.note.id; }
             const prop = await invoke("dir:propose", { id, noteId });
@@ -228,10 +362,12 @@ module.exports = function ({ handle, invoke, workspace, progress }) {
         const wantDraw = plan.draw && plan.draw !== "none";
         const sc = Number(plan.scenes && plan.scenes.add) || 0;
         const steps = [{ key: "think", role: "direction", title: "지시 읽고 일 나누기", status: "완료" }];
+        if (Array.isArray(plan.ops) && plan.ops.length) steps.push({ key: "ops", role: "planning", title: "바로 정리", status: "대기" });
+        if (plan.sync && items.length) steps.push({ key: "sync", role: "planning", title: "새 기획에 맞게 장면 정리", status: "대기" });
         if (String(plan.direction || "").trim()) steps.push({ key: "dir", role: "direction", title: "방향 기록", status: "대기" });
         if (plan.bible === "make" || plan.bible === "update" || (wantDraw && !b.locked)) steps.push({ key: "bible", role: "direction", title: "스타일 바이블", status: "대기" });
-        if (sc > 0 || (wantDraw && !items.length)) { plan.scenes = Object.assign({ note: "" }, plan.scenes, { add: sc || 4 }); steps.push({ key: "scenes", role: "planning", title: "장면 만들기", status: "대기" }); }
-        if (plan.rewrite && items.length) steps.push({ key: "rewrite", role: "planning", title: "장면 프롬프트 고치기", status: "대기" });
+        if ((sc > 0 && !(plan.sync && items.length)) || (wantDraw && !items.length)) { plan.scenes = Object.assign({ note: "" }, plan.scenes, { add: sc || 4 }); steps.push({ key: "scenes", role: "planning", title: "장면 만들기", status: "대기" }); }
+        if (plan.rewrite && items.length && !plan.sync) steps.push({ key: "rewrite", role: "planning", title: "장면 프롬프트 고치기", status: "대기" });
         if (wantDraw) { steps.push({ key: "draw", role: "generate", title: "그리기 (승인 후)", status: "대기" }); steps.push({ key: "review", role: "review", title: "검수·보고", status: "대기" }); }
         update(id, o.id, (x) => {
           x.plan = plan; x.steps = steps; x.status = "진행 중";

@@ -28,6 +28,14 @@
   window.onAdEvent = (d) => {
     if (_ad) _ad(d);
     if (d && d.project) call("ad:list", { id: d.project }).then((os) => onOrders(d.project, os)).catch(() => {});
+    // AD가 지시대로 장면·이미지·작업 설명을 바꿨으면 지금 화면을 바로 새로 그린다 (사용자가 하나하나 새로고침하지 않게)
+    if (d && (d.refresh || d.open) && S.cur && S.cur.id === d.project) {
+      Promise.all([call("project:read", { id: d.project }).catch(() => null), call("gen:read", { id: d.project }).catch(() => null)]).then(([pj, g]) => {
+        if (pj && S.cur && S.cur.id === d.project) S.cur = pj;
+        if (g) S.gen = g;
+        if (d.open && ACT.tab) ACT.tab({ tab: d.open }); else render();
+      });
+    }
   };
   // 버튼: 지금 상황 + 다음 작업 지시를 담당자에게
   ACT.ownerSend = async () => {
