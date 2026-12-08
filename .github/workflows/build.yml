@@ -16,17 +16,6 @@ jobs:
       - uses: actions/setup-node@v4
         with: { node-version: 22, cache: npm }
       - run: npm ci
-      # 컷편집용 ffmpeg (애플 실리콘·인텔 공용으로 합침)
-      - name: 컷편집 도구(ffmpeg) 넣기
-        continue-on-error: true
-        run: |
-          set -e
-          curl -fsSL -o ffa.gz https://github.com/eugeneware/ffmpeg-static/releases/download/b6.0/ffmpeg-darwin-arm64.gz
-          curl -fsSL -o ffx.gz https://github.com/eugeneware/ffmpeg-static/releases/download/b6.0/ffmpeg-darwin-x64.gz
-          # 앱마다 자기 칩용 하나만 넣는다 (둘 다 넣으면 설치 파일이 400MB를 넘음)
-          mkdir -p resources-ff/arm64/bin/mac resources-ff/x64/bin/mac
-          gunzip -c ffa.gz > resources-ff/arm64/bin/mac/ffmpeg && gunzip -c ffx.gz > resources-ff/x64/bin/mac/ffmpeg
-          chmod +x resources-ff/*/bin/mac/ffmpeg
       # DWG 변환기(LibreDWG dwg2dxf, GPLv3)를 애플 실리콘·인텔 공용으로 빌드해 앱에 넣는다
       - name: DWG 변환기 만들기 (LibreDWG)
         continue-on-error: true
@@ -59,19 +48,10 @@ jobs:
           printf '#!/bin/bash\nexec /usr/bin/mkbom -s "${@: -2:1}" "${@: -1}"\n' > "$RUNNER_TEMP/mkbom.sh"; chmod +x "$RUNNER_TEMP/mkbom.sh"
           export PATH="$(brew --prefix cpio)/bin:$PATH" MKBOM="$RUNNER_TEMP/mkbom.sh"
           VER=$(node -p "require('./package.json').version")
-          python3 build/macpkg/make_pkg.py "$VER" "$(ls -d dist/mac-arm64/*.app | head -1)" "$(ls -d dist/mac/*.app | head -1)" "dist/HyperFlow-mac-$VER.pkg"
-          (cd dist && ditto -c -k --sequesterRsrc "HyperFlow-mac-$VER.pkg" "HyperFlow-mac-$VER-pkg.zip")
-          ls -la dist
-      # HYPER FACTORY (팀 앱) 맥용도 같은 방식으로
-      - run: npx electron-builder --mac dir --arm64 --x64 -c.mac.identity=- -c.mac.hardenedRuntime=false --publish never -c.productName=HyperFactory -c.appId=kr.hyperstage.hyperfactory -c.extraMetadata.hfApp=factory -c.mac.icon=build/factory.png -c.directories.output=dist-factory
-        env:
-          CSC_IDENTITY_AUTO_DISCOVERY: "false"
-      - name: HYPER FACTORY 설치 프로그램(.pkg)
-        run: |
-          export PATH="$(brew --prefix cpio)/bin:$PATH" MKBOM="$RUNNER_TEMP/mkbom.sh"
-          VER=$(node -p "require('./package.json').version")
-          PKG_APP_NAME=HyperFactory PKG_APP_ID=kr.hyperstage.hyperfactory PKG_TITLE="하이퍼 팩토리" python3 build/macpkg/make_pkg.py "$VER" "$(ls -d dist-factory/mac-arm64/*.app | head -1)" "$(ls -d dist-factory/mac/*.app | head -1)" "dist/HyperFactory-mac-$VER.pkg"
-          (cd dist && ditto -c -k --sequesterRsrc "HyperFactory-mac-$VER.pkg" "HyperFactory-mac-$VER-pkg.zip")
+          # 칩마다 따로 (애플 실리콘 / 인텔) — 설치 파일 크기를 절반으로
+          python3 build/macpkg/make_pkg.py "$VER" "$(ls -d dist/mac-arm64/*.app | head -1)" - "dist/HyperFlow-mac-AppleSilicon-$VER.pkg"
+          python3 build/macpkg/make_pkg.py "$VER" - "$(ls -d dist/mac/*.app | head -1)" "dist/HyperFlow-mac-Intel-$VER.pkg"
+          (cd dist && for f in HyperFlow-mac-*-$VER.pkg; do ditto -c -k --sequesterRsrc "$f" "${f%.pkg}-pkg.zip"; done)
           ls -la dist
       - uses: actions/upload-artifact@v4
         with:
@@ -102,7 +82,7 @@ jobs:
           printf 'LibreDWG %s (GNU GPLv3) — https://github.com/LibreDWG/libredwg\n' "$V" > resources/bin/LibreDWG-README.txt
           ls -la resources/bin/win
           ./resources/bin/win/dwg2dxf.exe --version || true
-      - run: npx electron-builder --win nsis portable --x64 --publish never
+      - run: npx electron-builder --win nsis --x64 --publish never
       - uses: actions/upload-artifact@v4
         with:
           name: HyperFlow-win

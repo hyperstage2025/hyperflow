@@ -6,7 +6,8 @@ const http = require("http");
 
 // 같은 코드로 두 앱을 만든다: HYPER FLOW(작업) / HYPER FACTORY(팀 스튜디오). 설치 파일을 만들 때 package.json 의 hfApp 으로 정한다.
 let PKG = {}; try { PKG = require("../package.json"); } catch {}
-const FACTORY = process.env.HF_APP === "factory" || PKG.hfApp === "factory";
+// 이제 한 앱으로 설치하고, HyperFactory 바로가기는 같은 실행 파일을 --factory 로 연다
+const FACTORY = process.env.HF_APP === "factory" || PKG.hfApp === "factory" || process.argv.includes("--factory");
 const APP_NAME = FACTORY ? "HYPER FACTORY" : "하이퍼 플로우";
 if (FACTORY) { process.env.HF_APP = "factory"; process.env.HF_DATA = "HyperFactory"; if (!process.env.HS_PORT) process.env.HS_PORT = "4171"; }
 process.env.HS_NO_BROWSER = "1";
@@ -110,32 +111,15 @@ function openMini() {
 // 다른 앱(hyperflow ↔ hyperfactory) 찾기: 이 앱이 있는 폴더 → 설치 폴더 → 예전에 고른 위치 → 직접 고르기
 async function openOther() {
   const cp = require("child_process");
-  const want = FACTORY ? /^(HyperFlow|HyperStudio|하이퍼 ?플로우|하이퍼스튜디오).*\.exe$/i : /^HyperFactory.*\.exe$/i;
+  const args = FACTORY ? [] : ["--factory"];
   if (process.platform === "darwin") {
-    for (const n of FACTORY ? ["하이퍼 플로우", "HyperFlow", "HyperStudio"] : ["HyperFactory", "하이퍼 팩토리"]) {
-      const r = cp.spawnSync("open", ["-a", n]); if (r.status === 0) return { ok: true };
-    }
-    throw new Error((FACTORY ? "hyperflow" : "hyperfactory") + " 앱을 응용 프로그램 폴더에서 찾지 못했어요.");
+    const appPath = process.execPath.replace(/\/Contents\/MacOS\/.*$/, "");
+    const r = cp.spawnSync("open", ["-n", "-a", appPath, "--args"].concat(args)); if (r.status === 0) return { ok: true };
+    throw new Error("앱을 열지 못했어요.");
   }
-  const pr = winPrefs();
-  const dirs = [process.env.PORTABLE_EXECUTABLE_DIR, path.dirname(process.execPath), pr.otherDir,
-    process.env.LOCALAPPDATA && path.join(process.env.LOCALAPPDATA, "Programs", FACTORY ? "hyperstudio" : "hyperfactory"),
-    process.env.LOCALAPPDATA && path.join(process.env.LOCALAPPDATA, "Programs")].filter(Boolean);
-  let best = null;
-  for (const d of dirs) {
-    let list = []; try { list = fsx.readdirSync(d); } catch { continue; }
-    for (const f of list) { if (!want.test(f)) continue; const fp = path.join(d, f); let st; try { st = fsx.statSync(fp); } catch { continue; } if (!best || st.mtimeMs > best.t) best = { p: fp, t: st.mtimeMs }; }
-    if (best) break;
-  }
-  let exe = best && best.p;
-  if (!exe && pr.otherExe && fsx.existsSync(pr.otherExe)) exe = pr.otherExe;
-  if (!exe) {
-    const r = await dialog.showOpenDialog(win || undefined, { title: (FACTORY ? "hyperflow" : "hyperfactory") + " 실행 파일 고르기", filters: [{ name: "프로그램", extensions: ["exe"] }], properties: ["openFile"] });
-    if (r.canceled || !r.filePaths[0]) throw new Error("실행 파일을 고르지 않았어요.");
-    exe = r.filePaths[0];
-  }
-  saveWinPrefs({ otherExe: exe, otherDir: path.dirname(exe) });
-  cp.spawn(exe, [], { detached: true, stdio: "ignore", cwd: path.dirname(exe) }).unref();
+  // 같은 실행 파일을 (HyperFactory면 --factory 로) 한 번 더 연다 — 설치 파일 하나로 두 앱
+  const exe = process.env.PORTABLE_EXECUTABLE_FILE || process.execPath;
+  cp.spawn(exe, args, { detached: true, stdio: "ignore", cwd: path.dirname(exe) }).unref();
   return { ok: true, exe };
 }
 process.on("hs-clear-cache", (done) => {
@@ -193,17 +177,27 @@ let shownOnce = false;
 // (새 버전을 받아 켜면 바로가기도 새 버전으로 바뀜 · 바로가기를 일부러 지웠으면 다시 만들지 않는다)
 function ensureDesktopShortcut() {
   if (process.platform !== "win32" || !app.isPackaged) return;
+  // 설치 프로그램으로 깐 경우: 설치 프로그램이 바로가기 두 개(플로우·팩토리)를 만든다
+  if (!process.env.PORTABLE_EXECUTABLE_FILE) return;
   try {
     const exe = process.env.PORTABLE_EXECUTABLE_FILE || process.execPath;
-    const name = FACTORY ? "HyperFactory" : "HyperFlow";
-    const lnk = path.join(app.getPath("desktop"), name + ".lnk");
+    const icoDir = path.join(app.getPath("appData"), "HyperStudio", "icons");
+    // 바로가기 아이콘은 asar 밖에 있어야 윈도우가 읽는다 → 처음 한 번 꺼내 둔다
+    try { fsx.mkdirSync(icoDir, { recursive: true }); for (const f of ["icon.ico", "factory.ico"]) { const src = path.join(__dirname, "..", "build", f), dst = path.join(icoDir, f); if (!fsx.existsSync(dst) && fsx.existsSync(src)) fsx.writeFileSync(dst, fsx.readFileSync(src)); } } catch {}
     const pr = winPrefs();
-    if (pr.shortcutRemoved) return;
-    if (!fsx.existsSync(lnk) && pr.shortcutMade) { saveWinPrefs({ shortcutRemoved: true }); return; }
-    let cur = null; try { cur = shell.readShortcutLink(lnk); } catch {}
-    if (cur && cur.target === exe) return;
-    const ok = shell.writeShortcutLink(lnk, cur ? "replace" : "create", { target: exe, cwd: path.dirname(exe), icon: exe, iconIndex: 0, description: FACTORY ? "하이퍼 팩토리 — 팀 메신저" : "하이퍼 플로우 — AI 콘텐츠 제작" });
-    if (ok) saveWinPrefs({ shortcutMade: true });
+    const want = [
+      { name: "HyperFlow", args: "", icon: path.join(icoDir, "icon.ico"), desc: "하이퍼 플로우 — AI 콘텐츠 제작", key: "flow" },
+      { name: "HyperFactory", args: "--factory", icon: path.join(icoDir, "factory.ico"), desc: "하이퍼 팩토리 — 팀 메신저", key: "factory" },
+    ];
+    for (const w of want) {
+      const lnk = path.join(app.getPath("desktop"), w.name + ".lnk");
+      if ((pr.shortcutRemoved || {})[w.key]) continue;
+      if (!fsx.existsSync(lnk) && (pr.shortcutMade || {})[w.key]) { saveWinPrefs({ shortcutRemoved: Object.assign({}, pr.shortcutRemoved, { [w.key]: true }) }); continue; }
+      let cur = null; try { cur = shell.readShortcutLink(lnk); } catch {}
+      if (cur && cur.target === exe && (cur.args || "") === w.args) continue;
+      const ok = shell.writeShortcutLink(lnk, cur ? "replace" : "create", { target: exe, args: w.args, cwd: path.dirname(exe), icon: fsx.existsSync(w.icon) ? w.icon : exe, iconIndex: 0, description: w.desc, appUserModelId: w.key === "factory" ? "kr.hyperstage.hyperfactory" : "kr.hyperstage.hyperstudio" });
+      if (ok) saveWinPrefs({ shortcutMade: Object.assign({}, winPrefs().shortcutMade, { [w.key]: true }) });
+    }
   } catch {}
 }
 const fsx = require("fs");

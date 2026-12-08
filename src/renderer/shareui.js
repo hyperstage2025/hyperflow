@@ -29,7 +29,7 @@
       '<button class="vis ' + (S.cur.project.visibility === "team" ? "on" : "") + '" data-act="bdVis" data-id="' + esc(S.cur.id) + '">' + (S.cur.project.visibility === "team" ? "👥 팀 공개 · 함께 작업" : "🔒 비공개 (나만)") + "</button></div>" + (window.collabBadge ? collabBadge(S.cur.project) : "") + (n ? '<p class="muted pfn">제작 리스트 ' + n + "개" + (S.cur.plan.analyzedAt ? " · " + esc(String(S.cur.plan.analyzedAt).slice(0, 10)) : "") + "</p>" : "") + "</div>";
   };
   const _tabHome = window.tabHome;
-  window.tabHome = function () { const h = _tabHome(); const i = h.lastIndexOf("</div>"); return i < 0 ? h : h.slice(0, i) + '<details class="hmore"><summary>작업 폴더 · 마감일 · 공개 범위</summary>' + window.projFolderHtml() + "</details>" + h.slice(i); };
+  window.tabHome = function () { const h = _tabHome(); const i = h.lastIndexOf("</div>"); return i < 0 ? h : h.slice(0, i) + '<details class="hmore"' + (S.cur && S.cur.project && !S.cur.project.folder ? " open" : "") + '><summary>작업 폴더 · 마감일 · 공개 범위</summary>' + window.projFolderHtml() + "</details>" + h.slice(i); };
 
   function chatSend(text) {
     const CH = window.CH; if (!CH) return;

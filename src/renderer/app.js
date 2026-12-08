@@ -325,7 +325,7 @@ function viewProject() {
   if (S.tab === "cad" && window.tabCad) return tabCad();
   if (S.tab === "plan2" && window.tabPlan2) return tabPlan2();
   const head = '<header class="phead"><div><div class="crumb">' + esc(S.cur.project.name) + "</div><h1>" + (window.modeTitle ? modeTitle(S.tab) : TAB_TITLE[S.tab]) + "</h1>" + (TAB_SUB[S.tab] ? '<p class="sub">' + TAB_SUB[S.tab] + "</p>" : "") + "</div>" +
-    '<div class="row">' + (S.tab === "pick" && window.simpleActions ? simpleActions("pick") : typeof pageActions === "function" ? pageActions(S.tab) : "") + '<button class="btn ghost" data-act="openFolder">' + ico("folder") + "폴더</button></div></header>";
+    '<div class="row">' + (S.tab === "pick" && window.simpleActions ? simpleActions("pick") : typeof pageActions === "function" ? pageActions(S.tab) : "") + (S.cur.project && S.cur.project.folder ? '<button class="btn ghost" data-act="openFolder" title="' + esc(S.cur.project.folder) + '">' + ico("folder") + "폴더</button>" : '<button class="btn ghost" data-act="pfSet" title="이 프로젝트의 작업 폴더를 연결해요">' + ico("folder") + "폴더 연결</button>") + "</div></header>";
   return head + (window.adBanner ? adBanner() : "") + (window.suggestBar ? suggestBar() : "") + pages[S.tab]() + (window.modeNextBar ? modeNextBar() : "");
 }
 
@@ -673,7 +673,7 @@ const ACT = {
   async back() { S.projects = await call("projects:list"); S.view = "projects"; render(); },
   tab: (d) => { S.setupStay = false; S.tab = d.tab; S.navKey = d.nk || null; if (d.sec) GEN.sec = d.sec; render(); main.scrollTop = 0; },
   // 프로젝트에 작업 폴더를 연결해 뒀으면 그 폴더를, 아니면 프로젝트 저장 폴더를 연다
-  openFolder: () => (S.cur.project && S.cur.project.folder ? call("project:openFolder", { id: S.cur.id }).catch(() => call("shell:open", { target: S.cur.dir })) : call("shell:open", { target: S.cur.dir })),
+  openFolder: () => call("project:openFolder", { id: S.cur.id }).catch(() => call("shell:open", { target: S.cur.dir })),
   openImage: (d) => { if (d.path) call("shell:open", { target: d.path }); },
   async toggleStyle(d) {
     const st = S.cur.project.styles || (S.cur.project.styles = []);

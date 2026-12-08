@@ -20,13 +20,17 @@ function run(cmd, args) {
   try { spawn(cmd, args, { detached: true, stdio: "ignore" }).unref(); } catch {}
 }
 // open a folder or file with the system (Explorer / Finder)
+// Electron 안에서는 shell.openPath(창을 앞으로 가져옴), 아니면 탐색기/파인더를 직접 띄운다
+let eshell = null; try { eshell = require("electron").shell; if (!eshell || !eshell.openPath) eshell = null; } catch {}
 function openPath(p) {
+  if (eshell) { eshell.openPath(p).then((err) => { if (err) { if (isWin) run("explorer.exe", [p]); else if (isMac) run("open", [p]); } }); return; }
   if (isWin) run("explorer.exe", [p]);
   else if (isMac) run("open", [p]);
   else run("xdg-open", [p]);
 }
 // show a file selected in its folder
 function revealPath(p) {
+  if (eshell && eshell.showItemInFolder) { eshell.showItemInFolder(p); return; }
   if (isWin) run("explorer.exe", ["/select,", p]);
   else if (isMac) run("open", ["-R", p]);
   else run("xdg-open", [path.dirname(p)]);

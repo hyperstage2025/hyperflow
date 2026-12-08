@@ -34,21 +34,25 @@ function findApp(kind) {
 
 // ---------- 스크립트 실행 ----------
 const tmpDir = () => { const d = path.join(os.tmpdir(), "hyperstudio", "adobe"); fs.mkdirSync(d, { recursive: true }); return d; };
-function runPs(jsx) {
-  const f = path.join(tmpDir(), "ps_" + Date.now() + ".jsx"); fs.writeFileSync(f, jsx, "utf8");
+// ExtendScript는 BOM이 없으면 한글 경로를 시스템 코드페이지로 읽어 깨진다 — 항상 UTF-8 BOM으로 쓴다
+const writeJsx = (f, jsx) => fs.writeFileSync(f, "\ufeff" + jsx, "utf8");
+function runPs(jsx, app) {
+  const f = path.join(tmpDir(), "ps_" + Date.now() + ".jsx"); writeJsx(f, jsx);
   if (isWin) {
-    // 포토샵 자동화(COM)로 스크립트를 실행한다 — 확인창 없이, 끝날 때까지 기다린다
-    const vbs = path.join(tmpDir(), "ps_" + Date.now() + ".vbs");
-    fs.writeFileSync(vbs, 'Set ps = CreateObject("Photoshop.Application")\r\nps.DoJavaScriptFile "' + f.replace(/"/g, '""') + '"\r\n', "utf8");
-    return new Promise((ok, bad) => { const p = spawn("cscript", ["//nologo", vbs], { windowsHide: true }); let err = ""; p.stderr.on("data", (b) => (err += b)); p.on("close", (c) => (c === 0 ? ok() : bad(new Error("포토샵 스크립트 실패: " + err.slice(0, 200))))); });
+    // 포토샵 실행 파일에 스크립트를 넘긴다 — 이미 켜져 있으면 그 창에서, 아니면 켜서 실행한다.
+    // (COM은 베타·버전마다 등록 이름이 달라 멈추는 일이 있어 쓰지 않는다)
+    const exe = (app && app.path) || (findApp("ps") || {}).path;
+    if (!exe) return Promise.reject(new Error("이 PC에서 포토샵을 찾지 못했습니다."));
+    const p = spawn(exe, [f], { detached: true, stdio: "ignore", windowsHide: true }); p.on("error", () => {}); p.unref();
+    return Promise.resolve();
   }
-  if (isMac) return new Promise((ok, bad) => { const p = spawn("osascript", ["-e", 'tell application id "com.adobe.Photoshop" to do javascript file (POSIX file "' + f + '")']); let err = ""; p.stderr.on("data", (b) => (err += b)); p.on("close", (c) => (c === 0 ? ok() : bad(new Error("포토샵 스크립트 실패: " + err.slice(0, 200))))); });
+  if (isMac) { const target = app && app.path ? 'application "' + app.path + '"' : 'application id "com.adobe.Photoshop"'; spawn("osascript", ["-e", "tell " + target + ' to do javascript file (POSIX file "' + f + '")'], { detached: true, stdio: "ignore" }).unref(); return Promise.resolve(); }
   return Promise.reject(new Error("이 컴퓨터에서는 포토샵을 자동으로 실행할 수 없습니다."));
 }
 function runAe(app, jsx) {
-  const f = path.join(tmpDir(), "ae_" + Date.now() + ".jsx"); fs.writeFileSync(f, jsx, "utf8");
-  if (isWin) { const p = spawn(app.path, ["-r", f], { detached: true, stdio: "ignore", windowsHide: false }); p.unref(); return; }
-  if (isMac) { spawn("osascript", ["-e", 'tell application "' + app.name + '" to DoScriptFile "' + f + '"'], { detached: true, stdio: "ignore" }).unref(); return; }
+  const f = path.join(tmpDir(), "ae_" + Date.now() + ".jsx"); writeJsx(f, jsx);
+  if (isWin) { const p = spawn(app.path, ["-r", f], { detached: true, stdio: "ignore", windowsHide: false }); p.on("error", () => {}); p.unref(); return; }
+  if (isMac) { spawn("osascript", ["-e", 'tell application "' + app.path + '" to DoScriptFile "' + f + '"'], { detached: true, stdio: "ignore" }).unref(); return; }
   throw new Error("이 컴퓨터에서는 애프터 이펙트를 자동으로 실행할 수 없습니다.");
 }
 const waitFile = (f, ms) => new Promise((ok, bad) => { const t0 = Date.now(); const tick = () => { if (fs.existsSync(f)) return ok(); if (Date.now() - t0 > ms) return bad(new Error("시간이 너무 오래 걸립니다. 프로그램 창에 확인 메시지가 떠 있는지 봐 주세요.")); setTimeout(tick, 1500); }; tick(); });
@@ -100,10 +104,13 @@ var lf = File(${jsStr(done)}); lf.encoding = "UTF-8"; lf.open("w"); lf.write(log
 }
 
 // ---------- 애프터 이펙트: PSD → 컴프 + 깊이감 카메라 ----------
-function aeJsx(jobs, aep, secs, fps) {
+function aeJsx(jobs, aep, secs, fps, errf) {
   return `app.beginSuppressDialogs();
+var errs = [];
 var jobs = ${JSON.stringify(jobs.map((j) => ({ psd: j.psd.replace(/\\/g, "/"), name: j.name })))};
 var proj = app.project;
+// 열려 있던 작업은 먼저 저장해 두고(제목 없는 작업은 임시 보관 파일로) 새 프로젝트에서 만든다
+try { if (proj.file !== null && proj.dirty) proj.save(); else if (proj.file === null && proj.numItems > 0) proj.save(File(${jsStr(aep.replace(/\.aep$/i, "_열려있던작업_보관.aep"))})); } catch (e0) { errs.push("keep: " + e0); }
 if (proj.numItems > 0 || proj.file !== null) { app.newProject(); proj = app.project; }
 var folder = proj.items.addFolder("하이퍼 플로우 장면");
 for (var i = 0; i < jobs.length; i++) {
@@ -126,9 +133,10 @@ for (var i = 0; i < jobs.length; i++) {
     var cp = cam.property("ADBE Transform Group").property("ADBE Position");
     cp.setValueAtTime(0, [W / 2, H / 2, -zoom]); cp.setValueAtTime(comp.duration, [W / 2, H / 2, -zoom * 0.9]);
     var ease = new KeyframeEase(0, 40); cp.setTemporalEaseAtKey(1, [ease], [ease]); cp.setTemporalEaseAtKey(2, [ease], [ease]);
-  } catch (e) { }
+  } catch (e) { errs.push(jobs[i].name + ": " + e); }
 }
-proj.save(File(${jsStr(aep)}));
+try { proj.save(File(${jsStr(aep)})); } catch (e4) { errs.push("save: " + e4); }
+if (errs.length) { var ef = File(${jsStr(errf)}); ef.encoding = "UTF-8"; ef.open("w"); ef.write(errs.join("\\n")); ef.close(); }
 app.endSuppressDialogs(false);
 `;
 }
@@ -178,9 +186,10 @@ module.exports = function ({ handle, workspace, invoke, progress }) {
     const od = outDir(id), jobs = src.map((x) => ({ src: x.file, out: path.join(od, unique(od, safe(x.scene) + "_레이어", ".psd")) }));
     const done = path.join(tmpDir(), "ps_done_" + Date.now() + ".txt");
     progress("포토샵에서 레이어를 나누는 중입니다… (" + jobs.length + "장)");
-    await runPs(psJsx(jobs, done));
-    await waitFile(done, 10 * 60000).catch(() => {});
+    await runPs(psJsx(jobs, done), ps);
+    await waitFile(done, 15 * 60000).catch(() => {});
     const made = jobs.filter((j) => fs.existsSync(j.out));
+    if (!made.length) throw new Error("포토샵이 작업을 끝내지 못했어요. 포토샵 창에 확인 메시지(스크립트 실행 허용 등)가 떠 있으면 눌러 주시고 다시 시도해 주세요.");
     let notes = ""; try { notes = fs.readFileSync(done, "utf8"); } catch {}
     try { process.emit("hs-notify", { title: "하이퍼 플로우 · 포토샵 레이어", body: "PSD " + made.length + "개를 만들었어요. 05_편집 폴더", tag: "edit-ps", kind: "edit" }); } catch {}
     return { made: made.map((j) => j.out), notes: /피사체를 자동으로|배경 채우기를/.test(notes) ? "일부 장면은 자동 분리가 덜 됐어요. PSD를 열어 마스크를 확인해 주세요." : "", outputs: listOut(id) };
@@ -193,8 +202,9 @@ module.exports = function ({ handle, workspace, invoke, progress }) {
     const od = outDir(id), aep = path.join(od, unique(od, "하이퍼플로우_장면", ".aep"));
     const jobs = list.map((f) => ({ psd: f, name: path.basename(f, ".psd") }));
     progress("애프터 이펙트에서 컴프를 만드는 중입니다… (렌더는 하지 않아요)");
-    runAe(ae, aeJsx(jobs, aep, secs, fps));
-    await waitFile(aep, 10 * 60000);
+    const errf = path.join(tmpDir(), "ae_err_" + Date.now() + ".txt");
+    runAe(ae, aeJsx(jobs, aep, secs, fps, errf));
+    await waitFile(aep, 15 * 60000).catch((e) => { let t = ""; try { t = fs.readFileSync(errf, "utf8"); } catch {} throw t ? new Error("애프터 이펙트 오류: " + t.slice(0, 200)) : e; });
     try { process.emit("hs-notify", { title: "하이퍼 플로우 · 애프터 이펙트", body: "컴프 " + jobs.length + "개를 담은 프로젝트를 만들었어요. 렌더는 확인 후에 걸어 주세요.", tag: "edit-ae", kind: "edit" }); } catch {}
     return { aep, outputs: listOut(id) };
   });
@@ -217,12 +227,33 @@ module.exports = function ({ handle, workspace, invoke, progress }) {
 
 
   // ---------- 컷편집 자동: 장면 순서대로 영상을 잘라 이어 붙인 mp4 + 같은 구성의 프리미어 시퀀스 ----------
+  // ffmpeg는 설치 파일에 넣지 않고(용량 80MB), 처음 컷편집할 때 한 번 받아 둔다
+  const ffLocal = () => path.join(process.env.APPDATA || (isMac ? path.join(os.homedir(), "Library", "Application Support") : path.join(os.homedir(), ".config")), "HyperStudio", "bin", isWin ? "ffmpeg.exe" : "ffmpeg");
   function ffmpegPath() {
     const roots = [process.env.HS_RESOURCES, process.resourcesPath && path.join(process.resourcesPath, "resources"), path.join(__dirname, "..", "resources")].filter(Boolean);
     const name = isWin ? path.join("bin", "win", "ffmpeg.exe") : isMac ? path.join("bin", "mac", "ffmpeg") : path.join("bin", "linux", "ffmpeg");
     for (const r of roots) { const f = path.join(r, name); if (fs.existsSync(f)) return f; }
+    if (fs.existsSync(ffLocal())) return ffLocal();
     try { const r = spawnSync(isWin ? "where" : "which", ["ffmpeg"], { encoding: "utf8" }); const f = String(r.stdout || "").split(/\r?\n/)[0].trim(); if (f && fs.existsSync(f)) return f; } catch {}
     return "";
+  }
+  let ffGetting = null;
+  async function ensureFfmpeg() {
+    const have = ffmpegPath(); if (have) return have;
+    if (ffGetting) return ffGetting;
+    ffGetting = (async () => {
+      const plat = isWin ? "win32-x64" : isMac ? "darwin-" + (process.arch === "arm64" ? "arm64" : "x64") : "linux-x64";
+      progress("컷편집 도구(ffmpeg)를 처음 한 번 내려받는 중입니다… (약 30MB)");
+      const r = await fetch("https://github.com/eugeneware/ffmpeg-static/releases/download/b6.0/ffmpeg-" + plat + ".gz").catch(() => null);
+      if (!r || !r.ok) throw new Error("컷편집 도구(ffmpeg)를 내려받지 못했어요. 인터넷 연결을 확인해 주세요.");
+      const bin = require("zlib").gunzipSync(Buffer.from(await r.arrayBuffer()));
+      const f = ffLocal(); fs.mkdirSync(path.dirname(f), { recursive: true });
+      fs.writeFileSync(f + ".part", bin); fs.renameSync(f + ".part", f);
+      if (!isWin) fs.chmodSync(f, 0o755);
+      if (isMac) { try { spawnSync("xattr", ["-d", "com.apple.quarantine", f]); } catch {} }
+      return f;
+    })().finally(() => { ffGetting = null; });
+    return ffGetting;
   }
   const run = (bin, args) => new Promise((res, rej) => {
     const p = spawn(bin, args, { windowsHide: true }); let err = "";
@@ -251,7 +282,7 @@ module.exports = function ({ handle, workspace, invoke, progress }) {
     const od = outDir(id), stamp = new Date().toISOString().slice(2, 10).replace(/-/g, "");
     const base = safe(pj.name || "컷편집") + "_컷편집_" + stamp;
     let mp4 = "", note = "";
-    const ff = ffmpegPath();
+    const ff = await ensureFfmpeg().catch(() => "");
     if (ff) {
       const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "hfcut-"));
       try {
@@ -288,7 +319,7 @@ module.exports = function ({ handle, workspace, invoke, progress }) {
     catch { return { ok: false, issues: ["검수 결과를 읽지 못했어요"], note: "" }; }
   }
   async function mp4Frames(file, n) {
-    const ff = ffmpegPath(); if (!ff) return [];
+    const ff = await ensureFfmpeg().catch(() => ""); if (!ff) return [];
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), "hfrev-"));
     await run(ff, ["-y", "-i", file, "-vf", "fps=1/3,scale=640:-2", "-frames:v", String(n || 8), path.join(dir, "f%02d.jpg")]).catch(() => {});
     return fs.readdirSync(dir).filter((f) => /\.jpg$/.test(f)).map((f) => path.join(dir, f));

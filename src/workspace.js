@@ -43,6 +43,14 @@ class Workspace {
       const rel = path.relative(r, path.resolve(target));
       if (!(rel.startsWith("..") || path.isAbsolute(rel))) return target;
     }
+    // 프로젝트마다 연결한 작업 폴더 안도 허용
+    try {
+      for (const id of fs.readdirSync(this.p(D.projects))) {
+        let f = ""; try { f = JSON.parse(fs.readFileSync(path.join(this.p(D.projects), id, "project.json"), "utf8")).folder || ""; } catch {}
+        if (!f) continue; const rel = path.relative(f, path.resolve(target));
+        if (!(rel.startsWith("..") || path.isAbsolute(rel))) return target;
+      }
+    } catch {}
     throw new Error("작업 폴더 밖의 경로입니다");
   }
 

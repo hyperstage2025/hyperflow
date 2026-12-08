@@ -1,7 +1,7 @@
 {
   "name": "hyperstudio",
   "productName": "HyperStudio",
-  "version": "1.28.0",
+  "version": "1.29.0",
   "description": "HYPERSTAGE 공연·영상 제작 자동화",
   "author": "HYPERSTAGE",
   "private": true,
@@ -13,7 +13,6 @@
     "dist:mac": "electron-builder --mac dmg --arm64 --x64 -c.mac.identity=-"
   },
   "dependencies": {
-    "@anthropic-ai/sdk": "*",
     "docx": "^9.16.2",
     "pptxgenjs": "^3.12.0",
     "web-push": "^3.6.7",
@@ -35,13 +34,29 @@
       "electron/**/*",
       "src/**/*",
       "build/icon.png",
+      "build/factory.png",
+      "build/icon.ico",
+      "build/factory.ico",
       "package.json",
-      "build/factory.png"
+      "!**/*.map",
+      "!**/*.d.ts",
+      "!**/*.d.cts",
+      "!**/*.md",
+      "!**/node_modules/docx/dist/*.mjs",
+      "!**/node_modules/docx/dist/*.iife.js",
+      "!**/node_modules/docx/dist/*.umd.cjs",
+      "!**/node_modules/docx/dist/{bibliography,charts,embedded-files,html,layout,macros,math,shapes,watermarks}.*",
+      "!**/node_modules/*/{test,tests,__tests__,example,examples,docs,doc,demo}/**"
     ],
     "extraResources": [
       {
         "from": "resources",
-        "to": "resources"
+        "to": "resources",
+        "filter": [
+          "**/*",
+          "!bin/win/ffmpeg.exe",
+          "!bin/mac/ffmpeg"
+        ]
       }
     ],
     "asar": true,
@@ -63,9 +78,9 @@
       "perMachine": true,
       "allowElevation": true,
       "allowToChangeInstallationDirectory": true,
-      "createDesktopShortcut": true,
+      "createDesktopShortcut": false,
       "createStartMenuShortcut": true,
-      "shortcutName": "하이퍼 플로우",
+      "shortcutName": "HyperFlow",
       "uninstallDisplayName": "하이퍼 플로우",
       "installerIcon": "build/icon.ico",
       "uninstallerIcon": "build/icon.ico",
@@ -98,16 +113,7 @@
       "extendInfo": {
         "CFBundleDisplayName": "HyperFlow",
         "NSHumanReadableCopyright": "HYPERSTAGE"
-      },
-      "extraResources": [
-        {
-          "from": "resources-ff/${arch}",
-          "to": "resources",
-          "filter": [
-            "**/*"
-          ]
-        }
-      ]
+      }
     },
     "executableName": "HyperFlow",
     "dmg": {
@@ -133,6 +139,16 @@
     "portable": {
       "artifactName": "HyperFlow-Portable-${version}.${ext}",
       "requestExecutionLevel": "user"
-    }
+    },
+    "electronLanguages": [
+      "ko",
+      "en-US"
+    ],
+    "extraFiles": [
+      {
+        "from": "build/factory.ico",
+        "to": "factory.ico"
+      }
+    ]
   }
 }
