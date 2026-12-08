@@ -462,3 +462,8 @@ input[type=number]::-webkit-inner-spin-button, input[type=number]::-webkit-outer
 input[type=number] { -moz-appearance: textfield; appearance: textfield; }
 #sgCount { width: 56px; text-align: center; font-size: 16px; font-weight: 600; color: var(--text, #e8e9ec); }
 .fbre { margin-left: auto; flex: none; }
+/* 모든 페이지: 뒤로 · 앞으로 */
+#navBtns { position: fixed; z-index: 40; display: flex; gap: 4px; }
+#navBtns button { width: 24px; height: 24px; border-radius: 8px; border: 1px solid var(--line2, #262933); background: rgba(20, 24, 46, .7); color: var(--text, #e8e9ec); display: grid; place-items: center; cursor: pointer; backdrop-filter: blur(10px); }
+#navBtns button:hover:not(:disabled) { background: rgba(143, 155, 255, .25); }
+#navBtns button:disabled { opacity: .3; cursor: default; }

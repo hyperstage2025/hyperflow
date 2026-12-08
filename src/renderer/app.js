@@ -296,6 +296,18 @@ async function navGo(dir) {
   } finally { NAVH.moving = false; NAVH.last = navKey(); NAVH.at = Date.now(); }
 }
 window.navGo = navGo;
+// 모든 페이지 왼쪽 위: 뒤로 · 앞으로 버튼
+const navBtns = document.createElement("div"); navBtns.id = "navBtns";
+navBtns.innerHTML = '<button data-nav-go="-1" title="이전 페이지 (마우스 뒤로 버튼 · Alt+←)" aria-label="이전 페이지"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M15 5l-7 7 7 7"/></svg></button><button data-nav-go="1" title="다음 페이지 (마우스 앞으로 버튼 · Alt+→)" aria-label="다음 페이지"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 5l7 7-7 7"/></svg></button>';
+document.body.appendChild(navBtns);
+navBtns.addEventListener("click", (e) => { const b = e.target.closest("[data-nav-go]"); if (b && !b.disabled) navGo(Number(b.dataset.navGo)); });
+function placeNav() {
+  const r = main.getBoundingClientRect(), off = window.HF_APP === "factory" || !S.settings || !S.settings.setupDone || S.view === "start";
+  navBtns.style.display = off ? "none" : "";
+  navBtns.style.left = Math.round(r.left + 12) + "px"; navBtns.style.top = Math.round(r.top + 6) + "px";
+  navBtns.children[0].disabled = !NAVH.back.length; navBtns.children[1].disabled = !NAVH.fwd.length;
+}
+window.addEventListener("resize", placeNav);
 // 마우스 4번(뒤로)·5번(앞으로) 버튼
 window.addEventListener("mouseup", (e) => { if (e.button === 3 || e.button === 4) { e.preventDefault(); navGo(e.button === 3 ? -1 : 1); } });
 window.addEventListener("mousedown", (e) => { if (e.button === 3 || e.button === 4) e.preventDefault(); });
@@ -303,7 +315,7 @@ window.addEventListener("keydown", (e) => { if (e.altKey && (e.key === "ArrowLef
 
 function render() {
   if (S.view === "project" && window.normTab) normTab();
-  navRecord();
+  navRecord(); requestAnimationFrame(placeNav);
   $("#side").innerHTML = sideHtml();
   if (window.HF_APP === "factory") S.view = "factory";
   else if (!S.settings.workspace || !S.settings.setupDone || S.view === "start") { main.innerHTML = viewStart(); main.classList.remove("wide"); return startTick(); }
