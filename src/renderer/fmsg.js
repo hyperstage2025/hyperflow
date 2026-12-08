@@ -10,7 +10,7 @@
   };
   const ic = (k) => '<svg viewBox="0 0 24 24">' + I[k] + "</svg>";
   const NM = ["방향", "컷", "그리기", "고르기", "보관"], KS = ["lab", "plan", "gen", "review", "dock"];
-  fetch("/api/app%3Awin", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ cmd: "state" }) }).then((r) => r.json()).then((r) => { if (r.ok) { FX.onTop = !!r.data.onTop; FX.desk = true; if (S.view === "factory") render(); } }).catch(() => {});
+  fetch("/api/app%3Awin", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ cmd: "state" }) }).then((r) => r.json()).then((r) => { if (r.ok) { FX.onTop = !!r.data.onTop; FX.desk = true; FX.mode = r.data.fxMode === "big" ? "big" : "slim"; if (S.view === "factory") render(); } }).catch(() => {});
 
   function line(u, w) {
     const cur = Math.max(0, KS.indexOf(w.stage));
@@ -47,7 +47,8 @@
     document.querySelectorAll(".fxscene").forEach((box) => {
       const inner = box.firstElementChild; if (!inner) return;
       const nat = 760, w = box.clientWidth || 1;
-      const z = Math.min(1, w / nat); inner.style.zoom = z;
+      const big = box.classList.contains("big"), h = box.clientHeight || 1;
+      const z = big ? Math.max(0.5, Math.min(2.2, w / nat, h / (inner.scrollHeight / (Number(inner.style.zoom) || 1) || 1))) : Math.min(1, w / nat); inner.style.zoom = z;
     });
   }
   window.addEventListener("resize", () => requestAnimationFrame(fitScene));
@@ -57,15 +58,25 @@
     const t = FX.tab;
     const pane = t === "fac" ? '<div class="fxh"><b>하이퍼 팩토리</b><span>팀 공장</span></div>' + scene() : t === "cal" ? '<div class="fxboard">' + (window.boardHtml ? ((window.BD && (BD.tab = FX.btab || "cal")), boardHtml()) : "") + "</div>" : t === "chat" ? '<div id="tdock" class="tdock fxdock"></div>' : t === "set" ? '<div class="fxset">' + (window.themeSettingsHtml ? themeSettingsHtml() : "") + (window.teamSettingsHtml ? teamSettingsHtml() : "") + "</div>" : home();
     const rb = (k, title, badge) => '<button class="fxri' + (t === k ? " on" : "") + '" data-act="fxTab" data-t="' + k + '" title="' + title + '">' + ic(k) + (badge ? "<em>" + badge + "</em>" : "") + "</button>";
-    return '<div class="fx"><header class="fxtop"><span class="fxbrand">' + hfLogo(22) + hfWord() + '</span><span class="sp"></span>' +
+    const big = FX.mode === "big";
+    const sidePane = t === "fac" ? home() : pane;
+    const modeBtn = '<button class="fxib fxmode" data-act="fxMode" title="' + (big ? "메신저만 보기 (작은 창)" : "공장 전체 화면으로 크게 보기") + '">' + (big ? "메신저만" : "크게 보기") + "</button>";
+    return '<div class="fx' + (big ? " big" : "") + '"><header class="fxtop"><span class="fxbrand">' + hfLogo(22) + hfWord() + '</span><span class="sp"></span>' + modeBtn +
       (FX.desk ? '<button class="fxib' + (FX.onTop ? " on" : "") + '" data-act="fxTop" title="항상 위에 두기">' + ic("pin") + "</button>" +
         '<button class="fxib" data-act="winCmd" data-cmd="dockRight" title="화면 오른쪽에 붙이기">' + ic("dock") + "</button>" +
         '<button class="fxib" data-act="winCmd" data-cmd="mini" title="작게 보기">' + ic("mini") + "</button>" : "") + "</header>" +
       '<div class="fxbody"><nav class="fxrail">' + rb("home", "홈") + rb("fac", "공장 화면") + rb("chat", "대화", unread()) + rb("cal", "일정 · 예약 지시 · 요청") + '<button class="fxri" data-act="dropOpen" title="파일 전송">' + ic("drop") + "</button>" + '<span class="sp"></span>' + rb("set", "설정") +
       '<button class="fxri other" data-act="openOtherApp" title="hyperflow 열기">' + hfLogo(26, "flow") + "</button></nav>" +
-      '<section class="fxpane">' + pane + "</section></div></div>";
+      (big ? '<section class="fxstage">' + scene().replace('class="fxscene"', 'class="fxscene big"') + '</section><section class="fxpane side">' + sidePane + "</section>" : '<section class="fxpane">' + pane + "</section>") + "</div></div>";
   };
   Object.assign(ACT, {
+    // 크게(공장 전체 + 옆에 메신저) ↔ 메신저만(좁은 창)
+    async fxMode() {
+      const next = FX.mode === "big" ? "slim" : "big";
+      FX.mode = next; if (next === "slim" && FX.tab === "fac") FX.tab = "chat";
+      try { await call("app:win", { cmd: next === "big" ? "factoryBig" : "factorySlim" }); } catch {}
+      render(); setTimeout(() => { if (window.renderDrawer) renderDrawer(); fitScene(); }, 120);
+    },
     fxTab(d) { FX.tab = d.t; render(); if (d.t === "chat") setTimeout(() => window.renderDrawer && renderDrawer(), 0); },
     async fxTop() { try { const r = await call("app:win", { cmd: "top" }); FX.onTop = !!r.onTop; render(); toast(FX.onTop ? "항상 위에 두었어요." : "항상 위 풀었어요."); } catch (e) { toast(e.message, true); } },
     fxOpen(d) { FX.tab = "chat"; render(); setTimeout(() => teamOpen(d.id), 0); },

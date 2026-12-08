@@ -130,7 +130,7 @@ process.on("hs-win", (cmd, done) => {
   if (cmd === "other") return fin(openOther());
   if (cmd === "mini") { openMini(); return done(null, { ok: true }); }
   if (cmd === "top") return done(null, { onTop: setOnTop(!(win && win.isAlwaysOnTop())) });
-  if (cmd === "state") return done(null, { onTop: !!(win && win.isAlwaysOnTop()), factory: FACTORY, max: !!(win && win.isMaximized()) });
+  if (cmd === "state") return done(null, { onTop: !!(win && win.isAlwaysOnTop()), factory: FACTORY, max: !!(win && win.isMaximized()), fxMode: winPrefs().fxMode || "slim" });
   // 화면 어디든 잡고 끌어서 창 옮기기: 시작하면 마우스 위치를 따라 창을 움직이고, 끝 신호(또는 10초)에서 멈춘다
   if (cmd === "dragStart" || cmd === "dragEnd") {
     const { screen } = require("electron");
@@ -149,6 +149,15 @@ process.on("hs-win", (cmd, done) => {
   if (cmd === "close") { if (win) win.close(); return done(null, { ok: true }); }
   if (cmd === "minimize") { if (win) win.minimize(); return done(null, { ok: true }); }
   if (cmd === "maximize") { if (win) { if (win.isMaximized()) win.unmaximize(); else win.maximize(); } return done(null, { max: !!(win && win.isMaximized()) }); }
+  // 하이퍼 팩토리: 크게(공장 전체 화면) ↔ 메신저만(오른쪽에 좁게)
+  if (cmd === "factoryBig" || cmd === "factorySlim") {
+    const { screen } = require("electron"); const wa = screen.getDisplayMatching(win.getBounds()).workArea;
+    if (win.isMaximized()) win.unmaximize();
+    if (cmd === "factoryBig") { const w = Math.min(1440, wa.width - 40), h = Math.min(900, wa.height - 40); win.setMinimumSize(900, 600); win.setBounds({ x: wa.x + Math.round((wa.width - w) / 2), y: wa.y + Math.round((wa.height - h) / 2), width: w, height: h }); }
+    else { win.setMinimumSize(360, 520); const h = Math.min(900, wa.height - 40); win.setBounds({ x: wa.x + wa.width - 420 - 16, y: wa.y + Math.round((wa.height - h) / 2), width: 420, height: h }); }
+    saveWinPrefs({ bounds: win.getBounds(), fxMode: cmd === "factoryBig" ? "big" : "slim" });
+    return done(null, { mode: cmd === "factoryBig" ? "big" : "slim" });
+  }
   if (cmd === "dockRight" || cmd === "dockLeft") {
     const { screen } = require("electron"); const wa = screen.getDisplayMatching(win.getBounds()).workArea, b = win.getBounds();
     win.setBounds({ x: cmd === "dockRight" ? wa.x + wa.width - b.width : wa.x, y: wa.y, width: b.width, height: wa.height }); return done(null, { ok: true });

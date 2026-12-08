@@ -157,3 +157,13 @@ body.wc-rail #main.fit, body.wc-open #main.fit { padding-bottom: 92px; }
 #main .phead { flex-wrap: wrap; row-gap: 10px; }
 #main .phead > div:first-child { min-width: 260px; flex: 1 1 260px; }
 #main .phead > div:last-child { display: flex; flex-wrap: wrap; gap: 8px; }
+/* 명령창 아래에 크게 (버튼으로 옆 ↔ 아래 전환) */
+html body #wchat.wcd.open.bottom { position: fixed !important; top: auto !important; bottom: 26px; height: min(56vh, 620px) !important; width: auto !important; padding: 0 !important; z-index: 30; }
+#wchat.wcd.open.bottom .wcbox { border-radius: 20px; box-shadow: 0 24px 80px rgba(0, 0, 0, .55); background: rgba(16, 20, 44, .92) !important; backdrop-filter: blur(24px); }
+html.theme-black #wchat.wcd.open.bottom .wcbox { background: rgba(20, 20, 24, .95) !important; }
+#wchat.wcd.open.bottom .wcres { display: none; }
+#wchat.wcd.open.bottom .wcb { font-size: 15px; max-width: 860px; }
+#wchat.wcd.open.bottom .wcmsgs { padding-left: 24px; padding-right: 24px; }
+body.wc-bottom #main { padding-bottom: calc(min(56vh, 620px) + 40px) !important; margin-right: 0 !important; }
+#wchat .wcdock { color: var(--dim); }
+body.wc-bottom .setupgo { position: static !important; }

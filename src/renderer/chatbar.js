@@ -78,7 +78,7 @@
   // 고정(📌)이면 늘 펼쳐져 있고, 아니면 일이 생길 때 펼쳐졌다가 한동안 손대지 않으면 저절로 접힌다.
   const store = (k, v) => { try { if (v === undefined) return localStorage.getItem(k); localStorage.setItem(k, v); } catch {} return null; };
   const wide = () => window.innerWidth > 1100;
-  CH.pin = store("hfWcPin") === "1" || (store("hfWcPin") === null && wide()); CH.tab = store("hfWcTab") || "work"; CH.open = CH.pin || store("hfWcOpen") !== "0";
+  CH.pin = store("hfWcPin") === "1" || (store("hfWcPin") === null && wide()); CH.tab = store("hfWcTab") || "work"; CH.dock = store("hfWcDock") === "bottom" ? "bottom" : "side"; CH.open = CH.pin || store("hfWcOpen") !== "0";
   const tdock = (window.__tdock = Object.assign(document.createElement("div"), { id: "tdock", className: "tdock wcdock" }));
   let idleT = null, hover = false;
   const unread = () => { try { return Object.values(window.TM && TM.unread || {}).reduce((a, b) => a + b, 0); } catch { return 0; } };
@@ -151,14 +151,24 @@
   el.addEventListener("dragleave", (e) => { if (!el.contains(e.relatedTarget)) el.classList.remove("dragon"); });
   el.addEventListener("drop", (e) => { el.classList.remove("dragon"); if ((CH.open && CH.tab !== "work") || !e.dataTransfer || !e.dataTransfer.files.length) return; e.preventDefault(); e.stopPropagation(); addAtt(e.dataTransfer.files); });
 
+  // 아래에 크게: 본문(#main) 아래쪽 절반을 덮는 넓은 창 (본문은 그만큼 아래 여백을 둔다)
+  function placeBottom() {
+    if (!(CH.open && CH.dock === "bottom")) { el.style.left = el.style.right = el.style.width = el.style.height = ""; return; }
+    const m = document.getElementById("main"); if (!m) return;
+    const r = m.getBoundingClientRect();
+    el.style.left = Math.round(r.left + 14) + "px"; el.style.right = Math.round(window.innerWidth - r.right + 14) + "px"; el.style.width = "auto";
+  }
+  window.addEventListener("resize", () => placeBottom());
   function paint() {
     syncSide();
     if (!visible()) { el.className = "hidden"; document.body.classList.remove("wc-open", "wc-rail"); return; }
     const sm = summary(), un = unread();
     const keepMsgScroll = el.querySelector("#wcMsgs");
     if (tdock.parentNode && !tdock.closest(".hubx")) tdock.remove();
-    el.className = "wcd " + (CH.open ? "open" : "rail");
+    el.className = "wcd " + (CH.open ? "open" : "rail") + (CH.open && CH.dock === "bottom" ? " bottom" : "");
     document.body.classList.toggle("wc-open", CH.open); document.body.classList.toggle("wc-rail", !CH.open);
+    document.body.classList.toggle("wc-bottom", CH.open && CH.dock === "bottom");
+    placeBottom(); requestAnimationFrame(placeBottom);
     if (!CH.open) {
       // 접힌 상태: 화면 아래에 늘 떠 있는 명령 바 (바로 입력 · 첨부 · 보내기)
       const last = [...CH.msgs].reverse().find((m) => m.role !== "user");
@@ -178,6 +188,7 @@
     }
     const tabs = '<div class="wch"><div class="wctabs"><button class="' + (CH.tab === "work" ? "on" : "") + '" data-act="wcTab" data-t="work"><span class="wcav">AD</span><span class="wcti"><b>AD · 채팅</b><small>● 연결됨</small></span>' + (sm.wait ? ' <i class="warn">' + sm.wait + "</i>" : "") + "</button>" +
       '<button class="' + (CH.tab === "msg" ? "on" : "") + '" data-act="wcTab" data-t="msg">팀 메신저' + (un ? " <i>" + un + "</i>" : "") + "</button></div>" +
+      '<button class="ib wcdock" data-act="wcDock" title="' + (CH.dock === "bottom" ? "오른쪽 옆으로 보기" : "화면 아래에 크게 보기") + '">' + (CH.dock === "bottom" ? '<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M15 4v16"/></svg>' : '<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M3 12h18"/></svg>') + "</button>" +
       '<button class="ib" data-act="dropOpen" title="파일 전송 (팀원에게)">' + ico("drop") + "</button>" + '<button class="ib' + (CH.pin ? " on" : "") + '" data-act="wcPin" title="' + (CH.pin ? "고정 풀기 (쓰지 않으면 저절로 접혀요)" : "펼친 채로 고정") + '">' + ico("pin") + "</button>" +
       (CH.tab === "work" ? '<button class="ib" data-act="wcClear" title="명령 기록 지우기">' + ico("trash") + "</button>" : "") +
       '<button class="ib" data-act="wcFold" title="접기">' + ico("back") + "</button></div>";
@@ -216,6 +227,8 @@
   }
   Object.assign(ACT, {
     wcToggle() { if (CH.open) { CH.open = false; store("hfWcOpen", "0"); paint(); } else openPanel(); },
+    // 명령창 위치: 오른쪽 옆 ↔ 화면 아래 크게
+    wcDock() { CH.dock = CH.dock === "bottom" ? "side" : "bottom"; store("hfWcDock", CH.dock); CH.open = true; paint(); },
     wcFold() { CH.open = false; CH.pin = false; store("hfWcPin", "0"); store("hfWcOpen", "0"); paint(); },
     wcRail(d) { openPanel(d.t || CH.tab); if ((d.t || CH.tab) === "work") setTimeout(() => { const t = el.querySelector("#wcText"); if (t) t.focus(); }, 30); },
     wcTab(d) { CH.tab = d.t; store("hfWcTab", d.t); paint(); armIdle(); },
