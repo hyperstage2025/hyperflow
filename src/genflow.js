@@ -943,10 +943,12 @@ module.exports = function register({ handle, workspace, progress, settings }) {
               const name = safe(it.title) + "_R" + it.round + "_" + m.slice(0, 8) + img.ext;
               fs.writeFileSync(path.join(genDir(id, true), name), img.buffer);
               saved.push({ mediaId: m, file: name, at: now(), round: it.round, stage: it.stage, variant: g.variant, prompt, refs: refs.map((r) => r.mediaId ? "flow:" + r.mediaId : path.relative(projDir(id), r.file)), model: "Flow · " + fModel, liked: false, hearted: false });
+              // 한 장 받을 때마다 바로 저장하고 알린다 → 앱 화면에 실시간으로 나타남
+              { const c2 = read(id), t2 = c2.items.find((x) => x.id === itemId); if (t2) { t2.results.push(saved[saved.length - 1]); write(id, c2); event({ changed: true, project: id }); } }
             }
             cur = read(id); it = cur.items.find((x) => x.id === itemId);
             if (!useGpt && flow.pinnedUrl && flow.pinnedUrl !== cur.flowUrl) cur.flowUrl = flow.pinnedUrl;
-            it.results = it.results.concat(saved); write(id, cur);
+            it.results = it.results.concat(saved.filter((x) => !it.results.some((y) => y.mediaId === x.mediaId))); write(id, cur);
             if (!useGem) usage.inc(useHf ? "hfImages" : useGpt ? "gptImages" : "flowImages", saved.length);
             funAward("image", saved.length);
             made += saved.length;

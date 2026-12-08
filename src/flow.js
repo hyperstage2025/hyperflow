@@ -299,6 +299,41 @@ class Flow {
     return set;
   }
 
+  // ---- 생성 시작 감지 ----
+  // Flow는 생성을 시작해도 프롬프트 칸이 비지 않고 버튼도 그대로일 때가 있다. 그래서 여러 신호를 함께 본다:
+  //   진행률(예: 26%) 타일 수 · 프롬프트 기록 줄 수 · 타일 수 · 새 미디어 · 프롬프트 칸 비움 · 버튼 비활성
+  async startSignals() {
+    return this.run(`
+      const vis = (e) => e.offsetParent !== null;
+      const pct = __qa('div, span').filter((e) => e.childElementCount === 0 && /^\\s*\\d{1,3}\\s*%\\s*$/.test(e.textContent || '') && vis(e)).length;
+      const rows = __qa('button').filter((b) => __label(b) === '프롬프트 재사용').length;
+      const tiles = __qa('flow-image-tile, flow-video-tile, flow-grid-tile-container, [data-media-id]').length;
+      const b = __box(), g = __btn('생성 시작');
+      return { pct, rows, tiles, empty: !!(b && !(b.innerText || '').trim()), off: !!(g && (g.disabled || g.getAttribute('aria-disabled') === 'true')) };
+    `).catch(() => ({ pct: 0, rows: 0, tiles: 0, empty: false, off: false }));
+  }
+  // 생성 버튼을 한 번 누르고 시작됐는지 본다. 진행 중인 타일이 하나라도 새로 생겼으면 절대 다시 누르지 않는다.
+  async clickStart(newMedia) {
+    const b0 = await this.startSignals();
+    const changed = (x) => x.pct > b0.pct || x.rows > b0.rows || x.tiles > b0.tiles || x.empty || x.off;
+    await this.click("__btn('생성 시작')", "생성 시작");
+    for (let attempt = 0; attempt < 2; attempt++) {
+      const end = Date.now() + (attempt ? 12000 : 20000);
+      while (Date.now() < end) {
+        await sleep(1000);
+        if (changed(await this.startSignals())) return true;
+        if (newMedia && (await newMedia().catch(() => false))) return true;
+      }
+      if (attempt) break;
+      // 다시 누르기 전에 한 번 더: 진행률 타일이 조금이라도 있으면(이번 요청일 수 있음) 누르지 않는다
+      const now = await this.startSignals();
+      if (now.pct > 0 || changed(now)) { this.log("· Flow에 진행 중인 생성이 보여서 다시 누르지 않습니다."); return true; }
+      this.log("· 생성이 시작되지 않아 한 번 더 누릅니다.");
+      await this.click("__btn('생성 시작')", "생성 시작");
+    }
+    return false;
+  }
+
   async ensureProject(url) {
     await this.launch(url);
     await this.page(url);
@@ -347,6 +382,8 @@ class Flow {
     await sleep(600);
   }
   async closeDialogs() {
+    // Flow 안내 배너(동의함/나중에)가 화면을 막으면 '나중에'로 닫는다
+    await this.run("const b = __qa('button').find((x) => __label(x) === '나중에' && x.offsetParent !== null); if (b) b.click(); return !!b;").catch(() => false);
     for (let i = 0; i < 2; i++) {
       if (!(await this.run("return !!__picker() || !!__q('.cdk-overlay-backdrop');").catch(() => false))) return;
       try {
@@ -475,18 +512,10 @@ class Flow {
     this.log("· 프롬프트 입력");
     await this.typePrompt(prompt);
     const before = new Set(await this.mediaIds());
-    const busyNow = "return __qa('flow-image-tile, flow-grid-tile-container').length;";
-    const tilesBefore = await this.run(busyNow);
     this.step = "생성 버튼 누르기";
     const enabled = await this.waitUntil("const b = __btn('생성 시작'); return !!b && !b.disabled && b.getAttribute('aria-disabled') !== 'true';", 6000);
     if (!enabled) throw new Error("Flow의 생성 버튼이 눌리지 않는 상태입니다(비활성). 프롬프트·레퍼런스 업로드가 끝났는지 Flow 창을 확인하세요.");
-    let started = false;
-    for (let attempt = 0; attempt < 2 && !started; attempt++) {
-      await this.click("__btn('생성 시작')", "생성 시작");
-      // started = prompt box emptied, or a new (loading) tile appeared, or the button is busy
-      started = !!(await this.waitUntil("const b = __box(); const t = __qa('flow-image-tile, flow-grid-tile-container').length; const g = __btn('생성 시작'); return (b && !(b.innerText || '').trim()) || t > " + tilesBefore + " || (g && g.disabled);", 8000));
-      if (!started && attempt === 0) this.log("· 생성이 시작되지 않아 한 번 더 누릅니다.");
-    }
+    const started = await this.clickStart(async () => (await this.mediaIds()).some((x) => !before.has(x)));
     if (!started) throw new Error("생성 버튼을 눌렀지만 Flow가 생성을 시작하지 않았습니다.");
     this.step = "결과 기다리기";
     this.log("생성 요청을 보냈습니다. 결과를 기다리는 중…");
@@ -784,13 +813,7 @@ class Flow {
     this.step = "생성 버튼 누르기";
     const enabled = await this.waitUntil("const b = __btn('생성 시작'); return !!b && !b.disabled && b.getAttribute('aria-disabled') !== 'true';", 8000);
     if (!enabled) throw new Error("Flow의 생성 버튼이 비활성 상태입니다. 프롬프트·시작 이미지 업로드가 끝났는지 Flow 창을 확인하세요.");
-    const tilesBefore = await this.run("return __qa('flow-image-tile, flow-video-tile, flow-grid-tile-container').length;");
-    let started = false;
-    for (let attempt = 0; attempt < 2 && !started; attempt++) {
-      await this.click("__btn('생성 시작')", "생성 시작");
-      started = !!(await this.waitUntil("const b = __box(); const t = __qa('flow-image-tile, flow-video-tile, flow-grid-tile-container').length; const g = __btn('생성 시작'); return (b && !(b.innerText || '').trim()) || t > " + tilesBefore + " || (g && g.disabled);", 8000));
-      if (!started && attempt === 0) this.log("· 생성이 시작되지 않아 한 번 더 누릅니다.");
-    }
+    const started = await this.clickStart(async () => (await this.videoKeys()).some((x) => !before.has(x.key)));
     if (!started) throw new Error("생성 버튼을 눌렀지만 Flow가 영상 생성을 시작하지 않았습니다.");
     this.step = "영상 결과 기다리기";
     this.log("영상 생성 요청을 보냈습니다. 보통 1~4분 걸립니다…");

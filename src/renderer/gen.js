@@ -418,7 +418,9 @@ async function refreshGen() {
   if (!S.cur) return;
   const fresh = await call("gen:read", { id: S.cur.id }).catch(() => null);
   if (!fresh) return;
-  const typing = document.activeElement && /^(INPUT|TEXTAREA|SELECT)$/.test(document.activeElement.tagName);
+  // 본문 입력칸에서 글을 쓰는 중일 때만 화면을 통째로 다시 그리지 않는다 (채팅 입력칸은 상관없음 → 새 이미지가 바로 보이게)
+  const ae = document.activeElement;
+  const typing = ae && /^(INPUT|TEXTAREA|SELECT)$/.test(ae.tagName) && !(ae.closest && ae.closest("#wchat, #modal")) && ae.type !== "checkbox";
   if (fresh.state && fresh.state.progress) GEN.progress = Object.assign({ project: S.cur.id }, fresh.state.progress);
   if (!typing || !S.gen) { S.gen = fresh; render(); return; }
   for (const f of fresh.items) {
