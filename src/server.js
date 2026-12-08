@@ -432,6 +432,11 @@ require("./workchat")({ handle, invoke, progress, workspace });
 require("./share")({ handle, workspace, progress });
 require("./collab")({ handle, progress, workspace, settings, platform });
 require("./edit")({ handle, workspace, progress, invoke });
+// 데스크톱 앱 창 조작: 다른 앱(hyperflow ↔ hyperfactory) 열기 · 작게 보기 · 항상 위
+handle("app:win", ({ cmd }) => new Promise((ok, bad) => {
+  if (!process.listenerCount("hs-win")) return bad(new Error("이 기능은 PC 앱에서만 쓸 수 있어요."));
+  process.emit("hs-win", String(cmd || ""), (err, res) => (err ? bad(new Error(err)) : ok(res || {})));
+}));
 handle("suggest:notify", ({ title, body }) => { try { process.emit("hs-notify", { title: String(title || "하이퍼 플로우 · 제안").slice(0, 80), body: String(body || "").slice(0, 200), tag: "suggest", kind: "suggest" }); } catch {} return true; });
 
 // ---------- http ----------

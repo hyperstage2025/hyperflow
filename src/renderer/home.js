@@ -50,20 +50,19 @@ window.homeSideHtml = function () {
     '<div class="navproj"><div class="pm">' + esc([p.field, { image: "STILL", video: "MOTION", stage3d: "PREVIZ", plan: "DOCS", edit: "EDIT" }[p.mode] || ""].filter(Boolean).join(" · ") || "PRODUCTION") + '</div><div class="pn">' + esc(p.name) + "</div></div>" +
     '<nav class="pnav hpnav">' +
     '<button class="navi' + (S.tab === "home" ? " on" : "") + '" data-act="tab" data-tab="home" data-nk="home">' + ico("home") + "<span>개요</span>" + badge(window.adWaiting && adWaiting() ? "승인" : "", true) + "</button>" +
-    dirCard() +
-    '<div class="navg">PIPELINE</div>' +
+    '<div class="navg">작업 순서</div>' +
     step("01", "scenes", "스토리보드", "STORYBOARD", "image", badge(st.scenes || "")) +
     step("02", "queue", "생성", "GENERATE", "image", badge(st.running ? "진행" : "", st.running)) +
     step("03", "pick", "고르기", "PICK", "image", badge(st.acut || "")) +
-    '<div class="navg">TOOLS</div>' +
-    (on("video.motion") ? tool("acuts", "모션 · 영상", "film", "video", badge(st.vidRunning ? "진행" : st.clips || "", st.vidRunning)) : "") +
+    (on("video.motion") ? step("04", "acuts", "영상", "", "video", badge(st.vidRunning ? "진행" : st.clips || "", st.vidRunning)) : "") +
+    '<details class="navmore"' + (["cad", "stage3d", "plan2", "concept", "board"].includes(S.tab) ? " open" : "") + '><summary class="navg">더 보기</summary>' +
     (on("stage.cad") ? tool("cad", "STAGE CAD · 모델러", "cube", "cad") : "") +
     (on("stage.import") || on("stage.light") ? tool("stage3d", "도면 3D · 조명 렌더", "board", "stage3d") : "") +
     (on("plan.multi") ? tool("plan2", "기획 스튜디오", "doc", "plan2") : "") +
     tool("concept", "시안", "image", "concept") +
     tool("board", "콘티 문서 (PPT)", "doc", "board") +
-    "</nav>" +
-    (window.usageHtml ? usageHtml() : "") +
+    "</details></nav>" +
+    (window.usageHtml && (!window.rsInSide || rsInSide()) ? usageHtml() : "") +
     '<div class="hfoot">' +
     '<button class="navi" data-nav="overview">' + ico("grid") + "<span>대시보드</span></button>" +
     '<button class="navi" data-nav="factory">' + ico("team") + "<span>팀 허브</span></button>" +

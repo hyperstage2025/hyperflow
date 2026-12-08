@@ -366,7 +366,7 @@ function mount(container, model) {
   dispose();
   const spec = model.spec || model;
   const W = container.clientWidth || 900, H = container.clientHeight || 520;
-  const renderer = new THREE.WebGLRenderer({ antialias: true, preserveDrawingBuffer: true, powerPreference: "high-performance", logarithmicDepthBuffer: true });
+  const renderer = new THREE.WebGLRenderer({ antialias: true, preserveDrawingBuffer: true, powerPreference: "high-performance" }); // 로그 깊이 버퍼는 반사 바닥(Reflector)과 같이 쓰면 깊이가 어긋나 깜빡여서 끔
   renderer.setPixelRatio(Math.min(LITE ? 1.5 : 2, window.devicePixelRatio || 1));
   renderer.setSize(W, H);
   renderer.shadowMap.enabled = true; renderer.shadowMap.type = THREE.PCFShadowMap;
@@ -390,7 +390,7 @@ function mount(container, model) {
   c.sun.shadow.mapSize.set(2048, 2048); c.sun.shadow.bias = -0.0003; c.sun.shadow.normalBias = 0.03;
   const scam = c.sun.shadow.camera; scam.left = scam.bottom = -size * 0.8; scam.right = scam.top = size * 0.8; scam.far = size * 4; scene.add(c.sun);
   // 카메라
-  const camera = new THREE.PerspectiveCamera(fovFor(W / H), W / H, Math.max(0.05, size * 0.0015), size * 30); camera.up.set(0, 0, 1); c.camera = camera;
+  const camera = new THREE.PerspectiveCamera(fovFor(W / H), W / H, Math.max(0.1, size * 0.004), size * 12); camera.up.set(0, 0, 1); c.camera = camera;
   const controls = new OrbitControls(camera, renderer.domElement); controls.enableDamping = true; c.controls = controls;
   const ctr = c.core.getCenter(new THREE.Vector3()); ctr.z = Math.max(1.6, (c.core.max.z || 4) * 0.42);
   controls.target.copy(ctr); c.target0 = ctr.clone();

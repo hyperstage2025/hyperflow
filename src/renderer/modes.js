@@ -4,9 +4,9 @@
 
 const MODES = {
   image: { label: "STILL", ko: "스틸 · 키비주얼", ic: "image", cls: "image", desc: "키비주얼 · 시안 · 포스터 — 생성부터 채택 컷, 레이어 분리, 규격 출력까지",
-    steps: [["scenes", "스토리보드"], ["queue", "생성"], ["pick", "고르기"], ["edit", "레이어 편집"]] },
+    steps: [["scenes", "스토리보드"], ["queue", "생성"], ["pick", "고르기"], ["edit", "완성 방식 · 레이어"]] },
   video: { label: "MOTION", ko: "모션 · AI 영상", ic: "film", cls: "video", desc: "채택한 컷을 Veo 3.1 Lite 모션으로 — 아쉬운 컷만 Runway Unlimited",
-    steps: [["scenes", "스토리보드"], ["queue", "생성"], ["pick", "시작 컷 고르기"], ["acuts", "모션"], ["edit", "편집 · 후반"]] },
+    steps: [["scenes", "스토리보드"], ["queue", "생성"], ["pick", "시작 컷 고르기"], ["acuts", "모션"], ["edit", "완성 방식 · 후반"]] },
   stage3d: { label: "PREVIZ", ko: "3D 프리비즈", ic: "board", cls: "stage3d", desc: "도면 치수로 무대·공간 모델링, 조명, 프리비즈 렌더", steps: [["stage3d", "3D 프리비즈"]] },
   edit: { label: "EDIT", ko: "편집 · 후반", ic: "list", cls: "video", desc: "컷 편집 · 자막 · 송출본 — 프리미어·AE 시퀀스로 정리",
     steps: [["plan", "브리프"], ["edit", "편집 · 후반"]] },
@@ -47,6 +47,33 @@ window.modeNextBar = function () {
   return '<div class="mnext"><span class="muted">' + (i + 1) + " / " + m.steps.length + " 단계</span>" + btn("다음: " + nx[1] + " →", "modeGo", { cls: "primary", data: { i: i + 1 } }) + "</div>";
 };
 
+// ---------- 완성 방식 (AI 그대로 · 레이어→포토샵 · 레이어→AE · 프리미어) — 개요에서 늘 보이게 ----------
+function methodCard(p) {
+  if (!["video", "image"].includes(p.mode)) return "";
+  const cur = METHODS[p.method] ? p.method : "ai";
+  const keys = p.mode === "image" ? ["ai", "ps", "ae"] : ["ai", "ae", "premiere", "ps"];
+  const L = { ai: p.mode === "image" ? "AI 결과 그대로" : "AI 영상 그대로" };
+  return '<div class="mcard2"><div class="mch"><b>완성 방식</b><span>' + (p.mode === "image" ? "이미지가 정해지면" : "영상이 정해지면") + ' 어떻게 마무리할지 — 언제든 바꿀 수 있어요</span></div><div class="mcgrid">' +
+    keys.map((k) => '<button class="mco' + (k === cur ? " on" : "") + '" data-act="homeMethod" data-k="' + k + '"><b>' + esc(L[k] || METHODS[k].label) + "</b><em>" + esc(METHODS[k].desc) + "</em></button>").join("") + "</div></div>";
+}
+ACT.homeMethod = async (d) => { S.cur.project.method = d.k; await saveProject(); render(); toast("완성 방식을 '" + METHODS[d.k].label + "'(으)로 정했어요."); };
+window.methodCard = methodCard;
+
+// ---------- 개요의 장면 목록 (시안: 썸네일 · 제목 · 설명 · 상태) ----------
+function sceneRows() {
+  const g = S.gen && S.gen.items ? S.gen : null;
+  if (!g || !g.items.length) return '<div class="srow empty">아직 장면이 없어요. 오른쪽 채팅에 자료를 넣고 \'이대로 이어서 진행\'을 누르면 AI가 장면을 구성해요.</div>';
+  return '<div class="shead"><b>장면 ' + g.items.length + "</b></div>" + g.items.map((it, i) => {
+    const rs = it.results || [], a = rs.find((r) => r.aFile), last = a || rs.filter((r) => r.url).slice(-1)[0];
+    const vid = rs.some((r) => r.video || (r.videos && r.videos.length));
+    const st = vid ? "영상 있음" : a ? "채택" : rs.length ? "후보 " + rs.length + "장" : "대기";
+    const act = a ? ["결과 보기", "pick"] : rs.length ? ["고르기", "pick"] : ["장면 보기", "scenes"];
+    return '<div class="srow' + (a ? " on" : "") + '"><div class="sth">' + (last && last.url ? '<img src="' + esc(last.url) + '" alt="">' : "") + "</div>" +
+      '<div class="stx"><small>S' + String(i + 1).padStart(2, "0") + " · " + st + "</small><b>" + esc(it.title || "장면 " + (i + 1)) + "</b><p>" + esc(it.desc || it.prompt || "") + "</p></div>" +
+      '<button class="btn small" data-act="tab" data-tab="' + act[1] + '">' + act[0] + "</button></div>";
+  }).join("");
+}
+
 // ---------- 진행 막대: 자료 → 기획 정리 → 스타일 → 장면 → 이미지·승인 → 영상·승인 ----------
 function kickFlow(p, force) {
   const g = (S.gen && S.gen.items) ? S.gen : { items: [], bible: {} };
@@ -57,7 +84,7 @@ function kickFlow(p, force) {
   if (vid) st.push(["영상 · 승인", res.some((r) => r.video || r.clip || (r.videos && r.videos.length)), 1]);
   if (!["image", "video"].includes(p.mode)) return "";
   let cur = force === 0 ? 0 : st.findIndex((x) => !x[1]);
-  return '<div class="kflow">' + st.map((x, i) => '<span class="kst' + (x[1] && i !== cur ? " d" : "") + (i === cur ? " c" : "") + (x[2] ? " g" : "") + '">' + (x[1] && i !== cur ? "✓ " : "") + esc(x[0]) + "</span>").join('<i class="kar">→</i>') + "</div>";
+  return '<div class="kflow">' + st.map((x, i) => { const d = x[1] && i !== cur, c = i === cur; return '<div class="kst' + (d ? " d" : "") + (c ? " c" : "") + (x[2] ? " g" : "") + '"><small>' + (d ? "✓ " : "") + String(i + 1).padStart(2, "0") + (c ? " · 지금" : x[2] ? " · 확인 필요" : "") + "</small><b>" + esc(x[0].replace(" · 승인", "")) + "</b></div>"; }).join("") + "</div>";
 }
 ACT.kickDrop = () => { if (window.CH) { CH.open = true; CH.tab = "work"; } const i = document.createElement("input"); i.type = "file"; i.multiple = true; i.onchange = () => window.wcAddFiles && wcAddFiles(i.files); i.click(); };
 document.addEventListener("dragover", (e) => { const k = e.target && e.target.closest && e.target.closest(".kdrop"); if (k) { e.preventDefault(); k.classList.add("over"); } });
@@ -86,8 +113,8 @@ window.tabHome = function () {
     return '<div class="home kick"><div class="crumb">' + esc(c.ko || m.ko) + '</div><h1 class="hh">자료를 넣어 주세요</h1>' + kickFlow(p, 0) +
       '<button class="kdrop" data-act="kickDrop"><b>파일을 여기로 끌어다 놓거나 Ctrl+V로 붙여 넣기</b><span>기획서 · 대본 · 레퍼런스 이미지 · 로고 · 도면 — 여러 개 한 번에</span><em>오른쪽 채팅에 한 줄 설명만 적어도 돼요. 자료를 받으면 AD가 기획 정리 카드로 정리하고, 이어서 진행할지 물어봐요.</em></button></div>';
   }
-  return '<div class="home"><div class="crumb">' + esc([p.field, m.label].filter(Boolean).join(" · ")) + '</div><h1 class="hh">' + esc(p.name) + "</h1>" + kickFlow(p) + '<p class="sub">오른쪽 채팅에 자료를 넣고 말하면 기획 → 스타일 → 장면 → 이미지 → 영상 순서로 이어서 진행해요. 이미지와 영상은 만들기 전에 꼭 승인을 받아요.</p>' +
-    (window.adPanel ? adPanel() : "") +
+  return '<div class="home"><div class="crumb">' + esc([p.field, m.label].filter(Boolean).join(" · ")) + '</div><h1 class="hh">' + esc(p.name) + "</h1>" + kickFlow(p) + methodCard(p) + '<p class="sub">오른쪽 채팅에 자료를 넣고 말하면 기획 → 스타일 → 장면 → 이미지 → 영상 순서로 이어서 진행해요. 이미지와 영상은 만들기 전에 꼭 승인을 받아요.</p>' +
+    sceneRows() +
     '<div class="mnext">' + btn("작업 단계로 →", "modeGo", { cls: "primary", data: { i: Math.max(0, S.lastStep || 0) } }) +
     extra.map((x) => btn(MODES[x].label + " · " + MODES[x].ko, "modeSet", { data: { m: x } })).join("") + btn("+ 다른 출력 더하기", "modeAdd", { cls: "ghost" }) + "</div></div>";
 };

@@ -54,7 +54,7 @@ function usageHtml() {
     : row({ name: "Claude", dot: "", warn: !!lim, left: lim ? "한도 도달" : cw && cw.login ? "로그인 필요" : "연결 안 됨", pct: null, order: '<a class="rs-link" data-act="claudeConnect">사용량 연결</a>', time: "" });
   // 줄이기: 직접 고른 적이 있으면 그대로, 없으면 화면 세로가 짧을 때(1000px 미만) 줄여서 시작
   let fold = innerHeight < 1000; try { const v = localStorage.getItem("hfRsFold"); if (v != null) fold = v === "1"; } catch {}
-  return '<div class="usage rs' + (fold ? " fold" : "") + '" role="group" aria-label="프로그램별 사용량과 순번"><div class="rs-h"><span class="nen">RESOURCES</span><button class="rs-more" data-act="usageOpen">자세히</button><button class="rs-fold" data-act="usageFold" title="' + (fold ? "펼치기" : "줄이기") + '">' + (fold ? "▴" : "▾") + "</button></div>" +
+  return '<div class="usage rs' + (fold ? " fold" : "") + '" role="group" aria-label="프로그램별 사용량과 순번"><div class="rs-h"><span class="rs-t">AI 남은 양</span><button class="rs-more" data-act="usageOpen">자세히</button><button class="rs-fold" data-act="usageFold" title="' + (fold ? "펼치기" : "줄이기") + '">' + (fold ? "▴" : "▾") + "</button></div>" +
     fl + vrow("flow", "Flow 영상 · Veo") + vrow("runway", "Runway UNLIMITED", true) + hfRow + gpt + gem + cl + "</div>";
 }
 window.usageHtml = usageHtml;

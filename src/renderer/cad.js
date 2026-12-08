@@ -270,10 +270,10 @@ class Editor {
     this.sel = new Set(); this.tool = "select"; this.st = null; this.undoS = []; this.redoS = []; this.snapOn = true; this.grid = 50; this.axis = null;
     this.matPick = "wood"; this.section = null; this.ortho = false;
     const cv = (this.canvas = document.createElement("canvas")); cv.className = "cad-cv"; cv.tabIndex = 0; host.appendChild(cv);
-    const R = (this.r = new THREE.WebGLRenderer({ canvas: cv, antialias: true, preserveDrawingBuffer: true, logarithmicDepthBuffer: true }));
+    const R = (this.r = new THREE.WebGLRenderer({ canvas: cv, antialias: true, preserveDrawingBuffer: true })); // 로그 깊이 버퍼를 쓰면 polygonOffset이 듣지 않아 겹친 면이 깜빡임 → 끔
     R.setPixelRatio(Math.min(2, window.devicePixelRatio || 1)); R.shadowMap.enabled = true; R.shadowMap.type = THREE.PCFSoftShadowMap; R.localClippingEnabled = true;
     const S = (this.scene = new THREE.Scene()); S.background = new THREE.Color("#1a1c22");
-    this.pcam = new THREE.PerspectiveCamera(35, 1, 0.1, 3000); this.pcam.up.set(0, 0, 1); this.pcam.position.set(14, -22, 11);
+    this.pcam = new THREE.PerspectiveCamera(35, 1, 0.25, 2000); this.pcam.up.set(0, 0, 1); this.pcam.position.set(14, -22, 11);
     this.ocam = new THREE.OrthographicCamera(-10, 10, 10, -10, -1000, 2000); this.ocam.up.set(0, 0, 1); this.ocam.position.copy(this.pcam.position);
     this.cam = this.pcam;
     this.ctl = new OrbitControls(this.cam, cv); this.ctl.enableDamping = true; this.ctl.dampingFactor = 0.15; this.ctl.target.set(0, 2, 1.5);

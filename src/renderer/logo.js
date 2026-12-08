@@ -1,0 +1,24 @@
+/* 새 로고 — 굵은 F(빛의 흐름) · hyperflow 블루 / hyperfactory 블랙+앰버 */
+(function () {
+  const F = "M80 0H496V536H1159V874H496V1138H1199V1490H80Z";
+  const T = 'translate(48 48) skewX(-10) translate(-48 -48) translate(23.97 76) scale(0.03758 -0.03758)';
+  const C = { flow: ["#2e8fff", "#0050c8", "#d4e7ff", "#ffffff"], factory: ["#2a2a2e", "#000000", "#9fcbff", "#0a84ff"] };
+  let n = 0;
+  window.hfLogo = function (size, app) {
+    const c = C[app || (window.HF_APP === "factory" ? "factory" : "flow")] || C.flow, id = "hl" + (++n);
+    return '<svg class="hflogo" width="' + size + '" height="' + size + '" viewBox="0 0 96 96" aria-hidden="true"><defs><linearGradient id="' + id + 'b" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="' + c[0] + '"/><stop offset="1" stop-color="' + c[1] + '"/></linearGradient>' +
+      '<linearGradient id="' + id + 't" x1="0" y1="0" x2="1" y2="0"><stop offset="0" stop-color="#fff"/><stop offset=".45" stop-color="#fff"/><stop offset=".78" stop-color="' + c[2] + '"/><stop offset="1" stop-color="' + c[3] + '" stop-opacity=".2"/></linearGradient></defs>' +
+      '<rect width="96" height="96" rx="24" fill="url(#' + id + 'b)"/><rect x=".5" y=".5" width="95" height="95" rx="23.5" fill="none" stroke="rgba(255,255,255,.18)"/><path d="' + F + '" transform="' + T + '" fill="url(#' + id + 't)"/></svg>';
+  };
+  window.hfWord = (app) => '<span class="hfword">' + (app === "factory" || (!app && window.HF_APP === "factory") ? "hyperfactory" : "hyperflow") + "</span>";
+})();
+
+// 화면 색: 블루(기본) / 블랙 — hyperfactory는 블랙 바탕이 기본
+(function () {
+  const get = () => { try { return localStorage.getItem("hfTheme") || ""; } catch { return ""; } };
+  const apply = () => { const t = get(); document.documentElement.classList.toggle("theme-black", t === "black"); };
+  apply();
+  window.themeSettingsHtml = () => '<h2>화면 색</h2><div class="card row" style="gap:10px">' +
+    [["", "블루", "밤하늘 남색 · 기본"], ["black", "블랙", "검은 바탕 · 같은 블루 포인트"]].map(([k, n, d]) => '<button class="btn' + (get() === k ? " accent" : "") + '" data-act="setTheme" data-t="' + k + '"><b>' + n + '</b><span class="muted" style="margin-left:6px">' + d + "</span></button>").join("") + "</div>";
+  window.addEventListener("DOMContentLoaded", () => { if (typeof ACT !== "undefined") ACT.setTheme = (d) => { try { localStorage.setItem("hfTheme", d.t || ""); } catch {} apply(); render(); }; });
+})();

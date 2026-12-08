@@ -9,7 +9,7 @@
   const curPid = () => (S.view === "project" && S.cur ? S.cur.id : null);
   const targetPid = () => (CH.target === "auto" ? curPid() : CH.target === "new" ? null : CH.target);
   const pname = (id) => { const p = (S.projects || []).find((x) => x.id === id); return p ? p.name : id || ""; };
-  const visible = () => window.HF_APP !== "factory" && S.settings && S.settings.workspace && S.settings.setupDone && S.view !== "start" && !document.body.classList.contains("phone");
+  const visible = () => window.HF_APP !== "factory" && S.view !== "factory" && S.settings && S.settings.workspace && S.settings.setupDone && S.view !== "start" && !document.body.classList.contains("phone");
 
   async function load() {
     try { CH.msgs = await call("work:history"); } catch { CH.msgs = []; }
@@ -49,7 +49,8 @@
       ((c.avoid || []).length ? '<div class="wcli"><span>피할 것</span>' + c.avoid.map(esc).join(" · ") + "</div>" : "") + "</div>";
     if (c.type === "plan") return '<div class="wccard">' + (c.fields && c.fields.length ? '<div class="wck">' + esc(c.title || "기획 정리") + '</div><div class="wcgrid">' + c.fields.map(([k, v]) => '<div><span>' + esc(k) + "</span>" + (v === "확인 필요" ? '<em class="need">확인 필요</em>' : esc(v)) + "</div>").join("") + "</div>" + (c.note ? '<p class="wcnote">' + esc(c.note) + "</p>" : "") : "") +
       '<div class="wck' + (c.fields && c.fields.length ? " wck2" : "") + '">' + (c.fields && c.fields.length ? "이렇게 이어서 할게요" : esc(c.title || "이렇게 진행할게요")) + '</div><div class="wcplan">' +
-      (c.steps || []).map((x, k) => '<div class="wcpl' + (x.done ? " ok" : "") + '"><i>' + (x.done ? "✓" : k + 1) + "</i><span>" + esc(x.t) + "</span>" + (x.gate ? '<em class="gate">만들기 전 승인</em>' : "") + "</div>").join("") + "</div></div>";
+      (c.steps || []).map((x, k) => '<div class="wcpl' + (x.done ? " ok" : "") + '"><i>' + (x.done ? "✓" : k + 1) + "</i><span>" + esc(x.t) + "</span>" + (x.gate ? '<em class="gate">확인 필요</em>' : x.auto ? '<em class="auto">AI가 알아서</em>' : "") + "</div>").join("") + "</div>" +
+      (c.legend ? '<p class="wclegend"><em class="auto">AI가 알아서</em> 단계는 바로 진행하고, <em class="gate">확인 필요</em> 단계에서만 멈춰서 장면 설명·프롬프트·비용을 보여 드리고 승인을 받아요.</p>' : "") + "</div>";
     return "";
   }
   function msgHtml(m, i) {
@@ -66,10 +67,16 @@
   // ---------- 오른쪽 패널: 작업 채팅 | 팀 메신저 ----------
   // 고정(📌)이면 늘 펼쳐져 있고, 아니면 일이 생길 때 펼쳐졌다가 한동안 손대지 않으면 저절로 접힌다.
   const store = (k, v) => { try { if (v === undefined) return localStorage.getItem(k); localStorage.setItem(k, v); } catch {} return null; };
-  CH.pin = store("hfWcPin") === "1"; CH.tab = store("hfWcTab") || "work"; CH.open = CH.pin || store("hfWcOpen") !== "0";
+  const wide = () => window.innerWidth > 1100;
+  CH.pin = store("hfWcPin") === "1" || (store("hfWcPin") === null && wide()); CH.tab = store("hfWcTab") || "work"; CH.open = CH.pin || store("hfWcOpen") !== "0";
   const tdock = (window.__tdock = Object.assign(document.createElement("div"), { id: "tdock", className: "tdock wcdock" }));
   let idleT = null, hover = false;
   const unread = () => { try { return Object.values(window.TM && TM.unread || {}).reduce((a, b) => a + b, 0); } catch { return 0; } };
+  // AI 남은 양(리소스)은 채팅이 오른쪽에 펼쳐져 있으면 채팅 아래에 둔다 (왼쪽 메뉴를 가리지 않게)
+  const rsHere = () => visible() && CH.open && window.innerWidth > 760;
+  window.rsInSide = () => !rsHere();
+  let lastRs = null;
+  function syncSide() { const r = rsHere(); if (lastRs !== null && r !== lastRs && window.render) { lastRs = r; return setTimeout(() => window.render(), 0); } lastRs = r; }
   function armIdle() {
     clearTimeout(idleT);
     if (CH.pin || !CH.open) return;
@@ -135,6 +142,7 @@
   el.addEventListener("drop", (e) => { el.classList.remove("dragon"); if ((CH.open && CH.tab !== "work") || !e.dataTransfer || !e.dataTransfer.files.length) return; e.preventDefault(); e.stopPropagation(); addAtt(e.dataTransfer.files); });
 
   function paint() {
+    syncSide();
     if (!visible()) { el.className = "hidden"; document.body.classList.remove("wc-open", "wc-rail"); return; }
     const sm = summary(), un = unread();
     const keepMsgScroll = el.querySelector("#wcMsgs");
@@ -163,7 +171,7 @@
       '<button class="ib" data-act="dropOpen" title="파일 전송 (팀원에게)">' + ico("drop") + "</button>" + '<button class="ib' + (CH.pin ? " on" : "") + '" data-act="wcPin" title="' + (CH.pin ? "고정 풀기 (쓰지 않으면 저절로 접혀요)" : "펼친 채로 고정") + '">' + ico("pin") + "</button>" +
       (CH.tab === "work" ? '<button class="ib" data-act="wcClear" title="명령 기록 지우기">' + ico("trash") + "</button>" : "") +
       '<button class="ib" data-act="wcFold" title="접기">' + ico("back") + "</button></div>";
-    el.innerHTML = tabs + (CH.tab === "msg" ? '<div class="wcmsg" data-slot="tdock"></div>' : workBody());
+    el.innerHTML = tabs + (CH.tab === "msg" ? '<div class="wcmsg" data-slot="tdock"></div>' : workBody()) + (rsHere() && window.usageHtml ? '<div class="wcres">' + usageHtml() + "</div>" : "");
     if (CH.tab === "msg") {
       const slot = el.querySelector('[data-slot="tdock"]');
       if (tdock.closest(".hubx")) { slot.innerHTML = '<div class="wcempty"><b>팀 메신저</b><p>지금 팀 허브 화면에 크게 열려 있어요.</p></div>'; return; }

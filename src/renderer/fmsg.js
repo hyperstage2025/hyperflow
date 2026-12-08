@@ -1,0 +1,62 @@
+/* hyperfactory — 메신저형 작은 창 (카카오톡처럼 한쪽에 띄워 두기). 홈(오늘의 공장) · 대화(팀 메신저) · 설정 */
+/* global S, TM, ACT, esc, render, call, toast, avatarSvg, presenceOf, STATUS_LABEL, teamOpen, renderDrawer, teamPicker, hfLogo, hfWord */
+(function () {
+  if (window.HF_APP !== "factory") return;
+  const FX = (window.FX = { tab: "home", onTop: false });
+  const I = {
+    home: '<path d="M3 11l9-7 9 7v9H3z"/>', chat: '<path d="M4 5h16v11H8l-4 4z"/>', set: '<circle cx="12" cy="12" r="3"/><circle cx="12" cy="12" r="8"/>',
+    cal: '<rect x="4" y="5" width="16" height="15" rx="2"/><path d="M4 10h16M9 3v4M15 3v4"/>', drop: '<path d="M12 4v11M7 10l5 5 5-5M5 20h14"/>',
+    pin: '<path d="M9 4h6l-1 6 3 3H7l3-3zM12 13v7"/>', mini: '<path d="M5 19h14"/>', dock: '<rect x="4" y="4" width="16" height="16" rx="2"/><path d="M15 4v16"/>',
+  };
+  const ic = (k) => '<svg viewBox="0 0 24 24">' + I[k] + "</svg>";
+  const NM = ["방향", "컷", "그리기", "고르기", "보관"], KS = ["lab", "plan", "gen", "review", "dock"];
+  fetch("/api/app%3Awin", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ cmd: "state" }) }).then((r) => r.json()).then((r) => { if (r.ok) { FX.onTop = !!r.data.onTop; FX.desk = true; if (S.view === "factory") render(); } }).catch(() => {});
+
+  function line(u, w) {
+    const cur = Math.max(0, KS.indexOf(w.stage));
+    const st = KS.map((k, i) => { const v = (w.P || {})[k] || 0, done = v >= 100 && i !== cur, c = i === cur; return '<div class="fxs' + (done ? " d" : "") + (c ? " c" : "") + '"><i>' + (done ? "✓" : c ? "●" : "") + "</i><span>" + NM[i] + "</span></div>"; }).join("");
+    const pk = w.busy && w.active ? '<b class="fxpk p' + cur + '"></b>' : "";
+    return '<div class="fxline"><div class="fxlh"><b>' + esc(w.name || "") + "</b><span>" + esc(u.name) + " · " + (w.total || 0) + "%</span></div><div class=\"fxst\">" + st + pk + "</div></div>";
+  }
+  function home() {
+    if (!(TM.state === "on" && TM.me)) return '<div class="fxempty"><b>팀 메신저에 들어가 주세요</b><p>같은 팀 서버에 들어가면 팀원 작업 현황과 대화가 여기 모여요.</p><button class="btn primary" data-act="fxPick">팀 들어가기</button></div>';
+    const work = TM.users.map((u) => [u, (TM.work || {})[u.id]]).filter(([, w]) => w && w.pid);
+    const active = work.filter(([u, w]) => w.active && presenceOf(TM.presence[u.id]) !== "offline");
+    const lines = (active.length ? active : work.slice(0, 2)).map(([u, w]) => line(u, w)).join("");
+    const users = TM.users.slice().sort((a, b) => (a.id === TM.me.id ? -1 : b.id === TM.me.id ? 1 : ((TM.presence[b.id] || {}).online ? 1 : 0) - ((TM.presence[a.id] || {}).online ? 1 : 0)));
+    const on = users.filter((u) => u.id === TM.me.id || (TM.presence[u.id] || {}).online).length;
+    const row = (u) => {
+      const p = TM.presence[u.id] || {}, st = presenceOf(p), me = u.id === TM.me.id, n = TM.unread[u.id] || 0, w = (TM.work || {})[u.id];
+      return '<div class="fxrow" data-act="fxOpen" data-id="' + (me ? "all" : u.id) + '"><span class="fxav ' + st + '">' + avatarSvg(u.avatar, st === "offline" ? "idle" : "happy") + "<i></i></span>" +
+        '<div class="fxt"><b>' + esc(u.name) + (me ? " (나)" : "") + "</b><span>" + esc(w && w.pid ? (w.name + " · " + (w.total || 0) + "%") : (STATUS_LABEL[st] || "").replace(/^\S+\s/, "")) + "</span></div>" + (n ? "<em>" + n + "</em>" : "") + "</div>";
+    };
+    const d = new Date();
+    return '<div class="fxh"><b>오늘의 공장</b><span>' + (d.getMonth() + 1) + "월 " + d.getDate() + "일</span></div>" +
+      (lines || '<div class="fxline muted">지금 돌아가는 작업이 없어요.</div>') +
+      '<div class="fxsec">팀 · ' + on + "명 접속</div>" +
+      '<div class="fxrow" data-act="fxOpen" data-id="all"><span class="fxav all">🏭</span><div class="fxt"><b>전체방</b><span>팀 모두에게</span></div>' + (TM.unread.all ? "<em>" + TM.unread.all + "</em>" : "") + "</div>" +
+      users.filter((u) => u.id !== TM.me.id).map(row).join("");
+  }
+  const unread = () => Object.values(TM.unread || {}).reduce((a, b) => a + b, 0);
+  window.viewFactory = function () {
+    const t = FX.tab;
+    const pane = t === "cal" ? '<div class="fxboard">' + (window.boardHtml ? ((window.BD && (BD.tab = FX.btab || "cal")), boardHtml()) : "") + "</div>" : t === "chat" ? '<div id="tdock" class="tdock fxdock"></div>' : t === "set" ? '<div class="fxset">' + (window.themeSettingsHtml ? themeSettingsHtml() : "") + (window.teamSettingsHtml ? teamSettingsHtml() : "") + "</div>" : home();
+    const rb = (k, title, badge) => '<button class="fxri' + (t === k ? " on" : "") + '" data-act="fxTab" data-t="' + k + '" title="' + title + '">' + ic(k) + (badge ? "<em>" + badge + "</em>" : "") + "</button>";
+    return '<div class="fx"><header class="fxtop"><span class="fxbrand">' + hfLogo(22) + hfWord() + '</span><span class="sp"></span>' +
+      (FX.desk ? '<button class="fxib' + (FX.onTop ? " on" : "") + '" data-act="fxTop" title="항상 위에 두기">' + ic("pin") + "</button>" +
+        '<button class="fxib" data-act="winCmd" data-cmd="dockRight" title="화면 오른쪽에 붙이기">' + ic("dock") + "</button>" +
+        '<button class="fxib" data-act="winCmd" data-cmd="mini" title="작게 보기">' + ic("mini") + "</button>" : "") + "</header>" +
+      '<div class="fxbody"><nav class="fxrail">' + rb("home", "홈") + rb("chat", "대화", unread()) + rb("cal", "일정 · 예약 지시 · 요청") + '<button class="fxri" data-act="dropOpen" title="파일 전송">' + ic("drop") + "</button>" + '<span class="sp"></span>' + rb("set", "설정") +
+      '<button class="fxri other" data-act="openOtherApp" title="hyperflow 열기">' + hfLogo(26, "flow") + "</button></nav>" +
+      '<section class="fxpane">' + pane + "</section></div></div>";
+  };
+  Object.assign(ACT, {
+    fxTab(d) { FX.tab = d.t; render(); if (d.t === "chat") setTimeout(() => window.renderDrawer && renderDrawer(), 0); },
+    async fxTop() { try { const r = await call("app:win", { cmd: "top" }); FX.onTop = !!r.onTop; render(); toast(FX.onTop ? "항상 위에 두었어요." : "항상 위 풀었어요."); } catch (e) { toast(e.message, true); } },
+    fxOpen(d) { FX.tab = "chat"; render(); setTimeout(() => teamOpen(d.id), 0); },
+    fxPick() { if (window.teamPicker) teamPicker(); },
+  });
+  // 팀 소식이 오면 홈을 다시 그린다
+  const _te = window.onTeamEvent;
+  window.onTeamEvent = (d) => { const r = _te ? _te(d) : undefined; if (S.view === "factory" && FX.tab === "home") { const p = document.querySelector(".fxpane"); if (p) p.innerHTML = home(); } const e = document.querySelector('.fxri[data-t="chat"]'); if (e) { const n = unread(); let b = e.querySelector("em"); if (n && !b) { b = document.createElement("em"); e.appendChild(b); } if (b) { if (n) b.textContent = n; else b.remove(); } } return r; };
+})();

@@ -133,10 +133,14 @@ module.exports = function ({ handle, invoke, progress, workspace }) {
     const n = sceneCount(p2.seconds), img = cat === "image";
     const s = await invoke("settings:get").catch(() => ({})) || {};
     const it = s.imgTool === "higgsfield" ? "Higgsfield" : "Flow Nano Banana 2.1", vt = s.vidTool === "higgsfield" ? "Higgsfield" : s.vidTool === "runway" ? "Runway" : "Flow Veo 3.1 Lite";
-    const steps = [{ t: "기획 정리 · " + (files.length ? "자료 " + files.length + "개 반영" : "말씀하신 내용 반영"), done: true }, { t: "스타일 방향" + ((files.some((f) => IMG_RE.test(f.name || f.path))) ? " — 넣어 주신 이미지 기준" : "") }, { t: img ? "이미지 " + Math.min(n, 4) + "장 구성" : "장면 " + n + "개 구성" + (p2.seconds ? " (각 " + Math.round(p2.seconds / n) + "초 안팎)" : "") },
-      { t: (img ? "이미지 " + Math.min(n, 4) : "장면 이미지 " + n) + "장 · " + it, gate: true }];
+    const M = { ai: img ? "AI 결과 그대로" : "AI 영상 그대로", ae: "레이어 나눠서 애프터 이펙트", premiere: "프리미어 시퀀스(편집)", ps: "레이어 나눠서 포토샵" };
+    const steps = [{ t: "기획 정리 · " + (files.length ? "자료 " + files.length + "개 반영" : "말씀하신 내용 반영"), done: true, auto: true },
+      { t: "스타일 방향" + ((files.some((f) => IMG_RE.test(f.name || f.path))) ? " — 넣어 주신 이미지 기준" : ""), auto: true },
+      { t: img ? "이미지 " + Math.min(n, 4) + "장 구성 · 프롬프트 작성" : "장면 " + n + "개 구성 · 프롬프트 작성" + (p2.seconds ? " (각 " + Math.round(p2.seconds / n) + "초 안팎)" : ""), auto: true },
+      { t: (img ? "이미지 " + Math.min(n, 4) : "장면 이미지 " + n) + "장 만들기 · " + it, gate: true }];
     if (!img) steps.push({ t: "채택 이미지로 영상 " + n + "개 · " + vt, gate: true });
-    return { card: Object.assign(b.card, { type: "plan", title: "기획 정리", steps }), text: b.text,
+    steps.push({ t: "완성 방식: " + (M[p2.method] || M.ai) + " — 개요에서 바꿀 수 있어요", gate: true });
+    return { card: Object.assign(b.card, { type: "plan", title: "기획 정리", steps, legend: true }), text: b.text,
       actions: [{ type: "say", text: "이대로 이어서 진행해줘", label: "이대로 이어서 진행", primary: true }, { type: "say", text: "기획만 하고 멈춰줘", label: "기획만 하고 멈추기" }, { type: "open", tab: "brief", label: "고칠래요" }] };
   }
   async function attachNote(p, files) {

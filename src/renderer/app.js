@@ -237,13 +237,14 @@ const ico = (k) => '<svg class="ico" viewBox="0 0 24 24" aria-hidden="true">' + 
 window.arcadeOn = () => { try { return localStorage.getItem("hsArcade") !== "off"; } catch { return true; } };
 function sideHtml() {
   // 로고를 누르면 언제나 대시보드(홈)로
-  const brand = '<button class="brand" data-nav="overview" title="대시보드로" aria-label="HYPER FLOW 대시보드로"><svg class="blogo" viewBox="0 0 26 26" aria-hidden="true"><rect x="1" y="1" width="24" height="24" rx="7"/><path d="M8 18V8M18 18V8M8 13h10"/></svg><span class="bt"><b>HYPER FLOW</b><small>PRODUCTION AUTOMATION' + (window.HF_VERSION ? " · v" + esc(window.HF_VERSION) : "") + "</small></span></button>";
+  const brand = '<div class="brandrow"><button class="brand" data-nav="overview" title="대시보드로" aria-label="hyperflow 대시보드로">' + hfLogo(30) + '<span class="bt">' + hfWord() + '<small>' + (window.HF_VERSION ? "v" + esc(window.HF_VERSION) : "") + "</small></span></button>" +
+    '<button class="otherapp" data-act="openOtherApp" title="' + (window.HF_APP === "factory" ? "hyperflow 열기" : "hyperfactory 열기 (팀 메신저)") + '">' + hfLogo(22, window.HF_APP === "factory" ? "flow" : "factory") + "</button></div>";
   const ws = S.settings && S.settings.workspace ? '<div class="side-foot" title="' + esc(S.settings.workspace) + '">' + ico("folder") + "<span>" + esc(S.settings.workspace.split(/[\\/]/).filter(Boolean).slice(-2).join(" / ")) + "</span></div>" : "";
   if (S.view === "project" && S.cur && window.homeSideHtml) return brand + homeSideHtml() + ws;
   // 주 메뉴 — 설계안: 대시보드 · 프로덕션 · 렌더 큐 · 에셋 · 팀 허브 · 일정 · 설정
   const items = [["overview", "대시보드", "OVERVIEW", "grid"], ["projects", "프로덕션", "PRODUCTIONS", "film"], ["queue", "렌더 큐", "QUEUE", "list"], ["library", "에셋 라이브러리", "ASSETS", "lib"], ["factory", "팀 허브", "TEAM", "team"], ["board", "일정", "SCHEDULE", "calendar"], ["settings", "설정", "SETTINGS", "gear"]];
   return brand + '<nav class="pnav">' + items.map(([k, label, en, ic]) => '<button class="navi' + (S.view === k ? " on" : "") + '" data-nav="' + k + '">' + ico(ic) + "<span>" + label + '</span><em class="nen">' + en + "</em></button>").join("") + "</nav>" +
-    (S.settings && S.settings.setupDone ? (window.teamSideHtml ? teamSideHtml() : "") + (window.usageHtml ? usageHtml() : "") + '<button class="navguide" data-act="tourOpen">' + ico("help") + "사용 가이드</button>" : "") + ws;
+    (S.settings && S.settings.setupDone ? (window.teamSideHtml ? teamSideHtml() : "") + (window.usageHtml && (!window.rsInSide || rsInSide()) ? usageHtml() : "") + '<button class="navguide" data-act="tourOpen">' + ico("help") + "사용 가이드</button>" : "") + ws;
 }
 
 function render() {
@@ -403,6 +404,7 @@ function viewSettings() {
   return "<h1>설정</h1>" +
     '<div class="setquick"><button class="card setq" data-nav="start">' + ico("pulse") + '<div><b>시작 준비</b><span>Flow·Claude 연결, 팀, 작업 폴더 점검</span></div></button>' +
     '<button class="card setq" data-nav="taste">' + ico("heart") + '<div><b>내 스타일</b><span>좋아한 그림으로 배운 취향</span></div></button></div>' +
+    (window.themeSettingsHtml ? themeSettingsHtml() : "") +
     (window.shareSettingsHtml ? shareSettingsHtml() : "") + (window.collabSettingsHtml ? collabSettingsHtml() : "") +
     (window.teamSettingsHtml ? teamSettingsHtml() : "") +
     '<h2>작업 폴더</h2><div class="card row spread"><span>' + esc(s.workspace) + '</span><button class="btn" data-act="chooseWorkspace">변경</button></div>' +
@@ -623,6 +625,8 @@ function splitDialog() {
 }
 
 const ACT = {
+  async openOtherApp() { try { await call("app:win", { cmd: "other" }); } catch (e) { toast(e.message || String(e), true); } },
+  async winCmd(d) { try { await call("app:win", { cmd: d.cmd }); } catch (e) { toast(e.message || String(e), true); } },
   chooseWorkspace() {
     const mac = /Mac/i.test(navigator.platform || "");
     const m = dialogBox('<h3>작업 폴더</h3><p class="muted">프리셋과 프로젝트가 들어 있는 폴더를 고르세요. [폴더 고르기]를 누르거나 전체 경로를 붙여 넣으면 됩니다.</p>' +
