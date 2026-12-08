@@ -65,10 +65,8 @@ jobs:
       - uses: actions/upload-artifact@v4
         with:
           name: HyperFlow-mac
-          path: |
-            dist/*.pkg
-            dist/*-pkg.zip
-          retention-days: 30
+          path: dist/*-pkg.zip
+          retention-days: 3
 
   win:
     runs-on: windows-latest
@@ -98,7 +96,7 @@ jobs:
         with:
           name: HyperFlow-win
           path: dist/*.exe
-          retention-days: 30
+          retention-days: 3
 
   release:
     if: startsWith(github.ref, 'refs/tags/v')
