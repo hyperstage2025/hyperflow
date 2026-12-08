@@ -482,3 +482,13 @@ html.shell-win.app-factory .fxtop { padding-right: 96px; }
 .settabs button.on { background: linear-gradient(140deg, rgba(150, 165, 255, 0.95), rgba(120, 105, 240, 0.95)); border-color: transparent; color: #fff; box-shadow: 0 8px 22px rgba(120, 120, 255, 0.3); }
 .aiconn.open { margin-bottom: 18px; }
 
+/* 윈도우: 창 버튼은 맨 위 전용 띠(40px)에만 — 메뉴·채팅·버튼과 절대 겹치지 않게 */
+@media (min-width: 900px) {
+  html.shell-win:not(.app-factory) body { padding-top: 40px; }
+  html.shell-win:not(.app-factory) body::before { top: 40px !important; }
+  html.shell-win:not(.app-factory) #side, html.shell-win:not(.app-factory) #main, html.shell-win:not(.app-factory) #wchat.wcd.open { max-height: calc(100vh - 40px - var(--frame)); }
+  html.shell-win:not(.app-factory) #sideGrip { top: 40px; }
+}
+html.shell-win #winctl { top: 11px; right: 22px; }
+html.shell-win #windrag { height: 40px; }
+html.shell-win.app-factory #winctl { top: 8px; right: 10px; }
