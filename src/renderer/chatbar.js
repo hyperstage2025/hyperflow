@@ -64,10 +64,14 @@
     const acts = m.actions && m.actions.length ? '<div class="wcacts">' + m.actions.map((a, k) => '<button class="btn small' + (a.primary ? " primary" : "") + '" data-act="wcAction" data-i="' + i + '" data-k="' + k + '">' + esc(a.label || "열기") + "</button>").join("") + "</div>" : "";
     return '<div class="wcm ai">' + (m.card ? cardHtml(m.card) : "") + (m.text ? '<div class="wcb">' + (typeof mdLite === "function" ? mdLite(m.text) : esc(m.text)) + "</div>" : "") + acts + fileList(m.files) + (m.order ? orderCard(m.pid, m.order) : "") + "</div>";
   }
+  // 프로젝트마다 대화를 따로: 지금 지시를 받는 곳(프로젝트 또는 전체)의 대화만 보여 준다
+  const threadOf = (m) => m.pid || null;
+  const threadMsgs = () => { const t = targetPid(); return CH.msgs.map((m, i) => [m, i]).filter(([m]) => threadOf(m) === t); };
+  const threadHtml = () => threadMsgs().map(([m, i]) => msgHtml(m, i)).join("");
   function targetSel() {
     const cp = curPid(), ps = (S.projects || []).slice(0, 40);
     const opt = (v, l) => '<option value="' + esc(v) + '"' + (CH.target === v ? " selected" : "") + ">" + esc(l) + "</option>";
-    return '<select id="wcTarget" title="지시를 받을 프로덕션">' + opt("auto", cp ? "지금 프로덕션: " + pname(cp) : "알아서 (필요하면 새 프로덕션)") + opt("new", "새 프로덕션으로") +
+    return '<span class="wctgl">받는 곳</span><select id="wcTarget" title="지시를 받을 곳 — 프로젝트마다 대화가 따로 쌓여요">' + opt("auto", cp ? "→ " + pname(cp) : "→ 전체 (새 작업 · 파일 찾기)") + opt("new", "→ 새 프로젝트로") +
       ps.filter((p) => p.id !== cp).map((p) => opt(p.id, p.name)).join("") + "</select>";
   }
   // ---------- 오른쪽 패널: 작업 채팅 | 팀 메신저 ----------
@@ -100,7 +104,7 @@
   function workBody() {
     const ex = kickoffPending() ? ["이 자료로 기획부터 영상까지 쭉 가 줘", "30초 · 16:9로 만들 거야", "기획만 먼저 정리해 줘"] : curPid() ? ["이대로 이어서 진행해줘", "좋음·채택 아닌 이미지 다 지워줘", "기획 바뀌었어, 장면 새 기획에 맞게 정리해줘", "2번 장면 맨 앞으로 옮겨줘", "비율 9:16으로 바꿔줘", "지금 어디까지 됐어?"] : ["오프닝 영상 시안 만들어줘", "share에서 무대 도면 찾아줘", "자료 분석해서 산출물 목록 만들어줘"];
     return '<div class="wctg">' + targetSel() + "</div>" +
-      '<div class="wcmsgs" id="wcMsgs">' + (CH.msgs.length ? CH.msgs.map(msgHtml).join("") : '<div class="wcempty"><b>말로 지시하세요</b><p>일을 맡기면 AI 디렉터가 나눠서 진행하고, 진행 상황과 승인 요청이 여기로 돌아와요. 질문·파일 찾기도 여기서 해요. 파일은 끌어다 놓거나 Ctrl+V로 붙여넣으면 함께 보내져요.</p></div>') +
+      '<div class="wcmsgs" id="wcMsgs">' + (threadMsgs().length ? threadHtml() : '<div class="wcempty"><b>말로 지시하세요</b><p>일을 맡기면 AI 디렉터가 나눠서 진행하고, 진행 상황과 승인 요청이 여기로 돌아와요. 질문·파일 찾기도 여기서 해요. 파일은 끌어다 놓거나 Ctrl+V로 붙여넣으면 함께 보내져요.</p></div>') +
       (CH.busy ? '<div class="wcm ai"><div class="wcb typing"><span></span><span></span><span></span></div></div>' : "") + "</div>" +
       (kickoffPending() ? '<button class="wcdrop" data-act="wcAttach">' + ico("clip") + "<span><b>파일을 여기로 끌어다 놓기</b><em>Ctrl+V 붙여넣기 · PDF · 한글 · 워드 · PPT · 이미지 · 영상 · 도면</em></span></button>" : "") +
       '<div class="wcex">' + ex.map((t) => '<button data-act="wcEx" data-t="' + esc(t) + '">' + esc(t) + "</button>").join("") + "</div>" +
@@ -192,7 +196,7 @@
     t.onblur = () => armIdle();
     t.onkeydown = (e) => { if (e.key === "Enter" && !e.shiftKey && !e.isComposing) { e.preventDefault(); ACT.wcSend(); } if (e.key === "Escape") { t.blur(); if (!CH.pin) { CH.open = false; paint(); } } };
     t.style.height = "auto"; t.style.height = Math.min(160, t.scrollHeight) + "px";
-    const sel = el.querySelector("#wcTarget"); if (sel) sel.onchange = () => { CH.target = sel.value; };
+    const sel = el.querySelector("#wcTarget"); if (sel) sel.onchange = () => { CH.target = sel.value; paint(); };
     const box = el.querySelector("#wcMsgs"); if (box) box.scrollTop = box.scrollHeight;
   }
   // 메시지 칸만 다시 (입력 중인 글은 그대로)
@@ -200,7 +204,7 @@
     if (bump && !CH.open && !CH.pin) { CH.open = true; CH.tab = "work"; paint(); armIdle(); return; }
     if (!visible() || !CH.open || CH.tab !== "work") return paint();
     const box = el.querySelector("#wcMsgs"); if (!box) return paint();
-    box.innerHTML = CH.msgs.length ? CH.msgs.map(msgHtml).join("") + (CH.busy ? '<div class="wcm ai"><div class="wcb typing"><span></span><span></span><span></span></div></div>' : "") : box.innerHTML;
+    box.innerHTML = threadMsgs().length || CH.busy ? threadHtml() + (CH.busy ? '<div class="wcm ai"><div class="wcb typing"><span></span><span></span><span></span></div></div>' : "") : box.innerHTML;
     box.scrollTop = box.scrollHeight;
     const w = el.querySelector('.wctabs [data-t="work"]'), sm = summary(); if (w) w.innerHTML = '<span class="wcav">AD</span><span class="wcti"><b>AD · 채팅</b><small>● 연결됨</small></span>' + (sm.wait ? ' <i class="warn">' + sm.wait + "</i>" : "");
   }

@@ -657,7 +657,7 @@ class Flow {
   async armPick() {
     const { running, tabs } = await this.listTabs();
     if (!running) throw new Error("Flow 창이 열려 있지 않습니다. 먼저 'Flow 열기'를 누르세요.");
-    // 고를 때는 창이 보여야 하니 '뒤에서 하기' 중이라도 잠깐 띄운다
+    // 고를 때는 창이 보여야 하니 사일런트 모드여도 잠깐 띄운다
     try { const w = await this.cdp.send("Browser.getWindowForTarget", { targetId: (tabs.find((t) => t.flow) || tabs[0]).targetId }); await this.cdp.send("Browser.setWindowBounds", { windowId: w.windowId, bounds: { windowState: "normal" } }); } catch {}
     for (const t of tabs) await this.armTab(t.targetId);
     this.armedAt = Date.now();

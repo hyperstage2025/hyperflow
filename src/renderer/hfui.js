@@ -89,6 +89,5 @@ function mountAiDefaults() {
   const c = document.getElementById("defRw"); if (c && !c.dataset.on) { c.dataset.on = "1"; modelPicker(c, { site: "runway", kind: "video", model: (GEN.sites && GEN.sites.runwayModel) || s.runwayModel || "", onPick: (x) => { call("runway:setModel", { model: x }).catch(() => {}); if (GEN.sites) GEN.sites.runwayModel = x; S.settings.runwayModel = x; toast("기본값을 저장했어요."); } }); }
 }
 Object.assign(ACT, {
-  async setWinMode(d) { try { const m = await call("flow:windowMode", { mode: d.m }); S.settings.workWindow = m; toast(m === "back" ? "이제 Flow 창을 내려 두고 뒤에서 생성해요." : "이제 Flow 창을 띄워서 보면서 생성해요."); } catch (e) { toast(e.message || String(e), true); } render(); },
   async setDef(d) { const patch = {}; patch[d.k] = d.v; S.settings[d.k] = d.v; await setDefault(patch); render(); },
 });

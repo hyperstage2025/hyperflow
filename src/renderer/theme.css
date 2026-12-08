@@ -553,3 +553,7 @@ html.shell-win #winctl { background: none !important; border: 0 !important; padd
 #winctl button svg { width: 10px; height: 10px; display: block; opacity: 0; transition: opacity 0.12s; color: rgba(40, 20, 10, 0.85); }
 #winctl:hover button svg { opacity: 1; }
 #winctl .c { background: #ff5f57; } #winctl .m { background: #febc2e; } #winctl .x { background: #28c840; }
+/* 채팅: 받는 곳 표시 (프로젝트마다 대화가 따로) */
+#wchat.wcd.open .wctg { display: flex !important; align-items: center; gap: 8px; padding: 8px 14px; border-bottom: 1px solid var(--line); }
+#wchat .wctgl { flex: none; font-size: 11.5px; color: var(--faint); }
+#wchat .wctg select { flex: 1; min-width: 0; border-radius: 999px; padding: 5px 12px; background: rgba(255, 255, 255, 0.06); border: 1px solid rgba(255, 255, 255, 0.1); color: var(--text); font-weight: 600; }
