@@ -315,8 +315,8 @@ function tabQueue() {
       '<span class="muted">이미지 ' + it.results.length + " · 영상 " + vids.length + (vids.some((v) => v.aFile) ? " · 채택 ✓" : "") + "</span><span class=\"grow\"></span>" +
       btn("컷 열기", "genOpenScene", { cls: "small ghost", data: { id: it.id } }) +
       (hasA ? btn(vids.length ? "영상 더 만들기" : "영상 만들기", "genVideo", { cls: "small" + (vids.length ? "" : " primary"), ic: "play", data: { item: it.id, media: aRes.mediaId } }) : '<span class="muted small">이미지를 채택하면 영상을 만들 수 있어요</span>') + "</div>" +
-      '<div class="qstrip">' + (aImg && aImg.url ? '<div class="qimg"><img src="' + esc(aImg.url) + '" alt="" data-act="genZoom" data-item="' + it.id + '" data-media="' + esc(aImg.mediaId) + '"><div class="qil"><span>' + (aImg.aFile ? "채택 이미지" : "이미지") + (it.results.length > 1 ? " · 1/" + it.results.length : "") + '</span>' +
-        (it.results.length > 1 ? '<button class="ib" data-act="genCandsOf" data-id="' + it.id + '" title="이 장면 이미지 ' + it.results.length + '장 모두 보기">' + ico("grid") + "</button>" : "") +
+      '<div class="qstrip">' + (aImg && aImg.url ? '<div class="qimg"><img src="' + esc(aImg.url) + '" alt="" data-act="genGallery" data-item="' + it.id + '" data-media="' + esc(aImg.mediaId) + '" title="이 장면 이미지 ' + it.results.length + '장 모두 보기"><div class="qil"><span>' + (aImg.aFile ? "채택 이미지" : "이미지") + (it.results.length > 1 ? " · 1/" + it.results.length : "") + '</span>' +
+        (it.results.length > 1 ? '<button class="ib" data-act="genGallery" data-item="' + it.id + '" title="이 장면 이미지 ' + it.results.length + '장 모두 보기">' + ico("grid") + "</button>" : "") +
         '<button class="ib del" data-act="genTrash" data-item="' + it.id + '" data-media="' + esc(aImg.mediaId) + '" title="이 이미지 삭제 — 휴지통으로 (되돌릴 수 있음)">' + ico("trash") + "</button></div></div>" : "") +
       (vids.length ? vids.map((v) => videoCard(it, v)).join("") : '<div class="qempty muted">아직 만든 영상이 없어요</div>') + "</div></div>";
   }).join("");
@@ -804,6 +804,37 @@ Object.assign(ACT, {
   },
   genQf(d) { GEN.qf = d.f; render(); },
   genSceneAll(d) { GEN.sceneAll = GEN.sceneAll === d.id ? null : d.id; render(); },
+  // 장면의 이미지 전체 보기: 한 장면에서 만든 이미지를 모두 정리해 보여 주고, 하나를 누르면 원본을 화면 안에 맞춰 크게
+  genGallery(d) {
+    const it = G().items.find((x) => x.id === d.item); if (!it) return;
+    const list = it.results.slice().reverse(); // 최신 먼저
+    let cur = d.media && !d.grid ? -1 : -1;
+    const tag = (r) => (r.aFile ? '<span class="gtag a">채택</span>' : r.liked ? '<span class="gtag l">좋음</span>' : "") + '<span class="gtag">R' + (r.round || 1) + "</span>";
+    const m = dialogBox('<div class="gal"><div class="galh"><div><span class="muted">장면 ' + String(G().items.indexOf(it) + 1).padStart(2, "0") + "</span><h2>" + esc(it.title || "") + '</h2></div><span class="muted">이미지 ' + list.length + '장</span><button class="btn" id="galX">닫기</button></div><div id="galBody"></div></div>', "gallery");
+    const body = $("#galBody", m);
+    const grid = () => {
+      cur = -1;
+      body.innerHTML = '<div class="galgrid">' + list.map((r, i) => '<button class="galt' + (r.aFile ? " a" : r.liked ? " l" : "") + '" data-i="' + i + '">' + (r.url ? '<img src="' + esc(r.url) + '" alt="" loading="lazy">' : '<span class="muted">미리보기 없음</span>') + '<span class="galtags">' + tag(r) + "</span></button>").join("") + "</div>";
+      body.querySelectorAll(".galt").forEach((b) => (b.onclick = () => one(+b.dataset.i)));
+    };
+    const one = (i) => {
+      cur = (i + list.length) % list.length; const r = list[cur];
+      body.innerHTML = '<div class="galone"><button class="galnav p" id="galP" aria-label="이전">‹</button><div class="galimg"><img src="' + esc(r.aUrl || r.url) + '" alt=""></div><button class="galnav n" id="galN" aria-label="다음">›</button></div>' +
+        '<div class="galbar"><button class="btn ghost" id="galBack">' + ico("grid") + "전체 보기</button><span class=\"muted\">" + (cur + 1) + " / " + list.length + " · " + tag(r) + (r.model ? " · " + esc(r.model) : "") + '</span><span class="grow"></span>' +
+        '<button class="btn' + (r.liked ? " on" : "") + '" id="galLike">' + ico("thumb") + (r.liked ? "좋음 취소" : "좋음") + "</button>" +
+        (r.aFile ? "" : '<button class="btn primary" id="galPick">' + ico("heart") + "채택 컷으로</button>") +
+        '<button class="btn danger" id="galDel">' + ico("trash") + "삭제</button></div>";
+      const dd = { item: it.id, media: r.mediaId };
+      $("#galBack", body).onclick = grid; $("#galP", body).onclick = () => one(cur - 1); $("#galN", body).onclick = () => one(cur + 1);
+      $("#galLike", body).onclick = async () => { await ACT.genLike(dd); const it2 = G().items.find((x) => x.id === it.id); if (it2) { list.splice(0, list.length, ...it2.results.slice().reverse()); } const j = list.findIndex((x) => x.mediaId === dd.media); if ($("#modal").classList.contains("hidden")) return; one(j < 0 ? cur : j); };
+      if ($("#galPick", body)) $("#galPick", body).onclick = () => { closeDialog(); ACT.genPick(dd); };
+      $("#galDel", body).onclick = () => { closeDialog(); ACT.genTrash(dd); };
+    };
+    const key = (e) => { if ($("#modal").classList.contains("hidden")) return document.removeEventListener("keydown", key); if (cur < 0) return; if (e.key === "ArrowLeft") one(cur - 1); if (e.key === "ArrowRight") one(cur + 1); if (e.key === "Escape") { e.preventDefault(); grid(); } };
+    document.addEventListener("keydown", key);
+    $("#galX", m).onclick = closeDialog;
+    grid();
+  },
   genZoom(d) {
     const it = G().items.find((x) => x.id === d.item);
     const r = it.results.find((x) => x.mediaId === d.media);
