@@ -539,3 +539,17 @@ html.shell-mac .phead, html.shell-mac .htop, html.shell-mac #main .crumb, html.s
 html.shell-win button, html.shell-win a, html.shell-win input, html.shell-win select, html.shell-win textarea, html.shell-win label, html.shell-win [data-act], html.shell-win #winctl,
 html.shell-mac button, html.shell-mac a, html.shell-mac input, html.shell-mac select, html.shell-mac textarea, html.shell-mac label, html.shell-mac [data-act] { -webkit-app-region: no-drag; }
 .pill.aipick { background: linear-gradient(140deg, rgba(150, 165, 255, 0.95), rgba(120, 105, 240, 0.95)); color: #fff; border: 0; }
+/* 작업 시작 알림: 뒤에서 / 보면서 */
+#worknote { position: fixed; right: 24px; bottom: 24px; z-index: 80; width: 360px; padding: 14px 16px; border-radius: 18px; background: rgba(22, 24, 48, 0.92); border: 1px solid rgba(255, 255, 255, 0.12); box-shadow: 0 20px 60px rgba(0, 0, 0, 0.45); backdrop-filter: blur(20px); display: none; gap: 10px; flex-direction: column; }
+#worknote.on { display: flex; }
+#worknote .wnt { display: grid; gap: 3px; } #worknote .wnt b { font-size: 13.5px; } #worknote .wnt span { font-size: 12px; color: var(--dim); }
+#worknote .wnb { display: flex; gap: 6px; }
+#worknote .wnb button { flex: 1; padding: 7px 10px; border-radius: 999px; font: inherit; font-size: 12.5px; background: rgba(255, 255, 255, 0.07); border: 1px solid rgba(255, 255, 255, 0.1); color: var(--text); cursor: pointer; }
+#worknote .wnb button.on { background: linear-gradient(140deg, #9aa9ff, #6f78f0); border-color: transparent; color: #fff; }
+#worknote .wnb button.x { flex: none; width: 32px; padding: 0; }
+/* 창 버튼: 애플처럼 동그라미 세 개만 (뒤 받침 없음) · 마우스를 올리면 안의 표시가 굵게 보임 */
+html.shell-win #winctl { background: none !important; border: 0 !important; padding: 0 !important; gap: 9px; }
+#winctl button { width: 14px; height: 14px; box-shadow: inset 0 0 0 0.5px rgba(0, 0, 0, 0.28); }
+#winctl button svg { width: 10px; height: 10px; display: block; opacity: 0; transition: opacity 0.12s; color: rgba(40, 20, 10, 0.85); }
+#winctl:hover button svg { opacity: 1; }
+#winctl .c { background: #ff5f57; } #winctl .m { background: #febc2e; } #winctl .x { background: #28c840; }

@@ -276,6 +276,69 @@ module.exports = function ({ handle, workspace, invoke, progress }) {
     return { mp4, xml, clips: clips.length, total: clips.length * (sec || 8), note };
   });
 
+
+  // ---------- AI 검수 후 렌더 ----------
+  // 검수: 영상(mp4)이나 AE 컴프에서 몇 장을 뽑아 기획 담당 AI(Claude·ChatGPT·Gemini 중 기획 담당)가 직접 본다
+  async function reviewFrames(id, frames, what) {
+    if (!frames.length) return { ok: true, issues: [], note: "검수할 장면이 없어요" };
+    const rules = "너는 영상팀 검수 담당이다. 납품 전 프레임들을 하나씩 직접 열어 본다. 문제: 검은/빈 화면, 깨진 이미지, 일그러짐·뭉개짐, 글자·워터마크, 잘림·비율 이상, 장면 사이 급한 색 차이. JSON만: {\"ok\":true|false,\"issues\":[\"한국어 한 줄\"],\"summary\":\"한국어 한 문장\"}";
+    const r = await invoke("planner:ask", { id, images: frames, rules, prompt: what + " 검수. 프레임 파일:\n" + frames.map((f, i) => (i + 1) + ". " + f).join("\n") });
+    const t = String(r.text || ""); const m = /```(?:json)?\s*([\s\S]*?)```/.exec(t);
+    try { const j = JSON.parse(m ? m[1] : t.slice(t.indexOf("{"), t.lastIndexOf("}") + 1)); return { ok: j.ok !== false, issues: (j.issues || []).slice(0, 6), note: String(j.summary || "") }; }
+    catch { return { ok: false, issues: ["검수 결과를 읽지 못했어요"], note: "" }; }
+  }
+  async function mp4Frames(file, n) {
+    const ff = ffmpegPath(); if (!ff) return [];
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "hfrev-"));
+    await run(ff, ["-y", "-i", file, "-vf", "fps=1/3,scale=640:-2", "-frames:v", String(n || 8), path.join(dir, "f%02d.jpg")]).catch(() => {});
+    return fs.readdirSync(dir).filter((f) => /\.jpg$/.test(f)).map((f) => path.join(dir, f));
+  }
+  handle("edit:reviewVideo", async ({ id, file }) => {
+    const f = file || (listOut(id).find((x) => /\.mp4$/i.test(x.name)) || {}).path;
+    if (!f || !fs.existsSync(f)) throw new Error("검수할 영상이 없어요.");
+    const r = await reviewFrames(id, await mp4Frames(f, 8), "컷편집 영상(" + path.basename(f) + ")");
+    return Object.assign({ file: f }, r);
+  });
+  // 애프터 이펙트: 컴프마다 처음·가운데·끝 프레임을 PNG로 뽑아 AI 검수 → 문제없으면 렌더 대기열에 넣고 렌더
+  // (사용자가 '검수하고 렌더'를 지시했을 때만 부른다)
+  handle("edit:aeReviewRender", async ({ id, aep, render: doRender }) => {
+    const ae = findApp("ae"); if (!ae) throw new Error("이 PC에서 애프터 이펙트를 찾지 못했습니다.");
+    const file = aep || (listOut(id).find((x) => x.kind === "ae") || {}).path;
+    if (!file || !fs.existsSync(file)) throw new Error("먼저 애프터 이펙트 프로젝트를 만들어 주세요.");
+    const od = outDir(id), shots = fs.mkdtempSync(path.join(os.tmpdir(), "hfae-")), done1 = path.join(tmpDir(), "ae_shot_" + Date.now() + ".txt");
+    progress("애프터 이펙트에서 검수용 프레임을 뽑는 중…");
+    runAe(ae, `app.beginSuppressDialogs();
+app.open(File(${jsStr(file)}));
+var out = Folder(${jsStr(shots)}), n = 0;
+for (var i = 1; i <= app.project.numItems; i++) { var c = app.project.item(i); if (!(c instanceof CompItem) || c.parentFolder.name !== "하이퍼 플로우 장면") continue;
+  var ts = [0, c.duration / 2, Math.max(0, c.duration - 1 / c.frameRate)];
+  for (var k = 0; k < ts.length; k++) { try { c.saveFrameToPng(ts[k], File(out.fsName + "/" + (++n < 10 ? "0" : "") + n + "_" + c.name.replace(/[^\\w가-힣]/g, "_") + ".png")); } catch (e) {} } }
+var d = File(${jsStr(done1)}); d.open("w"); d.write(String(n)); d.close();
+app.endSuppressDialogs(false);`);
+    await waitFile(done1, 10 * 60000);
+    await new Promise((r) => setTimeout(r, 3000)); // saveFrameToPng는 뒤에서 끝난다
+    const frames = fs.readdirSync(shots).filter((f) => /\.png$/i.test(f)).map((f) => path.join(shots, f));
+    const rv = await reviewFrames(id, frames, "애프터 이펙트 컴프(" + path.basename(file) + ")");
+    if (!rv.ok || !doRender) return Object.assign({ rendered: false, aep: file }, rv);
+    const done2 = path.join(tmpDir(), "ae_render_" + Date.now() + ".txt");
+    progress("AI 검수 통과 — 애프터 이펙트 렌더 중…");
+    runAe(ae, `app.beginSuppressDialogs();
+if (!app.project.file || app.project.file.fsName !== File(${jsStr(file)}).fsName) app.open(File(${jsStr(file)}));
+var rq = app.project.renderQueue, made = [];
+for (var i = 1; i <= app.project.numItems; i++) { var c = app.project.item(i); if (!(c instanceof CompItem) || c.parentFolder.name !== "하이퍼 플로우 장면") continue;
+  var it = rq.items.add(c), om = it.outputModule(1), tpl = om.templates, pick = "";
+  for (var k = 0; k < tpl.length; k++) if (/H\\.264/i.test(tpl[k])) { pick = tpl[k]; break; }
+  if (pick) om.applyTemplate(pick);
+  var base = ${jsStr(od)} + "/" + c.name.replace(/[^\\w가-힣]/g, "_"); om.file = File(base); made.push(om.file.fsName); }
+rq.render();
+var d = File(${jsStr(done2)}); d.open("w"); d.write(made.join("\\n")); d.close();
+app.endSuppressDialogs(false);`);
+    await waitFile(done2, 120 * 60000);
+    let made = []; try { made = fs.readFileSync(done2, "utf8").split(/\r?\n/).filter(Boolean); } catch {}
+    try { process.emit("hs-notify", { title: "하이퍼 플로우 · 애프터 이펙트", body: "AI 검수 통과 후 렌더를 마쳤어요. 05_편집 폴더", tag: "edit-ae-render", kind: "edit" }); } catch {}
+    return Object.assign({ rendered: true, aep: file, outputs: made }, rv);
+  });
+
   // 결과 파일을 그 프로그램으로 열기 (프리미어는 XML을 '가져오기')
   handle("edit:open", ({ file }) => {
     const f = path.resolve(String(file || "")); if (!fs.existsSync(f)) throw new Error("파일을 찾을 수 없습니다.");

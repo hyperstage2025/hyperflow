@@ -620,7 +620,8 @@ const HFP = {
     // 잔액: 'credit' 이 들어간 요소 → 숫자, 없으면 머리줄의 숫자만 있는 작은 글자
     let balance = null;
     const credEls = H.qa("[class*=credit i], [aria-label*=credit i], [title*=credit i], [data-testid*=credit i], a[href*=pricing], a[href*=billing], a[href*=subscription]").filter(H.vis);
-    for (const e of credEls) { const m = H.txt(e).replace(/,/g, "").match(/(\d+(?:\.\d+)?)/); if (m && !e.closest("[role=dialog]") && !/off|%/i.test(H.txt(e))) { balance = Number(m[1]); break; } }
+    // 광고·요금제 문구(예: "Get 500,000 credits")는 잔액이 아니다 — 짧은 글자만, 구매·업그레이드 문구는 빼고
+    for (const e of credEls) { const tx = H.txt(e); const m = tx.replace(/,/g, "").match(/(\d+(?:\.\d+)?)/); if (m && tx.length <= 24 && !e.closest("[role=dialog]") && !/off|%|get|buy|upgrade|plan|pricing|save|bonus|구매|업그레이드|요금|할인|무료/i.test(tx)) { balance = Number(m[1]); break; } }
     if (balance == null) {
       const hdr = H.qa("header, [role=banner]").filter(H.vis);
       for (const h of hdr) for (const e of H.qa("span, div, p, button", h)) {
@@ -721,6 +722,7 @@ class Higgsfield extends Site {
       if (!s) return { running: true, open: false };
       const kind = /\/ai\/image/.test(await this.run(() => location.href)) ? "image" : "video";
       const i = await this.run(HFP.inspect, [kind]);
+      if (this.lastBalance != null) i.balance = i.balance != null ? Math.min(i.balance, this.lastBalance) : this.lastBalance;
       return { running: true, open: true, url: i.url, signIn: i.signIn, balance: i.balance, model: i.model, cost: i.cost, floor: HF_FLOOR, models: { image: this.models.image.length, video: this.models.video.length, at: this.models.at } };
     } catch (e) { return { running: true, open: true, error: e.message }; }
   }
@@ -836,7 +838,8 @@ class Higgsfield extends Site {
     if (prompt) await this.typeInto(HFP.prompt, prompt, "프롬프트 입력칸");
     await this.waitUntil((H) => { const b = H.qa("button").filter((x) => H.vis(x) && /^generate(?![a-z])/i.test(H.words(x).replace(/^[^A-Za-z]+/, ""))).pop(); return !!b && !H.disabled(b); }, [], 90000, 1000);
     const i = await this.run(HFP.inspect, [kind]);
-    { const b = await this.apiBalance(); if (b != null) i.balance = b; else if (i.balance == null && this.lastBalance != null) i.balance = this.lastBalance; }
+    // 잔액은 두 곳(사이트 API · 화면)에서 읽고, 다르면 작은 쪽을 믿는다 (2,000 아래로 내려가지 않게)
+    { const b = await this.apiBalance(); if (b != null) i.balance = i.balance != null ? Math.min(b, i.balance) : b; else if (i.balance == null && this.lastBalance != null) i.balance = this.lastBalance; }
     if (i.cost == null) throw new Error("Higgsfield 생성 버튼에서 크레딧을 읽지 못해 멈췄습니다 (버튼: " + (i.genText || "없음") + ").");
     if (maxCost != null && i.cost > maxCost) throw new Error("Higgsfield 크레딧이 승인한 금액보다 큽니다 (승인 " + maxCost + " · 지금 " + i.cost + "). 다시 확인해 주세요.");
     if (i.balance == null) throw new Error("Higgsfield 잔액을 읽지 못해 생성하지 않았습니다. 창에서 잔액이 보이는지 확인해 주세요.");

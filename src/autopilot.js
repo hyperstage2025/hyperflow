@@ -319,6 +319,7 @@ module.exports = function ({ handle, invoke, workspace, settings, read, write, u
       const n = g.items.filter((it) => (it.videos || []).length).length || 1;
       const each = o.secEach || (Number(p.seconds) > 0 ? Math.max(2, Math.min(8, Number(p.seconds) / n)) : 0);
       const r = await invoke("edit:auto", { id, seconds: each });
+      if (r.mp4) { try { const rv = await invoke("edit:reviewVideo", { id, file: r.mp4 }); r.note = (r.note ? r.note + " " : "") + (rv.ok ? "AI 검수 통과." : "AI 검수에서 확인할 점: " + rv.issues.join(" / ")); } catch {} }
       update(id, o.id, (x) => { x.outputs = { mp4: r.mp4 ? "05_편집/" + path.basename(r.mp4) : "", xml: r.xml ? "05_편집/" + path.basename(r.xml) : "", note: r.note || "" }; report(x, "review", "컷편집을 했어요: 장면 " + r.clips + "개 · 총 " + Math.round(r.total) + "초." + (r.note ? " " + r.note : "")); });
     },
   };

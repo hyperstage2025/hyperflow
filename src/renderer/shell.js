@@ -11,7 +11,8 @@
     if (m[1] !== "win") return; // 맥은 기본 신호등 버튼을 그대로 쓴다
     const c = document.createElement("div"); c.id = "winctl";
     // 오른쪽 위: 최소화 · 최대화 · 닫기 (애플 앱 같은 동그란 버튼)
-    c.innerHTML = '<button class="m" title="최소화" aria-label="최소화">−</button><button class="x" title="최대화" aria-label="최대화">+</button><button class="c" title="닫기" aria-label="닫기">×</button>';
+    const g = (d) => '<svg viewBox="0 0 12 12" aria-hidden="true"><path d="' + d + '" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"/></svg>';
+    c.innerHTML = '<button class="m" title="최소화" aria-label="최소화">' + g("M3.2 6h5.6") + '</button><button class="x" title="최대화" aria-label="최대화">' + g("M6 3.2v5.6M3.2 6h5.6") + '</button><button class="c" title="닫기" aria-label="닫기">' + g("M3.8 3.8l4.4 4.4M8.2 3.8l-4.4 4.4") + "</button>";
     c.querySelector(".c").onclick = () => win("close");
     c.querySelector(".m").onclick = () => win("minimize");
     c.querySelector(".x").onclick = () => win("maximize");

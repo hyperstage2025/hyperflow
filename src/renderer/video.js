@@ -158,8 +158,10 @@ async function startVideos(targets, opts) {
 
 Object.assign(ACT, {
   async genSitesCheck(silent) {
+    const before = JSON.stringify(GEN.sites || null);
     try { GEN.sites = await call("sites:status"); } catch { GEN.sites = GEN.sites || {}; } finally { GEN.sitesLoading = false; }
-    if (S.view === "project" && ["queue", "dash"].includes(S.tab)) render();
+    const changed = before !== JSON.stringify(GEN.sites);
+    if ((S.view === "project" && ["queue", "dash"].includes(S.tab)) || (S.view === "settings" && changed)) render();
     if (silent !== true) toast("Gemini·Runway 상태를 새로 읽었습니다.");
   },
   async genGeminiOpen() {
@@ -239,3 +241,8 @@ Object.assign(ACT, {
     S.gen = await call("vid:remove", { id: S.cur.id, itemId: d.item, vid: d.vid }); render();
   },
 });
+
+// 설정 화면을 보고 있는 동안에는 사이트 상태를 몇 초마다 다시 읽는다 (사이트를 열고 로그인한 게 바로 반영되게)
+setInterval(() => {
+  if (S.view === "settings" && (S.setTab || "ai") === "ai" && document.visibilityState === "visible" && !GEN.sitesLoading) { GEN.sitesLoading = true; ACT.genSitesCheck(true); }
+}, 6000);
