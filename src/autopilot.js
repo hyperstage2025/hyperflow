@@ -82,7 +82,7 @@ module.exports = function ({ handle, invoke, workspace, settings, read, write, u
       (want.video ? " 그다음 이미지 → A컷 → 영상" + (want.edit ? " → 컷편집(mp4 + 프리미어 시퀀스)" : "") + "까지 이어서 해요." : ""));
     const j = read(id); j.orders.push(o); write(id, j); ping(id);
     const go = () => runAuto(id, o.id).catch(() => {});
-    if (busy.has(id)) { update(id, o.id, (x) => { x.status = "순서 대기"; }); enqueue(id, go); } else go();
+    go(); // 지시마다 따로 바로 진행
     return read(id).orders.slice().reverse();
   });
 
@@ -138,8 +138,9 @@ module.exports = function ({ handle, invoke, workspace, settings, read, write, u
   async function until(fn, ms, every) { const end = Date.now() + ms; while (Date.now() < end) { if (await fn()) return true; await sleep(every || 4000); } return false; }
 
   async function runAuto(id, oid) {
-    if (busy.has(id)) return;
-    busy.add(id);
+    const bk = id + "|" + oid;
+    if (busy.has(bk)) return;
+    busy.add(bk);
     let cur = null;
     try {
       for (;;) {
@@ -161,7 +162,7 @@ module.exports = function ({ handle, invoke, workspace, settings, read, write, u
     } catch (e) {
       update(id, oid, (x) => { const st = cur && step(x, cur); if (st) { st.status = "오류"; st.note = String(e.message || e); } x.status = "멈춤"; report(x, (st && st.role) || "direction", "막혔어요: " + (e.message || e) + " — 고친 뒤 '다시 이어서'를 누르면 여기서부터 이어서 해요.", "error"); });
       ping(id, { title: "하이퍼 플로우 · 작업이 멈췄어요", body: String(e.message || e).slice(0, 100) });
-    } finally { busy.delete(id); kick(id); }
+    } finally { busy.delete(bk); }
   }
   function doneText(o) {
     const out = o.outputs || {};

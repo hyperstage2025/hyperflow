@@ -113,12 +113,12 @@ function extractJson(text) {
 // 여러 프로젝트를 동시에: Claude Code를 최대 3개까지 함께 돌린다
 let running = null; // 마지막으로 시작한 실행 (예전 코드 호환용)
 let active = 0;
-const MAX_PARALLEL = 5; // 여러 프로젝트·여러 사람 지시를 동시에 (같은 프로젝트는 순서대로)
+const MAX_PARALLEL = 8; // 여러 프로젝트·여러 사람 지시를 동시에 — 넘치면 거절하지 않고 잠깐 기다렸다 시작
 
 // runs Claude Code once with a finished prompt; resolves with its text answer
 function runPrompt(prompt, { cwd, onLog, timeoutMs, rules } = {}) {
   try { require("./usage").inc("claude"); } catch {}
-  if (active >= MAX_PARALLEL) return Promise.reject(new Error("기획 담당이 이미 " + active + "개 작업을 동시에 하고 있어요. 하나가 끝난 뒤 다시 시도하세요."));
+  if (active >= MAX_PARALLEL) return new Promise((r) => setTimeout(r, 1500)).then(() => runPrompt(prompt, { cwd, onLog, timeoutMs, rules }));
   const exe = findClaude();
   if (!exe) return Promise.reject(Object.assign(new Error("이 PC에서 Claude Code를 찾지 못했습니다. AI 생성 → 진행 단계에서 설치 방법을 확인하세요."), { code: "NO_CLAUDE" }));
   const rulesFile = path.join(os.tmpdir(), "hyperstudio-planner-rules-" + process.pid + "-" + Date.now().toString(36) + Math.random().toString(36).slice(2, 6) + ".txt");

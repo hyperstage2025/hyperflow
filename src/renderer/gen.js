@@ -185,7 +185,8 @@ function flowBar() {
     it(done[2], cur === 2, "컷 구성" + (n ? " " + n + "개" : ""), 'data-act="genPlan" data-task="scenes"') +
     it(done[3], cur === 3, "생성" + (gen ? " " + gen + "/" + n : ""), 'data-act="tab" data-tab="queue"') +
     it(done[4], cur === 4, "고르기" + (picked ? " " + picked + "/" + n : ""), 'data-act="tab" data-tab="pick"') +
-    '<span class="fbhint">작업 설명·스타일 방향은 채팅에서 말로 정해요</span></div>';
+    '<span class="fbhint">작업 설명·스타일 방향은 채팅에서 말로 정해요</span>' +
+    '<button class="btn small ghost fbre" data-act="genRefresh" title="바뀐 내용 새로 불러오기 (5초마다 저절로도 확인해요)">' + ico("refresh") + "새로고침</button></div>";
 }
 function tabScenes() {
   return flowBar() + tabScenes0();
@@ -423,6 +424,14 @@ window.onGenEvent = (d) => {
     GEN.reloadTimer = setTimeout(refreshGen, d.changed || d.done ? 400 : 1200);
   }
 };
+// 스토리보드·생성·고르기 화면: 5초마다 바뀐 것이 있는지 보고 바로 반영 (다른 사람·다른 창에서 바꾼 것도)
+const genSig = (g) => { try { return JSON.stringify((g.items || []).map((x) => [x.id, x.title, x.desc, x.prompt, x.status, x.stage, (x.results || []).length, (x.results || []).filter((r) => r.aFile || r.liked).length, (x.videos || []).length])) + "|" + JSON.stringify((g.bible || {}).summary || "") + (g.bible && g.bible.locked ? 1 : 0); } catch { return ""; } };
+setInterval(async () => {
+  if (!S.cur || S.view !== "project" || !["scenes", "queue", "pick", "acuts", "setup"].includes(S.tab) || document.hidden) return;
+  const fresh = await call("gen:read", { id: S.cur.id }).catch(() => null);
+  if (fresh && S.gen && genSig(fresh) !== genSig(S.gen)) refreshGen();
+}, 5000);
+ACT.genRefresh = async () => { await refreshGen(); toast("최신 내용으로 새로 불러왔어요."); };
 // pull the latest; keep what the user is typing (then only the sidebar badges refresh)
 async function refreshGen() {
   if (!S.cur) return;

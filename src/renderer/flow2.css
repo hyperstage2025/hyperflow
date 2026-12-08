@@ -461,3 +461,4 @@ body.ob-on #sideGrip, html.app-factory #sideGrip { display: none; }
 input[type=number]::-webkit-inner-spin-button, input[type=number]::-webkit-outer-spin-button { -webkit-appearance: none; margin: 0; }
 input[type=number] { -moz-appearance: textfield; appearance: textfield; }
 #sgCount { width: 56px; text-align: center; font-size: 16px; font-weight: 600; color: var(--text, #e8e9ec); }
+.fbre { margin-left: auto; flex: none; }
