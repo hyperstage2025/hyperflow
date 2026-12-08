@@ -9,11 +9,25 @@ const { appDataDir } = require("./platform");
 const hub = require("./hub");
 
 const CFG = () => appDataDir("team.json");
+// 웹 팀 서버(늘 켜져 있는 고정 주소). 주소를 따로 정하지 않은 PC도 여기로 붙는다
+const DEFAULT_SERVER = "https://hyperstage-team.hyperstage2025.workers.dev";
+// 하이퍼 팩토리는 데이터 폴더가 따로라서, 같은 PC의 하이퍼 플로우가 쓰는 팀 접속 정보를 이어받는다
+function flowCfg() {
+  if ((process.env.HF_DATA || "HyperStudio") === "HyperStudio") return null;
+  try { const p = path.join(path.dirname(appDataDir()), "HyperStudio", "team.json"); return JSON.parse(fs.readFileSync(p, "utf8")); } catch { return null; }
+}
 let cfg = null;
 function loadCfg() {
   if (cfg) return cfg;
   try { cfg = JSON.parse(fs.readFileSync(CFG(), "utf8")); } catch { cfg = {}; }
   cfg = Object.assign({ serverUrl: "", hubUrl: "", publicUrl: "", pass: "", meId: "", autoJoin: false, hubEnabled: false, cloud: null }, cfg);
+  const fc = flowCfg();
+  if (fc && fc.pass) {
+    let ch = false;
+    for (const k of ["pass", "serverUrl", "publicUrl", "hubUrl"]) if (fc[k] && cfg[k] !== fc[k]) { cfg[k] = fc[k]; ch = true; }
+    if (!cfg.meId && fc.meId) { cfg.meId = fc.meId; cfg.autoJoin = true; ch = true; }
+    if (ch) saveCfg();
+  }
   return cfg;
 }
 function saveCfg() { try { fs.mkdirSync(path.dirname(CFG()), { recursive: true }); fs.writeFileSync(CFG(), JSON.stringify(cfg)); } catch {} }
@@ -53,13 +67,14 @@ module.exports = function teamclient({ handle, progress }) {
       if (cfg.hubUrl) cands.push(cfg.hubUrl);
       for (const h of hubs()) cands.push(...h.urls);
       if (cfg.publicUrl) cands.push(cfg.publicUrl);
+      if (!cfg.hubEnabled) cands.push(DEFAULT_SERVER);
     }
     for (const u of [...new Set(cands)]) { const inf = await reachable(u); if (inf) return { url: u, info: inf }; }
     return null;
   }
   async function api(op, body) {
     const p = await pickUrl();
-    if (!p) throw new Error("팀 서버를 찾지 못했습니다. 서버 PC가 켜져 있는지, 같은 네트워크인지 확인하세요.");
+    if (!p) throw new Error("팀 서버에 연결하지 못했습니다. 인터넷 연결을 확인하고, 팀 서버 주소를 직접 정했다면 주소가 맞는지 확인하세요.");
     const r = await fetch(p.url + "/api/hub/" + op, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(Object.assign({ pass: cfg.pass }, body || {})), signal: AbortSignal.timeout(8000) });
     const d = await r.json().catch(() => ({}));
     if (!r.ok) throw new Error(d.error || "팀 서버 오류 (" + r.status + ")");
@@ -73,7 +88,7 @@ module.exports = function teamclient({ handle, progress }) {
     if (!cfg.pass || !cfg.meId) { state = "needLogin"; emit({ ev: "state", state }); return; }
     state = "connecting"; emit({ ev: "state", state });
     const p = await pickUrl();
-    if (!p) { state = "noHub"; lastErr = "팀 서버를 찾지 못했습니다."; emit({ ev: "state", state, error: lastErr }); return schedule(); }
+    if (!p) { state = "noHub"; lastErr = "팀 서버에 연결하지 못했습니다. 인터넷 연결을 확인하세요."; emit({ ev: "state", state, error: lastErr }); return schedule(); }
     if (p.info.publicUrl && p.info.publicUrl !== cfg.publicUrl) { cfg.publicUrl = p.info.publicUrl; saveCfg(); }
     if (/^http:\/\/(?!127\.)/.test(p.url) && cfg.hubUrl !== p.url) { cfg.hubUrl = p.url; saveCfg(); }
     wsUrl = p.url.replace(/^http/, "ws") + "/ws";
@@ -113,7 +128,7 @@ module.exports = function teamclient({ handle, progress }) {
   const sendWs = (obj) => { if (!ws || ws.readyState !== 1) throw new Error("팀 서버에 연결되어 있지 않습니다."); ws.send(JSON.stringify(obj)); return true; };
 
   // ---- 화면에서 부르는 것 ----
-  handle("team:status", () => ({ state, error: lastErr, me: welcome && welcome.me, welcome, hubs: hubs(), via: wsUrl.replace(/^ws/, "http").replace(/\/ws$/, ""), cfg: { serverUrl: cfg.serverUrl, hubUrl: cfg.hubUrl, publicUrl: cfg.publicUrl, hasPass: !!cfg.pass, meId: cfg.meId, autoJoin: cfg.autoJoin, hubEnabled: cfg.hubEnabled, cloud: cfg.cloud ? { url: cfg.cloud.url, at: cfg.cloud.at, hasToken: !!cfg.cloud.token } : null }, hub: cfg.hubEnabled ? hub.status() : null }));
+  handle("team:status", () => ({ state, error: lastErr, me: welcome && welcome.me, welcome, hubs: hubs(), via: wsUrl.replace(/^ws/, "http").replace(/\/ws$/, ""), cfg: { defaultServer: DEFAULT_SERVER, serverUrl: cfg.serverUrl, hubUrl: cfg.hubUrl, publicUrl: cfg.publicUrl, hasPass: !!cfg.pass, meId: cfg.meId, autoJoin: cfg.autoJoin, hubEnabled: cfg.hubEnabled, cloud: cfg.cloud ? { url: cfg.cloud.url, at: cfg.cloud.at, hasToken: !!cfg.cloud.token } : null }, hub: cfg.hubEnabled ? hub.status() : null }));
   handle("team:setServer", async ({ url, pass }) => {
     if (url !== undefined) {
       const u = String(url || "").trim().replace(/\/+$/, "");

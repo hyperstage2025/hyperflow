@@ -14,3 +14,45 @@
 .vrowt { font-size: 13px; }
 .vpEach { width: 100%; margin-top: 6px; font: inherit; font-size: 12px; background: rgba(0, 0, 0, 0.25); color: inherit; border: 1px solid rgba(255, 255, 255, 0.12); border-radius: 6px; padding: 6px 8px; resize: vertical; }
 .toolpick:has(> .tp:nth-child(3)) { grid-template-columns: repeat(3, 1fr); }
+
+/* ---------- 04 영상: 지금 만드는 영상 · 완성 프리뷰 ---------- */
+.vplive .sh h2, .vprev .sh h2 { display: flex; align-items: center; gap: 8px; }
+.vplgrid { display: grid; grid-template-columns: repeat(auto-fill, minmax(340px, 1fr)); gap: 12px; }
+.vpl { display: flex; gap: 12px; padding: 10px; border-radius: 14px; background: rgba(255,255,255,.035); border: 1px solid rgba(255,255,255,.08); }
+.vpl.on { border-color: var(--acc-line); background: linear-gradient(135deg, rgba(91,125,255,.12), rgba(255,255,255,.02)); }
+.vpth { position: relative; flex: 0 0 150px; height: 100px; border-radius: 10px; overflow: hidden; background: #111318; }
+.vpth img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.vpl:not(.on) .vpth img { filter: grayscale(.6) brightness(.6); }
+.vpscan { position: absolute; inset: 0; background: linear-gradient(100deg, transparent 30%, rgba(160,185,255,.35) 50%, transparent 70%); background-size: 250% 100%; animation: vpscan 2.2s linear infinite; mix-blend-mode: screen; }
+@keyframes vpscan { from { background-position: 150% 0; } to { background-position: -100% 0; } }
+.vpbadge { position: absolute; left: 6px; bottom: 6px; display: inline-flex; align-items: center; gap: 6px; padding: 3px 8px; border-radius: 99px; font-size: 11px; font-weight: 600; background: rgba(10,12,18,.78); color: #dfe6ff; backdrop-filter: blur(4px); }
+.vpbadge .spin { width: 10px; height: 10px; border-width: 2px; }
+.vpbadge.wait { color: #b9bdc7; }
+.vpb { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 4px; }
+.vpb b { font-size: 14px; }
+.vpbar { height: 6px; border-radius: 99px; background: rgba(255,255,255,.08); overflow: hidden; margin-top: 4px; }
+.vpbar i { display: block; height: 100%; border-radius: 99px; background: linear-gradient(90deg, var(--acc2), var(--acc)); transition: width .8s ease; }
+.vpt { display: flex; justify-content: space-between; font-size: 12px; color: #9aa0ab; }
+.vpstep { font-size: 12px; color: var(--acc); }
+.vpb .vpr { max-height: 38px; overflow: hidden; font-size: 11px; opacity: .7; }
+.vpother { margin-top: 8px; }
+.vpfail { margin-top: 8px; padding: 8px 12px; border-radius: 10px; background: rgba(255,90,90,.1); color: #ffb3b3; font-size: 13px; display: flex; gap: 6px; align-items: center; }
+.vpfail svg { width: 14px; height: 14px; }
+.vpmain { display: grid; grid-template-columns: minmax(0, 1fr) 240px; gap: 14px; align-items: start; }
+.vpmain video { width: 100%; max-height: 56vh; border-radius: 14px; background: #000; display: block; }
+.vpmi { display: flex; flex-direction: column; gap: 6px; padding-top: 4px; }
+.vpmi b { font-size: 16px; }
+.vpstrip { display: flex; gap: 10px; overflow-x: auto; padding: 12px 0 4px; }
+.vps { position: relative; flex: 0 0 180px; padding: 0; border: 1px solid rgba(255,255,255,.08); border-radius: 10px; overflow: hidden; background: #0d0f14; cursor: pointer; text-align: left; color: inherit; }
+.vps:hover { border-color: var(--acc-line); }
+.vps video { width: 100%; height: 101px; object-fit: cover; display: block; pointer-events: none; }
+.vps span { display: block; padding: 6px 8px; font-size: 12px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.vps .vpa { position: absolute; top: 6px; right: 6px; font-style: normal; font-size: 10px; padding: 2px 6px; border-radius: 99px; background: #e8508a; color: #fff; }
+.vcard.making .vplay { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 10px; min-height: 160px; background: repeating-linear-gradient(135deg, rgba(91,125,255,.08) 0 12px, transparent 12px 24px); color: #c9d3ff; font-size: 13px; }
+.vpall video#vpaV { width: 100%; max-height: 62vh; background: #000; border-radius: 12px; display: block; margin: 10px 0; }
+.vpalist { display: flex; gap: 8px; overflow-x: auto; padding-bottom: 4px; }
+.vpalist button { flex: 0 0 140px; padding: 0; border-radius: 8px; overflow: hidden; border: 2px solid transparent; background: #0d0f14; color: inherit; cursor: pointer; text-align: left; }
+.vpalist button.on { border-color: var(--acc); }
+.vpalist video { width: 100%; height: 78px; object-fit: cover; display: block; pointer-events: none; }
+.vpalist span { display: block; padding: 4px 6px; font-size: 11px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+@media (max-width: 900px) { .vpmain { grid-template-columns: 1fr; } }

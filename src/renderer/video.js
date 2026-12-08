@@ -88,7 +88,7 @@ function genVideoDialog(targets, opts) {
     const rows = targets.map((t, i) => '<div class="vrow">' + (t.img ? '<img src="' + esc(t.img) + '" alt="">' : "") + '<div class="vrowb"><div class="vrowt"><span class="muted">' + String(i + 1).padStart(2, "0") + "</span> <b>" + esc(t.title || "컷") + "</b></div>" +
       (targets.length > 1 ? '<textarea class="vpEach" data-i="' + i + '" rows="2" placeholder="움직임 프롬프트(영어) — 비우면 아래 공통 프롬프트">' + esc(t.prompt || "") + "</textarea>" : "") + "</div></div>").join("");
     const m = dialogBox("<h2>영상을 만들까요?</h2>" +
-      '<div class="tsum" id="vSum"></div><div class="tsel' + (opts.tool ? "" : " collapsed") + '" id="vSel">' +
+      '<div class="tsum" id="vSum"></div><div class="tsel" id="vSel">' +
       '<div class="toolpick"><button class="tp' + (tool === "flow" ? " on" : "") + '" data-tool="flow"><b>Google Flow</b><span id="vFlowSub">' + esc(model) + "</span></button>" +
       '<button class="tp' + (tool === "runway" ? " on" : "") + '" data-tool="runway"><b>Runway</b><span id="vRwSub">Unlimited 모드 · ' + esc(rwModel || "화면 설정 모델") + "</span></button>" +
       '<button class="tp' + (tool === "higgsfield" ? " on" : "") + '" data-tool="higgsfield"><b>Higgsfield</b><span>웹 구독 크레딧 · 모든 모델</span></button></div>' +
@@ -157,9 +157,9 @@ async function startVideos(targets, opts) {
   targets.forEach((t, i) => { const it = G().items.find((x) => x.id === t.itemId); if (it && pick.prompts[i]) it.videoPrompt = pick.prompts[i]; });
   await saveGen();
   const r = await call("vid:run", { id: S.cur.id, approved: true, jobs: targets.map((t, i) => ({ itemId: t.itemId, mediaId: t.mediaId || "", source: t.source || "", tool: pick.tool, model: pick.model, prompt: pick.prompts[i], hfCost: pick.hfCost, duration: pick.duration })) });
-  if (r && r.queued) { G().video = { queued: r.queued }; S.tab = "acuts"; render(); return toast("다른 영상을 만드는 중이라 " + r.queued + "번째로 기다려요. 왼쪽 아래 사용량을 누르면 순서와 남은 시간을 볼 수 있어요."); }
-  G().video = { running: true }; S.tab = "acuts"; render();
-  toast("영상 생성을 시작했습니다. 채택 컷 화면 아래 '영상'에 모입니다.");
+  if (r && r.queued) { G().video = { queued: r.queued }; S.tab = "videos"; try { VQ.q = await call("vid:queue"); } catch {} render(); return toast("다른 영상을 만드는 중이라 " + r.queued + "번째로 기다려요. 이 화면에서 순서와 남은 시간을 볼 수 있어요."); }
+  G().video = { running: true }; S.tab = "videos"; try { VQ.q = await call("vid:queue"); } catch {} render();
+  toast("영상 생성을 시작했습니다. 이 화면에서 만드는 과정과 완성 영상을 볼 수 있어요.");
 }
 
 Object.assign(ACT, {
@@ -243,12 +243,14 @@ Object.assign(ACT, {
   async genVideoAll() {
     await saveGen();
     const targets = [];
+    try { VQ.q = await call("vid:queue"); } catch {}
+    const making = new Set(((VQ.q && VQ.q.rows) || []).filter((r) => S.cur && r.id === S.cur.id).map((r) => r.itemId));
     for (const it of G().items) {
-      if ((it.videos || []).length) continue;
+      if ((it.videos || []).length || making.has(it.id)) continue;
       const r = it.results.filter((x) => x.aFile).pop();
       if (r) targets.push({ itemId: it.id, mediaId: r.mediaId, title: it.title, img: r.fitUrl || r.aUrl || r.url, prompt: it.videoPrompt || "" });
     }
-    if (!targets.length) return toast("영상이 없는 채택 컷이 없습니다.", true);
+    if (!targets.length) return toast(making.size ? "남은 채택 컷은 모두 지금 만드는 중이에요." : "영상이 없는 채택 컷이 없습니다.", true);
     await startVideos(targets);
   },
   async genVidRedo(d) {
@@ -273,3 +275,87 @@ Object.assign(ACT, {
 setInterval(() => {
   if (S.view === "settings" && (S.setTab || "ai") === "ai" && document.visibilityState === "visible" && !GEN.sitesLoading) { GEN.sitesLoading = true; ACT.genSitesCheck(true); }
 }, 6000);
+
+// =====================================================================
+// 04 영상 페이지: 지금 만드는 영상(시작 이미지·단계·경과/남은 시간) + 완성 프리뷰(재생, 이어 보기) + 장면별 목록
+// =====================================================================
+const VP = { t: null, last: "" };
+const fmtMin = (ms) => { const s = Math.max(0, Math.round(ms / 1000)); return s < 60 ? s + "초" : Math.floor(s / 60) + "분" + (s % 60 ? " " + (s % 60) + "초" : ""); };
+const TOOL_KO = { flow: "Flow", runway: "Runway", higgsfield: "Higgsfield" };
+function vpThumb(row) {
+  const it = G().items.find((x) => x.id === row.itemId); if (!it) return "";
+  const r = (row.mediaId && it.results.find((x) => x.mediaId === row.mediaId)) || it.results.slice().reverse().find((x) => x.aFile) || it.results[it.results.length - 1];
+  return r ? r.aUrl || r.fitUrl || r.url || "" : "";
+}
+function vpLive() {
+  const q = (window.VQ && VQ.q) || {}, me = S.cur && S.cur.id;
+  const rows = (q.rows || []).filter((r) => r.id === me), other = (q.rows || []).filter((r) => r.id !== me);
+  const fails = (q.done || []).filter((d) => d.id === me && d.status === "실패").slice(0, 3);
+  if (!rows.length && !other.length && !fails.length) return "";
+  const card = (r) => {
+    const on = r.status === "생성 중", th = vpThumb(r), pct = on ? Math.min(96, Math.round((r.elapsed / Math.max(1, r.elapsed + r.left)) * 100)) : 0;
+    return '<div class="vpl' + (on ? " on" : "") + '"><div class="vpth">' + (th ? '<img src="' + esc(th) + '" alt="">' : "") + (on ? '<div class="vpscan"></div><span class="vpbadge"><span class="spin"></span>만드는 중</span>' : '<span class="vpbadge wait">대기 ' + r.order + "번째</span>") + "</div>" +
+      '<div class="vpb"><b>' + esc(r.scene || "장면") + '</b><div class="muted">' + esc(TOOL_KO[r.tool] || r.tool) + (r.model ? " · " + esc(r.model) : "") + "</div>" +
+      (on ? '<div class="vpbar"><i style="width:' + pct + '%"></i></div><div class="vpt"><span>' + fmtMin(r.elapsed) + ' 지남</span><span>약 ' + fmtMin(r.left) + " 남음</span></div>" + (r.step ? '<div class="vpstep">' + esc(r.step) + "</div>" : "")
+        : '<div class="vpt"><span>시작까지 약 ' + fmtMin(r.startIn) + "</span></div>") +
+      (r.prompt ? '<code class="zp vpr">' + esc(r.prompt) + "</code>" : "") + "</div></div>";
+  };
+  return '<div class="sect vplive"><div class="sh"><h2><span class="spin"></span> 지금 만드는 영상 <span class="muted">' + rows.length + "개" + (q.totalLeft ? " · 모두 끝나기까지 약 " + fmtMin(q.totalLeft) : "") + "</span></h2>" +
+    (rows.some((r) => r.status === "생성 중") ? btn("영상 중지", "genVidStop", { ic: "stop", cls: "small danger" }) : "") + "</div>" +
+    (rows.length ? '<div class="vplgrid">' + rows.map(card).join("") + "</div>" : "") +
+    (other.length ? '<div class="muted small vpother">다른 프로젝트 영상 ' + other.length + "개가 먼저 돌고 있어요 (" + esc([...new Set(other.map((r) => r.project))].join(", ")) + ")</div>" : "") +
+    fails.map((f) => '<div class="vpfail">' + ico("x") + "<b>" + esc(f.scene) + "</b> 실패 — " + esc(f.error || "") + "</div>").join("") + "</div>";
+}
+function vpPreview() {
+  const vs = allVideos().filter(({ v }) => v.url).sort((a, b) => String(b.v.at || "").localeCompare(String(a.v.at || "")));
+  if (!vs.length) return "";
+  const main = vs[0], rest = vs.slice(1, 9);
+  const seq = vpSeq();
+  return '<div class="sect vprev"><div class="sh"><h2>완성 프리뷰 <span class="muted">영상 ' + vs.length + "개</span></h2>" +
+    (seq.length > 1 ? btn("장면 순서대로 이어 보기 (" + seq.length + ")", "vpPlayAll", { ic: "play", cls: "small primary", title: "장면마다 채택 영상(없으면 최신 영상)을 순서대로 재생" }) : "") + "</div>" +
+    '<div class="vpmain"><video id="vpMain" controls autoplay muted loop playsinline preload="metadata" src="' + esc(main.v.aUrl || main.v.url) + '"></video>' +
+    '<div class="vpmi"><span class="muted">방금 완성</span><b>' + esc(main.it.title || "") + '</b><div class="muted">' + esc(TOOL_KO[main.v.tool] || main.v.tool || "") + (main.v.model ? " · " + esc(main.v.model) : "") + " · " + esc(shortAt(main.v.at)) + "</div>" +
+    (main.v.aFile ? pill("채택 영상", "pink") : "") + "</div></div>" +
+    (rest.length ? '<div class="vpstrip">' + rest.map(({ it, v }) => '<button class="vps" data-act="vpShow" data-src="' + esc(v.aUrl || v.url) + '" data-t="' + esc(it.title || "") + '"><video muted preload="metadata" src="' + esc(v.aUrl || v.url) + '#t=0.5"></video><span>' + esc(it.title || "") + "</span>" + (v.aFile ? '<i class="vpa">채택</i>' : "") + "</button>").join("") + "</div>" : "") + "</div>";
+}
+function vpSeq() {
+  return G().items.map((it) => { const vs = (it.videos || []).filter((v) => v.url); const v = vs.slice().reverse().find((x) => x.aFile) || vs[vs.length - 1]; return v ? { it, v } : null; }).filter(Boolean);
+}
+function tabVideosPage() {
+  const q = (window.VQ && VQ.q) || {}, me = S.cur && S.cur.id, liveIds = new Set((q.rows || []).filter((r) => r.id === me).map((r) => r.itemId));
+  GEN.vLive = liveIds;
+  vpPoll();
+  const body = tabQueue(true);
+  const empty = !allVideos().length && !liveIds.size;
+  return vpLive() + vpPreview() + (empty ? '<div class="card muted">아직 만든 영상이 없어요. 채택 컷의 ' + ico("film") + " 버튼이나 '채택 컷 모두 영상으로'를 누르면 여기서 만드는 과정과 완성 영상을 볼 수 있어요.</div>" : "") + body;
+}
+// 영상 페이지를 보는 동안: 만드는 중이면 3초마다 진행 상태, 끝나면 목록을 다시 읽는다
+function vpPoll() {
+  clearTimeout(VP.t);
+  VP.t = setTimeout(async () => {
+    if (!S.cur || S.view !== "project" || S.tab !== "videos" || document.hidden) { if (S.tab === "videos") vpPoll(); return; }
+    try { const q = await call("vid:queue"); if (window.VQ) VQ.q = q; } catch {}
+    const q = (window.VQ && VQ.q) || {}, sig = JSON.stringify(((q.rows || []).map((r) => [r.itemId, r.status])).concat((q.done || []).map((d) => [d.itemId, d.status, d.endAt])));
+    const busyVideo = [...document.querySelectorAll("video")].some((v) => !v.paused && v.id !== "vpMain");
+    if (sig !== VP.last) { const first = !VP.last; VP.last = sig; if (!first) { await refreshGen(); if (S.tab === "videos" && !busyVideo) render(); vpPoll(); return; } }
+    // 진행 막대·시간만 바꾸기 (재생 중인 영상은 그대로)
+    const el = document.querySelector(".vplive"), html = vpLive();
+    if (el && html) el.outerHTML = html; else if (!el && html && !busyVideo) render();
+    vpPoll();
+  }, (((window.VQ && VQ.q) || {}).rows || []).length ? 3000 : 8000);
+}
+Object.assign(ACT, {
+  vpShow(d) { const v = $("#vpMain"); if (!v) return; v.src = d.src; v.play().catch(() => {}); const b = document.querySelector(".vpmi b"); if (b) b.textContent = d.t || ""; const s = document.querySelector(".vpmi .muted"); if (s) s.textContent = "선택한 영상"; v.scrollIntoView({ block: "nearest", behavior: "smooth" }); },
+  vpPlayAll() {
+    const seq = vpSeq(); if (!seq.length) return;
+    let i = 0;
+    const m = dialogBox('<div class="vpall"><div class="galh"><div><span class="muted" id="vpaN"></span><h2 id="vpaT"></h2></div><button class="btn" id="vpaX">닫기</button></div><video id="vpaV" controls autoplay playsinline></video><div class="vpalist">' +
+      seq.map(({ it, v }, k) => '<button data-k="' + k + '"><video muted preload="metadata" src="' + esc(v.aUrl || v.url) + '#t=0.5"></video><span>' + String(k + 1).padStart(2, "0") + " " + esc(it.title || "") + "</span></button>").join("") + "</div></div>", "gallery");
+    const V = $("#vpaV", m);
+    const go = (k) => { i = (k + seq.length) % seq.length; const { it, v } = seq[i]; V.src = v.aUrl || v.url; V.play().catch(() => {}); $("#vpaT", m).textContent = it.title || ""; $("#vpaN", m).textContent = "장면 " + (i + 1) + " / " + seq.length + (v.aFile ? " · 채택 영상" : " · 최신 영상"); m.querySelectorAll(".vpalist button").forEach((b) => b.classList.toggle("on", +b.dataset.k === i)); };
+    V.onended = () => { if (i < seq.length - 1) go(i + 1); };
+    m.querySelectorAll(".vpalist button").forEach((b) => (b.onclick = () => go(+b.dataset.k)));
+    $("#vpaX", m).onclick = () => { V.pause(); closeDialog(); };
+    go(0);
+  },
+});

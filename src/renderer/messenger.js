@@ -153,7 +153,7 @@ function miniPop(uid, text, openKey) {
 function teamSideHtml() {
   if (!TM.cfg.hasPass && !TM.cfg.hubEnabled && !TM.hubs.length) return "";
   if (TM.state !== "on" || !TM.me) {
-    const label = TM.state === "connecting" ? "팀 서버에 연결 중…" : TM.state === "noHub" || TM.state === "lost" ? "팀 서버를 찾는 중…" : TM.hubs.length && !TM.cfg.hasPass ? "팀 서버를 찾았어요" : "팀 메신저 들어가기";
+    const label = TM.state === "connecting" ? "팀 서버에 연결 중…" : TM.state === "noHub" || TM.state === "lost" ? "팀 서버에 다시 연결하는 중…" : TM.hubs.length && !TM.cfg.hasPass ? "팀 서버를 찾았어요" : "팀 메신저 들어가기";
     return '<button class="tside off" data-act="teamPick"><span class="tside-i">💬</span><span>' + label + "</span></button>";
   }
   const on = tmOnline(), n = tmUnreadTotal();
@@ -297,16 +297,18 @@ async function teamPicker(err) {
   const lastId = st.cfg.meId;
   if (!users) {
     const found = TM.hubs.map((h) => '<button class="btn" data-hub="' + esc(h.urls[0] || "") + '">' + esc(h.name) + " · " + esc((h.urls[0] || "").replace("http://", "")) + "</button>").join("");
-    const m = dialogBox('<h2>팀 메신저 들어가기</h2><p class="sub">사무실 팀 서버의 <b>팀 암호</b>를 넣으면 들어갈 수 있어요. 같은 네트워크에 있으면 서버를 자동으로 찾아요.</p>' +
+    const m = dialogBox('<h2>팀 메신저 들어가기</h2><p class="sub">하이퍼 팩토리 <b>팀 암호</b>를 넣으면 들어갈 수 있어요.</p>' +
       (error ? '<div class="note err">' + esc(error) + "</div>" : "") +
-      (found ? '<div class="tfound"><span class="muted">찾은 팀 서버</span>' + found + "</div>" : '<div class="note">' + (TM.hubs.length ? "" : "아직 이 네트워크에서 팀 서버를 찾지 못했어요. 밖에 있다면 팀 서버의 외부 주소(https://…)를 넣어 주세요.") + "</div>") +
-      '<label class="f"><span>팀 서버 주소 (자동으로 찾으면 비워 둬도 돼요)</span><input id="tpUrl" placeholder="예: http://192.168.0.20:4180 또는 https://…ts.net" value="' + esc(st.cfg.publicUrl || st.cfg.hubUrl || "") + '"></label>' +
+      (found ? '<div class="tfound"><span class="muted">찾은 팀 서버</span>' + found + "</div>" : '<div class="note">' + (TM.hubs.length ? "" : "웹 팀 서버 주소가 미리 들어가 있어요. 팀 암호만 넣으면 어디서든 들어갈 수 있어요.") + "</div>") +
+      '<label class="f"><span>팀 서버 주소 (자동으로 찾으면 비워 둬도 돼요)</span><input id="tpUrl" placeholder="예: http://192.168.0.20:4180 또는 https://…ts.net" value="' + esc(st.cfg.serverUrl || st.cfg.publicUrl || st.cfg.hubUrl || st.cfg.defaultServer || "") + '"></label>' +
       '<label class="f"><span>팀 암호</span><input id="tpPass" type="password" placeholder="팀 서버를 켠 사람이 정한 암호"></label>' +
       '<div class="row end"><button class="btn" id="tpNo">나중에</button><button class="btn primary" id="tpGo">들어가기</button></div>', "");
     m.querySelectorAll("[data-hub]").forEach((b) => (b.onclick = () => { $("#tpUrl", m).value = b.dataset.hub; $("#tpPass", m).focus(); }));
     $("#tpNo", m).onclick = closeDialog;
     $("#tpGo", m).onclick = async () => {
-      try { await call("team:setServer", { url: $("#tpUrl", m).value, pass: $("#tpPass", m).value }); closeDialog(); teamPicker(); } catch (e) { /* toast */ }
+      const go = $("#tpGo", m); go.disabled = true; go.textContent = "확인 중…";
+      try { await call("team:setServer", { url: $("#tpUrl", m).value, pass: $("#tpPass", m).value }); closeDialog(); teamPicker(); }
+      catch (e) { go.disabled = false; go.textContent = "들어가기"; let n = $(".note.err", m); if (!n) { n = document.createElement("div"); n.className = "note err"; $("#tpPass", m).closest("label").after(n); } n.textContent = e.message || "들어가지 못했어요."; }
     };
     return;
   }
@@ -346,7 +348,7 @@ Object.assign(ACT, {
 // ---------- 설정: 팀 메신저 / 이 PC를 팀 서버로 ----------
 function teamSettingsHtml() {
   const c = TM.cfg || {};
-  const conn = TM.state === "on" && TM.me ? "🟢 " + esc(TM.me.name) + "(으)로 접속 중" : { connecting: "연결 중…", noHub: "팀 서버를 찾지 못함", lost: "연결이 끊겨 다시 찾는 중", badPass: "팀 암호가 맞지 않음", needLogin: "사용자를 골라야 함" }[TM.state] || "꺼짐";
+  const conn = TM.state === "on" && TM.me ? "🟢 " + esc(TM.me.name) + "(으)로 접속 중" : { connecting: "연결 중…", noHub: "팀 서버에 연결 못 함 (인터넷 확인)", lost: "연결이 끊겨 다시 찾는 중", badPass: "팀 암호가 맞지 않음", needLogin: "사용자를 골라야 함" }[TM.state] || "꺼짐";
   return '<h2>팀 메신저</h2><div class="card"><div class="row spread"><div><b>' + conn + '</b><p class="muted">같은 네트워크면 팀 서버를 자동으로 찾고, 밖에서는 외부 주소로 들어갑니다.' + (c.publicUrl ? " 외부 주소: " + esc(c.publicUrl) : "") + '</p></div><div class="row">' +
     '<button class="btn" data-act="teamPick">사용자 고르기</button>' + (TM.state === "on" ? '<button class="btn" data-act="teamLogout">나가기</button>' : "") + "</div></div></div>" +
     '<div class="card thubcard" id="thubCard"><div class="row spread"><div><b>이 PC를 팀 서버로 쓰기</b><p class="muted">사무실에서 항상 켜 두는 PC 한 대만 켜면 됩니다. 켜 두면 창을 닫아도 트레이(맥은 메뉴 막대)에서 계속 돌아가고, 컴퓨터를 켜면 자동으로 시작해요.</p></div>' +
@@ -452,7 +454,7 @@ function teamSettingsHtml2() {
   const c = TM.cfg || {}, cl = c.cloud;
   const via = TM.via || c.serverUrl || "";
   const kind = /workers\.dev|^https:/.test(via) ? "☁️ 웹" : via ? "🏢 사무실 PC" : "";
-  const conn = TM.state === "on" && TM.me ? "🟢 " + esc(TM.me.name) + "(으)로 접속 중" : { connecting: "연결 중…", noHub: "팀 서버를 찾지 못함", lost: "연결이 끊겨 다시 찾는 중", badPass: "팀 암호가 맞지 않음", needLogin: "사용자를 골라야 함" }[TM.state] || "꺼짐";
+  const conn = TM.state === "on" && TM.me ? "🟢 " + esc(TM.me.name) + "(으)로 접속 중" : { connecting: "연결 중…", noHub: "팀 서버에 연결 못 함 (인터넷 확인)", lost: "연결이 끊겨 다시 찾는 중", badPass: "팀 암호가 맞지 않음", needLogin: "사용자를 골라야 함" }[TM.state] || "꺼짐";
   const onCloud = cl && via && via.indexOf(cl.url) === 0;
   return '<h2>팀 메신저 · 팀 서버</h2>' +
     '<div class="card"><div class="row spread"><div><b>' + conn + "</b>" + (via ? '<p class="muted">' + kind + " 서버 · <code>" + esc(via) + "</code></p>" : '<p class="muted">아직 팀 서버에 연결하지 않았어요.</p>') + '</div><div class="row">' +
@@ -487,7 +489,7 @@ Object.assign(ACT, {
       '<label class="f"><span>팀 서버 주소</span><input id="saUrl" value="' + esc((TM.cfg && TM.cfg.serverUrl) || "") + '" placeholder="https://hyperstage-team.….workers.dev"></label><label class="f"><span>팀 암호</span><input id="saPass" type="password" placeholder="그대로면 비워 두세요"></label>' +
       '<div class="row end"><button class="btn" id="saNo">취소</button><button class="btn primary" id="saGo">연결</button></div>');
     $("#saNo", m).onclick = closeDialog;
-    $("#saGo", m).onclick = async () => { const p = $("#saPass", m).value.trim(); try { await call("team:setServer", Object.assign({ url: $("#saUrl", m).value }, p ? { pass: p } : {})); closeDialog(); await refreshTeamCfg(); toast("팀 서버를 바꿨어요."); render(); if (!TM.cfg.meId) teamPicker(); } catch {} };
+    $("#saGo", m).onclick = async () => { const p = $("#saPass", m).value.trim(); try { await call("team:setServer", Object.assign({ url: $("#saUrl", m).value }, p ? { pass: p } : {})); closeDialog(); await refreshTeamCfg(); toast("팀 서버를 바꿨어요."); render(); if (!TM.cfg.meId) teamPicker(); } catch (e) { toast(e.message || "팀 서버를 바꾸지 못했어요.", true); } };
   },
   async cloudDeploy() {
     const token = $("#cfToken").value.trim(), pass = $("#cfPass").value.trim();

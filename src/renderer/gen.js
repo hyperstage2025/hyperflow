@@ -65,6 +65,7 @@ function pageActions(tab) {
   }
   if (tab === "queue") return running ? btn("중지", "genStop", { ic: "stop", cls: "danger" }) : btn("상태 새로고침", "genCheck", { ic: "refresh" });
   if (tab === "cands") return btn("휴지통" + (G().trashCount ? " " + G().trashCount : ""), "genTrashOpen", { ic: "trash" }) + btn("새로고침", "genReload", { ic: "refresh" });
+  if (tab === "videos") return (typeof vidRunning === "function" && vidRunning() ? btn("영상 중지", "genVidStop", { ic: "stop", cls: "danger" }) : "") + btn("채택 컷 모두 영상으로", "genVideoAll", { ic: "film", title: "아직 영상이 없고 지금 만들고 있지도 않은 채택 컷을 한 번에" }) + btn("새로고침", "genRefresh", { ic: "refresh" });
   if (tab === "acuts") return (typeof vidRunning === "function" && vidRunning() ? btn("영상 중지", "genVidStop", { ic: "stop", cls: "danger" }) : "") + btn("새로고침", "genReload", { ic: "refresh" });
   return "";
 }
@@ -295,16 +296,17 @@ function aiConnHtml() {
 }
 // ---------- 02 생성: 장면별로 만든 영상·이미지 목록 ----------
 // 04 영상: 채택 컷이 있거나 영상이 있는 장면만, 영상 중심으로
-function tabVideos() { return tabQueue(true); }
+function tabVideos() { return tabVideosPage(); }
 function tabQueue(videoOnly) {
   const g = G();
   const pr = GEN.progress && (!GEN.progress.project || !S.cur || GEN.progress.project === S.cur.id) ? GEN.progress : null;
   const running = isRunning(), planning = g.state && g.state.planning, vrun = !!(g.video && g.video.running);
-  const now = running || planning || vrun ? '<div class="card nowc">' + (running ? '<div class="nwh"><span class="spin"></span><b>이미지 생성 중</b>' + (pr ? '<span class="muted">' + pr.n + " / " + pr.total + " · " + esc(pr.label || "") + "</span>" : "") + "</div>" : "") +
-    (vrun ? '<div class="nwh"><span class="spin"></span><b>영상 만드는 중</b><span class="muted">' + esc((g.video && g.video.label) || "") + "</span></div>" : "") +
+  const now = running || planning || (vrun && !videoOnly) ? '<div class="card nowc">' + (running ? '<div class="nwh"><span class="spin"></span><b>이미지 생성 중</b>' + (pr ? '<span class="muted">' + pr.n + " / " + pr.total + " · " + esc(pr.label || "") + "</span>" : "") + "</div>" : "") +
+    (vrun && !videoOnly ? '<div class="nwh"><span class="spin"></span><b>영상 만드는 중</b><span class="muted">' + esc((g.video && g.video.label) || "") + "</span></div>" : "") +
     (planning ? '<div class="nwh"><span class="spin"></span><b>기획 담당 작업 중</b><span class="muted">' + esc(planning) + "</span></div>" : "") + "</div>" : "";
   const f = GEN.qf || "all";
-  const items = g.items.filter((it) => (!videoOnly || (it.videos || []).length || it.results.some((r) => r.aFile)) && (f === "all" ? true : f === "vid" ? (it.videos || []).length : f === "pick" ? (it.videos || []).some((v) => v.aFile) : !(it.videos || []).length));
+  const live = videoOnly && GEN.vLive ? GEN.vLive : new Set();
+  const items = g.items.filter((it) => (!videoOnly || (it.videos || []).length || it.results.some((r) => r.aFile) || live.has(it.id)) && (f === "all" ? true : f === "vid" ? (it.videos || []).length : f === "pick" ? (it.videos || []).some((v) => v.aFile) : !(it.videos || []).length));
   const nV = g.items.reduce((n, it) => n + (it.videos || []).length, 0), nA = g.items.filter((it) => (it.videos || []).some((v) => v.aFile)).length;
   const tabs = '<div class="qtabs">' + [["all", "전체 " + g.items.length], ["vid", "영상 있는 장면"], ["pick", "채택 영상 " + nA], ["none", "아직 영상 없음"]].map(([k, l]) => '<button class="qt' + (f === k ? " on" : "") + '" data-act="genQf" data-f="' + k + '">' + esc(l) + "</button>").join("") +
     '<span class="muted">영상 ' + nV + "개 · 장면 " + g.items.length + "개</span></div>";
@@ -320,7 +322,7 @@ function tabQueue(videoOnly) {
       '<div class="qstrip">' + (aImg && aImg.url ? '<div class="qimg"><img src="' + esc(aImg.url) + '" alt="" data-act="genGallery" data-item="' + it.id + '" data-media="' + esc(aImg.mediaId) + '" title="이 장면 이미지 ' + it.results.length + '장 모두 보기"><div class="qil"><span>' + (aImg.aFile ? "채택 이미지" : "이미지") + (it.results.length > 1 ? " · 1/" + it.results.length : "") + '</span>' +
         (it.results.length > 1 ? '<button class="ib" data-act="genGallery" data-item="' + it.id + '" title="이 장면 이미지 ' + it.results.length + '장 모두 보기">' + ico("grid") + "</button>" : "") +
         '<button class="ib del" data-act="genTrash" data-item="' + it.id + '" data-media="' + esc(aImg.mediaId) + '" title="이 이미지 삭제 — 휴지통으로 (되돌릴 수 있음)">' + ico("trash") + "</button></div></div>" : "") +
-      (vids.length ? vids.map((v) => videoCard(it, v)).join("") : '<div class="qempty muted">아직 만든 영상이 없어요</div>') + "</div></div>";
+      (live.has(it.id) ? '<div class="vcard making"><div class="vplay"><span class="spin"></span><span>영상 만드는 중…</span></div><div class="vb muted">완성되면 여기에 바로 나타나요</div></div>' : "") + (vids.length ? vids.map((v) => videoCard(it, v)).join("") : live.has(it.id) ? "" : '<div class="qempty muted">아직 만든 영상이 없어요</div>') + "</div></div>";
   }).join("");
   const log = '<details class="sect qlog"><summary>작업 기록</summary><div class="card logc" id="genLog">' + logHtml(40) + "</div></details>";
   return now + tabs + (rows || '<div class="card muted">해당하는 장면이 없어요.</div>') + log;
@@ -429,7 +431,7 @@ window.onGenEvent = (d) => {
 // 스토리보드·생성·고르기 화면: 5초마다 바뀐 것이 있는지 보고 바로 반영 (다른 사람·다른 창에서 바꾼 것도)
 const genSig = (g) => { try { return JSON.stringify((g.items || []).map((x) => [x.id, x.title, x.desc, x.prompt, x.status, x.stage, (x.results || []).length, (x.results || []).filter((r) => r.aFile || r.liked).length, (x.videos || []).length])) + "|" + JSON.stringify((g.bible || {}).summary || "") + (g.bible && g.bible.locked ? 1 : 0); } catch { return ""; } };
 setInterval(async () => {
-  if (!S.cur || S.view !== "project" || !["scenes", "queue", "pick", "acuts", "setup"].includes(S.tab) || document.hidden) return;
+  if (!S.cur || S.view !== "project" || !["scenes", "queue", "pick", "acuts", "setup", "videos"].includes(S.tab) || document.hidden) return;
   const fresh = await call("gen:read", { id: S.cur.id }).catch(() => null);
   if (fresh && S.gen && genSig(fresh) !== genSig(S.gen)) refreshGen();
 }, 5000);
