@@ -71,7 +71,13 @@
       ],
       "icon": "build/icon.ico",
       "signExecutable": false,
-      "artifactName": "HyperFlow-Setup-${version}.${ext}"
+      "artifactName": "HyperFlow-Setup-${version}.${ext}",
+      "extraFiles": [
+        {
+          "from": "build/factory.ico",
+          "to": "factory.ico"
+        }
+      ]
     },
     "nsis": {
       "oneClick": false,
@@ -143,12 +149,6 @@
     "electronLanguages": [
       "ko",
       "en-US"
-    ],
-    "extraFiles": [
-      {
-        "from": "build/factory.ico",
-        "to": "factory.ico"
-      }
     ]
   }
 }
