@@ -48,7 +48,11 @@ module.exports = function ({ handle, invoke, progress, workspace }) {
       const sc = full.length >= 2 && flat.includes(full) ? 100 + full.length : toks.filter((w) => flat.includes(w)).reduce((a, w) => a + w.length, 0);
       if (sc > bestScore) { bestScore = sc; best = p; }
     }
-    return bestScore >= 2 ? best : null;
+    // 예전 프로젝트로 잘못 넘어가지 않게: 이름 전체가 말에 들어 있거나, 이름의 단어가 모두 들어 있을 때만
+    if (!best) return null;
+    const toks = String(best.name || best.id).split(/[_\s·\-()]+/).filter((w) => w.length >= 2 && !/^\d+$/.test(w));
+    const full = String(best.name || "").replace(/[\s_·\-()]+/g, "");
+    return (full.length >= 2 && flat.includes(full)) || (toks.length >= 2 && toks.every((w) => flat.includes(w))) ? best : null;
   }
 
   const MODE_WORDS = [["stage3d", /(무대|도면|3d|조명|트러스)/i], ["video", /(영상|비디오|움직|모션|클립)/], ["plan", /(자료|제작\s*리스트|기획서|정리)/], ["image", /./]];
@@ -251,6 +255,11 @@ module.exports = function ({ handle, invoke, progress, workspace }) {
         if (pid && files.length) { const note = await attachTo(pid); text += note; att = []; }
         const a = await invoke("assist:chat", { id: pid || null, message: text, logs: logs || [], attach: att });
         return reply({ text: a.text, actions: a.actions || [] });
+      }
+      // 기획안 확인을 기다리는 '한 번에 맡기기'가 있으면, 지시는 그 기획안 고치기로
+      if (pid && kind === "work") {
+        const wid = await invoke("ad:waitingText", { id: pid }).catch(() => null);
+        if (wid) { await invoke("ad:revisePlan", { id: pid, orderId: wid, text }); return reply({ pid, order: wid, text: "" }); }
       }
       // 일 지시: 프로젝트가 없으면 새로 만든다
       let made = null;

@@ -110,7 +110,7 @@ function orderCard(o, open) {
     face(s.role, s.status === "완료" ? "happy" : s.status === "진행 중" ? "work" : s.status === "오류" ? "alert" : "idle") + "<b>" + esc(s.title) + "</b><em>" + esc(s.status) + "</em></span>").join('<i class="adarr"></i>') + "</div>";
   const reps = o.reports.map((r) => '<div class="adrep ' + esc(r.kind || "") + '">' + face(r.role, r.kind === "error" ? "alert" : r.kind === "done" ? "happy" : "idle") +
     '<div class="grow"><div class="adwho">' + esc(whoName(r.role)) + "<span>" + esc(r.at || "") + '</span></div><div class="adtx">' + esc(r.text).replace(/\n/g, "<br>") + "</div></div></div>").join("");
-  const acts = o.status === "승인 대기" ? '<div class="adacts">' + btn(o.auto ? ({ plan: "계획 보고 승인", video: "영상 승인", pick: "고른 컷으로 계속" })[o.gate] || "확인" : "승인하고 생성", "adDraw", { cls: "primary", ic: "play", data: { order: o.id } }) + btn(o.auto ? "여기서 멈추기" : "이번엔 생성 안 함", "adSkip", { cls: "ghost", data: { order: o.id } }) + "</div>"
+  const acts = o.status === "승인 대기" ? '<div class="adacts">' + btn(o.auto ? ({ text: "기획 확인", plan: "계획 보고 승인", video: "영상 승인", pick: "고른 컷으로 계속" })[o.gate] || "확인" : "승인하고 생성", "adDraw", { cls: "primary", ic: "play", data: { order: o.id } }) + btn(o.auto ? "여기서 멈추기" : "이번엔 생성 안 함", "adSkip", { cls: "ghost", data: { order: o.id } }) + "</div>"
     : o.status === "멈춤" ? '<div class="adacts">' + (o.plan ? btn("다시 이어서", "adRetry", { cls: "primary", data: { order: o.id } }) : btn("같은 지시 다시 보내기", "adResend", { cls: "primary", data: { order: o.id } })) + btn("보고 지우기", "adRemove", { cls: "ghost", data: { order: o.id } }) + "</div>"
     : o.status !== "정리 중" && o.status !== "진행 중" && o.status !== "그리는 중" ? '<div class="adacts">' + btn("보고 지우기", "adRemove", { cls: "ghost small", data: { order: o.id } }) + "</div>" : "";
   return '<details class="adorder ' + (ST_CLS[o.status] || "") + '"' + (open ? " open" : "") + '><summary><span class="adq">“' + esc(o.text) + '”</span><span class="adat">' + esc(o.at) + "</span>" + pill(o.status, ST_CLS[o.status] || "") + "</summary>" +
@@ -166,7 +166,7 @@ window.adBanner = function () {
   const last = o.reports[o.reports.length - 1];
   const now = o.steps.find((s) => s.status === "진행 중");
   if (o.status === "승인 대기") return '<div class="adbar warn">' + face("generate", "alert") + '<div class="grow"><b>' + esc(whoName("generate")) + "</b> " + esc(last ? last.text : "그릴 준비가 됐어요.") + "</div>" +
-    btn(o.auto ? ({ plan: "계획 보고 승인", video: "영상 승인", pick: "고른 컷으로 계속" })[o.gate] || "확인" : "승인하고 생성", "adDraw", { cls: "primary small", ic: "play", data: { order: o.id } }) + btn(o.auto ? "여기서 멈추기" : "이번엔 생성 안 함", "adSkip", { cls: "ghost small", data: { order: o.id } }) + "</div>";
+    btn(o.auto ? ({ text: "기획 확인", plan: "계획 보고 승인", video: "영상 승인", pick: "고른 컷으로 계속" })[o.gate] || "확인" : "승인하고 생성", "adDraw", { cls: "primary small", ic: "play", data: { order: o.id } }) + btn(o.auto ? "여기서 멈추기" : "이번엔 생성 안 함", "adSkip", { cls: "ghost small", data: { order: o.id } }) + "</div>";
   return '<div class="adbar">' + face(now ? now.role : "direction", "work") + '<div class="grow"><b>' + esc(now ? whoName(now.role) : whoName("direction")) + "</b> " + esc(now ? now.title + " 하는 중이에요…" : "일을 나누는 중이에요…") +
     ' <span class="muted">' + o.steps.map((s) => (s.status === "완료" ? "✓ " : s.status === "진행 중" ? "▸ " : "· ") + s.title).join("  ") + "</span></div>" + btn("팀 보고 보기", "tab", { cls: "ghost small", data: { tab: "home", nk: "home" } }) + "</div>";
 };

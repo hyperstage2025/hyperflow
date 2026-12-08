@@ -55,6 +55,7 @@
     const o = (window.HM && HM.orders || []).find((x) => x.id === d.order);
     if (o && o.auto) {
       if (o.gate === "plan") { await window.autoGate(S.cur.id, o.id); }
+      else if (o.gate === "text") await call("ad:gate", { id: S.cur.id, orderId: o.id, action: "approve" });
       else if (o.gate === "video") await call("ad:gate", { id: S.cur.id, orderId: o.id, action: "approve" });
       else if (o.gate === "pick") await call("ad:gate", { id: S.cur.id, orderId: o.id, action: "picked" });
       HM.orders = await call("ad:list", { id: S.cur.id }); return render();

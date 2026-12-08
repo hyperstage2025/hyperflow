@@ -396,6 +396,35 @@ module.exports = function register({ handle, workspace, progress, settings }) {
     event({ log: "후보 이미지 " + n + "장을 휴지통으로 옮겼습니다. (04_생성/_휴지통 · 되돌릴 수 있음)", changed: true });
     return view(id);
   });
+  // 컷(장면) 여러 개를 한 번에 빼기 — 이미지·영상 파일은 휴지통으로 (버려진 파일이 폴더에 쌓이지 않게)
+  handle("gen:delScenes", ({ id, itemIds }) => {
+    if (state.running) throw new Error("생성 중에는 삭제할 수 없습니다. 생성이 끝난 뒤 다시 시도하세요.");
+    if (vstate.running) throw new Error("영상을 만드는 중에는 삭제할 수 없습니다.");
+    const ids = new Set(itemIds || []);
+    const job = read(id), t = readTrash(id);
+    let imgs = 0, vids = 0;
+    for (const it of job.items.filter((x) => ids.has(x.id))) {
+      for (const r of it.results) {
+        const entry = { itemId: it.id, itemTitle: it.title, deletedAt: now(), result: Object.assign({}, r), scene: normItem(Object.assign({}, it, { results: [], videos: [] })) };
+        if (r.file && fs.existsSync(path.join(genDir(id), r.file))) {
+          const ext = path.extname(r.file), base = path.basename(r.file, ext), name = unique(trashDir(id), base, ext);
+          fs.mkdirSync(trashDir(id), { recursive: true }); fs.renameSync(path.join(genDir(id), r.file), path.join(trashDir(id), name)); entry.trashFile = name;
+        }
+        t.items.unshift(entry); imgs++;
+      }
+      for (const v of it.videos || []) {
+        if (v.file && fs.existsSync(path.join(vidDir(id), v.file))) {
+          const tdir = path.join(vidDir(id, true), "_휴지통"); fs.mkdirSync(tdir, { recursive: true });
+          fs.renameSync(path.join(vidDir(id), v.file), path.join(tdir, unique(tdir, path.basename(v.file, path.extname(v.file)), path.extname(v.file)))); vids++;
+        }
+      }
+    }
+    const gone = job.items.filter((x) => ids.has(x.id));
+    job.items = job.items.filter((x) => !ids.has(x.id));
+    write(id, job); writeTrash(id, t);
+    event({ log: "컷 " + gone.length + "개를 뺐습니다." + (imgs || vids ? " (이미지 " + imgs + "장 · 영상 " + vids + "개는 휴지통으로)" : ""), changed: true });
+    return view(id);
+  });
   handle("gen:trashList", ({ id }) => readTrash(id).items.map((e) => {
     const f = e.trashFile && path.join(trashDir(id), e.trashFile);
     return { key: e.result.mediaId, itemId: e.itemId, itemTitle: e.itemTitle, deletedAt: e.deletedAt, round: e.result.round, acut: !!e.result.aFile, url: f && fs.existsSync(f) ? fileUrl(f) : "" };
@@ -407,7 +436,7 @@ module.exports = function register({ handle, workspace, progress, settings }) {
     t.items = t.items.filter((e) => {
       if (!all && !keys.includes(e.result.mediaId)) return true;
       let it = job.items.find((x) => x.id === e.itemId);
-      if (!it) { it = normItem({ title: e.itemTitle || "되돌린 이미지", desc: "", prompt: e.result.prompt || "", refs: [] }); it.id = e.itemId; job.items.push(it); }
+      if (!it) { it = normItem(e.scene ? Object.assign({}, e.scene, { results: [], videos: [] }) : { title: e.itemTitle || "되돌린 이미지", desc: "", prompt: e.result.prompt || "", refs: [] }); it.id = e.itemId; job.items.push(it); }
       const r = Object.assign({}, e.result);
       if (e.trashFile && fs.existsSync(path.join(trashDir(id), e.trashFile))) {
         const ext = path.extname(r.file || e.trashFile), base = path.basename(r.file || e.trashFile, ext);

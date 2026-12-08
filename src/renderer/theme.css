@@ -392,3 +392,9 @@ button.kst { font: inherit; text-align: left; cursor: pointer; }
 .aplist li span { display: block; font-size: 12.5px; color: var(--dim); }
 .aplist pre { white-space: pre-wrap; font-size: 11.5px; }
 .apopts .seg { width: fit-content; }
+.slhead { gap: 10px; } .slhead > .muted { margin-left: auto; }
+/* 저장 공간 정리 */
+.stglist { display: grid; gap: 6px; margin-bottom: 12px; }
+.stgrow { display: flex; align-items: center; gap: 12px; padding: 10px 12px; border-radius: 12px; background: rgba(255, 255, 255, 0.03); border: 1px solid var(--line2); cursor: pointer; }
+.stgt { flex: 1; min-width: 0; display: grid; } .stgt em { font-style: normal; font-size: 12px; color: var(--dim); }
+.stgs { font-variant-numeric: tabular-nums; color: var(--text); font-weight: 600; }

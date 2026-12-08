@@ -297,6 +297,8 @@ function viewProject() {
   if (window.tabCad) pages.cad = () => tabCad();
   if (window.tabPlan2) pages.plan2 = () => tabPlan2();
   if (window.tabEdit) pages.edit = () => tabEdit();
+  // 예전 화면(후보·채택 컷)은 지금의 '고르기' 화면으로 — 메뉴에 없는 옛 화면으로 넘어가지 않게
+  if (S.tab === "cands" || S.tab === "acuts") { GEN.pickSub = S.tab; S.tab = "pick"; }
   if (!pages[S.tab]) S.tab = "home";
   if (S.tab === "home") return tabHome();
   if (S.tab === "cad" && window.tabCad) return tabCad();
@@ -405,7 +407,7 @@ function viewSettings() {
   return "<h1>설정</h1>" +
     '<div class="setquick"><button class="card setq" data-nav="start">' + ico("pulse") + '<div><b>시작 준비</b><span>Flow·Claude 연결, 팀, 작업 폴더 점검</span></div></button>' +
     '<button class="card setq" data-nav="taste">' + ico("heart") + '<div><b>내 스타일</b><span>좋아한 그림으로 배운 취향</span></div></button></div>' +
-    (window.themeSettingsHtml ? themeSettingsHtml() : "") +
+    (window.themeSettingsHtml ? themeSettingsHtml() : "") + (window.storageSettingsHtml ? storageSettingsHtml() : "") +
     (window.shareSettingsHtml ? shareSettingsHtml() : "") + (window.collabSettingsHtml ? collabSettingsHtml() : "") +
     (window.teamSettingsHtml ? teamSettingsHtml() : "") +
     '<h2>작업 폴더</h2><div class="card row spread"><span>' + esc(s.workspace) + '</span><button class="btn" data-act="chooseWorkspace">변경</button></div>' +

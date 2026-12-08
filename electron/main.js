@@ -138,6 +138,9 @@ async function openOther() {
   cp.spawn(exe, [], { detached: true, stdio: "ignore", cwd: path.dirname(exe) }).unref();
   return { ok: true, exe };
 }
+process.on("hs-clear-cache", (done) => {
+  try { require("electron").session.defaultSession.clearCache().then(() => done && done(), () => done && done()); } catch { if (done) done(); }
+});
 process.on("hs-win", (cmd, done) => {
   const fin = (p) => Promise.resolve(p).then((r) => done(null, r), (e) => done(e.message || String(e)));
   if (cmd === "other") return fin(openOther());

@@ -57,7 +57,7 @@ function projectBadges() {
 function pageActions(tab) {
   const running = isRunning();
   if (tab === "scenes") return btn("이미지 가져와서 영상만 만들기", "genImportImgs", { ic: "image", title: "이미 만든 이미지를 컷으로 넣고 바로 영상화" }) + btn("Claude로 컷 만들기", "genPlan", { ic: "spark", data: { task: "scenes" } }) + btn("컷 추가", "genAdd", { ic: "plus" }) +
-    (running ? btn("중지", "genStop", { ic: "stop", cls: "danger" }) : btn("선택한 컷 생성", "genRun", { ic: "play", cls: "primary" }));
+    (running ? btn("중지", "genStop", { ic: "stop", cls: "danger" }) : btn("선택한 컷 생성", "genRun", { ic: "play", cls: "primary" }) + (S.tab === "scenes" && GEN.sel.size ? btn("선택 삭제 " + GEN.sel.size, "genDelSel", { ic: "trash", cls: "ghost danger" }) : ""));
   if (tab === "bible") {
     const b = G().bible || {};
     return btn("스타일 레퍼런스", "genBibleRefs", { ic: "image" }) + btn("Claude로 분석", "genPlan", { ic: "spark", data: { task: "bible" } }) +
@@ -197,7 +197,7 @@ function tabScenes0() {
   const total = g.items.length, sel = g.items.filter((x) => GEN.sel.has(x.id));
   const runs = sel.reduce((n, x) => n + runsOf(x), 0);
   const list = '<div class="slist"><div class="slhead"><label class="chk"><input type="checkbox" data-act="genSelAll"' + (total && GEN.sel.size === total ? " checked" : "") + "> 전체</label>" +
-    '<span class="muted">' + sel.length + "개 선택 · Flow 요청 " + runs + "번</span></div>" +
+    '<span class="muted">' + sel.length + "개 선택 · Flow 요청 " + runs + "번</span>" + (sel.length ? '<button class="btn small ghost danger" data-act="genDelSel">' + ico("trash") + "선택 삭제</button>" : "") + "</div>" +
     g.items.map((it, i) => {
       const busy = g.state && g.state.running && g.state.item === it.id;
       const st = busy ? "생성 중" : it.status || "대기";
@@ -700,10 +700,18 @@ Object.assign(ACT, {
     const it = { id: newId(), title: "컷 " + (G().items.length + 1), desc: "", prompt: "", refs: [], results: [], status: "대기", stage: "탐색", round: 1, variants: [], history: [] };
     G().items.push(it); GEN.sel.add(it.id); GEN.cur = it.id; S.tab = "scenes"; await saveGen(); render();
   },
-  async genDel(d) {
-    const it = G().items.find((x) => x.id === d.id);
-    if (it && it.results.length && !confirm("이 컷을 리스트에서 뺄까요? 받은 이미지 파일은 04_생성 폴더에 그대로 남습니다.")) return;
-    G().items = G().items.filter((x) => x.id !== d.id); GEN.sel.delete(d.id); GEN.cur = null; await saveGen(); render();
+  async genDel(d) { return ACT.genDelSel({ ids: [d.id] }); },
+  // 체크한 컷을 한 번에 삭제 — 이미지·영상은 휴지통으로 (되돌릴 수 있음)
+  async genDelSel(d) {
+    const ids = (d && d.ids) || [...GEN.sel];
+    const its = G().items.filter((x) => ids.includes(x.id));
+    if (!its.length) return toast("삭제할 컷을 체크해 주세요.", true);
+    const imgs = its.reduce((n, x) => n + x.results.length, 0), vids = its.reduce((n, x) => n + (x.videos || []).length, 0);
+    if (!confirm("컷 " + its.length + "개를 삭제할까요?" + (imgs || vids ? "\n이미지 " + imgs + "장 · 영상 " + vids + "개는 휴지통으로 옮겨요 (되돌릴 수 있어요)." : ""))) return;
+    await saveGen();
+    S.gen = await call("gen:delScenes", { id: S.cur.id, itemIds: its.map((x) => x.id) });
+    for (const x of its) GEN.sel.delete(x.id);
+    GEN.cur = null; toast("컷 " + its.length + "개를 삭제했어요."); render();
   },
   async genVarOn(d) { const v = G().items.find((x) => x.id === d.item).variants.find((x) => x.id === d.v); v.on = !v.on; await saveGen(); render(); },
   async genRefs(d) {
@@ -725,7 +733,7 @@ Object.assign(ACT, {
     if (tool === "flow" && !G().flowUrl && !(GEN.flow && GEN.flow.pinned)) { S.tab = "queue"; render(); return toast("먼저 설정 > AI 연결에서 '생성할 창 지정'을 해 주세요.", true); }
     const r = await call("gen:run", { id: S.cur.id, itemIds: items.map((x) => x.id), approved: true, tool, model: pick.model, hfCost: pick.hfCost });
     if (r && r.queued) { G().state = Object.assign({}, G().state, { queued: r.queued }); toast("다른 프로젝트를 그리는 중이라 " + r.queued + "번째로 기다려요. 앞 작업이 끝나면 자동으로 시작해요."); render(); return; }
-    G().state = Object.assign({}, G().state, { running: true }); S.tab = "queue"; render();
+    G().state = Object.assign({}, G().state, { running: true }); render(); toast("생성을 시작했어요. 진행 상황은 '생성' 화면에서 볼 수 있어요.");
   },
   async genStop() { await call("gen:stop", { id: S.cur && S.cur.id }); },
 
