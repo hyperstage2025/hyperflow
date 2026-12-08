@@ -47,11 +47,14 @@
       (c.summary ? '<p class="wcnote">' + esc(c.summary) + "</p>" : "") +
       ((c.must || []).length ? '<div class="wcli"><span>살릴 것</span>' + c.must.map(esc).join(" · ") + "</div>" : "") +
       ((c.avoid || []).length ? '<div class="wcli"><span>피할 것</span>' + c.avoid.map(esc).join(" · ") + "</div>" : "") + "</div>";
+    if (c.type === "plan") return '<div class="wccard">' + (c.fields && c.fields.length ? '<div class="wck">' + esc(c.title || "기획 정리") + '</div><div class="wcgrid">' + c.fields.map(([k, v]) => '<div><span>' + esc(k) + "</span>" + (v === "확인 필요" ? '<em class="need">확인 필요</em>' : esc(v)) + "</div>").join("") + "</div>" + (c.note ? '<p class="wcnote">' + esc(c.note) + "</p>" : "") : "") +
+      '<div class="wck' + (c.fields && c.fields.length ? " wck2" : "") + '">' + (c.fields && c.fields.length ? "이렇게 이어서 할게요" : esc(c.title || "이렇게 진행할게요")) + '</div><div class="wcplan">' +
+      (c.steps || []).map((x, k) => '<div class="wcpl' + (x.done ? " ok" : "") + '"><i>' + (x.done ? "✓" : k + 1) + "</i><span>" + esc(x.t) + "</span>" + (x.gate ? '<em class="gate">만들기 전 승인</em>' : "") + "</div>").join("") + "</div></div>";
     return "";
   }
   function msgHtml(m, i) {
     if (m.role === "user") return '<div class="wcm me">' + (m.files && m.files.length ? '<div class="wcatt sent">' + m.files.slice(0, 8).map((f) => '<span class="wcchip">' + ico("clip") + esc(f.name) + "</span>").join("") + (m.files.length > 8 ? '<span class="wcchip">+' + (m.files.length - 8) + "</span>" : "") + "</div>" : "") + '<div class="wcb">' + esc(m.text).replace(/\n/g, "<br>") + "</div>" + (m.pid ? '<div class="wctag">' + esc(pname(m.pid)) + "</div>" : "") + "</div>";
-    const acts = m.actions && m.actions.length ? '<div class="wcacts">' + m.actions.map((a, k) => '<button class="btn small" data-act="wcAction" data-i="' + i + '" data-k="' + k + '">' + esc(a.label || "열기") + "</button>").join("") + "</div>" : "";
+    const acts = m.actions && m.actions.length ? '<div class="wcacts">' + m.actions.map((a, k) => '<button class="btn small' + (a.primary ? " primary" : "") + '" data-act="wcAction" data-i="' + i + '" data-k="' + k + '">' + esc(a.label || "열기") + "</button>").join("") + "</div>" : "";
     return '<div class="wcm ai">' + (m.card ? cardHtml(m.card) : "") + (m.text ? '<div class="wcb">' + (typeof mdLite === "function" ? mdLite(m.text) : esc(m.text)) + "</div>" : "") + acts + fileList(m.files) + (m.order ? orderCard(m.pid, m.order) : "") + "</div>";
   }
   function targetSel() {
@@ -80,11 +83,13 @@
   window.wchatOpen = openPanel;
   el.addEventListener("mouseenter", () => { hover = true; });
   el.addEventListener("mouseleave", () => { hover = false; armIdle(); });
+  const kickoffPending = () => !!(curPid() && S.cur && S.cur.project && S.cur.project.kickoff);
   function workBody() {
-    const ex = curPid() ? ["이런 작업이야: ", "스타일 방향 잡아줘", "컷 6개로 나눠줘", "이 이미지들 영상으로만 만들어줘", "지금 어디까지 됐어?"] : ["오프닝 영상 시안 만들어줘", "share에서 무대 도면 찾아줘", "자료 분석해서 산출물 목록 만들어줘"];
+    const ex = kickoffPending() ? ["이 자료로 기획부터 영상까지 쭉 가 줘", "30초 · 16:9로 만들 거야", "기획만 먼저 정리해 줘"] : curPid() ? ["이대로 이어서 진행해줘", "스타일 방향 잡아줘", "컷 6개로 나눠줘", "이 이미지들 영상으로만 만들어줘", "지금 어디까지 됐어?"] : ["오프닝 영상 시안 만들어줘", "share에서 무대 도면 찾아줘", "자료 분석해서 산출물 목록 만들어줘"];
     return '<div class="wctg">' + targetSel() + "</div>" +
       '<div class="wcmsgs" id="wcMsgs">' + (CH.msgs.length ? CH.msgs.map(msgHtml).join("") : '<div class="wcempty"><b>말로 지시하세요</b><p>일을 맡기면 AI 디렉터가 나눠서 진행하고, 진행 상황과 승인 요청이 여기로 돌아와요. 질문·파일 찾기도 여기서 해요. 파일은 끌어다 놓거나 Ctrl+V로 붙여넣으면 함께 보내져요.</p></div>') +
       (CH.busy ? '<div class="wcm ai"><div class="wcb typing"><span></span><span></span><span></span></div></div>' : "") + "</div>" +
+      (kickoffPending() ? '<button class="wcdrop" data-act="wcAttach">' + ico("clip") + "<span><b>파일을 여기로 끌어다 놓기</b><em>Ctrl+V 붙여넣기 · PDF · 한글 · 워드 · PPT · 이미지 · 영상 · 도면</em></span></button>" : "") +
       '<div class="wcex">' + ex.map((t) => '<button data-act="wcEx" data-t="' + esc(t) + '">' + esc(t) + "</button>").join("") + "</div>" +
       '<div class="wccomp" id="wcComp">' + attHtml() +
       '<textarea id="wcText" rows="2" placeholder="' + (curPid() ? esc(pname(curPid())) + "에 지시하거나 물어보세요" : "지시를 입력하세요 — 예: 오늘 마감 리스트 정리해서 팀에 공유") + '">' + esc(CH.draft || "") + "</textarea>" +
@@ -212,6 +217,7 @@
         CH.msgs = msgs;
         const last = msgs[msgs.length - 1];
         if (last && last.pid && last.order) { try { CH.orders[last.pid] = await call("ad:list", { id: last.pid }); } catch {} }
+        if (S.cur && last && last.pid === S.cur.id && S.cur.project && S.cur.project.kickoff) { try { const d = await call("project:read", { id: S.cur.id }); if (d && d.project) { S.cur.project = d.project; render(); } } catch {} }
         if (last && last.opened) { S.projects = await call("projects:list").catch(() => S.projects); if (!S.cur || S.cur.id !== last.opened || S.view !== "project") await openProject(last.opened).catch(() => {}); }
       } catch (e) { CH.msgs.push({ role: "assistant", text: "처리하지 못했어요: " + (e.message || e) }); }
       CH.busy = false; CH.open = true; paint(); armIdle();

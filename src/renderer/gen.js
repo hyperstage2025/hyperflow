@@ -74,7 +74,7 @@ function nextAction() {
   const g = G(), b = g.bible || {}, res = allResults();
   if (!b.locked) return { t: "스타일 바이블부터 정하세요", d: "레퍼런스를 Claude가 분석해 색·질감·구도 규칙을 만들고, 고정하면 모든 컷이 같은 톤으로 나옵니다.", go: "bible", label: "바이블 열기" };
   if (!g.items.length) return { t: "스토리보드를 만드세요", d: "Claude가 브리프와 자료를 읽고 컷을 제안합니다.", go: "scenes", label: "컷으로" };
-  if (!g.flowUrl) return { t: "Flow를 연결하세요", d: "Flow 창에서 처음 한 번 로그인하고 이 공연용 프로젝트를 연결합니다.", go: "queue", label: "연결하러 가기" };
+  if (!g.flowUrl) return { t: "Flow를 연결하세요", d: "Flow 창에서 처음 한 번 로그인하고 이 작업용 프로젝트를 연결합니다.", go: "queue", label: "연결하러 가기" };
   if (g.state && g.state.queued && !isRunning()) return { t: "순서를 기다리는 중이에요 (" + g.state.queued + "번째)", d: "다른 프로젝트 그리기가 끝나면 자동으로 시작해요. 그동안 다른 작업을 해도 돼요.", go: "queue", label: "생성 현황 보기" };
   if (isRunning()) return { t: "생성 중입니다" + (GEN.progress ? " (" + GEN.progress.n + "/" + GEN.progress.total + ")" : ""), d: "끝나면 후보에 바로 나타납니다.", go: "queue", label: "생성 현황 보기" };
   const fresh = g.items.filter((x) => !x.results.length);
@@ -119,7 +119,7 @@ function tabDash() {
     connCard("Runway", "영상 · Unlimited 전용", (() => { const r = GEN.sites && GEN.sites.runway; return !r ? ["확인 전", ""] : !r.running || !r.open ? ["탭 닫힘", ""] : r.signIn ? ["로그인 필요", "warn"] : r.unlimited ? ["Unlimited", "ok"] : ["Unlimited 확인 필요", "warn"]; })()) +
     "</div></div>";
   const pj = S.cur.project;
-  const brief = '<div class="sect"><h2>공연 정보</h2><div class="card kv">' +
+  const brief = '<div class="sect"><h2>작업 정보</h2><div class="card kv">' +
     [["장르", pj.genre], ["화면 비율", pj.ratio], ["용도", pj.purpose], ["기획 의도", pj.intent]].filter((x) => x[1]).map(([k, v]) => "<div><span>" + k + "</span><p>" + esc(v) + "</p></div>").join("") +
     (b.summary ? "<div><span>스타일</span><p>" + esc(b.summary) + "</p></div>" : "") + "</div></div>";
   return (typeof teamFactory === "function" && arcadeOn() ? teamFactory() : typeof teamVillage === "function" ? teamVillage() : pipe + nextCard) + recentHtml + '<div class="two">' + conn + brief + "</div>";
@@ -650,7 +650,7 @@ Object.assign(ACT, {
     GEN.flow = await busy("Flow 창을 여는 중입니다.", () => call("flow:open", { id: S.cur.id }));
     render();
     if (GEN.flow.signIn) toast("열린 Flow 창에서 구글 로그인을 해 주세요. 로그인은 처음 한 번만 하면 됩니다.");
-    else if (!G().flowUrl) toast("Flow 창에서 이 공연용 프로젝트를 연 다음 '이 Flow 프로젝트 연결'을 누르세요.");
+    else if (!G().flowUrl) toast("Flow 창에서 이 작업용 프로젝트를 연 다음 '이 Flow 프로젝트 연결'을 누르세요.");
   },
 
   async genPlan(d) {
@@ -687,7 +687,7 @@ Object.assign(ACT, {
     toast(b.locked ? "스타일 바이블을 고정했습니다. 이제 모든 생성에 적용됩니다." : "고정을 풀었습니다.");
   },
   async genBibleRefs() {
-    const refs = await genRefDialog(G().bible.refs || [], { title: "스타일 레퍼런스 · 최대 3장", sub: "이 공연 전체의 톤을 정하는 이미지입니다. 바이블을 고정하면 모든 생성에 자동으로 붙습니다.", max: 3, special: false });
+    const refs = await genRefDialog(G().bible.refs || [], { title: "스타일 레퍼런스 · 최대 3장", sub: "이 작업 전체의 톤을 정하는 이미지입니다. 바이블을 고정하면 모든 생성에 자동으로 붙습니다.", max: 3, special: false });
     if (refs) { G().bible.refs = refs; await saveGen(); render(); }
   },
   async genPalAdd() { (G().bible.palette = G().bible.palette || []).push({ hex: "#888888", name: "" }); await saveGen(); render(); },

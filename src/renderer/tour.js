@@ -14,9 +14,9 @@ function appSteps() {
   const hasProj = (S.projects || []).length > 0;
   return [
     { go: () => { S.view = "projects"; }, title: "하이퍼 플로우에 오신 걸 환영합니다",
-      body: "공연·행사 영상에 쓸 AI 이미지를 <b>기획 → 생성 → 고르기 → 영상</b>까지 한 곳에서 진행하는 프로그램입니다. 1~2분이면 둘러볼 수 있어요." + FLOW_HTML },
-    { target: '[data-act="newProject"]', title: "새 프로덕션",
-      body: "공연 하나 = 프로젝트 하나입니다. 이름·장르·화면 비율을 넣으면 작업 폴더 안에 프로젝트 폴더가 만들어집니다." },
+      body: "공연·행사·브랜드·홍보 영상에 쓸 AI 이미지를 <b>기획 → 생성 → 고르기 → 영상</b>까지 한 곳에서 진행하는 프로그램입니다. 1~2분이면 둘러볼 수 있어요." + FLOW_HTML },
+    { target: '[data-act="newProject"]', title: "새 프로젝트",
+      body: "작업 하나 = 프로젝트 하나입니다. 만들 것의 종류만 고르면 작업 폴더 안에 프로젝트 폴더가 만들어집니다." },
     hasProj ? { target: ".card.proj", title: "프로젝트 열기", body: "카드를 누르면 프로젝트가 열립니다. 처음 열 때 프로젝트 안쪽 가이드가 이어집니다." } : null,
     { target: '[data-nav="taste"]', title: "내 스타일", body: "좋음·채택 컷·피드백을 모아 소라가 당신의 취향을 정리해요. 모든 프로덕션 기획에 참고되고, 언제든 초기화할 수 있어요." },
     { target: '[data-nav="library"]', title: "라이브러리", body: "지금까지 모든 프로덕션에서 만든 이미지가 모여 있습니다. 검색해서 다른 프로젝트의 레퍼런스로 가져올 수 있어요." },
@@ -37,7 +37,7 @@ function projectSteps() {
     { go: tab("dash"), target: '.fhud [data-act="teamSetup"]', title: "팀 꾸리기",
       body: "<b>소라·지현·수호·여진</b> 중 누가 AI 디렉터·기획·그리기·검수를 맡을지 직접 정해요. 한 친구가 여러 일을 맡아도 되고, 역할이 없는 친구는 쉼터 광장에서 쉽니다." },
     { go: tab("setup"), target: '[data-tab="setup"]', title: "방향 잡기",
-      body: "공연 정보 → 참고 이미지 → 스타일 정하기를 한 화면에서 위에서부터 채웁니다. 이미지는 <b>복사 후 Ctrl+V(맥 ⌘V)</b>로 붙여 넣어도 돼요. 스타일을 <b>고정</b>하면 모든 컷이 같은 톤으로 나옵니다." },
+      body: "작업 정보 → 참고 이미지 → 스타일 정하기를 한 화면에서 위에서부터 채웁니다. 이미지는 <b>복사 후 Ctrl+V(맥 ⌘V)</b>로 붙여 넣어도 돼요. 스타일을 <b>고정</b>하면 모든 컷이 같은 톤으로 나옵니다." },
     { go: tab("scenes"), target: '[data-tab="scenes"]', title: "01 스토리보드",
       body: "만들 컷 목록입니다. 결과가 마음에 안 들면 컷 안의 <b>피드백하고 다시 만들기</b>에 말로 적으면 여진이 프롬프트를 고쳐 줘요." },
     { go: tab("queue"), target: '[data-tab="queue"]', title: "02 생성",

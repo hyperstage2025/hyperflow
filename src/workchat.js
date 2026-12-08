@@ -19,6 +19,8 @@ module.exports = function ({ handle, invoke, progress, workspace }) {
   function intent(t) {
     const s = t.replace(/\s+/g, " ").trim();
     if (PATH_RE.test(s)) return "folder";
+    if (/^(기획만\s*하고\s*(멈|끝|스톱|그만)|기획까지만)/.test(s)) return "stop";
+    if (/(이대로\s*(이어서\s*)?(진행|가)|이어서\s*진행|영상까지\s*(쭉|한\s*번에|이어서)|쭉\s*(진행|가\s*줘))/.test(s)) return "chain";
     // 채팅 안에서 하는 방향 잡기 (예전 브리프·룩 개발)
     if (/(영상으로만|영상만\s*(만들|뽑)|영상화만|이미지(들)?\s*(로|으로)?\s*영상(만|으로)\s*(만들|뽑))/.test(s)) return "img2vid";
     if (/(스타일\s*방향|방향\s*(을\s*)?(잡|정해|다시|바꿔)|룩\s*개발|톤\s*(을\s*)?(잡|정해)|스타일\s*(을\s*)?(잡|정해|분석))/.test(s)) return "style";
@@ -99,6 +101,51 @@ module.exports = function ({ handle, invoke, progress, workspace }) {
     return { card: { type: "style", title: "스타일 방향", summary: b.summary || "", palette: (b.palette || []).slice(0, 6), must: (b.must || []).slice(0, 4), avoid: (b.avoid || []).slice(0, 4), locked: !!b.locked },
       actions: [{ type: "bibleLock", label: "이 방향으로 확정" }, { type: "say", text: "스타일 방향 다시 잡아줘 — 다른 느낌으로", label: "다른 방향으로 다시" }, { type: "open", tab: "bible", label: "자세히 보기·고치기" }] };
   }
+  // ---- 새 프로젝트 첫 대화: 종류별 인사 → 자료를 받으면 기획 정리 카드 ----
+  const GREET = {
+    video: "무엇을 만들지 자료를 끌어다 놓거나 Ctrl+V로 붙여 넣어 주세요. 기획서·대본·레퍼런스 이미지·로고·도면 무엇이든 괜찮아요. 한 줄 설명만 적어도 돼요.",
+    image: "어떤 이미지를 만들지 자료를 끌어다 놓거나 붙여 넣어 주세요. 레퍼런스 이미지·로고·문구·용도(포스터, 썸네일, 배경 등)를 알려 주시면 기획부터 정리할게요.",
+    img2vid: "영상으로 만들 이미지를 끌어다 놓거나 Ctrl+V로 붙여 넣어 주세요. 원하는 움직임을 한 줄 적어 주시면 더 좋아요. 이미지 생성은 건너뛰고 바로 영상으로 가요.",
+    plan: "기획서·대본·큐시트·메일 같은 자료를 넣어 주세요. 읽고 만들 것 목록과 클라이언트에게 확인할 질문으로 정리할게요.",
+    stage3d: "무대나 공간 도면(DWG·DXF·PDF)·스케치·현장 사진을 넣어 주세요. 크기를 읽어 3D로 세울게요.",
+    unsure: "아직 정하지 않아도 괜찮아요. 가지고 있는 자료를 넣거나 하고 싶은 일을 한 줄로 적어 주세요. 보고 무엇을 만들지 제안할게요.",
+  };
+  handle("work:greet", ({ pid, cat }) => push({ role: "assistant", pid, text: GREET[cat] || GREET.video, kickoff: cat || "video" }));
+  const IMG_RE = /\.(png|jpe?g|webp|gif|bmp|tiff?)$/i;
+  const sceneCount = (sec) => { const n = Math.round((Number(sec) || 30) / 5); return Math.max(3, Math.min(12, n || 6)); };
+  async function kickoff(pid, cat, text, files) {
+    const proj = await invoke("project:read", { id: pid }).then((d) => d.project || {}).catch(() => ({}));
+    const clear = async () => { const p = await invoke("project:read", { id: pid }).then((d) => d.project || {}).catch(() => null); if (p) { delete p.kickoff; await invoke("project:save", { id: pid, project: p }).catch(() => {}); } };
+    if (cat === "img2vid") {
+      const imgs = files.filter((f) => IMG_RE.test(f.name || f.path));
+      if (!imgs.length) return { text: "영상으로 만들 이미지를 넣어 주세요. 끌어다 놓거나 Ctrl+V로 붙여 넣으면 돼요." };
+      const r = await invoke("gen:importImages", { id: pid, paths: imgs.map((f) => f.path) });
+      if (text && !/^첨부한 파일/.test(text)) { proj.intent = proj.intent || text; delete proj.kickoff; await invoke("project:save", { id: pid, project: proj }).catch(() => {}); } else await clear();
+      return { card: { type: "plan", title: "이렇게 진행할게요", steps: [{ t: "이미지 " + r.added + "장을 장면으로 가져오기", done: true }, { t: "장면마다 움직임 정리", done: false }, { t: "영상 " + r.added + "개 만들기", gate: true }] },
+        text: "이미지 생성은 건너뛰었어요. 영상 만들기 화면에서 장면별 움직임을 확인하고, 승인하면 만들기 시작해요.", actions: [{ type: "open", tab: "acuts", label: "영상 만들기로", primary: true }] };
+    }
+    const note = await (async () => { const a = files.length ? await attachNote(pid, files) : ""; return a; })();
+    if (cat === "plan") { await clear(); return { text: await analyze(pid) }; }
+    const b = await brief(pid, text + note);
+    await clear();
+    if (cat === "stage3d") return Object.assign(b, { actions: [{ type: "open", tab: "stage3d", label: "3D로 세우기", primary: true }, { type: "open", tab: "brief", label: "고칠래요" }] });
+    const p2 = await invoke("project:read", { id: pid }).then((d) => d.project || {}).catch(() => proj);
+    const n = sceneCount(p2.seconds), img = cat === "image";
+    const s = await invoke("settings:get").catch(() => ({})) || {};
+    const it = s.imgTool === "higgsfield" ? "Higgsfield" : "Flow Nano Banana 2.1", vt = s.vidTool === "higgsfield" ? "Higgsfield" : s.vidTool === "runway" ? "Runway" : "Flow Veo 3.1 Lite";
+    const steps = [{ t: "기획 정리 · " + (files.length ? "자료 " + files.length + "개 반영" : "말씀하신 내용 반영"), done: true }, { t: "스타일 방향" + ((files.some((f) => IMG_RE.test(f.name || f.path))) ? " — 넣어 주신 이미지 기준" : "") }, { t: img ? "이미지 " + Math.min(n, 4) + "장 구성" : "장면 " + n + "개 구성" + (p2.seconds ? " (각 " + Math.round(p2.seconds / n) + "초 안팎)" : "") },
+      { t: (img ? "이미지 " + Math.min(n, 4) : "장면 이미지 " + n) + "장 · " + it, gate: true }];
+    if (!img) steps.push({ t: "채택 이미지로 영상 " + n + "개 · " + vt, gate: true });
+    return { card: Object.assign(b.card, { type: "plan", title: "기획 정리", steps }), text: b.text,
+      actions: [{ type: "say", text: "이대로 이어서 진행해줘", label: "이대로 이어서 진행", primary: true }, { type: "say", text: "기획만 하고 멈춰줘", label: "기획만 하고 멈추기" }, { type: "open", tab: "brief", label: "고칠래요" }] };
+  }
+  async function attachNote(p, files) {
+    try {
+      const r = await invoke("project:addMaterials", { id: p, paths: files.map((f) => f.path) });
+      const names = [].concat((r.refs || []).map((x) => "레퍼런스/" + path.basename(x)), (r.materials || []).map((x) => "00_자료/" + path.basename(x)));
+      return names.length ? "\n\n[첨부 파일 " + names.length + "개 — 이 프로덕션에 넣어 둠: " + names.join(", ") + "]" : "";
+    } catch (e) { return ""; }
+  }
   handle("work:history", () => read());
   handle("work:clear", () => { write([]); progress({ type: "wchat" }); return []; });
 
@@ -121,6 +168,20 @@ module.exports = function ({ handle, invoke, progress, workspace }) {
     const me = um[um.length - 1];
     const reply = (m) => push(Object.assign({ role: "assistant", pid: pid || null, re: me.id }, m));
     try {
+      if (pid && !["find", "folder", "show"].includes(kind) && !(kind === "ask" && !files.length)) {
+        const pj = await invoke("project:read", { id: pid }).then((d) => d.project || {}).catch(() => ({}));
+        if (pj.kickoff) return reply(Object.assign({ pid }, await kickoff(pid, pj.kickoff, text, files)));
+      }
+      if (kind === "stop") return reply({ pid, text: "기획까지만 해 두었어요. 이어서 하고 싶을 때 '이대로 이어서 진행해줘'라고 하시거나, 스타일 방향만 먼저 보고 싶으면 '스타일 방향 잡아줘'라고 해 주세요." });
+      if (kind === "chain") {
+        if (!pid) return reply({ text: "어느 프로젝트를 이어서 할까요? 프로젝트를 열고 다시 말해 주세요." });
+        await attachTo(pid);
+        const pj = await invoke("project:read", { id: pid }).then((d) => d.project || {}).catch(() => ({}));
+        const n = sceneCount(pj.seconds), img = pj.mode === "image";
+        const orders = await invoke("ad:order", { id: pid, text: "작업 설명과 넣어 둔 자료·레퍼런스를 바탕으로 스타일 바이블을 잡고 " + (img ? "이미지 " + Math.min(n, 4) + "장" : "장면 " + n + "개") + "를 구성한 뒤, 그릴 준비가 되면 확인을 받아서 그려줘." });
+        const o = orders && orders[0];
+        return reply({ pid, order: o ? o.id : null, text: "이어서 진행할게요. 스타일 방향 → " + (img ? "이미지 구성" : "장면 구성") + "까지 해 두고, 그리기 전에 여기서 장면 설명과 프롬프트를 보여 드리고 승인을 받을게요." + (img ? "" : "\n이미지를 고르면 영상 만들기도 승인을 받고 이어서 해요."), actions: img ? [] : [{ type: "open", tab: "acuts", label: "영상 만들기 화면" }] });
+      }
       if (kind === "find") {
         let r = null;
         try { r = await invoke("share:find", { text }); } catch (e) { return reply({ text: e.message || String(e) }); }

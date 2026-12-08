@@ -4,7 +4,7 @@ const PLAN_METHODS = ["모션그래픽(AE)", "AI 생성 영상", "실사 편집"
 const PLAN_PRIOS = ["높음", "보통", "낮음"];
 const PLAN_STATUS = ["대기", "진행 중", "검토", "완료"];
 const MATERIAL_TYPES = ".pdf,.docx,.xlsx,.pptx,.hwpx,.hwp,.txt,.md,.csv,.png,.jpg,.jpeg,.webp";
-const OVERVIEW = [["title", "공연명"], ["date", "일시"], ["venue", "장소"], ["runtime", "러닝타임"], ["screens", "스크린·LED 구성"], ["resolution", "해상도"], ["performers", "출연"]];
+const OVERVIEW = [["title", "제목"], ["date", "일시"], ["venue", "장소"], ["runtime", "러닝타임"], ["screens", "스크린·LED 구성"], ["resolution", "해상도"], ["performers", "출연"]];
 const openItems = new Set(); // production items left expanded across re-renders
 
 const savePlan = () => call("plan:save", { id: S.cur.id, plan: S.cur.plan });
@@ -31,8 +31,8 @@ function tabPlan() {
   const ov = pl.overview || {};
   const hasOverview = OVERVIEW.some((o) => ov[o[0]]) || ov.summary;
   const overview = hasOverview || pl.items.length
-    ? "<h2>공연 개요</h2><div class=\"card\"><div class=\"cols\">" + OVERVIEW.map((o) => field(o[1], "plan.overview." + o[0])).join("") + "</div>" +
-      field("공연·영상 콘셉트 요약", "plan.overview.summary", "area", 'rows="3"') +
+    ? "<h2>작업 개요</h2><div class=\"card\"><div class=\"cols\">" + OVERVIEW.map((o) => field(o[1], "plan.overview." + o[0])).join("") + "</div>" +
+      field("콘셉트 요약", "plan.overview.summary", "area", 'rows="3"') +
       '<div class="row end"><button class="btn small" data-act="planToBrief">브리프에 반영</button></div></div>'
     : "";
 
@@ -63,7 +63,7 @@ function tabPlan() {
       '<div class="row spread"><button class="btn small danger" data-act="delPlanItem" data-id="' + it.id + '">삭제</button>' +
       '<button class="btn small' + (it.section ? "" : " primary") + '" data-act="planToSection" data-id="' + it.id + '">' + (it.section ? "스토리보드 섹션 하나 더 만들기" : "이 항목으로 스토리보드 만들기") + "</button></div></div></details>";
   }).join("");
-  const empty = '<div class="card muted">아직 제작 리스트가 없습니다. 위에 공연 자료를 넣고 "자료 분석해서 제작 리스트 만들기"를 누르면, 만들어야 할 영상·그래픽을 공연 순서대로 정리합니다. 직접 "항목 추가"로 써도 됩니다.</div>';
+  const empty = '<div class="card muted">아직 제작 리스트가 없습니다. 위에 작업 자료를 넣고 "자료 분석해서 제작 리스트 만들기"를 누르면, 만들어야 할 영상·그래픽을 공연 순서대로 정리합니다. 직접 "항목 추가"로 써도 됩니다.</div>';
 
   return '<div class="card">' + materials + "</div>" + overview + questions + head + (items.length ? '<div class="pitems">' + list + "</div>" : empty);
 }

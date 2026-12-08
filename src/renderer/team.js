@@ -46,11 +46,11 @@ function roleState() {
   o.direction = b.locked ? { done: true, kind: "done", say: "스타일 고정 완료. 이 톤으로 끝까지 갑니다.", act: ["방향 보기", "tab", { tab: "setup" }], count: "고정" }
     : /취향|바이블|스타일/.test(planning) ? { busy: true, kind: "work", say: "레퍼런스 보는 중이에요. 잠깐만요." }
     : b.summary ? { kind: "alert", say: "스타일 정리해 뒀어요. 보고 '고정'만 눌러 주세요.", act: ["확인하고 고정", "tab", { tab: "setup", sec: "style" }], count: "초안" }
-    : !hasRefs && !pj.intent ? { kind: "idle", say: "어떤 공연인지, 참고할 그림부터 알려 주세요.", act: ["공연 정보 넣기", "tab", { tab: "setup", sec: "info" }] }
+    : !hasRefs && !pj.intent ? { kind: "idle", say: "무엇을 만드는지, 참고할 그림부터 알려 주세요.", act: ["작업 정보 넣기", "tab", { tab: "setup", sec: "info" }] }
     : { kind: "idle", say: "레퍼런스 봤어요. 스타일 규칙으로 정리해 볼까요?", act: ["스타일 만들기 부탁", "teamDo", { role: "direction" }] };
   o.planning = /장면|변주|다듬|피드백|디렉션/.test(planning) ? { busy: true, kind: "work", say: "대본 읽는 중이에요. 거의 다 했어요." }
     : items.length ? { done: true, kind: "done", say: "컷 " + items.length + "개 정리했어요. 고칠 건 컷에서 말만 해요.", act: ["컷 보기", "tab", { tab: "scenes" }], count: items.length + "컷" }
-    : { kind: "idle", say: (S.cur.materials || []).length ? "대본 받았어요. 컷으로 나눠 볼게요." : "대본이 없으면 공연 정보로 컷을 짜 볼게요.", act: ["컷 만들기 부탁", "teamDo", { role: "planning" }] };
+    : { kind: "idle", say: (S.cur.materials || []).length ? "대본 받았어요. 컷으로 나눠 볼게요." : "대본이 없으면 작업 정보로 컷을 짜 볼게요.", act: ["컷 만들기 부탁", "teamDo", { role: "planning" }] };
   o.generate = st.running ? { busy: true, kind: "work", say: "'" + ((items.find((x) => x.id === st.item) || {}).title || "컷") + "' 그리는 중!", act: ["진행 보기", "tab", { tab: "queue" }], count: (items.length - noRes.length) + "/" + items.length }
     : !items.length ? { kind: "idle", say: "컷만 생기면 바로 그릴 수 있어요." }
     : !flowReady ? { kind: "alert", say: "Flow 창부터 연결해 주세요. 생성할 창 지정 한 번이면 돼요.", act: ["Flow 연결하기", "tab", { tab: "queue" }] }

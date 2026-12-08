@@ -22,7 +22,7 @@
     if (!S.cur || !S.cur.project) return "";
     const f = S.cur.project.folder || "", n = (S.cur.plan && S.cur.plan.items || []).length;
     return '<div class="pfolder card"><div class="pfh">' + ico("folder") + "<b>작업 폴더</b>" + (f ? '<span class="pill ok">연결됨</span>' : '<span class="pill">연결 안 됨</span>') + "</div>" +
-      (f ? '<div class="pfp" title="' + esc(f) + '">' + esc(f) + "</div>" : '<p class="muted">공유 폴더 안의 이 공연 폴더를 연결하면, 그 안의 파일만 보고 작업 리스트를 만들고 진행해요.</p>') +
+      (f ? '<div class="pfp" title="' + esc(f) + '">' + esc(f) + "</div>" : '<p class="muted">공유 폴더 안의 이 작업 폴더를 연결하면, 그 안의 파일만 보고 작업 리스트를 만들고 진행해요.</p>') +
       '<div class="row">' + (f ? btn("자료 읽고 작업 리스트 만들기", "pfAnalyze", { cls: "primary small" }) + (n ? btn("리스트대로 진행", "pfGo", { cls: "small" }) : "") + btn("폴더 열기", "pfOpen", { cls: "small ghost" }) : "") +
       btn(f ? "바꾸기" : "폴더 연결", "pfSet", { cls: "small" + (f ? " ghost" : " primary") }) + "</div>" +
       '<div class="pfmeta"><label>마감일 <input type="date" id="pfDue" value="' + esc(S.cur.project.due || "") + '"></label>' +

@@ -266,22 +266,22 @@ function viewProjects() {
   const cards = S.projects.map((p) =>
     '<div class="card proj" data-act="open" data-id="' + esc(p.id) + '">' + '<button class="pdel" data-act="projTrash" data-id="' + esc(p.id) + '" title="프로젝트 삭제 (휴지통으로)" aria-label="프로젝트 삭제"><svg class="ico" viewBox="0 0 24 24"><path d="M5 7h14M10 7V5h4v2M7 7l1 12h8l1-12"/></svg></button>' + '<div class="thumb">' + (p.thumb ? '<img src="' + esc(p.thumb) + '" alt="">' : "") + '</div><div class="body"><div class="name">' + esc(p.name) + "</div>" +
     '<span class="tag">' + esc(p.genre || "장르 없음") + "</span>" + (p.styles || []).map((s) => '<span class="tag">' + esc(s) + "</span>").join("") + '<span class="tag on">' + esc(p.status || "") + "</span></div></div>").join("");
-  return '<div class="row spread"><div><h1>프로젝트</h1><p class="sub">프로젝트를 열면 대시보드가 지금 단계와 다음에 할 일을 알려 줍니다. 대본·큐시트 같은 공연 자료는 자료·제작 리스트에 넣습니다.</p></div><button class="btn primary" data-act="newProject">새 프로덕션</button></div>' +
-    (cards ? '<div class="grid">' + cards + "</div>" : '<div class="card muted">아직 프로젝트가 없습니다. 오른쪽 위의 "새 프로덕션"로 시작하세요.</div>');
+  return '<div class="row spread"><div><h1>프로젝트</h1><p class="sub">프로젝트를 열면 대시보드가 지금 단계와 다음에 할 일을 알려 줍니다. 대본·큐시트 같은 작업 자료는 자료·제작 리스트에 넣습니다.</p></div><button class="btn primary" data-act="newProject">새 프로덕션</button></div>' +
+    (cards ? '<div class="grid">' + cards + "</div>" : '<div class="card muted">아직 프로젝트가 없습니다. 오른쪽 위의 "새 프로젝트"로 시작하세요.</div>');
 }
 
 const field = (label, path, type, extra) => '<label class="f"><span>' + label + "</span>" +
   (type === "area" ? '<textarea data-bind="' + path + '" ' + (extra || "") + ">" + esc(getPath(S.cur, path)) + "</textarea>"
     : '<input type="' + (type || "text") + '" data-bind="' + path + '" value="' + esc(getPath(S.cur, path)) + '" ' + (extra || "") + ">") + "</label>";
 
-const TAB_TITLE = { setup: "방향 잡기", pick: "03 고르기", dash: "팀 현황", direct: "디렉팅", plan: "작업 설명 · 산출물 목록", brief: "작업 설명", bible: "스타일 방향", scenes: "01 스토리보드", queue: "02 생성", cands: "후보", acuts: "채택 컷", concept: "시안", board: "콘티 문서 (PPT)", video: "모션 · 영상", stage3d: "3D 프리비즈", cad: "STAGE CAD", plan2: "기획 스튜디오", edit: "편집 방식" };
+const TAB_TITLE = { setup: "직접 고치기", pick: "03 고르기", dash: "팀 현황", direct: "디렉팅", plan: "작업 설명 · 산출물 목록", brief: "작업 설명", bible: "스타일 방향", scenes: "01 스토리보드", queue: "02 생성", cands: "후보", acuts: "채택 컷", concept: "시안", board: "콘티 문서 (PPT)", video: "모션 · 영상", stage3d: "3D 프리비즈", cad: "STAGE CAD", plan2: "기획 스튜디오", edit: "편집 방식" };
 const TAB_SUB = {
   dash: "네 친구가 순서대로 일을 맡아요. 지금 누구 차례인지, 다음에 뭘 하면 되는지 여기서 보면 됩니다.",
-  setup: "공연 정보와 참고 이미지를 넣고 스타일을 정합니다. 위에서부터 차례로 채우면 돼요. 대본과 방향 바꾸기는 필요할 때만.",
+  setup: "작업 설명과 스타일 방향은 오른쪽 채팅에서 정해요. 자료를 넣고 말하면 카드로 정리돼요.",
   pick: "만들어진 그림을 보고 고릅니다. 좋음은 다음 생성과 내 스타일에 반영되고, 채택 컷은 최종으로 2K 저장됩니다.",
   direct: "진행 중에 프로젝트 방향을 바꿉니다. 적어 둔 디렉션은 모든 기획에 먼저 반영되고, 바이블·컷 프롬프트 수정안을 받아 고른 것만 적용합니다.",
   plan: "대본·큐시트·기획안을 넣으면 만들어야 할 것과 내용을 정리합니다.",
-  brief: "공연의 의도, 필수 요소, 피할 것, 원본 아트워크와 레퍼런스.",
+  brief: "작업의 의도, 필수 요소, 피할 것, 원본 아트워크와 레퍼런스.",
   bible: "모든 컷을 하나의 아트워크로 묶는 규칙. 고정하면 모든 생성에 자동으로 적용됩니다.",
   scenes: "만들 컷 목록입니다. 컷을 누르면 오른쪽에서 프롬프트를 보고, 결과에 피드백해서 다시 만들 수 있어요.",
   queue: "장면마다 만든 영상과 채택 이미지를 한눈에 봅니다. AI 연결·기본 모델은 설정에서 한 번만 정하면 돼요.",
@@ -290,7 +290,7 @@ const TAB_SUB = {
   concept: "시안 방향을 정리하고 확정합니다.", board: "확정한 시안으로 컷을 구성합니다.", video: "컷을 영상으로 만듭니다.", stage3d: "무대 도면(DWG·DXF·PDF·JPG·PNG)을 3D로 세우고, 조명을 켜서 돌려 보고 렌더까지 만듭니다.",
 };
 function viewProject() {
-  const pages = { setup: () => tabSetup(), pick: () => tabPick(), direct: () => tabDirect(), dash: tabDash, plan: tabPlan, brief: tabBrief, bible: tabBible, scenes: tabScenes, queue: tabQueue, cands: tabCands, acuts: tabAcuts, concept: tabConcept, board: tabBoard, video: tabVideo, stage3d: () => tabStage3d(), deliver: tabDeliver };
+  const pages = { setup: () => { if (GEN.sec) return tabSetup(); S.tab = "home"; if (window.CH) { CH.open = true; CH.tab = "work"; } return tabHome(); }, pick: () => tabPick(), direct: () => tabDirect(), dash: tabDash, plan: tabPlan, brief: tabBrief, bible: tabBible, scenes: tabScenes, queue: tabQueue, cands: tabCands, acuts: tabAcuts, concept: tabConcept, board: tabBoard, video: tabVideo, stage3d: () => tabStage3d(), deliver: tabDeliver };
   pages.home = () => tabHome();
   if (window.tabCad) pages.cad = () => tabCad();
   if (window.tabPlan2) pages.plan2 = () => tabPlan2();

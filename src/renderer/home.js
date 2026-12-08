@@ -2,13 +2,13 @@
 /* global S, G, GEN, esc, ico, allResults, nextAction, isRunning */
 
 const IMG_TABS = ["setup", "scenes", "queue", "pick", "brief", "bible", "direct", "cands", "acuts"];
-const IMG_STEPS = [["setup", "룩 개발"], ["scenes", "컷"], ["queue", "그리기"], ["pick", "고르기"]];
+const IMG_STEPS = [["scenes", "컷"], ["queue", "그리기"], ["pick", "고르기"]];
 
 // 이미지 만들기를 누르면 지금 할 차례의 단계로 바로 간다
 function imgNextTab() {
-  if (!S.gen || typeof nextAction !== "function") return "setup";
+  if (!S.gen || typeof nextAction !== "function") return "scenes";
   const go = nextAction().go;
-  return { bible: "setup", scenes: "scenes", queue: "queue", cands: "pick", deliver: "pick" }[go] || "setup";
+  return { bible: "home", scenes: "scenes", queue: "queue", cands: "pick", deliver: "pick" }[go] || "scenes";
 }
 
 function homeState() {
@@ -75,7 +75,7 @@ window.tabHome = function () {
   const st = homeState();
   let na = null;
   try { if (S.gen && typeof nextAction === "function") na = nextAction(); } catch {}
-  const nextTab = na ? ({ bible: "setup", cands: "pick" }[na.go] || na.go) : "setup";
+  const nextTab = na ? ({ bible: "home", setup: "home", cands: "pick" }[na.go] || na.go) : "home";
   const next = na ? '<div class="hnext"><div class="hx">' + ico("arrow") + '</div><div class="grow"><div class="ht">다음 할 일: ' + esc(na.t) + '</div><div class="hd">' + esc(na.d) + "</div></div>" +
     '<button class="btn hgo" data-act="tab" data-tab="' + nextTab + '" data-nk="image">이어서 하기</button></div>' : "";
   const card = (key, tab, ic, title, desc, left, state, stCls) =>

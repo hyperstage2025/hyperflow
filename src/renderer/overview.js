@@ -46,11 +46,11 @@
     const reps = d.reports.length ? d.reports.slice(0, 5).map((r) => '<div class="ov-li"><span class="grow">' + esc(r.project) + " · " + esc(String(r.text).slice(0, 60)) + '</span><small class="muted">' + ago(r.at) + "</small></div>").join("") : '<p class="muted">아직 보고가 없어요.</p>';
     return '<div class="ov">' +
       '<div class="ov-head"><div><span class="en">' + ["SUNDAY", "MONDAY", "TUESDAY", "WEDNESDAY", "THURSDAY", "FRIDAY", "SATURDAY"][today.getDay()] + " · " + (today.getMonth() + 1) + "월 " + today.getDate() + "일 " + wk + '요일</span><h1>오늘의 프로덕션</h1></div>' +
-      '<button class="btn primary" data-act="newProject">+ 새 프로덕션</button></div>' +
+      '<button class="btn primary" data-act="newProject">+ 새 프로젝트</button></div>' +
       '<div class="ov-kpis">' + kpi("ACTIVE", d.prods.length, "진행 중 프로덕션") + kpi("APPROVAL", d.approvals.length, "생성 승인 대기", d.approvals.length ? "warn" : "") +
       kpi("QUEUE", queueN, "렌더 큐" + (q && q.totalLeft ? " · 약 " + mins(q.totalLeft) : ""), "") + kpi("DUE THIS WEEK", soon, "7일 안 마감", soon ? "err" : "") + "</div>" +
       '<div class="ov-sec"><h2>진행 중 프로덕션</h2><button class="linkbtn" data-nav="projects">모두 보기</button></div>' +
-      (d.prods.length ? '<div class="ov-grid">' + d.prods.slice(0, 9).map(card).join("") + "</div>" : '<div class="card muted">아직 프로덕션이 없어요. 「+ 새 프로덕션」이나 오른쪽 명령창에서 바로 시작하세요.</div>') +
+      (d.prods.length ? '<div class="ov-grid">' + d.prods.slice(0, 9).map(card).join("") + "</div>" : '<div class="card muted">아직 프로덕션이 없어요. 「+ 새 프로젝트」이나 오른쪽 명령창에서 바로 시작하세요.</div>') +
       '<div class="ov-two"><section class="ov-box"><div class="ov-bh"><h2>승인 대기</h2><span class="en">APPROVALS</span></div>' + appr + "</section>" +
       '<section class="ov-box"><div class="ov-bh"><h2>최근 보고</h2><button class="linkbtn en" data-nav="factory">TEAM HUB</button></div>' + reps + "</section></div></div>";
   };

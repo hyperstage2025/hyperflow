@@ -1,4 +1,4 @@
-/* 쉬운 화면 — 5단계 메뉴, 방향 잡기(공연 정보·레퍼런스·스타일·대본·방향 바꾸기 한 화면), 03 고르기(후보+채택 컷) */
+/* 쉬운 화면 — 5단계 메뉴, 방향 잡기(작업 정보·레퍼런스·스타일·대본·방향 바꾸기 한 화면), 03 고르기(후보+채택 컷) */
 /* global S, G, GEN, ACT, $, esc, ico, btn, pill, call, toast, render, field, toolSelect, tabPlan, tabBible, tabDirect, tabCands, tabAcuts, pageActions, PASTE_KEY, listText */
 
 // 예전 메뉴 이름 → 새 화면 (다른 화면의 버튼들이 예전 이름으로 이동해도 맞게 간다)
@@ -39,7 +39,7 @@ function infoBody() {
   const ratios = ["16:9", "21:9", "9:16", "1:1", "4:3"].map((r) => "<option" + (p.ratio === r ? " selected" : "") + ">" + r + "</option>").join("");
   const styles = S.presets.styles.map((s) => '<button class="chip' + ((p.styles || []).includes(s.name) ? " on" : "") + '" data-act="toggleStyle" data-name="' + esc(s.name) + '">' + esc(s.name) + "</button>").join("");
   return '<div class="cols">' + field("프로젝트 이름", "project.name") + '<label class="f"><span>장르</span>' + genres + '</label><label class="f"><span>화면 비율</span><select data-bind="project.ratio">' + ratios + "</select></label></div>" +
-    field("어떤 공연이고, 어떤 느낌이면 좋을지", "project.intent", "area", 'rows="3" placeholder="예) 오페라 카르멘 막별 무대 배경. 붉은 천과 하프톤 질감, 인물 얼굴은 나오지 않게."') +
+    field("무엇을 만들고, 어떤 느낌이면 좋을지", "project.intent", "area", 'rows="3" placeholder="예) 오페라 카르멘 막별 무대 배경. 붉은 천과 하프톤 질감, 인물 얼굴은 나오지 않게."') +
     '<details class="more"><summary>더 자세히 (필수 요소·피할 것·스타일 프리셋·도구)</summary>' +
     '<div class="cols">' + field("꼭 들어갈 것", "project.must", "area") + field("피할 것", "project.avoid", "area") + "</div>" +
     '<label class="f"><span>스타일 프리셋</span><div class="chips">' + (styles || '<span class="muted">프리셋 메뉴에서 추가할 수 있어요.</span>') + "</div></label>" +
@@ -71,9 +71,9 @@ function styleBody() {
 function tabSetup() {
   if (!SEC_OPEN.size) { const st = secStatus(); const first = ["info", "refs", "style"].find((k) => st[k][1] !== "ok"); SEC_OPEN.add(first || "style"); }
   const html = '<div class="accs">' +
-    acc("info", 1, "공연 정보", "무슨 공연인지, 어떤 느낌을 원하는지", infoBody()) +
+    acc("info", 1, "작업 정보", "무엇을 만드는지, 어떤 느낌을 원하는지", infoBody()) +
     acc("refs", 2, "참고 이미지", "아트워크와 레퍼런스 — 복사해서 붙여넣어도 돼요", refsBody()) +
-    acc("stage", 3, "무대 디자인", "무대 시안·렌더·도면을 넣으면 영상이 무대에 어울리게 기획돼요", stageBody()) +
+    acc("stage", 3, "무대 디자인", "선택 · 무대나 공간 시안·도면을 넣으면 그 공간에 어울리게 기획돼요", stageBody()) +
     acc("style", 4, "스타일 정하기", "레퍼런스를 보고 색·질감·구도 규칙을 만들고 고정하면 모든 컷이 같은 톤", styleBody()) +
     acc("script", "+", "대본·자료로 컷 만들기", "선택 · 대본·큐시트를 넣으면 만들 것 목록을 정리", tabPlan()) +
     acc("direct", "+", "진행 중 방향 바꾸기", "선택 · \"더 차갑게\"처럼 적으면 바이블·컷 수정안", tabDirect()) + "</div>" + setupGoBar();
@@ -143,17 +143,17 @@ function setupGoBar() {
   const ready = ok("info") || ok("refs");
   const g = G(), b = (g && g.bible) || {}, items = (g && g.items) || [];
   const what = [b.locked ? "고정된 스타일로" : b.promptCore ? "스타일을 고정하고" : "스타일 바이블을 만들어 고정하고", items.length ? "컷 " + items.length + "개를" : "컷을 만든 뒤", "그릴 준비까지 (그리기는 승인 후)"].join(" ");
-  const chk = ["info", "refs", "stage", "style"].map((k) => '<span class="sgk ' + (ok(k) ? "ok" : "") + '">' + (ok(k) ? "✓ " : "· ") + { info: "공연 정보", refs: "참고 이미지", stage: "무대 디자인", style: "스타일" }[k] + "</span>").join("");
+  const chk = ["info", "refs", "stage", "style"].map((k) => '<span class="sgk ' + (ok(k) ? "ok" : "") + '">' + (ok(k) ? "✓ " : "· ") + { info: "작업 정보", refs: "참고 이미지", stage: "무대 디자인", style: "스타일" }[k] + "</span>").join("");
   return '<div class="setupgo"><div class="grow"><div class="sgt">이 방향으로 작업 시작</div><div class="sgd">' + esc(what) + '</div><div class="sgks">' + chk + "</div></div>" +
     (items.length ? '<label class="sgn">컷 <b>' + items.length + "개</b> 있음</label>" : '<label class="sgn">컷 수 <input id="sgCount" type="number" min="1" max="12" value="6"></label>') +
-    '<button class="btn primary big" data-act="setupGo"' + (ready ? "" : ' title="공연 정보나 참고 이미지를 먼저 넣어 주세요"') + ">" + ico("arrow") + "다음 단계로</button></div>";
+    '<button class="btn primary big" data-act="setupGo"' + (ready ? "" : ' title="작업 정보나 참고 이미지를 먼저 넣어 주세요"') + ">" + ico("arrow") + "다음 단계로</button></div>";
 }
 Object.assign(ACT, {
   async stagePick() { const files = await pickUpload(IMAGE_TYPES, true); if (!files.length) return; GEN.stage = Object.assign(await call("stage:add", { id: S.cur.id, files }), { pid: S.cur.id }); render(); },
   async stageRemove(d) { await call("file:remove", { target: d.path }); await stageLoad(true); render(); },
   async setupGo() {
     const st = secStatus();
-    if (st.info[1] !== "ok" && st.refs[1] !== "ok") { SEC_OPEN.add("info"); render(); return toast("공연 정보나 참고 이미지를 먼저 넣어 주세요.", true); }
+    if (st.info[1] !== "ok" && st.refs[1] !== "ok") { SEC_OPEN.add("info"); render(); return toast("작업 정보나 참고 이미지를 먼저 넣어 주세요.", true); }
     const n = $("#sgCount") ? Number($("#sgCount").value) || 6 : 0;
     try { await saveGen(); } catch {}
     try { if (window.HM) HM.orders = await call("ad:start", { id: S.cur.id, count: n }); else await call("ad:start", { id: S.cur.id, count: n }); }
