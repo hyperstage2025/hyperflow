@@ -147,6 +147,21 @@ process.on("hs-win", (cmd, done) => {
   if (cmd === "mini") { openMini(); return done(null, { ok: true }); }
   if (cmd === "top") return done(null, { onTop: setOnTop(!(win && win.isAlwaysOnTop())) });
   if (cmd === "state") return done(null, { onTop: !!(win && win.isAlwaysOnTop()), factory: FACTORY, max: !!(win && win.isMaximized()) });
+  // 화면 어디든 잡고 끌어서 창 옮기기: 시작하면 마우스 위치를 따라 창을 움직이고, 끝 신호(또는 10초)에서 멈춘다
+  if (cmd === "dragStart" || cmd === "dragEnd") {
+    const { screen } = require("electron");
+    if (global.__hfDrag) { clearInterval(global.__hfDrag.t); global.__hfDrag = null; }
+    if (cmd === "dragStart" && win && !win.isMaximized() && !win.isFullScreen()) {
+      const c0 = screen.getCursorScreenPoint(), b0 = win.getBounds(), t0 = Date.now();
+      const t = setInterval(() => {
+        if (!win || win.isDestroyed() || Date.now() - t0 > 10000) { clearInterval(t); global.__hfDrag = null; return; }
+        const c = screen.getCursorScreenPoint();
+        win.setBounds({ x: b0.x + c.x - c0.x, y: b0.y + c.y - c0.y, width: b0.width, height: b0.height });
+      }, 12);
+      global.__hfDrag = { t };
+    }
+    return done(null, { ok: true });
+  }
   if (cmd === "close") { if (win) win.close(); return done(null, { ok: true }); }
   if (cmd === "minimize") { if (win) win.minimize(); return done(null, { ok: true }); }
   if (cmd === "maximize") { if (win) { if (win.isMaximized()) win.unmaximize(); else win.maximize(); } return done(null, { max: !!(win && win.isMaximized()) }); }

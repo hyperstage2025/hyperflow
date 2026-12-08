@@ -557,3 +557,6 @@ html.shell-win #winctl { background: none !important; border: 0 !important; padd
 #wchat.wcd.open .wctg { display: flex !important; align-items: center; gap: 8px; padding: 8px 14px; border-bottom: 1px solid var(--line); }
 #wchat .wctgl { flex: none; font-size: 11.5px; color: var(--faint); }
 #wchat .wctg select { flex: 1; min-width: 0; border-radius: 999px; padding: 5px 12px; background: rgba(255, 255, 255, 0.06); border: 1px solid rgba(255, 255, 255, 0.1); color: var(--text); font-weight: 600; }
+/* 위쪽 잡는 띠 넓힘 · 끄는 동안 글자 선택 막기 */
+html.shell-win #windrag, html.shell-mac #windrag { height: 30px !important; }
+body.windragging, body.windragging * { user-select: none !important; cursor: grabbing !important; }

@@ -18,6 +18,23 @@
     c.querySelector(".x").onclick = () => win("maximize");
     document.body.appendChild(c);
     // 끌기 영역을 두 번 누르면 창 최대화는 윈도우가 알아서 한다
+    // 화면 어디든(버튼·입력칸·글·이미지·3D 화면이 아닌 빈 곳) 잡고 끌면 창이 움직인다
+    const NO = "button, a, input, select, textarea, label, [contenteditable], [data-act], [data-nav], img, video, canvas, svg, .wcmsgs, .wcb, .cad-host, .s3view, #s3View, .cimg, details, summary, p, li, code, pre, .muted, h1, h2, b, span";
+    let start = null, dragging = false;
+    document.addEventListener("pointerdown", (e) => {
+      if (e.button !== 0 || e.target.closest(NO)) return;
+      const sc = e.target.closest("#main, #side, #wchat, .card");
+      // 스크롤 막대를 잡은 경우는 빼기
+      if (sc && e.offsetX > sc.clientWidth - 2) return;
+      start = { x: e.screenX, y: e.screenY };
+    }, true);
+    document.addEventListener("pointermove", (e) => {
+      if (!start || dragging) return;
+      if (Math.abs(e.screenX - start.x) + Math.abs(e.screenY - start.y) > 5) { dragging = true; document.body.classList.add("windragging"); win("dragStart"); }
+    }, true);
+    const end = () => { if (dragging) { win("dragEnd"); document.body.classList.remove("windragging"); } start = null; dragging = false; };
+    document.addEventListener("pointerup", end, true);
+    window.addEventListener("blur", end);
   };
   if (document.body) add(); else document.addEventListener("DOMContentLoaded", add);
 })();
