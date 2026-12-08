@@ -2,9 +2,9 @@
 /* global S, TM, ACT, esc, render, call, toast, avatarSvg, presenceOf, STATUS_LABEL, teamOpen, renderDrawer, teamPicker, hfLogo, hfWord */
 (function () {
   if (window.HF_APP !== "factory") return;
-  const FX = (window.FX = { tab: "home", onTop: false });
+  const FX = (window.FXM = { tab: "home", onTop: false });
   const I = {
-    home: '<path d="M3 11l9-7 9 7v9H3z"/>', chat: '<path d="M4 5h16v11H8l-4 4z"/>', set: '<circle cx="12" cy="12" r="3"/><circle cx="12" cy="12" r="8"/>',
+    home: '<path d="M3 11l9-7 9 7v9H3z"/>', fac: '<path d="M3 21V10l5 3V10l5 3V10l5 3V4h3v17z"/>', chat: '<path d="M4 5h16v11H8l-4 4z"/>', set: '<circle cx="12" cy="12" r="3"/><circle cx="12" cy="12" r="8"/>',
     cal: '<rect x="4" y="5" width="16" height="15" rx="2"/><path d="M4 10h16M9 3v4M15 3v4"/>', drop: '<path d="M12 4v11M7 10l5 5 5-5M5 20h14"/>',
     pin: '<path d="M9 4h6l-1 6 3 3H7l3-3zM12 13v7"/>', mini: '<path d="M5 19h14"/>', dock: '<rect x="4" y="4" width="16" height="16" rx="2"/><path d="M15 4v16"/>',
   };
@@ -31,22 +31,37 @@
         '<div class="fxt"><b>' + esc(u.name) + (me ? " (나)" : "") + "</b><span>" + esc(w && w.pid ? (w.name + " · " + (w.total || 0) + "%") : (STATUS_LABEL[st] || "").replace(/^\S+\s/, "")) + "</span></div>" + (n ? "<em>" + n + "</em>" : "") + "</div>";
     };
     const d = new Date();
-    return '<div class="fxh"><b>오늘의 공장</b><span>' + (d.getMonth() + 1) + "월 " + d.getDate() + "일</span></div>" +
+    return '<div class="fxh"><b>오늘의 공장</b><span>' + (d.getMonth() + 1) + "월 " + d.getDate() + "일</span></div>" + scene() +
       (lines || '<div class="fxline muted">지금 돌아가는 작업이 없어요.</div>') +
       '<div class="fxsec">팀 · ' + on + "명 접속</div>" +
       '<div class="fxrow" data-act="fxOpen" data-id="all"><span class="fxav all">🏭</span><div class="fxt"><b>전체방</b><span>팀 모두에게</span></div>' + (TM.unread.all ? "<em>" + TM.unread.all + "</em>" : "") + "</div>" +
       users.filter((u) => u.id !== TM.me.id).map(row).join("");
   }
+  // 원래 하이퍼 팩토리의 공장 화면 — 좁은 창에서도 같은 비율 그대로 줄여서 보여 준다
+  function scene() {
+    if (typeof teamFactory !== "function") return "";
+    let h = ""; try { h = teamFactory({ global: true }); } catch { return ""; }
+    return '<div class="fxscene"><div class="fxsin">' + h + "</div></div>";
+  }
+  function fitScene() {
+    document.querySelectorAll(".fxscene").forEach((box) => {
+      const inner = box.firstElementChild; if (!inner) return;
+      const nat = 760, w = box.clientWidth || 1;
+      const z = Math.min(1, w / nat); inner.style.zoom = z;
+    });
+  }
+  window.addEventListener("resize", () => requestAnimationFrame(fitScene));
+  const _rr = window.render; window.render = function () { const r = _rr.apply(this, arguments); if (S.view === "factory") requestAnimationFrame(fitScene); return r; };
   const unread = () => Object.values(TM.unread || {}).reduce((a, b) => a + b, 0);
   window.viewFactory = function () {
     const t = FX.tab;
-    const pane = t === "cal" ? '<div class="fxboard">' + (window.boardHtml ? ((window.BD && (BD.tab = FX.btab || "cal")), boardHtml()) : "") + "</div>" : t === "chat" ? '<div id="tdock" class="tdock fxdock"></div>' : t === "set" ? '<div class="fxset">' + (window.themeSettingsHtml ? themeSettingsHtml() : "") + (window.teamSettingsHtml ? teamSettingsHtml() : "") + "</div>" : home();
+    const pane = t === "fac" ? '<div class="fxh"><b>하이퍼 팩토리</b><span>팀 공장</span></div>' + scene() : t === "cal" ? '<div class="fxboard">' + (window.boardHtml ? ((window.BD && (BD.tab = FX.btab || "cal")), boardHtml()) : "") + "</div>" : t === "chat" ? '<div id="tdock" class="tdock fxdock"></div>' : t === "set" ? '<div class="fxset">' + (window.themeSettingsHtml ? themeSettingsHtml() : "") + (window.teamSettingsHtml ? teamSettingsHtml() : "") + "</div>" : home();
     const rb = (k, title, badge) => '<button class="fxri' + (t === k ? " on" : "") + '" data-act="fxTab" data-t="' + k + '" title="' + title + '">' + ic(k) + (badge ? "<em>" + badge + "</em>" : "") + "</button>";
     return '<div class="fx"><header class="fxtop"><span class="fxbrand">' + hfLogo(22) + hfWord() + '</span><span class="sp"></span>' +
       (FX.desk ? '<button class="fxib' + (FX.onTop ? " on" : "") + '" data-act="fxTop" title="항상 위에 두기">' + ic("pin") + "</button>" +
         '<button class="fxib" data-act="winCmd" data-cmd="dockRight" title="화면 오른쪽에 붙이기">' + ic("dock") + "</button>" +
         '<button class="fxib" data-act="winCmd" data-cmd="mini" title="작게 보기">' + ic("mini") + "</button>" : "") + "</header>" +
-      '<div class="fxbody"><nav class="fxrail">' + rb("home", "홈") + rb("chat", "대화", unread()) + rb("cal", "일정 · 예약 지시 · 요청") + '<button class="fxri" data-act="dropOpen" title="파일 전송">' + ic("drop") + "</button>" + '<span class="sp"></span>' + rb("set", "설정") +
+      '<div class="fxbody"><nav class="fxrail">' + rb("home", "홈") + rb("fac", "공장 화면") + rb("chat", "대화", unread()) + rb("cal", "일정 · 예약 지시 · 요청") + '<button class="fxri" data-act="dropOpen" title="파일 전송">' + ic("drop") + "</button>" + '<span class="sp"></span>' + rb("set", "설정") +
       '<button class="fxri other" data-act="openOtherApp" title="hyperflow 열기">' + hfLogo(26, "flow") + "</button></nav>" +
       '<section class="fxpane">' + pane + "</section></div></div>";
   };
@@ -58,5 +73,5 @@
   });
   // 팀 소식이 오면 홈을 다시 그린다
   const _te = window.onTeamEvent;
-  window.onTeamEvent = (d) => { const r = _te ? _te(d) : undefined; if (S.view === "factory" && FX.tab === "home") { const p = document.querySelector(".fxpane"); if (p) p.innerHTML = home(); } const e = document.querySelector('.fxri[data-t="chat"]'); if (e) { const n = unread(); let b = e.querySelector("em"); if (n && !b) { b = document.createElement("em"); e.appendChild(b); } if (b) { if (n) b.textContent = n; else b.remove(); } } return r; };
+  window.onTeamEvent = (d) => { const r = _te ? _te(d) : undefined; if (S.view === "factory" && FX.tab === "home") { const p = document.querySelector(".fxpane"); if (p) { p.innerHTML = home(); requestAnimationFrame(fitScene); } } const e = document.querySelector('.fxri[data-t="chat"]'); if (e) { const n = unread(); let b = e.querySelector("em"); if (n && !b) { b = document.createElement("em"); e.appendChild(b); } if (b) { if (n) b.textContent = n; else b.remove(); } } return r; };
 })();

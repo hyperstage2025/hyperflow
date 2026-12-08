@@ -331,3 +331,20 @@ html:not(.theme-black):not(.app-factory) .home.hv .hh { background: linear-gradi
   #wchat.wcd.open .wccomp:has(.wcatt) .wcatt { display: flex; }
 }
 @media (min-width: 900px) { #wchat.wcd.open .wccomp { flex-direction: row; } #wchat.wcd.open .wccomp .wcattb { order: -1; } }
+.fxscene { margin: 0 14px 12px; border-radius: 14px; overflow: hidden; border: 1px solid var(--line2); }
+.fxsin { transform-origin: 0 0; width: 760px; }
+/* 화면 넘침 방지: 가로 스크롤 없음, 오른쪽 칸은 창 높이 안에 다 들어오게 */
+html, body { overflow: hidden; }
+#main { overflow-x: hidden; min-width: 0; }
+#main > * { max-width: 100%; }
+.home.hv, .srow, .kflow, .mcard2, .hfil { min-width: 0; }
+.stx p { max-width: 100%; }
+@media (min-width: 900px) {
+  html:not(.app-factory) #side { overflow-y: auto; overflow-x: hidden; max-height: calc(100vh - 2 * var(--frame)); }
+  html:not(.app-factory) #main { max-height: calc(100vh - 2 * var(--frame)); }
+  html:not(.app-factory) #wchat.wcd.open { max-height: calc(100vh - 2 * var(--frame)); overflow: hidden; }
+  #wchat.wcd.open .wcres { max-height: 34vh; overflow-y: auto; }
+  #wchat.wcd.open .wcres .usage .rs-row small, #wchat.wcd.open .wcres .usage .ur-sub { display: none; }
+}
+@media (min-width: 900px) and (max-width: 1280px) { html:not(.app-factory) #wchat.wcd.open { width: 320px !important; } html:not(.app-factory) #side { width: 220px; } }
+.fxpane, .fx { overflow-x: hidden; }
