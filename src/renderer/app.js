@@ -404,13 +404,17 @@ function tabVideo() {
 function viewSettings() {
   const s = S.settings;
   const toolOpt = (cur, kind) => '<option value="ask"' + (cur === "ask" ? " selected" : "") + ">매번 묻기</option>" + S.tools.filter((t) => t.supports[kind]).map((t) => '<option value="' + t.id + '"' + (cur === t.id ? " selected" : "") + ">" + esc(t.label) + "</option>").join("");
-  return "<h1>설정</h1>" +
-    '<div class="setquick"><button class="card setq" data-nav="start">' + ico("pulse") + '<div><b>시작 준비</b><span>Flow·Claude 연결, 팀, 작업 폴더 점검</span></div></button>' +
-    '<button class="card setq" data-nav="taste">' + ico("heart") + '<div><b>내 스타일</b><span>좋아한 그림으로 배운 취향</span></div></button></div>' +
-    (window.themeSettingsHtml ? themeSettingsHtml() : "") + (window.storageSettingsHtml ? storageSettingsHtml() : "") +
-    (window.shareSettingsHtml ? shareSettingsHtml() : "") + (window.collabSettingsHtml ? collabSettingsHtml() : "") +
-    (window.teamSettingsHtml ? teamSettingsHtml() : "") +
-    '<h2>작업 폴더</h2><div class="card row spread"><span>' + esc(s.workspace) + '</span><button class="btn" data-act="chooseWorkspace">변경</button></div>' +
+  // 설정을 탭으로 나눈다 — 한 화면에 다 몰려 있어 눈에 안 들어오던 것을 정리
+  const T = S.setTab || "ai";
+  const tabs = [["ai", "AI 연결"], ["look", "화면"], ["team", "팀 · 공유"], ["storage", "저장 공간"], ["plug", "작업 분야 · 기능"], ["folder", "작업 폴더"]];
+  const head = "<h1>설정</h1>" + '<div class="settabs">' + tabs.map(([k, l]) => '<button class="' + (T === k ? "on" : "") + '" data-act="setTab" data-t="' + k + '">' + l + "</button>").join("") + "</div>";
+  if (T === "look") return head + (window.themeSettingsHtml ? themeSettingsHtml() : "") + '<div class="setquick"><button class="card setq" data-nav="start">' + ico("pulse") + '<div><b>시작 준비</b><span>Flow·Claude 연결, 팀, 작업 폴더 점검</span></div></button>' +
+    '<button class="card setq" data-nav="taste">' + ico("heart") + '<div><b>내 스타일</b><span>좋아한 그림으로 배운 취향</span></div></button></div>';
+  if (T === "team") return head + (window.teamSettingsHtml ? teamSettingsHtml() : "") + (window.collabSettingsHtml ? collabSettingsHtml() : "") + (window.shareSettingsHtml ? shareSettingsHtml() : "");
+  if (T === "plug") return head + "<!--plugins-->";
+  if (T === "storage") return head + (window.storageSettingsHtml ? storageSettingsHtml() : "");
+  if (T === "folder") return head + '<h2>작업 폴더</h2><div class="card row spread"><span>' + esc(s.workspace) + '</span><button class="btn" data-act="chooseWorkspace">변경</button></div>';
+  return head +
     (typeof aiDefaultsHtml === "function" ? aiDefaultsHtml() : "") +
     '<h2>기획 · 글 AI</h2><div class="card cols">' +
     '<label class="f"><span>글 작성 (시안 방향, 컷 구성, 프롬프트)</span><select data-set="textTool"><option value="auto"' + (s.textTool === "auto" ? " selected" : "") + ">자동 (Claude Code 우선 · API 요금 없음)</option>" +
@@ -643,6 +647,7 @@ const ACT = {
     };
   },
   newProject: newProjectDialog,
+  setTab: (d) => { S.setTab = d.t; render(); main.scrollTop = 0; },
   open: (d) => { S.tab = "home"; S.navKey = null; S.sec = 0; return openProject(d.id); },
   async back() { S.projects = await call("projects:list"); S.view = "projects"; render(); },
   tab: (d) => { S.setupStay = false; S.tab = d.tab; S.navKey = d.nk || null; if (d.sec) GEN.sec = d.sec; render(); main.scrollTop = 0; },

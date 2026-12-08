@@ -193,14 +193,32 @@ const CATS = [
   { k: "unsure", mode: "video", ic: "✎", ko: "아직 모르겠어요", desc: "자료부터 넣고 같이 정해요" },
 ];
 window.HF_CATS = CATS;
+// 분야 — 공연만이 아니라 쇼츠·홍보·파사드·미디어아트까지 (고르면 비율·기획 방식이 그 분야에 맞춰진다)
+const PFIELDS = [
+  { k: "", ko: "정하지 않음" },
+  { k: "공연", ko: "공연", sub: ["오페라", "창극", "뮤지컬", "음악극", "연극", "콘서트", "무용"] },
+  { k: "숏폼", ko: "쇼츠 · 릴스", ratio: "9:16" },
+  { k: "홍보영상", ko: "홍보영상 · 광고", ratio: "16:9" },
+  { k: "미디어파사드", ko: "미디어파사드" },
+  { k: "미디어아트", ko: "미디어아트 · 전시" },
+  { k: "행사", ko: "행사 · 기업" },
+  { k: "뮤직비디오", ko: "뮤직비디오", ratio: "16:9" },
+];
+window.HF_FIELDS = PFIELDS;
 function newProduction(preset) {
   return new Promise((resolve) => {
     let pick = (CATS.find((c) => c.k === preset || c.mode === preset) || CATS[0]).k;
+    let field = "", sub = "";
+    const fields = () => PFIELDS.map((f) => '<button type="button" class="npfc' + (field === f.k ? " on" : "") + '" data-f="' + esc(f.k) + '">' + esc(f.ko) + "</button>").join("") +
+      ((PFIELDS.find((f) => f.k === field) || {}).sub ? '<div class="npsub">' + PFIELDS.find((f) => f.k === field).sub.map((x) => '<button type="button" class="npfc sm' + (sub === x ? " on" : "") + '" data-s="' + esc(x) + '">' + esc(x) + "</button>").join("") + "</div>" : "");
     const cards = () => CATS.map((c) => '<button class="npc' + (pick === c.k ? " on" : "") + '" data-k="' + c.k + '"><span class="npic">' + c.ic + "</span><span><b>" + esc(c.ko) + "</b><em>" + esc(c.desc) + "</em></span></button>").join("");
     const m = dialogBox('<div class="npq"><h2>무엇을 만들까요?</h2><p class="sub">종류만 고르세요. 나머지는 채팅에서 자료를 넣으며 정해요.</p>' +
       '<div class="npcs" id="npCats">' + cards() + "</div>" +
+      '<div class="npf"><span class="npfh">분야</span><div class="npfs" id="npFields">' + fields() + "</div></div>" +
       '<div class="npqrow"><input id="npName" placeholder="이름 (비워 두면 종류와 날짜로 지어요)"><button class="btn primary big" id="npYes">시작하기 →</button></div>' +
-      '<p class="npqhint">분야(행사 · 브랜드 · 홍보 · 전시 등)와 화면 비율 · 길이는 자료와 대화로 맞춰요. <button class="linkbtn" id="npNo">취소</button></p></div>', "npq-dlg");
+      '<p class="npqhint">분야를 고르면 화면 비율과 기획 방식이 그 분야에 맞춰져요. 길이 · 세부 사항은 자료와 대화로 맞춰요. <button class="linkbtn" id="npNo">취소</button></p></div>', "npq-dlg");
+    const bindF = () => m.querySelectorAll("#npFields .npfc").forEach((b) => (b.onclick = () => { if (b.dataset.s != null) sub = sub === b.dataset.s ? "" : b.dataset.s; else { field = b.dataset.f; sub = ""; } $("#npFields", m).innerHTML = fields(); bindF(); }));
+    bindF();
     const bind = () => m.querySelectorAll(".npc").forEach((b) => {
       b.onclick = () => { pick = b.dataset.k; $("#npCats", m).innerHTML = cards(); bind(); };
       b.ondblclick = () => { pick = b.dataset.k; go(); };
@@ -210,7 +228,8 @@ function newProduction(preset) {
       const d = new Date(), t = (n) => String(n).padStart(2, "0");
       const name = ($("#npName", m).value || "").trim() || c.ko.replace(/\s*·\s*/g, "_").replace(/\s+/g, "") + "_" + t(d.getHours()) + t(d.getMinutes());
       closeDialog();
-      resolve({ name, mode: c.mode, cat: c.k, field: "", ratio: "", screen: "", seconds: 0, due: "", folder: "", visibility: "private", intent: "", files: [], method: c.mode === "plan" ? "" : "ai" });
+      const F = PFIELDS.find((x) => x.k === field) || {};
+      resolve({ name, mode: c.mode, cat: c.k, field: sub ? field + "·" + sub : field, ratio: F.ratio || "", screen: "", seconds: 0, due: "", folder: "", visibility: "private", intent: "", files: [], method: c.mode === "plan" ? "" : "ai" });
     };
     bind();
     $("#npYes", m).onclick = go;

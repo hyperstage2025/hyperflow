@@ -146,7 +146,10 @@ process.on("hs-win", (cmd, done) => {
   if (cmd === "other") return fin(openOther());
   if (cmd === "mini") { openMini(); return done(null, { ok: true }); }
   if (cmd === "top") return done(null, { onTop: setOnTop(!(win && win.isAlwaysOnTop())) });
-  if (cmd === "state") return done(null, { onTop: !!(win && win.isAlwaysOnTop()), factory: FACTORY });
+  if (cmd === "state") return done(null, { onTop: !!(win && win.isAlwaysOnTop()), factory: FACTORY, max: !!(win && win.isMaximized()) });
+  if (cmd === "close") { if (win) win.close(); return done(null, { ok: true }); }
+  if (cmd === "minimize") { if (win) win.minimize(); return done(null, { ok: true }); }
+  if (cmd === "maximize") { if (win) { if (win.isMaximized()) win.unmaximize(); else win.maximize(); } return done(null, { max: !!(win && win.isMaximized()) }); }
   if (cmd === "dockRight" || cmd === "dockLeft") {
     const { screen } = require("electron"); const wa = screen.getDisplayMatching(win.getBounds()).workArea, b = win.getBounds();
     win.setBounds({ x: cmd === "dockRight" ? wa.x + wa.width - b.width : wa.x, y: wa.y, width: b.width, height: wa.height }); return done(null, { ok: true });
@@ -155,7 +158,9 @@ process.on("hs-win", (cmd, done) => {
 });
 const PORT = Number(process.env.HS_PORT) || 4170;
 const URL = "http://localhost:" + PORT + "/";
-const START = URL + (FACTORY ? "?app=factory" : "");
+// shell=win|mac: 화면이 직접 둥근 창·창 버튼을 그린다 (윈도우 상단바 없음)
+const SHELL = process.platform === "darwin" ? "mac" : process.platform === "win32" ? "win" : "";
+const START = URL + "?shell=" + SHELL + (FACTORY ? "&app=factory" : "");
 
 function ping() {
   return new Promise((ok) => {
@@ -176,7 +181,14 @@ function createWindow() {
   const fb = FACTORY ? Object.assign({ width: 420, height: Math.min(900, wa.height - 40) }, pr.bounds || {}) : null;
   if (fb && !pr.bounds) { fb.x = wa.x + wa.width - fb.width - 16; fb.y = wa.y + Math.round((wa.height - fb.height) / 2); }
   win = new BrowserWindow(Object.assign(FACTORY ? Object.assign({ minWidth: 360, minHeight: 520 }, fb) : { width: 1500, height: 960, minWidth: 1100, minHeight: 700 }, {
-    title: FACTORY ? "hyperfactory" : "hyperflow", backgroundColor: FACTORY ? "#0a0a0c" : "#070b1d", show: false,
+    title: FACTORY ? "hyperfactory" : "hyperflow", show: false,
+    // 애플 앱처럼: 상단바 없는 둥근 창 + 뒤가 은은하게 비치는 유리 (맥은 기본 신호등 버튼, 윈도우는 화면이 직접 그림)
+    frame: process.platform === "darwin", titleBarStyle: process.platform === "darwin" ? "hiddenInset" : undefined,
+    trafficLightPosition: process.platform === "darwin" ? { x: 22, y: 22 } : undefined,
+    vibrancy: process.platform === "darwin" ? "under-window" : undefined, visualEffectState: process.platform === "darwin" ? "active" : undefined,
+    backgroundMaterial: process.platform === "win32" ? "acrylic" : undefined,
+    backgroundColor: process.platform === "linux" ? (FACTORY ? "#0a0a0c" : "#10142c") : "#00000000",
+    roundedCorners: true,
     alwaysOnTop: !!(FACTORY && pr.onTop),
     icon: path.join(__dirname, "..", "build", FACTORY ? "factory.png" : "icon.png"),
     autoHideMenuBar: true,

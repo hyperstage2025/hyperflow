@@ -74,12 +74,13 @@ function aiDefaultsHtml() {
   const vidModels = vt === "flow" ? '<div class="mdlpick"><span class="mdlh">Flow 영상 모델</span>' + VID_MODELS.map((x) => chip("videoModel", x.id, x.id, x.def ? "기본" : "", (s.videoModel || VID_MODELS[0].id) === x.id)).join("") + "</div>"
     : vt === "higgsfield" ? '<div class="mdlpick" id="defHfVid"></div><div class="mdlpick"><span class="mdlh">기본 길이</span>' + ["3", "4", "5", "6", "8", "10", "15"].map((d) => chip("hfVideoDur", d, d + "초", "", (s.hfVideoDur || "5") === d)).join("") + "</div>"
     : '<div class="mdlpick" id="defRw"></div>';
-  return '<h2>AI 연결 · 기본 모델</h2><p class="muted">한 번 정해 두면 생성 확인창이 이 값으로 바로 열려요. 확인창에서 [바꾸기]로 그때만 바꿀 수도 있어요. 생성 전 승인은 항상 그대로입니다.</p>' +
+  return '<h2>연결 상태</h2><p class="muted">초록불이면 바로 쓸 수 있어요. 빨간불이면 그 칸의 버튼으로 로그인하거나 연결해 주세요.</p><div class="aiconn open">' + (typeof aiConnHtml === "function" ? aiConnHtml() : "") + "</div>" +
+    '<h2>기본으로 쓸 도구 · 모델</h2><p class="muted">한 번 정해 두면 생성 확인창이 이 값으로 바로 열려요. 확인창에서 [바꾸기]로 그때만 바꿀 수도 있어요. 생성 전 승인은 항상 그대로입니다.</p>' +
     '<div class="card aidef"><div class="dh">이미지 기본 도구</div><div class="toolpick">' +
     [["flow", "Google Flow", "Nano Banana 등"], ["codex", "ChatGPT", "GPT Image 2"], ["gemini", "Gemini", "구글 구독"], ["higgsfield", "Higgsfield", "웹 크레딧"]].map(([v, l, sub]) => '<button class="tp' + (it === v ? " on" : "") + '" data-act="setDef" data-k="imgTool" data-v="' + v + '"><b>' + l + "</b><span>" + sub + "</span></button>").join("") + "</div>" + imgModels + "</div>" +
     '<div class="card aidef"><div class="dh">영상 기본 도구</div><div class="toolpick">' +
     [["flow", "Google Flow", "Veo 3.1 Lite 등"], ["runway", "Runway", "Unlimited 모드"], ["higgsfield", "Higgsfield", "웹 크레딧"]].map(([v, l, sub]) => '<button class="tp' + (vt === v ? " on" : "") + '" data-act="setDef" data-k="vidTool" data-v="' + v + '"><b>' + l + "</b><span>" + sub + "</span></button>").join("") + "</div>" + vidModels + "</div>" +
-    '<details class="aiconn"><summary>AI 사이트 연결 상태 · 로그인 · 점검</summary>' + (typeof aiConnHtml === "function" ? aiConnHtml() : "") + "</details>";
+    "";
 }
 function mountAiDefaults() {
   const s = S.settings || {};

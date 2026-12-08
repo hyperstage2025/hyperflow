@@ -14,9 +14,22 @@ const PLAN_RULES = [
   "사용자의 지시와 프로젝트 폴더의 자료(00_자료·레퍼런스·brief.md)를 읽고, 자료에 없는 사실은 지어내지 말고 questions에 올린다.",
   "답은 JSON 하나만: {\"title\":\"작품 제목(한국어)\",\"logline\":\"한 문장 요약\",\"concept\":\"콘셉트 2~3문장\",\"tone\":\"색·질감·분위기 한 문장\",",
   " \"scenes\":[{\"title\":\"장면 제목\",\"seconds\":초,\"content\":\"이 장면에서 전달할 내용 1~2문장\",\"visual\":\"그릴 이미지(구도·피사체·빛) 한 문장\",\"motion\":\"영상 움직임 한국어 한 문장\",\"motionPrompt\":\"same motion in short English for a video model\"}],",
+  " \"trends\":[\"이 분야의 요즘 흐름 중 반영한 것 (찾아본 출처가 있으면 함께) 최대 3개\"],",
   " \"questions\":[\"클라이언트·사용자에게 확인할 것 최대 3개\"]}",
+  "웹 검색을 쓸 수 있으면 이 분야의 최근 영상 트렌드(색·구도·편집 리듬·인기 연출)를 먼저 찾아보고, 작업 의도에 맞는 것만 반영한다.",
   "장면 순서는 이야기 흐름(도입-전개-절정-마무리)이 보이게. 특별한 지시가 없으면 사람(인물)은 넣지 않고 조형적인 무대 영상 스타일로. 이미지에 글자·로고·실존 인물 얼굴을 넣지 않는다.",
 ].join("\n");
+// 분야별 기획 기준 — 최신 흐름은 기획 담당이 웹에서 직접 찾아 보태고, 찾은 것은 trends에 적는다
+const FIELD_GUIDE = {
+  "공연": "무대 LED 배경 영상. 사람 없이 조형적인 배치, 곡·장면 흐름에 맞춘 루프 가능한 움직임, 무대 조명과 어울리는 색.",
+  "숏폼": "9:16 세로. 첫 1~2초 안에 눈길을 끄는 장면, 빠른 컷 전환, 화면 가운데에 핵심, 위아래 자막 자리 비우기.",
+  "홍보영상": "브랜드·제품이 분명히 보이는 구성. 도입-문제-해결-마무리, 마지막에 로고·문구 자리(글자는 후반에서 얹음).",
+  "미디어파사드": "건물 외벽 맵핑. 창문·기둥 같은 건물 구조를 따라 움직이는 그래픽, 아주 넓은 가로 비율, 멀리서도 읽히는 큰 형태와 강한 명암.",
+  "미디어아트": "전시용 몰입형 영상. 제너러티브·추상 형태, 천천히 변하는 루프, 관람객이 머무르는 시간을 고려한 리듬.",
+  "행사": "기업·행사 오프닝·브릿지. 깔끔한 그래픽과 브랜드 색, 연사 등장 전후 전환에 쓰기 좋은 구성.",
+  "뮤직비디오": "곡의 분위기와 박자에 맞춘 장면 전환, 반복되는 시각 모티프, 영화 같은 조명.",
+};
+const fieldGuide = (f) => { const k = Object.keys(FIELD_GUIDE).find((x) => String(f || "").startsWith(x)); return k ? FIELD_GUIDE[k] : ""; };
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 // 지시에서 진행 방식·A컷 고르는 사람 읽기 (없으면 null)
@@ -174,13 +187,13 @@ module.exports = function ({ handle, invoke, workspace, settings, read, write, u
       const p = pj(id);
       const n = Math.max(2, Math.min(12, o.count || Math.round((Number(p.seconds) || 30) / 6) || 5));
       const g = await invoke("gen:read", { id });
-      const r = await invoke("planner:ask", { id, rules: PLAN_RULES, prompt: context(id, g) + "\n\n## 지시\n" + o.text + "\n\n## 조건\n화면 비율 " + (p.ratio || "16:9") + (p.seconds ? " · 총 " + p.seconds + "초" : "") + " · 장면 " + n + "개 안팎" + (o.want.video ? " · 장면마다 영상(5~8초)으로 움직일 것" : " · 스틸 이미지") + "\n프로젝트 폴더의 00_자료·레퍼런스·brief.md 를 먼저 읽고 반영한다." + (o.planDoc && (o.planFix || []).length ? "\n\n## 이전 기획안 (이걸 바탕으로 수정 요청만 반영해 고친다)\n" + JSON.stringify(o.planDoc.scenes) + "\n## 수정 요청\n" + o.planFix.join("\n") : "") });
+      const r = await invoke("planner:ask", { id, rules: PLAN_RULES, prompt: context(id, g) + "\n\n## 지시\n" + o.text + "\n\n## 조건\n화면 비율 " + (p.ratio || "16:9") + (p.seconds ? " · 총 " + p.seconds + "초" : "") + " · 장면 " + n + "개 안팎" + (p.field ? "\n분야: " + p.field + (fieldGuide(p.field) ? " — " + fieldGuide(p.field) : "") : "") + (o.want.video ? " · 장면마다 영상(5~8초)으로 움직일 것" : " · 스틸 이미지") + "\n프로젝트 폴더의 00_자료·레퍼런스·brief.md 를 먼저 읽고 반영한다." + (o.planDoc && (o.planFix || []).length ? "\n\n## 이전 기획안 (이걸 바탕으로 수정 요청만 반영해 고친다)\n" + JSON.stringify(o.planDoc.scenes) + "\n## 수정 요청\n" + o.planFix.join("\n") : "") });
       const j = parseJson(r.text);
       const sc = (Array.isArray(j.scenes) ? j.scenes : []).slice(0, 12);
       if (!sc.length) throw new Error("기획안을 만들지 못했어요. 다시 이어서를 눌러 주세요.");
       const md = ["# " + (j.title || p.name || "기획안"), "", j.logline ? "> " + j.logline : "", "", "## 콘셉트", j.concept || "", "", "## 톤", j.tone || "", "", "## 장면 구성",
         ...sc.map((x, i) => "### " + (i + 1) + ". " + (x.title || "") + (x.seconds ? " (" + x.seconds + "초)" : "") + "\n- 내용: " + (x.content || "") + "\n- 그릴 이미지: " + (x.visual || "") + (o.want.video ? "\n- 움직임: " + (x.motion || "") : "")),
-        "", (j.questions || []).length ? "## 확인할 것\n" + j.questions.map((q) => "- " + q).join("\n") : ""].join("\n");
+        "", (j.trends || []).length ? "## 반영한 요즘 흐름\n" + j.trends.map((q) => "- " + q).join("\n") + "\n" : "", (j.questions || []).length ? "## 확인할 것\n" + j.questions.map((q) => "- " + q).join("\n") : ""].join("\n");
       const dir = projDir(id), stamp = new Date().toISOString().slice(2, 10).replace(/-/g, "");
       let name = "기획안_" + stamp + ".md", k = 1; while (fs.existsSync(path.join(dir, name))) name = "기획안_" + stamp + "_v" + ++k + ".md";
       fs.writeFileSync(path.join(dir, name), md, "utf8");

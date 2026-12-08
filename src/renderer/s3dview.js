@@ -4,6 +4,7 @@
 // 렌더: PBR 재질, 환경 반사, 반사되는 블랙 무대 바닥, 빛 번짐(블룸), 그림자.
 import * as THREE from "./vendor/three.module.js";
 import { OrbitControls } from "./vendor/OrbitControls.js";
+import { installNav, NAV_HELP } from "./navkit.js";
 import { TransformControls } from "./vendor/TransformControls.js";
 import { RoomEnvironment } from "./vendor/RoomEnvironment.js";
 import { EffectComposer } from "./vendor/EffectComposer.js";
@@ -394,6 +395,13 @@ function mount(container, model) {
   const controls = new OrbitControls(camera, renderer.domElement); controls.enableDamping = true; c.controls = controls;
   const ctr = c.core.getCenter(new THREE.Vector3()); ctr.z = Math.max(1.6, (c.core.max.z || 4) * 0.42);
   controls.target.copy(ctr); c.target0 = ctr.clone();
+  // 블렌더·시네마4D와 같은 조작 + 방향 기즈모
+  c.navOff = installNav(controls, renderer.domElement, {
+    left: () => null, getCamera: () => camera, host: container, active: () => cur === c,
+    frameAll: () => view("front"),
+    frameSel: () => { const o = c.sel && c.sel.root; if (!o) return view("front"); const p = o.getWorldPosition(new THREE.Vector3()), d = camera.position.clone().sub(controls.target).normalize(); controls.target.copy(p); camera.position.copy(p.clone().add(d.multiplyScalar(Math.max(4, size * 0.12)))); controls.update(); },
+  });
+  { const h = document.createElement("div"); h.className = "navhelp"; h.innerHTML = NAV_HELP.slice(0, 3).map(([a, b]) => "<div><b>" + a + "</b>" + b + "</div>").join(""); container.appendChild(h); setTimeout(() => { h.style.transition = "opacity .6s"; h.style.opacity = "0"; setTimeout(() => h.remove(), 700); }, 7000); }
   // 후처리: 빛 번짐
   // 반짝거림 방지: 후처리에도 멀티샘플(MSAA) — 트러스·의자 가장자리가 움직일 때 지글거리지 않게
   const rt = new THREE.WebGLRenderTarget(W * renderer.getPixelRatio(), H * renderer.getPixelRatio(), { type: THREE.HalfFloatType, samples: LITE ? 0 : 4 });
@@ -725,7 +733,7 @@ function capture(w, h) {
 }
 function dispose() {
   if (!cur) return;
-  try { if (cur.media && cur.media.video) cur.media.video.pause(); cur.stop(); cur.ro.disconnect(); cur.tc.detach(); cur.tc.dispose(); cur.controls.dispose(); cur.composer.dispose && cur.composer.dispose(); cur.pmrem.dispose(); cur.renderer.dispose(); cur.renderer.domElement.remove(); } catch {}
+  try { if (cur.media && cur.media.video) cur.media.video.pause(); cur.stop(); cur.ro.disconnect(); cur.tc.detach(); cur.tc.dispose(); cur.controls.dispose(); cur.navOff && cur.navOff(); cur.composer.dispose && cur.composer.dispose(); cur.pmrem.dispose(); cur.renderer.dispose(); cur.renderer.domElement.remove(); } catch {}
   cur = null;
 }
 

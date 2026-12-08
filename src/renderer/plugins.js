@@ -63,7 +63,7 @@
           '<p class="muted small">' + esc(desc) + "</p>" + (dep ? '<small class="muted">' + esc((P.find((x) => x[0] === dep) || [])[2] || dep) + " 필요</small>" : "") + "</div>").join("") + "</div></div>").join("") +
       '<div class="plg-g"><div class="plg-gh"><b>AI 장면 제안 강도</b><span class="nen">AI DIRECTOR</span></div><div class="seg3">' + [["off", "지시만"], ["some", "버튼으로 (기본)"], ["on", "적극 — 컷을 열면 먼저 제안"]].map(([k, l]) => '<button class="' + (lv === k ? "on" : "") + '" data-act="sugLevel" data-k="' + k + '">' + l + "</button>").join("") + "</div></div></div>";
   };
-  if (window.viewSettings) { const _vs = window.viewSettings; window.viewSettings = function () { const h = _vs(); return h.replace("<h1>설정</h1>", "<h1>설정</h1>" + window.pluginSettingsHtml()); }; }
+  if (window.viewSettings) { const _vs = window.viewSettings; window.viewSettings = function () { const h = _vs(); return h.replace("<!--plugins-->", window.pluginSettingsHtml()); }; }
 
   Object.assign(ACT, {
     obRole(d) { const k = d.k; if (OB.pick.has(k)) OB.pick.delete(k); else { if (k === "custom") OB.pick.clear(); else OB.pick.delete("custom"); OB.pick.add(k); } const c = $("#obCo"); if (c) OB.company = c.value; render(); },

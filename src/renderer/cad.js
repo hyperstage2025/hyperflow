@@ -4,6 +4,7 @@
 // 수치 입력(VCB) · 스냅(격자 · 끝점 · 가운데점) · 축 고정(→ X · ← Y · ↑ Z) · 레이어 · 재질 · 실행 취소 · 단면 · 평행 투영
 import * as THREE from "./vendor/three.module.js";
 import { OrbitControls } from "./vendor/OrbitControls.js";
+import { installNav } from "./navkit.js";
 
 const MM = 0.001, R2D = 180 / Math.PI, D2R = Math.PI / 180;
 const uid = () => Math.random().toString(36).slice(2, 9);
@@ -278,6 +279,9 @@ class Editor {
     this.cam = this.pcam;
     this.ctl = new OrbitControls(this.cam, cv); this.ctl.enableDamping = true; this.ctl.dampingFactor = 0.15; this.ctl.target.set(0, 2, 1.5);
     this.ctl.mouseButtons = { LEFT: null, MIDDLE: THREE.MOUSE.ROTATE, RIGHT: THREE.MOUSE.PAN }; this.ctl.zoomToCursor = true;
+    // 블렌더·시네마4D와 같은 조작 + 방향 기즈모 (F·H는 이 화면의 도구 단축키라 Home·숫자패드 .만)
+    this.navOff = installNav(this.ctl, cv, { left: () => (this.tool === "orbit" ? THREE.MOUSE.ROTATE : this.tool === "pan" ? THREE.MOUSE.PAN : null), getCamera: () => this.cam, host, useF: false, useH: false, keysOn: () => !this.st,
+      active: () => !this.dead && document.body.contains(cv), setOrtho: () => this.setOrtho(!this.ortho), frameAll: () => this.zoomExtents(), frameSel: () => this.zoomExtents() });
     // 조명
     S.add(new THREE.HemisphereLight("#ffffff", "#3a3d48", 1.4));
     const sun = (this.sun = new THREE.DirectionalLight("#ffffff", 1.6)); sun.position.set(-20, -30, 40); sun.castShadow = true; sun.shadow.mapSize.set(2048, 2048); sun.shadow.bias = -0.0004; sun.shadow.normalBias = 0.03;
@@ -303,7 +307,7 @@ class Editor {
     loop();
     if (this.m.ents.length) setTimeout(() => this.zoomExtents(), 30);
   }
-  dispose() { this.dead = true; cancelAnimationFrame(this.raf); try { this.ro.disconnect(); } catch {} this.r.dispose(); this.unbind && this.unbind(); }
+  dispose() { this.dead = true; cancelAnimationFrame(this.raf); try { this.ro.disconnect(); } catch {} this.r.dispose(); this.unbind && this.unbind(); this.navOff && this.navOff(); }
   resize() {
     const w = this.host.clientWidth || 800, h = this.host.clientHeight || 600;
     this.r.setSize(w, h, false); this.canvas.style.width = w + "px"; this.canvas.style.height = h + "px";
@@ -589,7 +593,7 @@ class Editor {
   bind() {
     const cv = this.canvas;
     const down = (ev) => {
-      if (ev.button !== 0) return;
+      if (ev.button !== 0 || ev.altKey) return; // Alt + 왼쪽은 화면 돌리기
       cv.focus();
       const t = this.tool;
       if (t === "orbit" || t === "pan") return;

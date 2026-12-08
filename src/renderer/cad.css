@@ -54,7 +54,7 @@
 .cad-sheetw { flex: 1; min-height: 0; display: grid; grid-template-columns: minmax(0, 1fr) 260px; border: 1px solid var(--line); border-radius: 14px; overflow: hidden; }
 .cad-sheet { min-width: 0; min-height: 0; display: flex; align-items: center; justify-content: center; padding: 18px; background: #0f1015; container-type: size; }
 .cad-sheet svg { width: min(100cqw, calc(100cqh * 1260 / 891)); height: auto; box-shadow: 0 18px 40px rgba(0, 0, 0, .5); border-radius: 3px; }
-@media (max-width: 1200px) { .cad-body { grid-template-columns: 48px 0 minmax(0, 1fr) 240px; } .cad-lib { display: none; } }
+@media (max-width: 1200px) { .cad-body { grid-template-columns: 48px 0 minmax(0, 1fr) 240px; } .cad-lib { visibility: hidden; padding: 0; border: 0; overflow: hidden; } }
 .cad-bar .cad-vcb { width: 260px; flex: none; margin: 0; }
 .cad-bar input[type=checkbox], .cad-ly input[type=checkbox] { width: auto; height: auto; margin: 0; flex: none; }
 .cad-bar select { width: auto; height: 26px; padding: 0 6px; margin: 0; }
