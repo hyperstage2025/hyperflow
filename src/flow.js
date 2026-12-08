@@ -149,6 +149,32 @@ class Flow {
     if (!force && this.windowMode !== "back") return; // 보기 모드는 사용자가 창을 옮기거나 줄여도 그대로 둔다
     await this.cdp.send("Browser.setWindowBounds", { windowId: w.windowId, bounds: { windowState: want } });
   }
+  // 동시 작업용 일꾼: 같은 브라우저(같은 로그인)에서 자기 탭 하나를 따로 열어 쓴다 → 다른 작업을 기다리지 않는다
+  worker(tag) {
+    const base = this, w = Object.create(this);
+    Object.assign(w, { isWorker: true, tag: tag || "", session: null, targetId: null, pinned: null, pinnedUrl: null, pickSessions: {}, step: "" });
+    w.launch = (u, o) => base.launch(u, o);
+    w.connect = () => base.connect();
+    w.applyWindowMode = async () => {};
+    w.setWindowMode = async (m) => base.setWindowMode(m);
+    w.page = async function (wantUrl) {
+      const cdp = await base.connect();
+      if (this.targetId) { const { targetInfos } = await cdp.send("Target.getTargets"); if (!targetInfos.some((t) => t.targetId === this.targetId)) { this.targetId = null; this.session = null; } }
+      if (!this.targetId) {
+        const r = await cdp.send("Target.createTarget", { url: wantUrl || base.pinnedUrl || FLOW_HOME, background: true });
+        this.targetId = r.targetId; this.session = null; await sleep(3500);
+      }
+      if (this.session && this.cdpRef === cdp) return this.session;
+      const { sessionId } = await cdp.send("Target.attachToTarget", { targetId: this.targetId, flatten: true });
+      this.session = sessionId; this.cdpRef = cdp;
+      cdp.on("Target.detachedFromTarget", (p) => { if (p.sessionId === this.session) this.session = null; });
+      await this.send("Page.enable"); await this.send("Runtime.enable"); await this.send("DOM.enable");
+      await this.send("Emulation.setFocusEmulationEnabled", { enabled: true }).catch(() => {});
+      return sessionId;
+    };
+    w.close = async function () { const t = this.targetId; this.targetId = null; this.session = null; if (t && base.cdp) await base.cdp.send("Target.closeTarget", { targetId: t }).catch(() => {}); };
+    return w;
+  }
   // attach to the Flow tab (prefer one already on wantUrl); open one if none
   async page(wantUrl) {
     await this.connect();

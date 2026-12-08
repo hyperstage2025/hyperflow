@@ -39,16 +39,22 @@ module.exports = function register({ handle, workspace, progress, settings }) {
   planner.setGemini(gemini);
   let gemLast = null; // 마지막으로 확인한 Gemini 창 상태 (상태 확인 때마다 브라우저를 건드리지 않게)
   const geminiState = () => gemLast || { checked: false };
-  const state = { running: false, stop: false, project: null, item: null, planning: null };
-  // 영상은 도구마다 따로 돈다 (Flow · Runway · Higgsfield는 서로 다른 사이트라 동시에 만들 수 있다)
+  // 그리기는 프로젝트(요청)마다 따로 돈다 — 다른 작업을 기다리지 않는다. 각 요청은 자기 Flow 탭을 쓴다
+  const runs = new Map(); // key → { key, id, stop, item, prog }
+  let runSeq = 0;
+  const runsOf = (id) => [...runs.values()].filter((r) => r.id === id);
+  const firstRun = () => [...runs.values()][0] || null;
+  const state = { get running() { return runs.size > 0; }, get project() { const r = firstRun(); return r ? r.id : null; }, get item() { const r = firstRun(); return r ? r.item : null; }, get prog() { const r = firstRun(); return r ? r.prog : null; }, planning: null };
+  // 영상: 요청(묶음)마다 바로 시작, 영상마다 자기 탭 — 기다리는 줄이 없다
   const laneOf = (t) => (t === "runway" || t === "higgsfield" ? t : "flow");
-  const lanes = { flow: { running: false, stop: false, item: null, tool: "flow" }, runway: { running: false, stop: false, item: null, tool: "runway" }, higgsfield: { running: false, stop: false, item: null, tool: "higgsfield" } };
-  const vstate = { get running() { return Object.values(lanes).some((l) => l.running); }, get item() { const l = Object.values(lanes).find((x) => x.running); return l ? l.item : null; }, get tool() { const l = Object.values(lanes).find((x) => x.running); return l ? l.tool : ""; } };
+  const vbatches = new Map(); // key → { id, stop, track }
+  const liveTk = () => vtrack.filter((t) => t.status === "생성 중");
+  const vstate = { get running() { return liveTk().length > 0; }, get item() { const t = liveTk()[0]; return t ? t.itemId : null; }, get tool() { const t = liveTk()[0]; return t ? t.tool : ""; } };
   // 여러 프로젝트 동시 진행: 기획은 프로젝트마다 따로, 그리기·영상은 순서대로 줄을 세운다
   const plans = new Map(); // id → 기획 중인 일 이름 ("" = 프로젝트와 상관없는 일)
   const anyPlan = () => [...plans.values()][0] || null;
-  const waitQ = []; // 그리기 대기 { id, name, items, total, at, run }
-  const vwaitQ = []; // 영상 대기 { id, name, jobs, at, run }
+  const waitQ = []; // (예전 대기열 — 이제 쓰지 않음, 항상 비어 있음)
+  const vwaitQ = [];
   const vtrack = []; // 영상 한 개씩 기록 (순서·남은 시간 표시용)
   const pname = (id) => { try { return readJson(path.join(projDir(id), "project.json"), {}).name || id; } catch { return id; } };
   let chain = Promise.resolve(); // every Flow action waits its turn: never two at once
@@ -56,8 +62,9 @@ module.exports = function register({ handle, workspace, progress, settings }) {
 
   function event(e) {
     // 화면을 새로 열어도 진행 정도가 보이게 서버에도 기억해 둔다
-    if (e && e.log) { const m = /^\((\d+)\/(\d+)\)\s*(.*)$/.exec(e.log); if (m && !/영상/.test(m[3])) state.prog = { n: Number(m[1]), total: Number(m[2]), label: m[3] }; if (e.done && !/영상/.test(e.log)) state.prog = null; }
-    progress(Object.assign({ type: "gen", running: state.running, project: state.project, item: state.item, planning: anyPlan(), plans: Object.fromEntries(plans), waiting: waitQ.map((q) => q.id) }, e)); }
+    const R = e && e.runKey ? runs.get(e.runKey) : null;
+    if (R && e.log) { const m = /^\((\d+)\/(\d+)\)\s*(.*)$/.exec(e.log); if (m && !/영상/.test(m[3])) R.prog = { n: Number(m[1]), total: Number(m[2]), label: m[3] }; }
+    progress(Object.assign({ type: "gen", running: e && e.project ? runsOf(e.project).length > 0 : state.running, project: state.project, item: state.item, planning: anyPlan(), plans: Object.fromEntries(plans), waiting: waitQ.map((q) => q.id) }, e)); }
 
   const projDir = (id) => workspace().projDir(id);
   const usage = require("./usage");
@@ -162,7 +169,7 @@ module.exports = function register({ handle, workspace, progress, settings }) {
       const a = v.aFile && path.join(vdir, v.aFile); v.aUrl = a && fs.existsSync(a) ? fileUrl(a) : "";
       const sp = v.source && path.join(dir, v.source); v.srcUrl = sp && fs.existsSync(sp) ? fileUrl(sp) : "";
     }
-    job.video = { running: vtrack.some((t) => t.id === id && t.status === "생성 중"), item: vstate.item, tool: vstate.tool, queued: vwaitQ.findIndex((q) => q.id === id) + 1 };
+    job.video = { running: vtrack.some((t) => t.id === id && t.status === "생성 중"), item: (vtrack.find((t) => t.id === id && t.status === "생성 중") || {}).itemId || null, tool: (vtrack.find((t) => t.id === id && t.status === "생성 중") || {}).tool || "", queued: 0 };
     const choices = [];
     for (const sub of ["아트워크", "레퍼런스", "01_시안"]) {
       const d = path.join(dir, sub);
@@ -173,8 +180,8 @@ module.exports = function register({ handle, workspace, progress, settings }) {
     job.bible = readBible(id);
     const odir = path.join(dir, OUTDIR);
     job.outputs = fs.existsSync(odir) ? fs.readdirSync(odir).filter((f) => IMG.test(f)).sort().map((f) => ({ name: f, url: fileUrl(path.join(odir, f)), path: path.join(odir, f) })) : [];
-    const qpos = waitQ.findIndex((q) => q.id === id);
-    job.state = { progress: state.running && state.project === id ? state.prog || null : null, running: state.running && state.project === id, busyOther: state.running && state.project !== id ? pname(state.project) : "", project: state.project, item: state.item, planning: plans.get(id) || null, queued: qpos >= 0 ? qpos + 1 : 0, vqueued: vwaitQ.findIndex((q) => q.id === id) + 1 };
+    const mine = runsOf(id), r0 = mine[0];
+    job.state = { progress: r0 ? r0.prog || null : null, running: !!r0, busyOther: "", project: r0 ? id : null, item: r0 ? r0.item : null, items: mine.map((r) => r.item).filter(Boolean), planning: plans.get(id) || null, queued: 0, vqueued: 0 };
     job.direction = readDir(id);
     job.trashCount = readTrash(id).items.length;
     job.useTaste = job.useTaste !== false;
@@ -257,13 +264,16 @@ module.exports = function register({ handle, workspace, progress, settings }) {
   const projRatio = (pid) => { try { return readJson(path.join(projDir(pid), "project.json"), {}).ratio || "16:9"; } catch (e) { return "16:9"; } };
 
   // 시안·스토리보드의 이미지 생성도 같은 Flow 창과 같은 줄(한 번에 하나)로 처리
-  require("./providers/flowimage").setRunner((projectId, prompt, refs, progressFn) => queue(async () => {
+  require("./providers/flowimage").setRunner(async (projectId, prompt, refs, progressFn) => {
     const job = read(projectId);
     if (!job.flowUrl) throw new Error("이 프로젝트에 연결된 Flow 프로젝트가 없습니다. AI 생성 → 진행 단계에서 'Flow 열기' 후 프로젝트를 연결하세요.");
     if (progressFn) progressFn("Flow에서 이미지를 생성하는 중입니다.");
-    const ids = await flow.generate({ url: job.flowUrl, prompt, refs: (refs || []).map((f) => ({ file: f })), model: flowModel(), ratio: projRatio(projectId) });
-    return flow.fetchPreview(ids[0]);
-  }));
+    const F = flow.worker("img:" + projectId);
+    try {
+      const ids = await F.generate({ url: job.flowUrl, prompt, refs: (refs || []).map((f) => ({ file: f })), model: flowModel(), ratio: projRatio(projectId) });
+      return await F.fetchPreview(ids[0]);
+    } finally { F.close(); }
+  });
 
   // 작업 폴더 구조 — 연결한 작업 폴더에 단계별로 정리해서 넣는다
   const WF = { plan: "01_기획", image: "02_이미지_A컷", video: "03_영상_A컷", edit: "04_편집", deliver: "05_납품", ref: "00_자료·레퍼런스" };
@@ -727,7 +737,7 @@ module.exports = function register({ handle, workspace, progress, settings }) {
   // ---------- Flow window ----------
   // ---------- 프로젝트 삭제 (휴지통으로) ----------
   handle("project:trash", ({ id }) => {
-    if ((state.project === id && state.running) || plans.has(id) || waitQ.some((q) => q.id === id) || vwaitQ.some((q) => q.id === id)) throw new Error("이 프로젝트에서 생성·기획이 진행 중이에요. 끝난 뒤에 삭제해 주세요.");
+    if (runsOf(id).length || plans.has(id) || vtrack.some((t) => t.id === id && (t.status === "생성 중" || t.status === "대기"))) throw new Error("이 프로젝트에서 생성·기획이 진행 중이에요. 끝난 뒤에 삭제해 주세요.");
     const r = workspace().trashProject(id);
     process.emit("hs-project-trashed", id);
     progress({ type: "projects", changed: true });
@@ -958,106 +968,99 @@ module.exports = function register({ handle, workspace, progress, settings }) {
     const empty = items.filter((x) => !jobsFor(x).every((j) => String(j.prompt || "").trim()));
     if (empty.length) throw new Error("프롬프트가 비어 있습니다: " + empty.map((x) => x.title || "제목 없음").join(", "));
     const total = items.reduce((n, x) => n + jobsFor(x).length, 0);
-    const start = () => {
-    state.running = true; state.stop = false; state.project = id; state.prog = null;
-    event({ log: items.length + "개 장면, 생성 " + total + "번을 시작합니다. (" + (useHf ? "Higgsfield · " + model + " · 한 번에 " + hfCost + " 크레딧 이하" : useGem ? "Gemini 앱 · 내 구글 구독" : useGpt ? "ChatGPT · GPT Image 2" : "Flow · " + fModel) + ")" });
-    queue(async () => {
-      let ok = 0, n = 0;
-      outer: for (const first of items) {
-        const itemId = first.id;
-        let cur = read(id), it = cur.items.find((x) => x.id === itemId);
-        if (!it) continue;
-        const bible = readBible(id);
-        it.status = "생성 중"; it.error = ""; write(id, cur);
-        state.item = itemId;
-        let made = 0;
+    // 바로 시작한다 (다른 프로젝트·다른 사람의 작업을 기다리지 않음). 장면은 여러 탭에서 동시에 그린다
+    const R = { key: "g" + ++runSeq, id, stop: false, item: null, prog: { n: 0, total, label: "" } };
+    runs.set(R.key, R);
+    const ev = (e) => event(Object.assign({ project: id, runKey: R.key }, e));
+    const LIMIT = useHf ? 1 : useGpt && !useGem ? 3 : 4; // 한 요청 안에서 동시에 여는 탭 수 (Flow가 막지 않을 만큼)
+    ev({ log: items.length + "개 장면, 생성 " + total + "번을 바로 시작합니다 — 장면 " + Math.min(LIMIT, items.length) + "개씩 동시에. (" + (useHf ? "Higgsfield · " + model + " · 한 번에 " + hfCost + " 크레딧 이하" : useGem ? "Gemini 앱 · 내 구글 구독" : useGpt ? "ChatGPT · GPT Image 2" : "Flow · " + fModel) + ")", changed: true });
+    let ok = 0, n = 0, fatal = "";
+    const doScene = async (first) => {
+      const itemId = first.id;
+      let cur = read(id), it = cur.items.find((x) => x.id === itemId);
+      if (!it) return;
+      const bible = readBible(id);
+      it.status = "생성 중"; it.error = ""; write(id, cur);
+      R.item = itemId;
+      const F = useGpt ? null : flow.worker("gen:" + id + ":" + itemId);
+      const H = useHf ? hf.worker("gen:" + itemId) : null;
+      const GM = useGem ? gemini.worker("gen:" + itemId) : null;
+      let made = 0;
+      try {
         for (const g of jobsFor(it)) {
-          if (state.stop) break outer;
-          n++;
-          event({ log: "(" + n + "/" + total + ") " + (it.title || "장면") + (g.variant ? " · " + g.variant : "") + " 생성 중", changed: true });
+          if (R.stop) break;
+          n++; R.prog = { n, total, label: (it.title || "장면") + (g.variant ? " · " + g.variant : "") };
+          ev({ log: "(" + n + "/" + total + ") " + (it.title || "장면") + (g.variant ? " · " + g.variant : "") + " 생성 중", changed: true });
           try {
             const refs = resolveRefs(id, cur, it, bible);
             const prompt = fullPrompt(g.prompt, bible, it);
             const saved = [];
             if (useGpt) {
-              // ChatGPT gets local files: Flow images (liked results) are taken from 04_생성
               const files = refs.map((r) => r.file || localOf(id, cur, r.mediaId)).filter(Boolean);
               const ratio = readJson(path.join(projDir(id), "project.json"), {}).ratio || "16:9";
               let img;
               if (useHf) {
                 hf.busy = true;
                 try {
-                  const url = await hf.queue(() => hf.generate({ kind: "image", model, prompt, image: files[0], ratio, maxCost: Number(hfCost) }));
-                  img = await hf.queue(() => hf.pull(url));
-                  if (hf.lastSpend) { usage.spendHf(hf.lastSpend.cost); usage.setHf({ balance: hf.lastSpend.balance - hf.lastSpend.cost }); event({ log: "Higgsfield " + hf.lastSpend.cost + " 크레딧 사용 · 남은 잔액 약 " + (hf.lastSpend.balance - hf.lastSpend.cost).toLocaleString() }); }
+                  const url = await H.generate({ kind: "image", model, prompt, image: files[0], ratio, maxCost: Number(hfCost) });
+                  img = await H.pull(url);
+                  if (H.lastSpend) { usage.spendHf(H.lastSpend.cost); usage.setHf({ balance: H.lastSpend.balance - H.lastSpend.cost }); ev({ log: "Higgsfield " + H.lastSpend.cost + " 크레딧 사용 · 남은 잔액 약 " + (H.lastSpend.balance - H.lastSpend.cost).toLocaleString() }); }
                 } finally { hf.busy = false; }
-              } else img = useGem ? await gemini.image(prompt, { refs: files, ratio }) : await codex.image(prompt, { refs: files, ratio });
+              } else img = useGem ? await GM.image(prompt, { refs: files, ratio }) : await codex.image(prompt, { refs: files, ratio });
               const m = (useHf ? "hf-" : useGem ? "gem-" : "gpt-") + newId() + newId();
               const name = safe(it.title) + "_R" + it.round + "_" + m.slice(0, 10) + img.ext;
               fs.writeFileSync(path.join(genDir(id, true), name), img.buffer);
               saved.push({ mediaId: m, file: name, at: now(), round: it.round, stage: it.stage, variant: g.variant, prompt, refs: files.map((f) => path.relative(projDir(id), f)), model: useHf ? "Higgsfield · " + model : useGem ? GEM_MODEL : GPT_MODEL, liked: false, hearted: false });
             }
-            const ids = useGpt ? [] : await flow.generate({ url: cur.flowUrl, prompt, refs, model: fModel, ratio: projRatio(id) });
+            const ids = useGpt ? [] : await F.generate({ url: cur.flowUrl || flow.pinnedUrl, prompt, refs, model: fModel, ratio: projRatio(id) });
             for (const m of ids) {
-              const img = await flow.fetchPreview(m);
+              const img = await F.fetchPreview(m);
               const name = safe(it.title) + "_R" + it.round + "_" + m.slice(0, 8) + img.ext;
               fs.writeFileSync(path.join(genDir(id, true), name), img.buffer);
               saved.push({ mediaId: m, file: name, at: now(), round: it.round, stage: it.stage, variant: g.variant, prompt, refs: refs.map((r) => r.mediaId ? "flow:" + r.mediaId : path.relative(projDir(id), r.file)), model: "Flow · " + fModel, liked: false, hearted: false });
-              // 한 장 받을 때마다 바로 저장하고 알린다 → 앱 화면에 실시간으로 나타남
-              { const c2 = read(id), t2 = c2.items.find((x) => x.id === itemId); if (t2) { t2.results.push(saved[saved.length - 1]); write(id, c2); event({ changed: true, project: id }); } }
+              { const c2 = read(id), t2 = c2.items.find((x) => x.id === itemId); if (t2) { t2.results.push(saved[saved.length - 1]); write(id, c2); ev({ changed: true }); } }
             }
             cur = read(id); it = cur.items.find((x) => x.id === itemId);
-            if (!useGpt && flow.pinnedUrl && flow.pinnedUrl !== cur.flowUrl) cur.flowUrl = flow.pinnedUrl;
+            if (!useGpt && !cur.flowUrl && flow.pinnedUrl) cur.flowUrl = flow.pinnedUrl;
             it.results = it.results.concat(saved.filter((x) => !it.results.some((y) => y.mediaId === x.mediaId))); write(id, cur);
             if (!useGem) usage.inc(useHf ? "hfImages" : useGpt ? "gptImages" : "flowImages", saved.length);
             funAward("image", saved.length);
             made += saved.length;
-            event({ log: (it.title || "장면") + (g.variant ? " · " + g.variant : "") + ": " + saved.length + "장 완료", changed: true });
+            ev({ log: (it.title || "장면") + (g.variant ? " · " + g.variant : "") + ": " + saved.length + "장 완료", changed: true });
           } catch (e) {
-            if (useHf) await hf.snapshot(diagDir(id), "생성실패_" + (it.title || ""), e);
-            else if (useGem) await gemini.snapshot(diagDir(id), "생성실패_" + (it.title || ""), e);
-            else if (!useGpt) await snap(id, "생성실패_" + (it.title || ""), e);
+            if (useHf) await H.snapshot(diagDir(id), "생성실패_" + (it.title || ""), e);
+            else if (useGem) await GM.snapshot(diagDir(id), "생성실패_" + (it.title || ""), e);
+            else if (!useGpt) { const b = await F.snapshot(diagDir(id), "생성실패_" + (it.title || ""), e); if (b) ev({ log: "진단 기록 저장: 04_생성/_진단/" + b, diag: true }); }
             cur = read(id); it = cur.items.find((x) => x.id === itemId);
-            it.error = e.message + (flow.step && !useGpt ? " (단계: " + flow.step + ")" : ""); write(id, cur);
-            event({ log: "실패: " + e.message, error: true, changed: true });
-            if (/로그인|모델을|모델 목록|연결|브라우저|입력칸|크레딧|잔액/.test(e.message)) { state.stop = true; break outer; }
+            it.error = e.message + (F && F.step ? " (단계: " + F.step + ")" : ""); write(id, cur);
+            ev({ log: "실패: " + e.message, error: true, changed: true });
+            if (/로그인|모델을|모델 목록|연결|브라우저|입력칸|크레딧|잔액/.test(e.message)) { fatal = e.message; R.stop = true; break; }
           }
-          if (!state.stop && (!useGpt || useGem || useHf)) await sleep(6000 + Math.random() * 6000); // a human-ish pace
+          if (!R.stop && (!useGpt || useGem || useHf)) await sleep(2500 + Math.random() * 3000);
         }
-        cur = read(id); it = cur.items.find((x) => x.id === itemId);
-        it.status = made ? "완료" : "실패"; it.lastAt = now(); write(id, cur);
-        if (made) ok++;
-      }
-      const stopped = state.stop;
-      state.running = false; state.item = null; state.stop = false;
+      } finally { if (F) F.close(); if (H) H.close(); if (GM) GM.close(); }
+      cur = read(id); it = cur.items.find((x) => x.id === itemId);
+      if (it) { it.status = made ? "완료" : R.stop && !made ? (it.results.length ? "완료" : "대기") : "실패"; it.lastAt = now(); write(id, cur); }
+      if (made) ok++;
+    };
+    (async () => {
+      const list = items.slice();
+      const lane = async (k) => { if (k) await sleep(k * 2500); while (list.length && !R.stop) await doScene(list.shift()); };
+      await Promise.all(Array.from({ length: Math.min(LIMIT, items.length) }, (_, k) => lane(k)));
+      const stopped = R.stop;
+      runs.delete(R.key);
       const cur = read(id);
-      for (const it of cur.items) if (it.status === "생성 중") it.status = it.results.length ? "완료" : "대기";
-      write(id, cur);
-      event({ log: stopped ? "멈췄습니다. (" + ok + "개 장면 완료)" : "모두 끝났습니다. (" + ok + "/" + items.length + "개 장면)", done: true, changed: true });
+      if (!runsOf(id).length) { for (const it of cur.items) if (it.status === "생성 중") it.status = it.results.length ? "완료" : "대기"; write(id, cur); }
+      ev({ log: stopped ? (fatal ? "멈췄습니다: " + fatal : "멈췄습니다.") + " (" + ok + "개 장면 완료)" : "모두 끝났습니다. (" + ok + "/" + items.length + "개 장면)", done: true, changed: true });
       try { process.emit("hs-notify", { title: "하이퍼 플로우 · 생성 " + (stopped ? "멈춤" : "끝"), body: (stopped ? "멈췄어요. " : "다 그렸어요. ") + ok + "/" + items.length + "개 장면 — 고르기에서 확인해 주세요.", tag: "gen-" + id, kind: "gen" }); } catch {}
       setTimeout(() => refreshUsage().catch(() => {}), 1500);
-      nextGen();
-    }).catch((e) => { state.running = false; event({ log: "중단: " + e.message, error: true, done: true, changed: true }); try { process.emit("hs-notify", { title: "하이퍼 플로우 · 생성 중단", body: String(e.message || e).slice(0, 120), tag: "gen-err", kind: "gen" }); } catch {} nextGen(); });
-    };
-    if (state.running) {
-      waitQ.push({ id, name: pname(id), scenes: items.length, total, at: now(), run: start });
-      event({ log: "다른 프로젝트(" + pname(state.project) + ")를 그리는 중이라 순서를 기다려요. 대기 " + waitQ.length + "번째 — 앞 작업이 끝나면 자동으로 시작해요.", changed: true });
-      vtell();
-      return { queued: waitQ.length };
-    }
-    start();
+    })().catch((e) => { runs.delete(R.key); ev({ log: "중단: " + e.message, error: true, done: true, changed: true }); try { process.emit("hs-notify", { title: "하이퍼 플로우 · 생성 중단", body: String(e.message || e).slice(0, 120), tag: "gen-err", kind: "gen" }); } catch {} });
     return true;
   });
-  function nextGen() {
-    const q = waitQ.shift(); vtell(); if (!q) return;
-    event({ log: "순서가 됐어요: " + q.name + " 그리기를 시작합니다.", changed: true });
-    try { q.run(); } catch (e) { event({ log: q.name + " 그리기 시작 실패: " + e.message, error: true, changed: true }); nextGen(); }
-  }
   handle("gen:stop", ({ id } = {}) => {
-    // 이 프로젝트가 기다리는 중이면 줄에서만 뺀다
-    const qi = id ? waitQ.findIndex((q) => q.id === id) : -1;
-    if (qi >= 0) { const q = waitQ.splice(qi, 1)[0]; event({ log: q.name + ": 기다리던 그리기를 취소했어요.", changed: true }); return true; }
-    if (state.running && (!id || state.project === id)) { state.stop = true; event({ log: "지금 생성이 끝나면 멈춥니다." }); }
+    let any = false;
+    for (const r of runs.values()) if (!id || r.id === id) { r.stop = true; any = true; }
+    if (any) event({ log: "지금 그리는 장면이 끝나면 멈춥니다.", project: id });
     return true;
   });
 
@@ -1073,7 +1076,7 @@ module.exports = function register({ handle, workspace, progress, settings }) {
     return f;
   }
   // 영상 한 개 만들기 (승인 후에만 호출) → 저장한 기록
-  async function makeVideo(id, itemId, { tool, model, prompt, mediaId, source, hfCost, ratio, duration }) {
+  async function makeVideo(id, itemId, { tool, model, prompt, mediaId, source, hfCost, ratio, duration }, onWorker) {
     const job = read(id), it = job.items.find((x) => x.id === itemId);
     if (!it) throw new Error("장면을 찾을 수 없습니다.");
     const r = mediaId ? it.results.find((x) => x.mediaId === mediaId) : null;
@@ -1087,19 +1090,22 @@ module.exports = function register({ handle, workspace, progress, settings }) {
       usedModel = "Higgsfield · " + model;
       event({ log: "Higgsfield(" + model + ")로 영상 생성 중…" });
       hf.busy = true;
+      const H = hf.worker("vid:" + itemId);
       try {
-        const srcUrl = await hf.queue(() => hf.generate({ kind: "video", model, prompt: pr, image: src, ratio: ratio || readJson(path.join(projDir(id), "project.json"), {}).ratio || "", duration, maxCost: Number(hfCost) }));
-        out = await hf.queue(() => hf.pull(srcUrl));
-        if (hf.lastSpend) { usage.spendHf(hf.lastSpend.cost); usage.setHf({ balance: hf.lastSpend.balance - hf.lastSpend.cost }); event({ log: "Higgsfield " + hf.lastSpend.cost + " 크레딧 사용 · 남은 잔액 약 " + (hf.lastSpend.balance - hf.lastSpend.cost).toLocaleString() }); }
-      } catch (e) { await hf.snapshot(diagDir(id), "영상실패", e); throw e; } finally { hf.busy = false; }
+        const srcUrl = await H.generate({ kind: "video", model, prompt: pr, image: src, ratio: ratio || readJson(path.join(projDir(id), "project.json"), {}).ratio || "", duration, maxCost: Number(hfCost) });
+        out = await H.pull(srcUrl);
+        if (H.lastSpend) { usage.spendHf(H.lastSpend.cost); usage.setHf({ balance: H.lastSpend.balance - H.lastSpend.cost }); event({ log: "Higgsfield " + H.lastSpend.cost + " 크레딧 사용 · 남은 잔액 약 " + (H.lastSpend.balance - H.lastSpend.cost).toLocaleString() }); }
+      } catch (e) { await H.snapshot(diagDir(id), "영상실패", e); throw e; } finally { hf.busy = false; H.close(); }
       vkey = "hf-" + newId() + newId();
     } else if (tool === "runway") {
       usedModel = "Runway · " + (model || "화면 설정 모델") + " · Unlimited";
       event({ log: "Runway(Unlimited)로 영상 생성 중…" });
+      const RW = runway.worker("vid:" + itemId);
+      if (onWorker) onWorker(RW);
       try {
-        const srcUrl = await runway.queue(() => runway.generateVideo({ prompt: pr, image: src, model }));
-        out = await runway.queue(() => runway.pull(srcUrl));
-      } catch (e) { await runway.snapshot(diagDir(id), "영상실패", e); throw e; }
+        const srcUrl = await RW.generateVideo({ prompt: pr, image: src, model });
+        out = await RW.pull(srcUrl);
+      } catch (e) { await RW.snapshot(diagDir(id), "영상실패", e); throw e; } finally { RW.close(); }
       vkey = "rw-" + newId() + newId();
     } else {
       const vm = VIDEO_MODELS.some((x) => x.id === model) ? model : DEFAULT_VIDEO_MODEL;
@@ -1107,12 +1113,15 @@ module.exports = function register({ handle, workspace, progress, settings }) {
       if (!job.flowUrl && !flow.pinned) throw new Error("연결된 Flow 프로젝트가 없습니다. 진행 단계에서 '생성할 창 지정'을 먼저 하세요.");
       // Flow에 이미 있는 이미지면 업로드 없이 그대로 붙인다
       const refs = r && r.mediaId && !/^(gpt|gem|hf)-/.test(r.mediaId) ? [{ mediaId: r.mediaId }] : src ? [{ file: src }] : [];
+      const F = flow.worker("vid:" + itemId);
+      if (onWorker) onWorker(F);
       try {
-        const keys = await queue(() => flow.generateVideo({ url: job.flowUrl, prompt: pr, refs, model: vm, ratio: ratio || projRatio(id) }));
+        const keys = await F.generateVideo({ url: job.flowUrl || flow.pinnedUrl, prompt: pr, refs, model: vm, ratio: ratio || projRatio(id) });
         vkey = keys[0];
-        out = await queue(() => flow.fetchVideo(vkey));
-      } catch (e) { await snap(id, "영상실패", e); throw e; }
-      if (keys.length > 1) event({ log: "Flow가 영상 " + keys.length + "개를 만들었습니다. 첫 번째만 받았습니다 (나머지는 Flow 창에 있습니다)." });
+        out = await F.fetchVideo(vkey);
+        var extra = keys.length;
+      } catch (e) { const b = await F.snapshot(diagDir(id), "영상실패", e); if (b) event({ log: "진단 기록 저장: 04_생성/_진단/" + b, diag: true }); throw e; } finally { F.close(); }
+      if (extra > 1) event({ log: "Flow가 영상 " + extra + "개를 만들었습니다. 첫 번째만 받았습니다 (나머지는 Flow 창에 있습니다)." });
     }
     const name = unique(vidDir(id, true), safe(it.title) + "_" + (tool === "runway" ? "RW" : tool === "higgsfield" ? "HF" : "Veo") + "_" + newId(), out.ext && VIDEO_EXT.test(out.ext) ? out.ext : ".mp4");
     fs.writeFileSync(path.join(vidDir(id), name), out.buffer);
@@ -1133,73 +1142,57 @@ module.exports = function register({ handle, workspace, progress, settings }) {
     jobs = (jobs || []).filter((j) => j && j.itemId);
     if (jobs.some((j) => j.tool === "higgsfield" && !(Number(j.hfCost) >= 0))) throw new Error("Higgsfield 예상 크레딧을 먼저 확인해야 합니다.");
     if (!jobs.length) throw new Error("만들 영상이 없습니다.");
-    const lane = laneOf(jobs[0].tool), L = lanes[lane];
-    jobs = jobs.filter((j) => laneOf(j.tool) === lane);
-    if (vwaitQ.some((q) => q.id === id && q.lane === lane)) throw new Error("이 프로젝트의 " + ({ flow: "Flow", runway: "Runway", higgsfield: "Higgsfield" })[lane] + " 영상이 이미 순서를 기다리고 있어요.");
+    const tool0 = laneOf(jobs[0].tool);
     // 순서·남은 시간 표시용 기록
     const jv = read(id), nm = pname(id);
-    const track = jobs.map((j) => ({ key: newId() + newId(), id, project: nm, scene: ((jv.items.find((x) => x.id === j.itemId) || {}).title) || "장면", tool: j.tool === "runway" || j.tool === "higgsfield" ? j.tool : "flow", status: "대기", at: Date.now(), itemId: j.itemId, mediaId: j.mediaId || "", source: j.source || "", model: j.model || "", prompt: String(j.prompt || "").slice(0, 300) }));
-    vtrack.push(...track); while (vtrack.length > 80) vtrack.shift();
-    const start = () => {
-    Object.assign(L, { running: true, stop: false, item: null });
-    event({ log: "영상 " + jobs.length + "개를 시작합니다. (" + (jobs[0].tool === "runway" ? "Runway · Unlimited" + (jobs[0].model ? " · " + jobs[0].model : "") : jobs[0].tool === "higgsfield" ? "Higgsfield · " + jobs[0].model + " · 한 개에 " + jobs[0].hfCost + " 크레딧 이하" : "Flow · " + (jobs[0].model || DEFAULT_VIDEO_MODEL)) + ", 한 번에 하나씩)" });
-    (async () => {
-      let ok = 0, n = 0;
-      for (const j of jobs) {
-        const tk = track[n];
-        if (L.stop) break;
-        n++; L.item = j.itemId;
-        tk.status = "생성 중"; tk.startAt = Date.now(); vtell();
-        event({ log: "(" + n + "/" + jobs.length + ") 영상 생성 중", changed: true });
-        try { await makeVideo(id, j.itemId, j); ok++; tk.status = "완료"; tk.endAt = Date.now(); usage.addDur(tk.tool, tk.endAt - tk.startAt); }
-        catch (e) {
-          tk.status = "실패"; tk.endAt = Date.now(); tk.error = String(e.message || e).slice(0, 160);
-          event({ log: "영상 실패: " + e.message, error: true, changed: true });
-          if (/로그인|모델|연결|브라우저|Unlimited|크레딧|잔액|화면이 아닙니다/.test(e.message)) break;
-        }
-        vtell();
-        if (!L.stop && n < jobs.length) await sleep(5000 + Math.random() * 5000);
+    const track = jobs.map((j) => ({ key: newId() + newId(), id, project: nm, scene: ((jv.items.find((x) => x.id === j.itemId) || {}).title) || "장면", tool: laneOf(j.tool), status: "대기", at: Date.now(), itemId: j.itemId, mediaId: j.mediaId || "", source: j.source || "", model: j.model || "", prompt: String(j.prompt || "").slice(0, 300) }));
+    vtrack.push(...track); while (vtrack.length > 120) vtrack.shift();
+    // 바로 시작 — 다른 프로젝트·다른 도구의 영상을 기다리지 않는다. 영상마다 자기 탭에서 동시에 만든다
+    const B = { key: "v" + ++runSeq, id, stop: false, track };
+    vbatches.set(B.key, B);
+    const LIMIT = tool0 === "higgsfield" ? 1 : tool0 === "runway" ? 3 : 4; // Higgsfield는 잔액 2,000 아래로 안 내려가게 한 개씩 확인하며
+    event({ log: "영상 " + jobs.length + "개를 바로 시작합니다 — " + Math.min(LIMIT, jobs.length) + "개씩 동시에. (" + (tool0 === "runway" ? "Runway · Unlimited" + (jobs[0].model ? " · " + jobs[0].model : "") : tool0 === "higgsfield" ? "Higgsfield · " + jobs[0].model + " · 한 개에 " + jobs[0].hfCost + " 크레딧 이하" : "Flow · " + (jobs[0].model || DEFAULT_VIDEO_MODEL)) + ")", project: id, changed: true });
+    vtell();
+    let ok = 0, fatal = "";
+    const one = async (j, tk) => {
+      tk.status = "생성 중"; tk.startAt = Date.now(); vtell();
+      event({ log: (tk.scene || "장면") + " — 영상 생성 중", project: id, changed: true });
+      try { await makeVideo(id, j.itemId, j, (w) => (tk.w = w)); ok++; tk.status = "완료"; tk.endAt = Date.now(); usage.addDur(tk.tool, tk.endAt - tk.startAt); }
+      catch (e) {
+        tk.status = "실패"; tk.endAt = Date.now(); tk.error = String(e.message || e).slice(0, 160);
+        event({ log: (tk.scene || "장면") + " 영상 실패: " + e.message, error: true, project: id, changed: true });
+        if (/로그인|연결|브라우저|Unlimited|크레딧|잔액/.test(e.message)) { fatal = e.message; B.stop = true; }
       }
-      for (const tk of track) if (tk.status === "대기" || tk.status === "생성 중") tk.status = "취소";
-      vtell();
-      const stopped = L.stop;
-      Object.assign(L, { running: false, stop: false, item: null });
-      event({ log: stopped ? "영상 생성을 멈췄습니다. (" + ok + "개 완료)" : "영상 " + ok + "/" + jobs.length + "개 완료", done: true, changed: true });
-      try { process.emit("hs-notify", { title: "하이퍼 플로우 · 영상 " + (stopped ? "멈춤" : "끝"), body: "영상 " + ok + "/" + jobs.length + "개를 만들었어요.", tag: "vid", kind: "video" }); } catch {}
-      nextVid(lane);
-    })().catch((e) => { Object.assign(L, { running: false, stop: false, item: null }); for (const tk of track) if (tk.status === "대기" || tk.status === "생성 중") tk.status = "취소"; event({ log: "영상 중단: " + e.message, error: true, done: true, changed: true }); nextVid(lane); });
+      tk.w = null; vtell();
     };
-    if (L.running) {
-      vwaitQ.push({ id, name: nm, count: jobs.length, at: now(), run: start, track, lane });
-      const pos = vwaitQ.filter((q) => q.lane === lane).length;
-      event({ log: ({ flow: "Flow", runway: "Runway", higgsfield: "Higgsfield" })[lane] + "에서 다른 영상을 만드는 중이라 순서를 기다려요. 대기 " + pos + "번째 — 앞 영상이 끝나면 자동으로 시작해요.", changed: true });
-      vtell();
-      return { queued: pos };
-    }
-    start();
+    (async () => {
+      const list = jobs.map((j, k) => [j, track[k]]);
+      const lane = async (k) => { if (k) await sleep(k * 4000); while (list.length && !B.stop) { const [j, tk] = list.shift(); await one(j, tk); } };
+      await Promise.all(Array.from({ length: Math.min(LIMIT, jobs.length) }, (_, k) => lane(k)));
+      for (const tk of track) if (tk.status === "대기" || tk.status === "생성 중") tk.status = "취소";
+      vbatches.delete(B.key); vtell();
+      const stopped = B.stop;
+      event({ log: stopped ? (fatal ? "영상을 멈췄습니다: " + fatal : "영상 생성을 멈췄습니다.") + " (" + ok + "개 완료)" : "영상 " + ok + "/" + jobs.length + "개 완료", done: true, project: id, changed: true });
+      try { process.emit("hs-notify", { title: "하이퍼 플로우 · 영상 " + (stopped ? "멈춤" : "끝"), body: "영상 " + ok + "/" + jobs.length + "개를 만들었어요.", tag: "vid", kind: "video" }); } catch {}
+    })().catch((e) => { vbatches.delete(B.key); for (const tk of track) if (tk.status === "대기" || tk.status === "생성 중") tk.status = "취소"; event({ log: "영상 중단: " + e.message, error: true, done: true, project: id, changed: true }); vtell(); });
     return true;
   });
-  function nextVid(lane) {
-    const qi = vwaitQ.findIndex((x) => x.lane === lane); const q = qi >= 0 ? vwaitQ.splice(qi, 1)[0] : null; vtell(); if (!q) return;
-    event({ log: "순서가 됐어요: " + q.name + " 영상을 시작합니다.", changed: true });
-    try { q.run(); } catch (e) { for (const tk of q.track) tk.status = "취소"; event({ log: q.name + " 영상 시작 실패: " + e.message, error: true }); nextVid(lane); }
-  }
   // 영상 순서·남은 시간 (Runway Unlimited 대기열 포함)
   const DEF_DUR = { runway: 6 * 60e3, flow: 2.5 * 60e3, higgsfield: 4 * 60e3 };
   function vqueue() {
     const avg = { runway: usage.avgDur("runway", DEF_DUR.runway), flow: usage.avgDur("flow", DEF_DUR.flow), higgsfield: usage.avgDur("higgsfield", DEF_DUR.higgsfield) };
     const live = vtrack.filter((t) => t.status === "대기" || t.status === "생성 중");
     // 실제로 도는 순서: 지금 실행 중인 묶음 → 기다리는 묶음 순
-    const order = live.filter((t) => t.status === "생성 중").concat(live.filter((t) => t.status === "대기" && !vwaitQ.some((q) => q.track.includes(t)))).concat(...vwaitQ.map((q) => q.track));
+    const order = live.filter((t) => t.status === "생성 중").concat(live.filter((t) => t.status === "대기"));
     const accL = {}, nL = {}; let acc = 0;
     const rows = order.map((t, i) => {
       const ln = laneOf(t.tool), a = avg[t.tool], el = t.startAt ? Date.now() - t.startAt : 0, left = t.status === "생성 중" ? Math.max(30e3, a - el) : a;
       const startIn = accL[ln] || 0; accL[ln] = startIn + left + (nL[ln] ? 7500 : 0); nL[ln] = (nL[ln] || 0) + 1; acc = Math.max(acc, accL[ln]);
-      return { id: t.id, itemId: t.itemId, mediaId: t.mediaId, source: t.source, model: t.model, prompt: t.prompt, project: t.project, scene: t.scene, tool: t.tool, status: t.status, order: nL[ln], elapsed: el, left, startIn, doneIn: accL[ln], step: t.status === "생성 중" ? (t.tool === "runway" ? (typeof runway.step === "string" ? runway.step : "") : t.tool === "flow" ? flow.step || "" : "") : "" };
+      return { id: t.id, itemId: t.itemId, mediaId: t.mediaId, source: t.source, model: t.model, prompt: t.prompt, project: t.project, scene: t.scene, tool: t.tool, status: t.status, order: nL[ln], elapsed: el, left, startIn, doneIn: accL[ln], step: t.status === "생성 중" && t.w ? String(t.w.step || "") : "" };
     });
     const done = vtrack.filter((t) => !(t.status === "대기" || t.status === "생성 중")).slice(-8).reverse().map((t) => ({ id: t.id, itemId: t.itemId, endAt: t.endAt || 0, project: t.project, scene: t.scene, tool: t.tool, status: t.status, took: t.endAt && t.startAt ? t.endAt - t.startAt : 0, error: t.error || "" }));
     const rw = typeof runway.step === "string" ? runway.step : "";
-    return { running: vstate.running, rows, done, avg, totalLeft: acc, runwayStep: lanes.runway.running ? rw : "", runwayHint: lanes.runway.running ? runway.hint || "" : "", lanes: { flow: lanes.flow.running, runway: lanes.runway.running, higgsfield: lanes.higgsfield.running }, waitImages: waitQ.map((q) => ({ project: q.name, scenes: q.scenes, total: q.total })), imageNow: state.running ? pname(state.project) : "", imageProg: state.running ? state.prog || null : null, imageStep: state.running ? flow.step || "" : "" };
+    return { running: vstate.running, rows, done, avg, totalLeft: acc, runwayStep: "", runwayHint: "", waitImages: [], imageRuns: [...runs.values()].map((r) => ({ id: r.id, project: pname(r.id), prog: r.prog })), imageNow: state.running ? [...new Set([...runs.values()].map((r) => pname(r.id)))].join(", ") : "", imageProg: state.running ? state.prog || null : null, imageStep: "" };
   }
   function vtell() { try { progress({ type: "vqueue", q: vqueue() }); } catch {} }
   handle("vid:queue", () => vqueue());
@@ -1222,7 +1215,7 @@ module.exports = function register({ handle, workspace, progress, settings }) {
       if (job.items.length) stage = 2;
       if (res) stage = 3;
       if (sel) stage = 4;
-      const running = state.running && state.project === p.id, queued = waitQ.some((q) => q.id === p.id) || vwaitQ.some((q) => q.id === p.id);
+      const running = runsOf(p.id).length > 0 || vtrack.some((t) => t.id === p.id && t.status === "생성 중"), queued = false;
       prods.push({ id: p.id, name: p.name, mode: p.mode, field: readJson(path.join(dir, "project.json"), {}).field || "", due: p.due, visibility: p.visibility, shared: p.shared, thumb: p.thumb, stage, stageName: STAGES[stage], cuts: job.items.length, results: res, selects: sel, outs, planItems: plan && plan.items ? plan.items.length : 0, running, queued, planning: plans.get(p.id) || "" });
       const orders = readJson(path.join(genDir(p.id), "작업지시.json"), null);
       for (const o of (orders && orders.orders) || []) {
@@ -1236,11 +1229,10 @@ module.exports = function register({ handle, workspace, progress, settings }) {
     return { prods, approvals, reports: reports.slice(0, 8), stages: STAGES };
   });
   handle("vid:stop", ({ id } = {}) => {
-    for (let qi = vwaitQ.length - 1; qi >= 0; qi--) { if (id && vwaitQ[qi].id !== id) continue; const q = vwaitQ.splice(qi, 1)[0]; for (const tk of q.track) tk.status = "취소"; event({ log: q.name + ": 기다리던 영상을 취소했어요.", changed: true }); }
-    vtell();
     let any = false;
-    for (const [ln, L] of Object.entries(lanes)) if (L.running && (!id || vtrack.some((t) => t.id === id && t.status === "생성 중" && laneOf(t.tool) === ln))) { L.stop = true; any = true; }
-    if (any) event({ log: "지금 만드는 영상이 끝나면 멈춥니다." });
+    for (const b of vbatches.values()) if (!id || b.id === id) { b.stop = true; any = true; for (const tk of b.track) if (tk.status === "대기") tk.status = "취소"; }
+    vtell();
+    if (any) event({ log: "기다리던 영상은 취소했고, 지금 만드는 영상이 끝나면 멈춥니다.", project: id });
     return true;
   });
   handle("vid:like", ({ id, itemId, vid, on }) => {

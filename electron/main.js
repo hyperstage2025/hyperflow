@@ -192,7 +192,7 @@ function ensureDesktopShortcut() {
     const exe = process.env.PORTABLE_EXECUTABLE_FILE || process.execPath;
     const icoDir = path.join(app.getPath("appData"), "HyperStudio", "icons");
     // 바로가기 아이콘은 asar 밖에 있어야 윈도우가 읽는다 → 처음 한 번 꺼내 둔다
-    try { fsx.mkdirSync(icoDir, { recursive: true }); for (const f of ["icon.ico", "factory.ico"]) { const src = path.join(__dirname, "..", "build", f), dst = path.join(icoDir, f); if (!fsx.existsSync(dst) && fsx.existsSync(src)) fsx.writeFileSync(dst, fsx.readFileSync(src)); } } catch {}
+    try { fsx.mkdirSync(icoDir, { recursive: true }); for (const f of ["icon.ico", "factory.ico"]) { const src = path.join(__dirname, "..", "build", f), dst = path.join(icoDir, f); if (fsx.existsSync(src) && (!fsx.existsSync(dst) || fsx.statSync(dst).size !== fsx.statSync(src).size)) fsx.writeFileSync(dst, fsx.readFileSync(src)); } } catch {}
     const pr = winPrefs();
     const want = [
       { name: "HyperFlow", args: "", icon: path.join(icoDir, "icon.ico"), desc: "하이퍼 플로우 — AI 콘텐츠 제작", key: "flow" },
@@ -235,6 +235,16 @@ function createWindow() {
     autoHideMenuBar: true,
     webPreferences: { contextIsolation: true, nodeIntegration: false, sandbox: true },
   }));
+  // 작업 표시줄·독에서도 하이퍼 팩토리는 자기 이름과 로고로 보이게
+  win.on("page-title-updated", (e) => { e.preventDefault(); win.setTitle(FACTORY ? "HyperFactory" : "HyperFlow"); });
+  win.setTitle(FACTORY ? "HyperFactory" : "HyperFlow");
+  if (FACTORY && process.platform === "win32") {
+    try {
+      const ico = [path.join(path.dirname(process.execPath), "factory.ico"), path.join(__dirname, "..", "build", "factory.ico")].find((f) => fsx.existsSync(f));
+      win.setAppDetails({ appId: "kr.hyperstage.hyperfactory", appIconPath: ico || process.execPath, appIconIndex: 0, relaunchCommand: '"' + process.execPath + '" --factory', relaunchDisplayName: "HyperFactory" });
+    } catch {}
+  }
+  if (FACTORY && process.platform === "darwin" && app.dock) { try { app.dock.setIcon(nativeImage.createFromPath(path.join(__dirname, "..", "build", "factory.png"))); } catch {} }
   if (FACTORY) {
     let t = null; const keep = () => { clearTimeout(t); t = setTimeout(() => { try { if (win && !win.isMinimized() && !win.isMaximized()) saveWinPrefs({ bounds: win.getBounds() }); } catch {} }, 400); };
     win.on("resize", keep); win.on("move", keep);

@@ -48,7 +48,7 @@
       '<div class="ov-head"><div><span class="en">' + ["SUNDAY", "MONDAY", "TUESDAY", "WEDNESDAY", "THURSDAY", "FRIDAY", "SATURDAY"][today.getDay()] + " · " + (today.getMonth() + 1) + "월 " + today.getDate() + "일 " + wk + '요일</span><h1>오늘의 프로덕션</h1></div>' +
       '<button class="btn primary" data-act="newProject">+ 새 프로젝트</button></div>' +
       '<div class="ov-kpis">' + kpi("ACTIVE", d.prods.length, "진행 중 프로덕션") + kpi("APPROVAL", d.approvals.length, "생성 승인 대기", d.approvals.length ? "warn" : "") +
-      kpi("QUEUE", queueN, "렌더 큐" + (q && q.totalLeft ? " · 약 " + mins(q.totalLeft) : ""), "") + kpi("DUE THIS WEEK", soon, "7일 안 마감", soon ? "err" : "") + "</div>" +
+      kpi("LIVE", queueN, "진행 중인 작업" + (q && q.totalLeft ? " · 약 " + mins(q.totalLeft) : ""), "") + kpi("DUE THIS WEEK", soon, "7일 안 마감", soon ? "err" : "") + "</div>" +
       '<div class="ov-sec"><h2>진행 중 프로덕션</h2><button class="linkbtn" data-nav="projects">모두 보기</button></div>' +
       (d.prods.length ? '<div class="ov-grid">' + d.prods.slice(0, 9).map(card).join("") + "</div>" : '<div class="card muted">아직 프로덕션이 없어요. 「+ 새 프로젝트」이나 오른쪽 명령창에서 바로 시작하세요.</div>') +
       '<div class="ov-two"><section class="ov-box"><div class="ov-bh"><h2>승인 대기</h2><span class="en">APPROVALS</span></div>' + appr + "</section>" +
@@ -71,7 +71,7 @@
     const bar = (left) => '<progress class="ubp2" max="100" value="' + Math.max(0, Math.min(100, Math.round(left))) + '"></progress>';
     const gp = g && g.primary, gs = g && g.secondary;
     return '<div class="ov qx">' +
-      '<div class="ov-head"><div><span class="en">RENDER QUEUE</span><h1>렌더 큐</h1><p class="sub">여러 프로덕션의 생성 작업을 순서대로 처리합니다' + (q.totalLeft ? " · 영상 전체 약 <b>" + mins(q.totalLeft) + "</b>" : "") + "</p></div>" +
+      '<div class="ov-head"><div><span class="en">LIVE JOBS</span><h1>진행 중인 작업</h1><p class="sub">모든 프로덕션의 생성 작업이 기다리지 않고 동시에 진행돼요' + (q.totalLeft ? " · 영상 전체 약 <b>" + mins(q.totalLeft) + "</b>" : "") + "</p></div>" +
       '<button class="btn" data-act="qxRefresh">' + ico("refresh") + "새로 읽기</button></div>" +
       '<div class="qx-wrap"><div class="qx-main">' +
       '<section class="ov-box"><div class="ov-bh"><h2>이미지 생성</h2><span class="tag acc">Flow · Nano Banana 2.1</span></div>' + imgNow + (imgWait ? '<div class="qx-list"><div class="en qx-lh">NEXT</div>' + imgWait + "</div>" : "") + "</section>" +

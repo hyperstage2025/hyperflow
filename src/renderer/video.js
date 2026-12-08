@@ -294,10 +294,10 @@ function vpLive() {
   if (!rows.length && !other.length && !fails.length) return "";
   const card = (r) => {
     const on = r.status === "생성 중", th = vpThumb(r), pct = on ? Math.min(96, Math.round((r.elapsed / Math.max(1, r.elapsed + r.left)) * 100)) : 0;
-    return '<div class="vpl' + (on ? " on" : "") + '"><div class="vpth">' + (th ? '<img src="' + esc(th) + '" alt="">' : "") + (on ? '<div class="vpscan"></div><span class="vpbadge"><span class="spin"></span>만드는 중</span>' : '<span class="vpbadge wait">대기 ' + r.order + "번째</span>") + "</div>" +
+    return '<div class="vpl' + (on ? " on" : "") + '"><div class="vpth">' + (th ? '<img src="' + esc(th) + '" alt="">' : "") + (on ? '<div class="vpscan"></div><span class="vpbadge"><span class="spin"></span>만드는 중</span>' : '<span class="vpbadge wait">곧 시작</span>') + "</div>" +
       '<div class="vpb"><b>' + esc(r.scene || "장면") + '</b><div class="muted">' + esc(TOOL_KO[r.tool] || r.tool) + (r.model ? " · " + esc(r.model) : "") + "</div>" +
       (on ? '<div class="vpbar"><i style="width:' + pct + '%"></i></div><div class="vpt"><span>' + fmtMin(r.elapsed) + ' 지남</span><span>약 ' + fmtMin(r.left) + " 남음</span></div>" + (r.step ? '<div class="vpstep">' + esc(r.step) + "</div>" : "")
-        : '<div class="vpt"><span>시작까지 약 ' + fmtMin(r.startIn) + "</span></div>") +
+        : '<div class="vpt"><span>앞 영상이 탭을 비우면 바로 시작해요</span></div>') +
       (r.prompt ? '<code class="zp vpr">' + esc(r.prompt) + "</code>" : "") + "</div></div>";
   };
   return '<div class="sect vplive"><div class="sh"><h2><span class="spin"></span> 지금 만드는 영상 <span class="muted">' + rows.length + "개" + (q.totalLeft ? " · 모두 끝나기까지 약 " + fmtMin(q.totalLeft) : "") + "</span></h2>" +

@@ -581,3 +581,8 @@ label.f > span, .f > span { overflow-wrap: anywhere; }
 .fx.big .fxscene.big { flex: 1; margin: 0; display: grid; place-items: center; overflow: hidden; }
 .fx.big .fxpane.side { flex: 0 0 400px; border-left: 1px solid var(--line2); }
 .fxmode { width: auto !important; padding: 0 12px; font-size: 12.5px; font-weight: 600; border-radius: 999px; }
+
+/* hyperfactory: 블랙 + 앰버 (hyperflow 블루와 구분) */
+.hfword.fx b { font-weight: inherit; background: linear-gradient(180deg, #ffe27a, #ff9a2a); -webkit-background-clip: text; background-clip: text; color: transparent; }
+html.app-factory { --acc: #ffc35e; --acc2: #ff9a2a; --acc-strong: #ff8a1a; --acc-bg: rgba(255, 154, 42, 0.16); --acc-line: rgba(255, 190, 110, 0.5); }
+html.app-factory button.btn.primary, html.app-factory .btn.primary { background: linear-gradient(180deg, #ffc35e, #ff9a2a); color: #1a1205; border-color: transparent; box-shadow: 0 6px 22px rgba(255, 154, 42, 0.32); }

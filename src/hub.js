@@ -43,7 +43,11 @@ function save(now) {
   if (now) w(); else saveT = setTimeout(w, 400);
 }
 const hashPass = (p) => crypto.createHash("sha256").update("hs-team:" + String(p || "").trim()).digest("hex");
-const passOk = (p) => !!S.cfg.passHash && hashPass(p) === S.cfg.passHash;
+// 웹 팀 서버를 쓰는 PC: 이 PC 허브에 예전 암호가 남아 있어도, 지금 팀(웹 서버) 암호로 들어올 수 있게 한다
+let altPass = () => "";
+const setAltPass = (fn) => { altPass = typeof fn === "function" ? fn : () => ""; };
+const sameStr = (a, b) => { const x = Buffer.from(String(a)), y = Buffer.from(String(b)); return x.length === y.length && crypto.timingSafeEqual(x, y); };
+const passOk = (p) => { p = String(p || "").trim(); if (!p) return false; const alt = String(altPass() || "").trim(); if (alt && sameStr(p, alt)) return true; return !!S.cfg.passHash && hashPass(p) === S.cfg.passHash; };
 const newId = () => crypto.randomBytes(5).toString("hex");
 const pubUser = (u) => ({ id: u.id, name: u.name, avatar: u.avatar, status: u.status || "online", statusText: u.statusText || "", lastSeen: u.lastSeen || 0 });
 
@@ -346,7 +350,7 @@ function pcProxy(req, res, pathname) {
 async function pcRoute(req, res, u) {
   if (PC_PWA[u.pathname]) { const x = PC_PWA[u.pathname](); res.writeHead(200, { "content-type": x.type, "cache-control": "no-cache", "service-worker-allowed": "/pc/" }); return res.end(x.body); }
   if (u.pathname === "/pc/login" && req.method === "POST") {
-    if (!S.cfg.passHash) return pcLoginPage(res, "PC 앱에서 팀 서버 암호를 먼저 정해 주세요.", 403);
+    if (!S.cfg.passHash && !String(altPass() || "").trim()) return pcLoginPage(res, "PC 앱에서 팀 서버 암호를 먼저 정해 주세요.", 403);
     const ip = ipOf(req), now = Date.now(), list = (tries.get(ip) || []).filter((t) => now - t < 60000);
     if (list.length >= 6) return pcLoginPage(res, "암호를 여러 번 틀렸어요. 1분 뒤에 다시 해 주세요.", 429);
     const f = await formBody(req);
@@ -630,7 +634,7 @@ function configure(p) {
 function removeUser(id) { load(); delete S.users[id]; delete S.subs[id]; delete S.work[id]; save(true); pushPresence(); return status(); }
 function listUsers() { load(); return Object.values(S.users).map(pubUser); }
 
-module.exports = { start, stop, status, configure, removeUser, listUsers, exportData, importData, HUB_PORT, DISC_PORT, AVATARS };
+module.exports = { setAltPass, start, stop, status, configure, removeUser, listUsers, exportData, importData, HUB_PORT, DISC_PORT, AVATARS };
 
 if (require.main === module) {
   // 단독 실행: node src/hub.js [팀암호]

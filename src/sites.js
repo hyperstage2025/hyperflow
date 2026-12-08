@@ -54,7 +54,33 @@ class Site {
     if (this.onAttach) await this.onAttach().catch(() => {});
     return sessionId;
   }
-  async front() { try { await this.cdp.send("Target.activateTarget", { targetId: this.targetId }); } catch {} }
+  // 동시 작업용 일꾼: 같은 사이트를 자기 탭에서 따로 연다 (다른 작업을 기다리지 않음)
+  worker(tag) {
+    const base = this, w = Object.create(this);
+    Object.assign(w, { isWorker: true, tag: tag || "", session: null, targetId: null, cdpRef: null, step: "", chain: Promise.resolve() });
+    w.queue = (fn) => fn();
+    w.page = async function (open = true, kind) {
+      await base.flow.launch(undefined, { quiet: !!base.quiet }); const cdp = await base.flow.connect();
+      if (this.targetId) { const { targetInfos } = await cdp.send("Target.getTargets"); if (!targetInfos.some((t) => t.targetId === this.targetId)) { this.targetId = null; this.session = null; } }
+      if (!this.targetId) {
+        if (!open) return null;
+        const k = kind || this.kind || "video", ses = (base.sessions || {})[k], url = (ses && ses.url) || base.home;
+        const r = await cdp.send("Target.createTarget", { url, background: true });
+        this.targetId = r.targetId; this.session = null; await sleep(4500);
+      }
+      if (this.session && this.cdpRef === cdp) return this.session;
+      const { sessionId } = await cdp.send("Target.attachToTarget", { targetId: this.targetId, flatten: true });
+      this.session = sessionId; this.cdpRef = cdp;
+      cdp.on("Target.detachedFromTarget", (p) => { if (p.sessionId === this.session) this.session = null; });
+      await this.send("Page.enable"); await this.send("Runtime.enable"); await this.send("DOM.enable");
+      await this.send("Emulation.setFocusEmulationEnabled", { enabled: true }).catch(() => {});
+      if (this.onAttach) await this.onAttach().catch(() => {});
+      return sessionId;
+    };
+    w.close = async function () { const t = this.targetId; this.targetId = null; this.session = null; if (t && base.cdp) await base.cdp.send("Target.closeTarget", { targetId: t }).catch(() => {}); };
+    return w;
+  }
+  async front() { if (this.isWorker) return; try { await this.cdp.send("Target.activateTarget", { targetId: this.targetId }); } catch {} }
   send(method, params, timeout) { return this.cdp.send(method, params, this.session, timeout); }
 
   // fn(H, ...args) 를 페이지에서 실행하고 값을 돌려받는다

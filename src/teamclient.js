@@ -34,6 +34,7 @@ function saveCfg() { try { fs.mkdirSync(path.dirname(CFG()), { recursive: true }
 
 module.exports = function teamclient({ handle, progress }) {
   loadCfg();
+  try { hub.setAltPass(() => cfg.pass); } catch {}
   const found = new Map(); // 방송으로 찾은 허브 id -> {name, urls, at}
   let ws = null, wsUrl = "", state = "off", lastErr = "", welcome = null, retry = 0, retryT = null, wantOn = false;
   const emit = (d) => progress(Object.assign({ type: "team" }, d));

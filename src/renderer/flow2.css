@@ -463,10 +463,19 @@ input[type=number] { -moz-appearance: textfield; appearance: textfield; }
 #sgCount { width: 56px; text-align: center; font-size: 16px; font-weight: 600; color: var(--text, #e8e9ec); }
 .fbre { margin-left: auto; flex: none; }
 /* 모든 페이지: 뒤로 · 앞으로 */
-#navBtns { position: fixed; z-index: 40; display: flex; gap: 4px; }
-#navBtns button { width: 24px; height: 24px; border-radius: 8px; border: 1px solid var(--line2, #262933); background: rgba(20, 24, 46, .7); color: var(--text, #e8e9ec); display: grid; place-items: center; cursor: pointer; backdrop-filter: blur(10px); }
-#navBtns button:hover:not(:disabled) { background: rgba(143, 155, 255, .25); }
-#navBtns button:disabled { opacity: .3; cursor: default; }
+/* 맨 위 막대: 뒤로·앞으로 + 지금 위치 */
+#main > .topnav { position: sticky; top: -30px; z-index: 30; max-width: none; display: flex; align-items: center; gap: 12px; margin: -30px -40px 22px; padding: 12px 40px; background: linear-gradient(180deg, rgba(10, 14, 34, .86), rgba(10, 14, 34, .62)); backdrop-filter: blur(14px) saturate(1.2); -webkit-backdrop-filter: blur(14px) saturate(1.2); border-bottom: 1px solid rgba(255, 255, 255, .06); }
+html.theme-black #main > .topnav { background: linear-gradient(180deg, rgba(8, 8, 10, .9), rgba(8, 8, 10, .66)); }
+.topnav .tnbtns #navBtns { display: flex; gap: 2px; padding: 2px; border-radius: 10px; background: rgba(255, 255, 255, .05); border: 1px solid rgba(255, 255, 255, .08); }
+.topnav #navBtns button { width: 30px; height: 28px; border-radius: 8px; border: 0; background: transparent; color: var(--text, #e8e9ec); display: grid; place-items: center; cursor: pointer; }
+.topnav #navBtns button:hover:not(:disabled) { background: rgba(255, 255, 255, .1); }
+.topnav #navBtns button:disabled { opacity: .28; cursor: default; }
+.topnav .tncrumb { display: flex; align-items: center; gap: 6px; min-width: 0; font-size: 13px; color: var(--muted, #9aa0ab); white-space: nowrap; overflow: hidden; }
+.topnav .tncrumb .tnc { border: 0; background: none; color: inherit; font: inherit; padding: 4px 6px; border-radius: 6px; cursor: pointer; max-width: 260px; overflow: hidden; text-overflow: ellipsis; }
+.topnav .tncrumb .tnc:hover { background: rgba(255, 255, 255, .07); color: var(--text, #e8e9ec); }
+.topnav .tncrumb i { font-style: normal; opacity: .45; }
+.topnav .tncrumb b { color: var(--text, #e8e9ec); font-weight: 600; padding: 4px 2px; overflow: hidden; text-overflow: ellipsis; }
+@media (max-width: 860px) { #main > .topnav { margin: -30px -20px 16px; padding: 10px 20px; } }
 /* 편집 설정: 누르면 아래로 펼쳐지는 선택 버튼 */
 .ofrow { display: flex; flex-wrap: wrap; gap: 12px; margin: 14px 0 4px; }
 .of { display: flex; flex-direction: column; gap: 6px; }

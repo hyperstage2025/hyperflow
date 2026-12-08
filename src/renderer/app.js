@@ -264,7 +264,7 @@ function sideHtml() {
   const ws = S.settings && S.settings.workspace ? '<div class="side-foot" title="' + esc(S.settings.workspace) + '">' + ico("folder") + "<span>" + esc(S.settings.workspace.split(/[\\/]/).filter(Boolean).slice(-2).join(" / ")) + "</span></div>" : "";
   if (S.view === "project" && S.cur && window.homeSideHtml) return brand + homeSideHtml();
   // 주 메뉴 — 설계안: 대시보드 · 프로덕션 · 렌더 큐 · 에셋 · 팀 허브 · 일정 · 설정
-  const items = [["overview", "대시보드", "OVERVIEW", "grid"], ["projects", "프로덕션", "PRODUCTIONS", "film"], ["queue", "렌더 큐", "QUEUE", "list"], ["library", "에셋 라이브러리", "ASSETS", "lib"], ["factory", "하이퍼 팩토리", "TEAM", "team"], ["board", "일정", "SCHEDULE", "calendar"], ["settings", "설정", "SETTINGS", "gear"]];
+  const items = [["overview", "대시보드", "OVERVIEW", "grid"], ["projects", "프로덕션", "PRODUCTIONS", "film"], ["queue", "진행 중인 작업", "LIVE", "list"], ["library", "에셋 라이브러리", "ASSETS", "lib"], ["factory", "하이퍼 팩토리", "TEAM", "team"], ["board", "일정", "SCHEDULE", "calendar"], ["settings", "설정", "SETTINGS", "gear"]];
   return brand + '<nav class="pnav">' + items.map(([k, label, en, ic]) => '<button class="navi' + (S.view === k ? " on" : "") + '" data-nav="' + k + '">' + ico(ic) + "<span>" + label + '</span><em class="nen">' + en + "</em></button>").join("") + "</nav>" +
     (S.settings && S.settings.setupDone ? (window.teamSideHtml ? teamSideHtml() : "") + (window.usageHtml && (!window.rsInSide || rsInSide()) ? usageHtml() : "") + '<button class="navguide" data-act="tourOpen">' + ico("help") + "사용 가이드</button>" : "") + ws;
 }
@@ -299,14 +299,30 @@ window.navGo = navGo;
 // 모든 페이지 왼쪽 위: 뒤로 · 앞으로 버튼
 const navBtns = document.createElement("div"); navBtns.id = "navBtns";
 navBtns.innerHTML = '<button data-nav-go="-1" title="이전 페이지 (마우스 뒤로 버튼 · Alt+←)" aria-label="이전 페이지"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M15 5l-7 7 7 7"/></svg></button><button data-nav-go="1" title="다음 페이지 (마우스 앞으로 버튼 · Alt+→)" aria-label="다음 페이지"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 5l7 7-7 7"/></svg></button>';
-document.body.appendChild(navBtns);
 navBtns.addEventListener("click", (e) => { const b = e.target.closest("[data-nav-go]"); if (b && !b.disabled) navGo(Number(b.dataset.navGo)); });
+// 모든 화면 맨 위의 얇은 막대: ‹ › 뒤로·앞으로 + 지금 위치 (브라우저·파인더처럼 늘 같은 자리)
+const VIEW_NAME = { overview: "대시보드", projects: "프로덕션", settings: "설정", board: "일정", library: "라이브러리", queue: "진행 중인 작업", taste: "내 스타일" };
 function placeNav() {
-  const r = main.getBoundingClientRect(), off = window.HF_APP === "factory" || !S.settings || !S.settings.setupDone || S.view === "start";
-  navBtns.style.display = off ? "none" : "";
-  navBtns.style.left = Math.round(r.left + 12) + "px"; navBtns.style.top = Math.round(r.top + 6) + "px";
+  const off = window.HF_APP === "factory" || !S.settings || !S.settings.setupDone || S.view === "start" || S.view === "factory";
+  let bar = main.querySelector(":scope > .topnav");
+  if (off) { if (bar) bar.remove(); navBtns.remove(); return; }
+  if (!bar) {
+    bar = document.createElement("div"); bar.className = "topnav";
+    bar.innerHTML = '<div class="tnbtns"></div><div class="tncrumb"></div>';
+    main.prepend(bar);
+  }
+  const box = bar.querySelector(".tnbtns"); if (navBtns.parentNode !== box) box.appendChild(navBtns);
   navBtns.children[0].disabled = !NAVH.back.length; navBtns.children[1].disabled = !NAVH.fwd.length;
+  const inProj = S.view === "project" && S.cur && S.cur.project;
+  const parts = inProj ? [["프로덕션", "projects"], [S.cur.project.name, "home"], [(window.modeTitle ? modeTitle(S.tab) : TAB_TITLE[S.tab]) || ""]] : [[VIEW_NAME[S.view] || ""]];
+  const html = parts.filter((x) => x[0]).map((x, i, a) => (i < a.length - 1 ? '<button class="tnc" data-tn="' + x[1] + '">' + esc(String(x[0]).replace(/<[^>]+>/g, "")) + "</button><i>›</i>" : "<b>" + esc(String(x[0]).replace(/<[^>]+>/g, "")) + "</b>")).join("");
+  const cr = bar.querySelector(".tncrumb"); if (cr.innerHTML !== html) cr.innerHTML = html;
 }
+main.addEventListener("click", (e) => {
+  const b = e.target.closest(".tnc"); if (!b) return;
+  if (b.dataset.tn === "projects") { S.view = "projects"; render(); }
+  else if (b.dataset.tn === "home") { S.tab = "home"; render(); }
+});
 window.addEventListener("resize", placeNav);
 // 마우스 4번(뒤로)·5번(앞으로) 버튼
 window.addEventListener("mouseup", (e) => { if (e.button === 3 || e.button === 4) { e.preventDefault(); navGo(e.button === 3 ? -1 : 1); } });
@@ -315,7 +331,7 @@ window.addEventListener("keydown", (e) => { if (e.altKey && (e.key === "ArrowLef
 
 function render() {
   if (S.view === "project" && window.normTab) normTab();
-  navRecord(); requestAnimationFrame(placeNav);
+  navRecord();
   $("#side").innerHTML = sideHtml();
   if (window.HF_APP === "factory") S.view = "factory";
   else if (!S.settings.workspace || !S.settings.setupDone || S.view === "start") { main.innerHTML = viewStart(); main.classList.remove("wide"); return startTick(); }
@@ -326,6 +342,7 @@ function render() {
   if (S.view === "factory") setTimeout(() => { if (window.renderDrawer) renderDrawer(); if (window.renderWorkCards) renderWorkCards(); }, 0);
   if (S.view === "settings" && window.fillHubCard) setTimeout(fillHubCard, 0);
   if (S.view === "settings" && typeof mountAiDefaults === "function") setTimeout(mountAiDefaults, 0);
+  placeNav();
   if (window.maybeTour) window.maybeTour();
 }
 

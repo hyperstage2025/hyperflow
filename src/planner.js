@@ -113,7 +113,7 @@ function extractJson(text) {
 // 여러 프로젝트를 동시에: Claude Code를 최대 3개까지 함께 돌린다
 let running = null; // 마지막으로 시작한 실행 (예전 코드 호환용)
 let active = 0;
-const MAX_PARALLEL = 8; // 여러 프로젝트·여러 사람 지시를 동시에 — 넘치면 거절하지 않고 잠깐 기다렸다 시작
+const MAX_PARALLEL = 24; // 여러 프로젝트·여러 사람 지시를 동시에 — 넘치면 거절하지 않고 잠깐 기다렸다 시작
 
 // runs Claude Code once with a finished prompt; resolves with its text answer
 function runPrompt(prompt, { cwd, onLog, timeoutMs, rules } = {}) {
