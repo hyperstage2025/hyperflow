@@ -56,10 +56,30 @@ function pickUpload(accept, multiple) {
 }
 const IMAGE_TYPES = "image/png,image/jpeg,image/webp";
 const VIDEO_TYPES = "video/mp4,video/quicktime,video/webm";
+// 진행 중 표시: 화면 가운데에 잠깐 보이다가, 다른 곳을 누르거나 2초가 지나면 오른쪽 아래 작은 진행 표시로 내려간다
+// → 일이 뒤에서 계속되는 동안 다른 화면·다른 프로젝트로 자유롭게 옮겨 다닐 수 있다
+const BUSY = { n: 0, jobs: new Map() };
+function busyChips() {
+  let box = document.getElementById("busyChips");
+  if (!box) { box = document.createElement("div"); box.id = "busyChips"; document.body.appendChild(box); }
+  box.innerHTML = [...BUSY.jobs.values()].filter((j) => j.mini).map((j) => '<div class="bchip"><span class="spinner sm"></span><span>' + esc(j.text) + "</span></div>").join("");
+}
 async function busy(text, fn) {
+  const id = ++BUSY.n, job = { text, mini: false };
+  BUSY.jobs.set(id, job);
+  const ov = $("#busy");
+  const toMini = () => { if (job.mini || !BUSY.jobs.has(id)) return; job.mini = true; ov.classList.add("hidden"); ov.onclick = null; busyChips(); };
   $("#busyText").textContent = text;
-  $("#busy").classList.remove("hidden");
-  try { return await fn(); } finally { $("#busy").classList.add("hidden"); }
+  ov.classList.remove("hidden");
+  ov.onclick = toMini;
+  const t = setTimeout(toMini, 2000);
+  try { return await fn(); }
+  finally {
+    clearTimeout(t); BUSY.jobs.delete(id);
+    if (!job.mini) ov.classList.add("hidden");
+    busyChips();
+    if (job.mini) toast("끝났어요: " + text.replace(/(중입니다|하는 중|중이에요)[.…]*\s*/, "").slice(0, 60));
+  }
 }
 let ES = null;
 function onEvent(e) {
