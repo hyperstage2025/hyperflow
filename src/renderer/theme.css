@@ -532,3 +532,10 @@ body, button, input, select, textarea { font-family: "Pretendard Variable", Pret
 .home .sth img, .slist .srow img { object-fit: contain; background: rgba(0, 0, 0, 0.25); }
 
 .glassset { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; } .glassset input[type=range] { flex: 1; min-width: 200px; accent-color: #8f9cff; } .glassset p { flex-basis: 100%; margin: 0; }
+/* 창 옮기기: 잡을 곳을 넓힌다 — 맨 위 띠(30px) · 왼쪽 로고 줄 · 각 화면의 제목 줄. 버튼·입력칸·링크는 그대로 누를 수 있게 */
+html.shell-win #windrag, html.shell-mac #windrag { height: 22px !important; }
+html.shell-win .phead, html.shell-win .htop, html.shell-win #main .crumb, html.shell-win #main h1, html.shell-win .fxtop,
+html.shell-mac .phead, html.shell-mac .htop, html.shell-mac #main .crumb, html.shell-mac #main h1 { -webkit-app-region: drag; }
+html.shell-win button, html.shell-win a, html.shell-win input, html.shell-win select, html.shell-win textarea, html.shell-win label, html.shell-win [data-act], html.shell-win #winctl,
+html.shell-mac button, html.shell-mac a, html.shell-mac input, html.shell-mac select, html.shell-mac textarea, html.shell-mac label, html.shell-mac [data-act] { -webkit-app-region: no-drag; }
+.pill.aipick { background: linear-gradient(140deg, rgba(150, 165, 255, 0.95), rgba(120, 105, 240, 0.95)); color: #fff; border: 0; }

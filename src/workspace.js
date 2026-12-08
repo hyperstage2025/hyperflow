@@ -236,6 +236,8 @@ class Workspace {
   saveProject(id, pr) {
     const dir = this.projDir(id);
     mk(dir);
+    // 작업 폴더는 '폴더 연결'로만 바꾼다 — 화면이 예전 내용을 저장하면서 연결한 폴더를 지워 버리지 않게
+    try { const old = readJson(path.join(dir, "project.json"), {}); if (old.folder && !pr.folder) pr = Object.assign({}, pr, { folder: old.folder }); } catch {}
     writeJson(path.join(dir, "project.json"), pr);
     // brief.md is kept in sync so the Claude workflow can read the same project
     const md = [

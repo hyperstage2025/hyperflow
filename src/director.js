@@ -35,6 +35,8 @@ const RULES = [
   " {\"op\":\"stage\",\"scene\":..,\"stage\":\"탐색|수렴|확정\"}",
   " {\"op\":\"brief\",\"field\":\"intent|ratio|seconds|screen|must|avoid|due|purpose\",\"value\":\"..\"} — 작업 설명 고치기",
   " {\"op\":\"restore\"} — 휴지통 이미지 모두 되돌리기",
+  " {\"op\":\"review\",\"scene\":\"*\",\"confirm\":false} — 팀(AI)이 만든 결과를 직접 보고 검수해서 장면마다 가장 좋은 컷을 'AI 추천'으로 골라 이유와 함께 보여 주기. confirm:true면 A컷으로 확정(Flow 하트 + 2K)까지",
+  "사용자가 '골라줘', '선별해', '검수해', 'A컷 골라 보여줘', '니가 알아서 골라'처럼 말하면 반드시 review op를 쓴다 (화면만 열고 끝내지 않는다). '확정까지', '받아줘', '바로 A컷으로'가 있으면 confirm:true.",
   " {\"op\":\"open\",\"tab\":\"home|brief|bible|scenes|pick|acuts|cands\"} — 그 화면 열어 보여주기",
   "지우기·정리·이름·순서·작업 설명 변경처럼 생성이 아닌 일은 묻지 말고 ops로 바로 처리한다. 사용자가 '기획 바뀌었어', '내용 바뀌었으니 정리해' 처럼 말하면 brief ops로 작업 설명을 고치고 sync를 true로 한다.",
   "규칙: 지시가 모호하면 가장 자연스러운 해석을 택하고 plan에 그 해석을 적는다. 이미지에 글자·로고·실존 인물 얼굴을 넣는 계획은 세우지 않는다.",
@@ -132,6 +134,36 @@ module.exports = function ({ handle, invoke, workspace, progress, settings }) {
     await invoke("gen:save", { id, job: g });
     return picks.length;
   }
+  // AI 검수: 장면마다 결과를 직접 보고 가장 좋은 한 장을 'AI 추천'으로 (confirm이면 A컷 확정까지)
+  async function reviewPick(id, op) {
+    const g = await invoke("gen:read", { id });
+    const its = pickScenes(g.items || [], op).filter((it) => it.results.some((r) => r.file) && (op.confirm ? !it.results.some((r) => r.aFile) : true));
+    if (!its.length) return ["검수할 결과가 없어요"];
+    const dir = workspace().projDir(id), picks = [], lines = [];
+    const one = async (it) => {
+      const rs = it.results.filter((r) => r.file).slice(-8);
+      let best = rs[rs.length - 1], why = "결과가 한 장뿐이에요";
+      if (rs.length > 1) {
+        try {
+          const a = await invoke("planner:ask", { id, images: rs.map((r) => path.join(dir, "04_생성", r.file)),
+            rules: "너는 영상팀 아트디렉터다. 같은 장면의 후보 이미지들을 하나씩 직접 열어 보고 가장 좋은 한 장을 고른다. 기준: 장면 설명·스타일 바이블과 맞는지, 구도와 완성도, 일그러짐·뭉개짐·글자·워터마크 같은 AI 티가 없는지, 영상으로 움직이기 좋은지. JSON만: {\"n\":번호,\"why\":\"한국어 한 문장\"}",
+            prompt: "장면: " + it.title + " — " + (it.desc || "") + "\n후보 파일 (프로젝트 폴더 기준, 하나씩 열어서 볼 것):\n" + rs.map((r, k) => (k + 1) + ". 04_생성/" + r.file).join("\n") });
+          const j = parseJson(a.text), k = Number(j.n) - 1;
+          if (rs[k]) { best = rs[k]; why = String(j.why || "").slice(0, 140); }
+        } catch (e) { why = "비교하지 못해 가장 최근 결과로 골랐어요"; }
+      }
+      picks.push({ itemId: it.id, mediaId: best.mediaId, why });
+      lines.push(it.title + ": " + why);
+    };
+    // 세 장면씩 동시에 본다
+    for (let i = 0; i < its.length; i += 3) await Promise.all(its.slice(i, i + 3).map(one));
+    await invoke("gen:aiPick", { id, picks });
+    if (op.confirm) {
+      for (const p of picks) { try { await invoke("gen:pick", { id, itemId: p.itemId, mediaId: p.mediaId }); } catch (e) { lines.push("A컷 확정 실패: " + (e.message || e)); } }
+      return ["장면 " + picks.length + "개의 A컷을 골라 확정했어요 (01_시안에 2K)"].concat(lines.map((l) => "  - " + l));
+    }
+    return ["장면 " + picks.length + "개를 검수해서 'AI 추천' 컷을 골랐어요. 고르기 화면에서 확인하고 [AI 추천 모두 A컷으로]를 누르면 확정돼요"].concat(lines.map((l) => "  - " + l));
+  }
   const BRIEF_FIELDS = ["intent", "ratio", "seconds", "screen", "must", "avoid", "due", "purpose", "name"];
   async function applyOps(id, ops) {
     const done = [];
@@ -173,6 +205,9 @@ module.exports = function ({ handle, invoke, workspace, progress, settings }) {
         done.push("작업 설명의 " + ({ intent: "기획 내용을", ratio: "화면 비율을", seconds: "길이를", screen: "화면을", must: "필수 요소를", avoid: "피할 것을", due: "마감을", purpose: "목적을", name: "이름을" })[op.field] + " 바꿨어요" + (op.field === "ratio" ? " — 다음 생성부터 " + op.value + " 비율로 만들어요" : ""));
       } else if (op.op === "restore") {
         await invoke("gen:restore", { id, keys: [] }); done.push("휴지통 이미지를 되돌렸어요");
+      } else if (op.op === "review") {
+        const r = await reviewPick(id, op);
+        done.push(...r); open = "pick";
       } else if (op.op === "open" && op.tab) open = String(op.tab);
     }
     return { done, open };
@@ -356,8 +391,13 @@ module.exports = function ({ handle, invoke, workspace, progress, settings }) {
       let plan;
       try {
         const g = await invoke("gen:read", { id });
-        const r = await invoke("planner:ask", { id, rules: RULES, prompt: context(id, g) + "\n\n## 사용자의 지시\n" + text });
-        plan = parseJson(r.text);
+        // "골라줘·선별·검수" + 컷/이미지 → 해석 없이 바로 AI 검수 (화면만 열고 끝나지 않게)
+        if (/(골라|고르|선별|검수|추천)/.test(text) && /(a\s*컷|컷|이미지|결과|후보|사진)/i.test(text) && (g.items || []).some((x) => x.results.length)) {
+          plan = { reply: "결과를 직접 보고 장면마다 가장 좋은 컷을 골라 볼게요.", direction: "", bible: "keep", scenes: { add: 0 }, rewrite: false, draw: "none", ops: [{ op: "review", scene: "*", confirm: /(확정|받아|2k|다운)/i.test(text) }], plan: ["검수 담당: 장면마다 결과를 보고 추천 컷 고르기"] };
+        } else {
+          const r = await invoke("planner:ask", { id, rules: RULES, prompt: context(id, g) + "\n\n## 사용자의 지시\n" + text });
+          plan = parseJson(r.text);
+        }
         const items = g.items || [], b = g.bible || {};
         const wantDraw = plan.draw && plan.draw !== "none";
         const sc = Number(plan.scenes && plan.scenes.add) || 0;

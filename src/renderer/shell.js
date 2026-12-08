@@ -16,7 +16,7 @@
     c.querySelector(".m").onclick = () => win("minimize");
     c.querySelector(".x").onclick = () => win("maximize");
     document.body.appendChild(c);
-    document.addEventListener("dblclick", (e) => { if (e.target && (e.target.id === "windrag" || (e.target.closest && e.target.closest("#side .brandrow") && !e.target.closest("button")))) win("maximize"); });
+    // 끌기 영역을 두 번 누르면 창 최대화는 윈도우가 알아서 한다
   };
   if (document.body) add(); else document.addEventListener("DOMContentLoaded", add);
 })();

@@ -340,7 +340,7 @@ function candCard(it, r) {
   return '<div class="cand' + (r.aFile ? " a" : r.liked ? " liked" : "") + (picked ? " picked" : "") + '">' +
     (GEN.candSel ? '<button class="csel' + (picked ? " on" : "") + '" data-act="genCandPick" data-k="' + esc(k) + '" title="선택">' + ico("check") + "</button>" : "") +
     '<div class="cimg" data-act="genZoom" data-item="' + it.id + '" data-media="' + esc(r.mediaId) + '">' + (r.url ? '<img src="' + esc(r.url) + '" alt="" loading="lazy">' : '<span class="muted">파일 없음</span>') +
-    '<div class="ctags">' + (r.aFile ? pill("채택 컷", "pink") : r.liked ? pill("좋음", "ok") : "") + (r.variant ? pill(r.variant, "dark") : "") + "</div></div>" +
+    '<div class="ctags">' + (r.aiPick && !r.aFile ? '<span class="pill aipick" title="' + esc(r.aiPick) + '">AI 추천</span>' : "") + (r.aFile ? pill("채택 컷", "pink") : r.liked ? pill("좋음", "ok") : "") + (r.variant ? pill(r.variant, "dark") : "") + "</div></div>" +
     '<div class="cbar"><span class="muted">R' + (r.round || 1) + " · " + esc(shortAt(r.at)) + "</span><span class=\"grow\"></span>" +
     '<button class="ib' + (r.liked ? " on" : "") + '" data-act="genLike" data-item="' + it.id + '" data-media="' + esc(r.mediaId) + '" title="' + (r.liked ? "좋음 취소" : "좋음 — 다음 라운드에 반영 (Flow에는 표시 안 함)") + '">' + ico("thumb") + "</button>" +
     (r.aFile ? '<button class="ib a on" data-act="openPath" data-path="' + esc(projPath("01_시안", r.fitFile || r.aFile)) + '" title="채택 파일 열기">' + ico("heart") + "</button>"
@@ -354,7 +354,8 @@ function tabCands() {
   const res = allResults();
   if (!res.length) return emptyState("아직 후보가 없습니다", "컷에서 생성하면 결과가 여기에 모입니다.", btn("컷으로", "tab", { cls: "primary", data: { tab: "scenes" } }));
   const filt = '<div class="filters"><select id="candScene"><option value="">모든 컷</option>' + g.items.filter((x) => x.results.length).map((x) => '<option value="' + x.id + '"' + (GEN.candScene === x.id ? " selected" : "") + ">" + esc(x.title) + "</option>").join("") + "</select>" +
-    '<div class="seg">' + [["", "전체"], ["liked", "좋음"], ["acut", "채택 컷"]].map(([k, l]) => '<button data-act="genCandOnly" data-k="' + k + '" class="' + (GEN.candOnly === k ? "on" : "") + '">' + l + "</button>").join("") + "</div>" +
+    '<div class="seg">' + [["", "전체"], ["ai", "AI 추천"], ["liked", "좋음"], ["acut", "채택 컷"]].map(([k, l]) => '<button data-act="genCandOnly" data-k="' + k + '" class="' + (GEN.candOnly === k ? "on" : "") + '">' + l + "</button>").join("") + "</div>" +
+    (res.some((x) => x.r.aiPick && !x.r.aFile) ? btn("AI 추천 " + res.filter((x) => x.r.aiPick && !x.r.aFile).length + "장 모두 A컷으로", "genAiConfirm", { ic: "heart", cls: "small accent", title: "Flow 하트 + 2K로 한 장씩 받아요" }) : "") +
     '<span class="muted">좋음 ' + res.filter((x) => x.r.liked).length + " · 채택 컷 " + res.filter((x) => x.r.aFile).length + " · 전체 " + res.length + "</span>" +
     '<span class="grow"></span>' + (GEN.candSel ? '<span class="muted">' + GEN.candSel.size + "장 선택</span>" + btn("선택 삭제", "genTrashSel", { ic: "trash", cls: "small danger" }) + btn("선택 끝", "genSelMode", { cls: "small ghost" })
       : btn("여러 장 선택", "genSelMode", { ic: "check", cls: "small ghost" })) + "</div>";
@@ -362,6 +363,7 @@ function tabCands() {
     let rs = it.results.slice().reverse();
     if (GEN.candOnly === "liked") rs = rs.filter((r) => r.liked || r.aFile);
     if (GEN.candOnly === "acut") rs = rs.filter((r) => r.aFile);
+    if (GEN.candOnly === "ai") rs = rs.filter((r) => r.aiPick);
     if (!rs.length) return "";
     const likedN = it.results.filter((r) => r.liked).length;
     return '<section class="cgroup"><div class="cgh"><div><b>' + esc(it.title) + "</b> " + stageTrack(it) + ' <span class="muted">R' + it.round + " · " + it.results.length + "장</span></div>" +
@@ -626,6 +628,14 @@ Object.assign(ACT, {
   genOpen(d, e) { if (e && e.target && e.target.closest("input")) return; GEN.cur = d.id; if (matchMedia("(max-width: 860px)").matches) document.body.classList.add("mdet"); render(); const a = document.querySelector("aside.detail"); if (a) a.scrollTop = 0; },
   genCloseDetail() { document.body.classList.remove("mdet"); },
   genOpenScene(d) { GEN.cur = d.id; S.tab = "scenes"; render(); },
+  async genAiConfirm() {
+    const list = []; for (const it of G().items) for (const r of it.results) if (r.aiPick && !r.aFile) list.push({ it, r });
+    if (!list.length) return;
+    if (!confirm("AI 추천 " + list.length + "장을 A컷으로 확정할까요?\nFlow에서 하트를 누르고 2K로 한 장씩 받아요.")) return;
+    let ok = 0;
+    for (const { it, r } of list) { try { S.gen = await call("gen:pick", { id: S.cur.id, itemId: it.id, mediaId: r.mediaId }); ok++; render(); } catch (e) { toast(it.title + ": " + (e.message || e), true); } }
+    toast("A컷 " + ok + "장을 확정했어요 (01_시안).");
+  },
   genCandsOf(d) { GEN.candScene = d.id; S.tab = "cands"; render(); },
   genCandOnly(d) { GEN.candOnly = d.k; render(); },
   genShow: (d) => call("shell:show", { target: d.path }).catch(() => call("shell:open", { target: d.path })),

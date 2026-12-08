@@ -272,6 +272,7 @@ module.exports = function ({ handle, workspace, invoke, progress }) {
     fs.writeFileSync(xml, premiereXml((pj.name || "하이퍼 플로우") + " 컷편집", clips.map((c) => ({ name: c.name, file: c.file, sec: sec || 8 })), 30, W, H), "utf8");
     if (!note && pj.screen && /\d+\s*[x×]\s*\d+/.test(pj.screen) && !SIZE[pj.ratio]) note = "LED 규격(" + pj.screen + ")에는 납품 단계에서 맞춰요.";
     try { process.emit("hs-notify", { title: "하이퍼 플로우 · 컷편집", body: "장면 " + clips.length + "개를 이어 붙였어요. 05_편집 폴더", tag: "edit-cut", kind: "edit" }); } catch {}
+    if (global.HF_TO_WORK) { if (mp4) note += global.HF_TO_WORK(id, mp4, "편집"); global.HF_TO_WORK(id, xml, "편집"); }
     return { mp4, xml, clips: clips.length, total: clips.length * (sec || 8), note };
   });
 

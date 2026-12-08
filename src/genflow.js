@@ -262,6 +262,18 @@ module.exports = function register({ handle, workspace, progress, settings }) {
     return flow.fetchPreview(ids[0]);
   }));
 
+  // 프로젝트에 작업 폴더를 연결해 두면 결과물(A컷 등)을 그 폴더에도 바로 넣는다 (기존 파일은 덮어쓰지 않음)
+  function toWorkFolder(id, file, sub) {
+    try {
+      const f = readJson(path.join(projDir(id), "project.json"), {}).folder;
+      if (!f || !fs.existsSync(f)) return "";
+      const d = path.join(f, sub); fs.mkdirSync(d, { recursive: true });
+      const ext = path.extname(file), name = unique(d, path.basename(file, ext), ext);
+      fs.copyFileSync(file, path.join(d, name));
+      return " · 작업 폴더에도 넣음(" + sub + "/" + name + ")";
+    } catch (e) { return " · 작업 폴더에 넣지 못함: " + (e.message || e); }
+  }
+  global.HF_TO_WORK = toWorkFolder;
   handle("gen:read", ({ id }) => view(id));
   handle("gen:save", ({ id, job }) => {
     const cur = read(id);
@@ -423,6 +435,16 @@ module.exports = function register({ handle, workspace, progress, settings }) {
     job.items = job.items.filter((x) => !ids.has(x.id));
     write(id, job); writeTrash(id, t);
     event({ log: "컷 " + gone.length + "개를 뺐습니다." + (imgs || vids ? " (이미지 " + imgs + "장 · 영상 " + vids + "개는 휴지통으로)" : ""), changed: true });
+    return view(id);
+  });
+  // AI 검수 결과 표시 (장면마다 한 장) — 사용자가 확인하고 A컷으로 확정
+  handle("gen:aiPick", ({ id, picks }) => {
+    const job = read(id);
+    for (const p of picks || []) {
+      const it = job.items.find((x) => x.id === p.itemId); if (!it) continue;
+      for (const r of it.results) { if (r.mediaId === p.mediaId) r.aiPick = String(p.why || "AI 추천"); else delete r.aiPick; }
+    }
+    write(id, job); event({ log: "AI 검수: 장면 " + (picks || []).length + "개에 추천 컷을 표시했어요.", changed: true });
     return view(id);
   });
   handle("gen:trashList", ({ id }) => readTrash(id).items.map((e) => {
@@ -1336,7 +1358,7 @@ module.exports = function register({ handle, workspace, progress, settings }) {
       const j0 = read(id); const t0 = j0.items.find((x) => x.id === itemId); const r0 = t0.results.find((x) => x.mediaId === mediaId);
       r0.liked = true; r0.aFile = name0; t0.stage = "확정"; write(id, j0);
       signal({ type: "acut", media: mediaId, project: id, title: t0.title, prompt: r0.prompt || t0.prompt, image: path.join(cdir0, name0) });
-      event({ log: "A컷 저장: 01_시안/" + name0, changed: true });
+      event({ log: "A컷 저장: 01_시안/" + name0 + toWorkFolder(id, path.join(cdir0, name0), "A컷"), changed: true });
       return view(id);
     }
     await flow.ensureProject(job.flowUrl);
@@ -1354,7 +1376,7 @@ module.exports = function register({ handle, workspace, progress, settings }) {
     const j2 = read(id); const t2 = j2.items.find((x) => x.id === itemId); const r2 = t2.results.find((x) => x.mediaId === mediaId);
     r2.hearted = true; r2.liked = true; r2.aFile = name; t2.stage = "확정"; write(id, j2);
     signal({ type: "acut", media: mediaId, project: id, title: t2.title, prompt: r2.prompt || t2.prompt, image: path.join(cdir, name) });
-    event({ log: "A컷 저장: 01_시안/" + name, changed: true });
+    event({ log: "A컷 저장: 01_시안/" + name + toWorkFolder(id, path.join(cdir, name), "A컷"), changed: true });
     return view(id);
   }));
 

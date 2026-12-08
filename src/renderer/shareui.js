@@ -45,7 +45,17 @@
       let f = await call("dialog:pickFolder").catch(() => null);
       if (f === null) f = await askText("작업 폴더 경로를 붙여 넣어 주세요", S.cur.project.folder || "", "탐색기 주소창의 경로");
       if (!f) return;
-      try { const pj = await call("project:setFolder", { id: S.cur.id, folder: f }); S.cur.project.folder = pj.folder; render(); toast("작업 폴더를 연결했어요."); } catch (e) { toast(e.message, true); }
+      try {
+        const pj = await call("project:setFolder", { id: S.cur.id, folder: f });
+        S.cur.project.folder = pj.folder;
+        try { const d = await call("project:read", { id: S.cur.id }); if (d) S.cur = d; } catch {}
+        render(); toast("작업 폴더를 연결했어요: " + pj.folder);
+      } catch (e) {
+        // 고른 경로를 못 찾으면 직접 붙여 넣을 수 있게
+        toast(e.message, true);
+        const g = await askText("작업 폴더 경로를 붙여 넣어 주세요", f, "탐색기 주소창의 경로");
+        if (g) { try { const pj = await call("project:setFolder", { id: S.cur.id, folder: g }); S.cur.project.folder = pj.folder; render(); toast("작업 폴더를 연결했어요."); } catch (e2) { toast(e2.message, true); } }
+      }
     },
     pfOpen() { call("project:openFolder", { id: S.cur.id }).catch((e) => toast(e.message, true)); },
     pfAnalyze() { chatSend("작업 폴더 자료 분석해서 작업 리스트 만들어줘"); },

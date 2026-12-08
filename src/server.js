@@ -96,7 +96,10 @@ handle("dialog:pickFolder", async () => {
   let dialog;
   try { dialog = require("electron").dialog; } catch { return null; }
   if (!dialog || !dialog.showOpenDialog) return null;
-  const r = await dialog.showOpenDialog({ title: "작업 폴더 고르기", properties: ["openDirectory", "createDirectory"] });
+  // 앱 창을 부모로 붙여야 고르기 창이 앱 뒤로 숨지 않는다
+  let parent = null; try { const { BrowserWindow } = require("electron"); parent = BrowserWindow.getFocusedWindow() || BrowserWindow.getAllWindows().find((w) => w.isVisible()) || null; } catch {}
+  const opts = { title: "작업 폴더 고르기", properties: ["openDirectory", "createDirectory"] };
+  const r = parent ? await dialog.showOpenDialog(parent, opts) : await dialog.showOpenDialog(opts);
   return r.canceled ? "" : r.filePaths[0];
 });
 
