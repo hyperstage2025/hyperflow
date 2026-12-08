@@ -159,7 +159,11 @@ process.on("hs-win", (cmd, done) => {
 const PORT = Number(process.env.HS_PORT) || 4170;
 const URL = "http://localhost:" + PORT + "/";
 // shell=win|mac: 화면이 직접 둥근 창·창 버튼을 그린다 (윈도우 상단바 없음)
-const SHELL = process.platform === "darwin" ? "mac" : process.platform === "win32" ? "win" : "";
+// 창 유리 효과: 윈도우 11(빌드 22621 이상)은 아크릴, 맥은 비브런시 — 바탕화면이 은은하게 비친다. 윈도우 10은 효과가 없어 불투명 바탕(win10)
+const WIN_GLASS = process.platform === "win32" && Number((require("os").release().split(".")[2]) || 0) >= 22621;
+const SHELL = process.platform === "darwin" ? "mac" : process.platform === "win32" ? (WIN_GLASS ? "win" : "win10") : "";
+const GLASS = WIN_GLASS || process.platform === "darwin";
+try { require("electron").nativeTheme.themeSource = "dark"; } catch {} // 유리 색을 어둡게 (밝은 테마에서 하얗게 바래지 않게)
 const START = URL + "?shell=" + SHELL + (FACTORY ? "&app=factory" : "");
 
 function ping() {
@@ -204,7 +208,9 @@ function createWindow() {
     titleBarStyle: process.platform === "darwin" ? "hiddenInset" : process.platform === "win32" ? "hidden" : undefined,
     trafficLightPosition: process.platform === "darwin" ? { x: 22, y: 22 } : undefined,
     // 창 안에 노을 하늘을 직접 그린다 (바탕화면이 비치면 밝은 테마에서 하얗게 바램)
-    backgroundColor: FACTORY ? "#0a0a0c" : "#0b1230",
+    backgroundMaterial: WIN_GLASS ? "acrylic" : undefined,
+    vibrancy: process.platform === "darwin" ? "under-window" : undefined, visualEffectState: process.platform === "darwin" ? "active" : undefined,
+    backgroundColor: GLASS ? "#00000000" : FACTORY ? "#0a0a0c" : "#0b1230",
     roundedCorners: true,
     alwaysOnTop: !!(FACTORY && pr.onTop),
     icon: path.join(__dirname, "..", "build", FACTORY ? "factory.png" : "icon.png"),

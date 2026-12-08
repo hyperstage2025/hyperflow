@@ -326,6 +326,14 @@ function logHtml(n) {
   return GEN.log.length ? GEN.log.slice(-n).reverse().map((l) => '<div class="lg' + (l.error ? " err" : "") + '"><time>' + esc(l.t) + "</time><span>" + esc(l.msg) + "</span></div>").join("") : '<div class="muted">아직 기록이 없습니다.</div>';
 }
 
+// 만든 시각을 짧게: "2026. 12. 8. 18시 31분 57초" → "12.8 18:31"
+function shortAt(at) {
+  const t = String(at || "");
+  const m = /(\d{1,2})\.\s*(\d{1,2})\.\s*(?:(오전|오후)\s*)?(\d{1,2})(?:시\s*|:)(\d{1,2})/.exec(t.replace(/^\d{4}\.\s*/, ""));
+  if (!m) return t.replace(/^\d{4}\.\s*/, "").slice(0, 12);
+  let h = Number(m[4]); if (m[3] === "오후" && h < 12) h += 12; if (m[3] === "오전" && h === 12) h = 0;
+  return m[1] + "." + m[2] + " " + String(h).padStart(2, "0") + ":" + String(m[5]).padStart(2, "0");
+}
 // ---------- 후보 ----------
 function candCard(it, r) {
   const k = it.id + "|" + r.mediaId, picked = GEN.candSel && GEN.candSel.has(k);
@@ -333,7 +341,7 @@ function candCard(it, r) {
     (GEN.candSel ? '<button class="csel' + (picked ? " on" : "") + '" data-act="genCandPick" data-k="' + esc(k) + '" title="선택">' + ico("check") + "</button>" : "") +
     '<div class="cimg" data-act="genZoom" data-item="' + it.id + '" data-media="' + esc(r.mediaId) + '">' + (r.url ? '<img src="' + esc(r.url) + '" alt="" loading="lazy">' : '<span class="muted">파일 없음</span>') +
     '<div class="ctags">' + (r.aFile ? pill("채택 컷", "pink") : r.liked ? pill("좋음", "ok") : "") + (r.variant ? pill(r.variant, "dark") : "") + "</div></div>" +
-    '<div class="cbar"><span class="muted">R' + (r.round || 1) + " · " + esc((r.at || "").replace(/^\d{4}\. /, "")) + "</span><span class=\"grow\"></span>" +
+    '<div class="cbar"><span class="muted">R' + (r.round || 1) + " · " + esc(shortAt(r.at)) + "</span><span class=\"grow\"></span>" +
     '<button class="ib' + (r.liked ? " on" : "") + '" data-act="genLike" data-item="' + it.id + '" data-media="' + esc(r.mediaId) + '" title="' + (r.liked ? "좋음 취소" : "좋음 — 다음 라운드에 반영 (Flow에는 표시 안 함)") + '">' + ico("thumb") + "</button>" +
     (r.aFile ? '<button class="ib a on" data-act="openPath" data-path="' + esc(projPath("01_시안", r.fitFile || r.aFile)) + '" title="채택 파일 열기">' + ico("heart") + "</button>"
       : '<button class="ib a" data-act="genPick" data-item="' + it.id + '" data-media="' + esc(r.mediaId) + '" title="채택 컷으로 확정 — Flow 하트 + 2K 다운로드">' + ico("heart") + "</button>") +

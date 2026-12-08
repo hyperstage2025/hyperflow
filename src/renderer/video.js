@@ -49,7 +49,7 @@ function videoCard(it, v) {
   return '<div class="vcard' + (v.aFile ? " a" : v.liked ? " liked" : "") + '">' +
     (v.url ? '<video class="vplay" controls preload="metadata" src="' + esc(v.aUrl || v.url) + '"></video>' : '<div class="vplay muted">파일 없음</div>') +
     '<div class="vb"><div class="st1">' + esc(it.title) + "</div>" +
-    '<div class="muted">' + esc(v.model || "") + " · " + esc((v.at || "").replace(/^\d{4}\. /, "")) + "</div>" +
+    '<div class="muted">' + esc(v.model || "") + " · " + esc(typeof shortAt === "function" ? shortAt(v.at) : (v.at || "")) + "</div>" +
     '<code class="zp vpr">' + esc(v.prompt || "") + "</code>" +
     (v.aFile ? '<div class="files"><span>' + ico("check") + esc(v.aFile) + "</span></div>" : "") +
     '<div class="row">' +

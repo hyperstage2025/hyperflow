@@ -71,7 +71,7 @@ const PICK_JS = `(() => {
   d.textContent = '하이퍼 플로우 · 이 창에서 생성하기';
   Object.assign(d.style, { position: 'fixed', top: '14px', left: '50%', transform: 'translateX(-50%)', zIndex: '2147483647', background: '#ff4d8d', color: '#fff',
     font: '600 15px/1.2 system-ui, sans-serif', padding: '13px 20px', borderRadius: '999px', boxShadow: '0 8px 28px rgba(0,0,0,.4)', cursor: 'pointer', userSelect: 'none' });
-  d.addEventListener('click', (e) => { e.stopPropagation(); window.__hsPicked = Date.now(); d.textContent = '✓ 지정됨 — 하이퍼 플로우로 돌아가세요'; d.style.background = '#22a565'; }, true);
+  d.addEventListener('click', (e) => { e.stopPropagation(); window.__hsPicked = Date.now(); try { sessionStorage.setItem('__hsPicked', '1'); } catch (x) {} d.textContent = '✓ 지정됨 — 하이퍼 플로우로 돌아가세요'; d.style.background = '#22a565'; }, true);
   document.documentElement.appendChild(d); return true;
 })()`;
 const PIN_JS = `(() => {
@@ -657,18 +657,36 @@ class Flow {
   async armPick() {
     const { running, tabs } = await this.listTabs();
     if (!running) throw new Error("Flow 창이 열려 있지 않습니다. 먼저 'Flow 열기'를 누르세요.");
-    for (const t of tabs) { try { await this.evalIn(t.targetId, PICK_JS); } catch {} }
+    // 고를 때는 창이 보여야 하니 '뒤에서 하기' 중이라도 잠깐 띄운다
+    try { const w = await this.cdp.send("Browser.getWindowForTarget", { targetId: (tabs.find((t) => t.flow) || tabs[0]).targetId }); await this.cdp.send("Browser.setWindowBounds", { windowId: w.windowId, bounds: { windowState: "normal" } }); } catch {}
+    for (const t of tabs) await this.armTab(t.targetId);
+    this.armedAt = Date.now();
     return tabs.length;
   }
+  // 탭마다 버튼을 붙이고, 그 탭에서 다른 페이지로 넘어가도(예: Flow 첫 화면 → 프로젝트) 버튼이 다시 생기게 한다
+  async armTab(tid) {
+    try {
+      await this.evalIn(tid, PICK_JS);
+      await this.cdp.send("Page.addScriptToEvaluateOnNewDocument", { source: "window.addEventListener('DOMContentLoaded',()=>{ try { if (sessionStorage.getItem('__hsArm')) {" + PICK_JS + "} } catch (e) {} });" }, this.pickSessions[tid]).catch(() => {});
+      await this.evalIn(tid, "try { sessionStorage.setItem('__hsArm', '1') } catch (e) {} ; true");
+    } catch {}
+  }
   async pollPick() {
-    for (const tid of Object.keys(this.pickSessions)) {
-      try { if (await this.evalIn(tid, "window.__hsPicked || 0")) return tid; } catch {}
-    }
+    // 고르는 동안 새로 연 탭에도 버튼을 붙이고, 페이지가 바뀐 탭에는 다시 붙인다
+    try {
+      const { tabs } = await this.listTabs();
+      for (const t of tabs) {
+        if (!this.pickSessions[t.targetId]) { await this.armTab(t.targetId); continue; }
+        const v = await this.evalIn(t.targetId, "window.__hsPicked || (sessionStorage.getItem('__hsPicked') ? 1 : 0) || 0").catch(() => 0);
+        if (v) return t.targetId;
+        await this.evalIn(t.targetId, PICK_JS).catch(() => {});
+      }
+    } catch {}
     return null;
   }
   async disarmPick() {
     for (const [tid, sid] of Object.entries(this.pickSessions)) {
-      try { await this.cdp.send("Runtime.evaluate", { expression: "window.__hsPicked = 0; var e = document.getElementById('__hsPick'); if (e) e.remove();" }, sid, 4000); } catch {}
+      try { await this.cdp.send("Runtime.evaluate", { expression: "window.__hsPicked = 0; try { sessionStorage.removeItem('__hsArm'); sessionStorage.removeItem('__hsPicked'); } catch (e) {} var e = document.getElementById('__hsPick'); if (e) e.remove();" }, sid, 4000); } catch {}
       try { await this.cdp.send("Target.detachFromTarget", { sessionId: sid }); } catch {}
     }
     this.pickSessions = {};
