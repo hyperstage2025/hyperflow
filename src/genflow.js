@@ -853,13 +853,15 @@ module.exports = function register({ handle, workspace, progress, settings }) {
     "flow 에는 컷 사이 흐름 제안(예: 브릿지 컷 추가, 순서 바꾸기)이 있으면 한 문장, 없으면 빈 문자열.",
     "답은 JSON 하나만: {\"ideas\":[{\"label\":\"A\",\"title\":,\"desc\":,\"prompt\":,\"why\":[\"짧은 이유 태그 2~3개\"]},{...}],\"flow\":\"\"}",
   ].join("\n");
+  // 제안할 때 이 분야의 최근 트렌드를 바탕에 깔아 둔다 (화면에 따로 보여 주지 않음)
+  const trendNote = (id) => { try { const f = readJson(path.join(projDir(id), "project.json"), {}).field; const t = global.HF_TRENDS ? global.HF_TRENDS.textFor(f) : ""; return t ? "\n\n# 참고: 이 분야의 최근 트렌드 (제안 B에 특히 반영, 작업 의도와 맞는 것만)\n" + t : ""; } catch { return ""; } };
   handle("suggest:cut", async ({ id, item }) => {
     const job = read(id), i = job.items.findIndex((x) => x.id === item), it = job.items[i];
     if (!it) throw new Error("컷을 찾을 수 없습니다.");
     const near = (k) => { const x = job.items[k]; return x ? "- " + (k + 1) + ". " + (x.title || "") + " — " + (x.desc || "") : ""; };
     const prompt = "# 지금 컷 (" + (i + 1) + "/" + job.items.length + ")\n- 제목: " + (it.title || "") + "\n- 설명(지시): " + (it.desc || "") + "\n- 지금 프롬프트: " + (it.prompt || "") +
       "\n\n# 앞뒤 컷\n" + [near(i - 1), near(i + 1)].filter(Boolean).join("\n") +
-      (job.bible && job.bible.summary ? "\n\n# 스타일 바이블\n" + job.bible.summary : "") + "\n\n이 컷에 대한 AI 제안 2개를 JSON으로.";
+      (job.bible && job.bible.summary ? "\n\n# 스타일 바이블\n" + job.bible.summary : "") + trendNote(id) + "\n\n이 컷에 대한 AI 제안 2개를 JSON으로.";
     const r = await askPlanner({ id, rules: SUGGEST_RULES, prompt });
     let out;
     try { const t = String(r.text || ""); const m = /```(?:json)?\s*([\s\S]*?)```/.exec(t); out = JSON.parse(m ? m[1] : t.slice(t.indexOf("{"), t.lastIndexOf("}") + 1)); }

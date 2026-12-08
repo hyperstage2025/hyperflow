@@ -40,7 +40,7 @@ module.exports = function ({ handle, invoke, progress }) {
     const k = keyOf(field), t = load()[k];
     if (!t || Date.now() - t.at > STALE) refresh(field).catch(() => {});
     if (!t) return "";
-    return "요즘 흐름(" + k + ", " + new Date(t.at).toLocaleDateString("ko-KR") + " 정리): " + t.summary + "\n" + t.notes.map((n) => "- " + n.title + ": " + n.desc + " → " + (n.use || "") + (n.prompt ? " [" + n.prompt + "]" : "")).join("\n");
+    return "최근 트렌드(" + k + ", " + new Date(t.at).toLocaleDateString("ko-KR") + " 정리): " + t.summary + "\n" + t.notes.map((n) => "- " + n.title + ": " + n.desc + " → " + (n.use || "") + (n.prompt ? " [" + n.prompt + "]" : "")).join("\n");
   }
   handle("trends:get", ({ field }) => { const t = load()[keyOf(field)] || null; return t ? Object.assign({ stale: Date.now() - t.at > STALE }, t) : null; });
   handle("trends:refresh", ({ field }) => refresh(field));
