@@ -31,7 +31,7 @@ class Site {
   queue(fn) { const p = this.chain.then(fn, fn); this.chain = p.catch(() => {}); return p; }
 
   async page(open = true) {
-    await this.flow.launch();
+    await this.flow.launch(undefined, { quiet: !!this.quiet });
     await this.flow.connect();
     const cdp = this.cdp;
     const { targetInfos } = await cdp.send("Target.getTargets");
@@ -175,7 +175,7 @@ class Site {
       return base;
     } catch { return null; }
   }
-  async open() { await this.page(true); await this.front(); return this.status(); }
+  async open() { await this.page(true); try { const w = await this.cdp.send("Browser.getWindowForTarget", { targetId: this.targetId }); await this.cdp.send("Browser.setWindowBounds", { windowId: w.windowId, bounds: { windowState: "normal" } }); } catch {} await this.front(); return this.status(); }
 }
 
 // ======================= Runway (Unlimited 전용) =======================
@@ -395,6 +395,8 @@ const G = {
 };
 
 class Gemini extends Site {
+  // 기획·글 담당: 처음 한 번 로그인한 뒤에는 늘 뒤에서 (창을 띄우거나 앞으로 가져오지 않음)
+  get quiet() { return true; }
   constructor(flow) { super(flow, { name: "Gemini", match: /gemini\.google\.com/, home: "https://gemini.google.com/app" }); }
 
   async status() {
@@ -408,7 +410,8 @@ class Gemini extends Site {
   }
 
   async newChat() {
-    await this.page(true); await this.front();
+    // 기획·글은 뒤에서: 창을 앞으로 띄우지 않는다 (로그인이 필요할 때만 [Gemini 열기]에서 앞으로)
+    await this.page(true);
     this.step = "새 대화 열기";
     await this.goto(this.home);
     await this.dismissGeminiPopups();

@@ -202,7 +202,7 @@ module.exports = function ({ handle, invoke, workspace, settings, read, write, u
       if (global.HF_TO_WORK) global.HF_TO_WORK(id, path.join(dir, name), "기획");
       name = "00_기획/" + name;
       update(id, o.id, (x) => {
-        x.planDoc = { file: name, title: j.title || "", logline: j.logline || "", scenes: sc };
+        x.planDoc = { file: name, title: j.title || "", logline: j.logline || "", concept: j.concept || "", tone: j.tone || "", questions: (j.questions || []).slice(0, 8), scenes: sc, video: !!o.want.video };
         report(x, "planning", "기획안을 정리했어요 (" + name + ")\n" + (j.title ? "「" + j.title + "」 " : "") + (j.logline || "") + "\n" +
           sc.map((y, i) => (i + 1) + ". " + (y.title || "") + (y.seconds ? " · " + y.seconds + "초" : "") + " — " + String(y.content || "").slice(0, 70)).join("\n") +
           ((j.questions || []).length ? "\n확인할 것: " + j.questions.slice(0, 3).join(" / ") : ""));

@@ -114,13 +114,15 @@ class Flow {
   async alive() {
     try { await getJson(PORT, "/json/version"); return true; } catch { return false; }
   }
-  async launch(url) {
+  async launch(url, opt) {
     if (await this.alive()) return;
+    const quiet = !!(opt && opt.quiet); // 글·기획만 할 때: 창을 띄우지 않고 최소화로 켠다
     const exe = findBrowser();
     if (!exe) throw new Error("크롬 또는 엣지를 찾지 못했습니다. 크롬을 설치해 주세요.");
     const args = ["--remote-debugging-port=" + PORT, "--user-data-dir=" + profileDir(), "--no-first-run", "--no-default-browser-check",
       "--disable-background-timer-throttling", "--disable-renderer-backgrounding", "--disable-backgrounding-occluded-windows", "--window-size=1500,1000", url || FLOW_HOME];
     if (process.env.HS_FLOW_HEADLESS) args.unshift("--headless=new");
+    if (quiet || this.windowMode === "back") args.unshift("--start-minimized");
     this.proc = spawn(exe, args, { detached: true, stdio: "ignore" });
     this.proc.unref();
     for (let i = 0; i < 40; i++) { await sleep(500); if (await this.alive()) return; }

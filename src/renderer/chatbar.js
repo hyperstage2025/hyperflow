@@ -259,7 +259,20 @@
     async wcSkip(d) { await useProject(d.pid); await ACT.adSkip({ order: d.order }); CH.orders[d.pid] = HM.orders; paint(); },
     async wcGate(d) { await useProject(d.pid); if (window.autoGate) await window.autoGate(d.pid, d.order); CH.orders[d.pid] = await call("ad:list", { id: d.pid }); paint(); },
     async wcGateText(d) { CH.orders[d.pid] = await call("ad:gate", { id: d.pid, orderId: d.order, action: "approve" }); paint(); toast("기획 확인 — 스타일 방향과 장면을 정리할게요."); },
-    async wcPlanDoc(d) { const o = (CH.orders[d.pid] || []).find((x) => x.id === d.order); if (!o || !o.planDoc) return; await useProject(d.pid); ACT.openPath({ path: projPath(o.planDoc.file) }); },
+    // 기획안을 앱 안에서 문서처럼 보기 (파일은 00_기획에 따로 저장돼 있음)
+    async wcPlanDoc(d) {
+      const o = (CH.orders[d.pid] || []).find((x) => x.id === d.order); if (!o || !o.planDoc) return;
+      const p = o.planDoc, li = (a) => (a || []).filter(Boolean);
+      const sc = li(p.scenes).map((x, i) => '<article class="pdsc"><div class="pdn">' + String(i + 1).padStart(2, "0") + '</div><div class="grow"><h3>' + esc(x.title || "장면 " + (i + 1)) + (x.seconds ? ' <span class="muted">' + esc(x.seconds) + "초</span>" : "") + "</h3>" +
+        (x.content ? "<p>" + esc(x.content) + "</p>" : "") + (x.visual ? '<p class="pdk"><b>이미지</b>' + esc(x.visual) + "</p>" : "") + (x.motion ? '<p class="pdk"><b>움직임</b>' + esc(x.motion) + "</p>" : "") + "</div></article>").join("");
+      const m = dialogBox('<div class="plandoc"><div class="pdhead"><span class="pdtag">기획안</span><h1>' + esc(p.title || pname(d.pid)) + "</h1>" + (p.logline ? '<p class="pdlog">' + esc(p.logline) + "</p>" : "") + "</div>" +
+        (p.concept || p.tone ? '<div class="pdgrid">' + (p.concept ? '<section><h4>콘셉트</h4><p>' + esc(p.concept) + "</p></section>" : "") + (p.tone ? '<section><h4>톤</h4><p>' + esc(p.tone) + "</p></section>" : "") + "</div>" : "") +
+        '<h4 class="pdsh">장면 구성 · ' + li(p.scenes).length + "개</h4>" + sc +
+        (li(p.questions).length ? '<div class="pdq"><h4>확인할 것</h4><ul>' + li(p.questions).map((q) => "<li>" + esc(q) + "</li>").join("") + "</ul></div>" : "") +
+        '<div class="row end pdfoot"><button class="btn ghost" id="pdFile">' + ico("folder") + '파일로 열기</button><button class="btn" id="pdNo">닫기</button></div></div>', "wide");
+      $("#pdNo", m).onclick = closeDialog;
+      $("#pdFile", m).onclick = async () => { await useProject(d.pid); ACT.openPath({ path: projPath(p.file) }); };
+    },
     async wcGateVideo(d) { CH.orders[d.pid] = await call("ad:gate", { id: d.pid, orderId: d.order, action: "approve" }); paint(); toast("영상 만들기를 시작해요."); },
     async wcGatePicked(d) { CH.orders[d.pid] = await call("ad:gate", { id: d.pid, orderId: d.order, action: "picked" }); paint(); },
     async wcGatePickOpen(d) { await useProject(d.pid); S.view = "project"; ACT.tab({ tab: "pick" }); },
