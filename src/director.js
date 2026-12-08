@@ -36,7 +36,12 @@ const RULES = [
   " {\"op\":\"brief\",\"field\":\"intent|ratio|seconds|screen|must|avoid|due|purpose\",\"value\":\"..\"} — 작업 설명 고치기",
   " {\"op\":\"restore\"} — 휴지통 이미지 모두 되돌리기",
   " {\"op\":\"review\",\"scene\":\"*\",\"confirm\":false} — 팀(AI)이 만든 결과를 직접 보고 검수해서 장면마다 가장 좋은 컷을 'AI 추천'으로 골라 이유와 함께 보여 주기. confirm:true면 A컷으로 확정(Flow 하트 + 2K)까지",
+  "포토샵·애프터 이펙트·프리미어·컷편집 이야기가 나오면 psd·ae·premiere·cut op로 직접 처리한다 (애프터 이펙트 렌더는 절대 걸지 않는다).",
   "사용자가 '골라줘', '선별해', '검수해', 'A컷 골라 보여줘', '니가 알아서 골라'처럼 말하면 반드시 review op를 쓴다 (화면만 열고 끝내지 않는다). '확정까지', '받아줘', '바로 A컷으로'가 있으면 confirm:true.",
+  " {\"op\":\"psd\"} — A컷 이미지를 포토샵에서 피사체·배경 레이어(마스크)로 나눈 PSD 만들기",
+  " {\"op\":\"ae\"} — 레이어 PSD를 애프터 이펙트 컴프(2.5D 카메라 움직임)로 만들기 (렌더는 걸지 않음)",
+  " {\"op\":\"cut\",\"seconds\":장면당초} — 만든 영상을 장면 순서대로 잘라 이어 붙인 mp4 + 프리미어 시퀀스",
+  " {\"op\":\"premiere\"} — A컷 이미지·영상으로 프리미어 시퀀스(XML)만 만들기",
   " {\"op\":\"open\",\"tab\":\"home|brief|bible|scenes|pick|acuts|cands\"} — 그 화면 열어 보여주기",
   "지우기·정리·이름·순서·작업 설명 변경처럼 생성이 아닌 일은 묻지 말고 ops로 바로 처리한다. 사용자가 '기획 바뀌었어', '내용 바뀌었으니 정리해' 처럼 말하면 brief ops로 작업 설명을 고치고 sync를 true로 한다.",
   "규칙: 지시가 모호하면 가장 자연스러운 해석을 택하고 plan에 그 해석을 적는다. 이미지에 글자·로고·실존 인물 얼굴을 넣는 계획은 세우지 않는다.",
@@ -205,6 +210,14 @@ module.exports = function ({ handle, invoke, workspace, progress, settings }) {
         done.push("작업 설명의 " + ({ intent: "기획 내용을", ratio: "화면 비율을", seconds: "길이를", screen: "화면을", must: "필수 요소를", avoid: "피할 것을", due: "마감을", purpose: "목적을", name: "이름을" })[op.field] + " 바꿨어요" + (op.field === "ratio" ? " — 다음 생성부터 " + op.value + " 비율로 만들어요" : ""));
       } else if (op.op === "restore") {
         await invoke("gen:restore", { id, keys: [] }); done.push("휴지통 이미지를 되돌렸어요");
+      } else if (op.op === "psd") {
+        const r = await invoke("edit:psd", { id }); done.push("포토샵 레이어 PSD " + (r.made || []).length + "개를 만들었어요 (05_편집)" + (r.notes ? " — " + r.notes : ""));
+      } else if (op.op === "ae") {
+        const r = await invoke("edit:ae", { id }); done.push("애프터 이펙트 프로젝트를 만들었어요: " + path.basename(r.aep || "") + " (렌더는 확인 후에 걸어 주세요)");
+      } else if (op.op === "cut") {
+        const r = await invoke("edit:auto", { id, seconds: Number(op.seconds) || 0 }); done.push("컷편집: 장면 " + r.clips + "개 · " + (r.mp4 ? path.basename(r.mp4) + " · " : "") + path.basename(r.xml) + (r.note ? " — " + r.note : ""));
+      } else if (op.op === "premiere") {
+        const r = await invoke("edit:premiere", { id }); done.push("프리미어 시퀀스를 만들었어요: " + path.basename(r.xml) + " (" + r.clips + "개 · " + r.total + "초)");
       } else if (op.op === "review") {
         const r = await reviewPick(id, op);
         done.push(...r); open = "pick";
