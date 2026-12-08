@@ -35,39 +35,31 @@ function navKeyNow() {
 }
 
 window.homeSideHtml = function () {
+  // 시안 배치: 로고 · 모든 프로젝트 · PROJECT(개요·스토리보드·생성·고르기·영상) · TEAM(팀 허브·대시보드) · 맨 아래 설정
   const st = homeState();
   const vid = S.navKey === "video" && ["pick", "acuts", "video"].includes(S.tab);
-  // 파이프라인: 개요(+방향 요약) → 01 스토리보드 → 02 생성 → 03 고르기 · 작업 설명·스타일 방향은 채팅에서
-  const step = (n, tab, ko, en, nk, extra) => {
-    const on = S.tab === tab && !(vid && nk === "image");
-    return '<button class="navi pstep' + (on ? " on" : "") + '" data-act="tab" data-tab="' + tab + '" data-nk="' + nk + '"><i class="nn">' + n + "</i><span>" + ko + '</span><em class="nen">' + en + "</em>" + (extra || "") + "</button>";
-  };
   const on = (id) => !window.pluginOn || window.pluginOn(id);
-  const tool = (tab, ko, ic, nk, extra) => '<button class="navi' + (S.tab === tab && (nk !== "video" || vid || tab !== "pick") ? " on" : "") + '" data-act="tab" data-tab="' + tab + '" data-nk="' + nk + '">' + ico(ic) + "<span>" + ko + "</span>" + (extra || "") + "</button>";
   const badge = (n, hot) => (n ? '<em class="nb' + (hot ? " hot" : "") + '">' + esc(n) + "</em>" : "");
-  const p = S.cur.project;
-  return '<button class="navback" data-act="back">' + ico("back") + "모든 프로덕션</button>" +
-    '<div class="navproj"><div class="pm">' + esc([p.field, { image: "STILL", video: "MOTION", stage3d: "PREVIZ", plan: "DOCS", edit: "EDIT" }[p.mode] || ""].filter(Boolean).join(" · ") || "PRODUCTION") + '</div><div class="pn">' + esc(p.name) + "</div></div>" +
-    '<nav class="pnav hpnav">' +
-    '<button class="navi' + (S.tab === "home" ? " on" : "") + '" data-act="tab" data-tab="home" data-nk="home">' + ico("home") + "<span>개요</span>" + badge(window.adWaiting && adWaiting() ? "승인" : "", true) + "</button>" +
-    '<div class="navg">작업 순서</div>' +
-    step("01", "scenes", "스토리보드", "STORYBOARD", "image", badge(st.scenes || "")) +
-    step("02", "queue", "생성", "GENERATE", "image", badge(st.running ? "진행" : "", st.running)) +
-    step("03", "pick", "고르기", "PICK", "image", badge(st.acut || "")) +
-    (on("video.motion") ? step("04", "acuts", "영상", "", "video", badge(st.vidRunning ? "진행" : st.clips || "", st.vidRunning)) : "") +
-    '<details class="navmore"' + (["cad", "stage3d", "plan2", "concept", "board"].includes(S.tab) ? " open" : "") + '><summary class="navg">더 보기</summary>' +
+  const item = (tab, ko, ic, nk, extra) => { const act = S.tab === tab && (nk !== "image" || !vid) && (nk !== "video" || vid || tab !== "pick"); return '<button class="navi nvc' + (act ? " on" : "") + '" data-act="tab" data-tab="' + tab + '" data-nk="' + nk + '"><i class="nci">' + ico(ic) + "</i><span>" + ko + "</span>" + (extra || "") + "</button>"; };
+  const tool = (tab, ko, ic, nk) => '<button class="navi' + (S.tab === tab ? " on" : "") + '" data-act="tab" data-tab="' + tab + '" data-nk="' + nk + '">' + ico(ic) + "<span>" + ko + "</span></button>";
+  return '<button class="navi nvc nvback" data-act="back"><i class="nci">' + ico("back") + "</i><span>모든 프로젝트</span></button>" +
+    '<nav class="pnav hpnav"><div class="navg">PROJECT</div>' +
+    item("home", "개요", "home", "home", badge(window.adWaiting && adWaiting() ? "승인" : "", true)) +
+    item("scenes", "스토리보드", "storyb", "image", badge(st.scenes || "")) +
+    item("queue", "생성", "spark", "image", badge(st.running ? "진행" : "", st.running)) +
+    item("pick", "고르기", "check", "image", badge(st.acut || "")) +
+    (on("video.motion") ? item("acuts", "영상", "motion", "video", badge(st.vidRunning ? "진행" : st.clips || "", st.vidRunning)) : "") +
+    '<details class="navmore"' + (["cad", "stage3d", "plan2", "concept", "board", "edit"].includes(S.tab) ? " open" : "") + '><summary class="navg">더 보기</summary>' +
+    tool("edit", "완성 방식 · 후반", "film", "edit") +
     (on("stage.cad") ? tool("cad", "STAGE CAD · 모델러", "cube", "cad") : "") +
     (on("stage.import") || on("stage.light") ? tool("stage3d", "도면 3D · 조명 렌더", "board", "stage3d") : "") +
     (on("plan.multi") ? tool("plan2", "기획 스튜디오", "doc", "plan2") : "") +
-    tool("concept", "시안", "image", "concept") +
-    tool("board", "콘티 문서 (PPT)", "doc", "board") +
-    "</details></nav>" +
+    tool("concept", "시안", "image", "concept") + tool("board", "콘티 문서 (PPT)", "doc", "board") + "</details>" +
+    '<div class="navg">TEAM</div>' +
+    '<button class="navi nvc" data-nav="factory"><i class="nci">' + ico("team") + "</i><span>팀 허브</span></button>" +
+    '<button class="navi nvc" data-nav="overview"><i class="nci">' + ico("grid") + "</i><span>대시보드</span></button></nav>" +
     (window.usageHtml && (!window.rsInSide || rsInSide()) ? usageHtml() : "") +
-    '<div class="hfoot">' +
-    '<button class="navi" data-nav="overview">' + ico("grid") + "<span>대시보드</span></button>" +
-    '<button class="navi" data-nav="factory">' + ico("team") + "<span>팀 허브</span></button>" +
-    '<button class="navi" data-nav="settings">' + ico("gear") + "<span>설정</span></button>" +
-    "</div>";
+    '<div class="hfoot"><button class="navi nvc" data-nav="settings"><i class="nci">' + ico("gear") + "</i><span>설정</span></button></div>";
 };
 
 window.tabHome = function () {

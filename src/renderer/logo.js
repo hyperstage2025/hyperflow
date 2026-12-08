@@ -2,7 +2,7 @@
 (function () {
   const F = "M80 0H496V536H1159V874H496V1138H1199V1490H80Z";
   const T = 'translate(48 48) skewX(-10) translate(-48 -48) translate(23.97 76) scale(0.03758 -0.03758)';
-  const C = { flow: ["#2e8fff", "#0050c8", "#d4e7ff", "#ffffff"], factory: ["#2a2a2e", "#000000", "#9fcbff", "#0a84ff"] };
+  const C = { flow: ["#1c2458", "#05070f", "#a9b8ff", "#6e87ff"], factory: ["#2c2f36", "#050506", "#a9b8ff", "#6e87ff"] };
   let n = 0;
   window.hfLogo = function (size, app) {
     const c = C[app || (window.HF_APP === "factory" ? "factory" : "flow")] || C.flow, id = "hl" + (++n);

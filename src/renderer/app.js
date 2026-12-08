@@ -202,6 +202,7 @@ async function confirmGenerate(kind, items, refKind) {
 // ---------- views ----------
 // left sidebar: the app menu, or — inside a project — the project's steps
 const ICON = {
+  spark: '<path d="M12 3l2.4 6.6L21 12l-6.6 2.4L12 21l-2.4-6.6L3 12l6.6-2.4z"/>', check: '<path d="M20 6L9 17l-5-5"/>', search: '<circle cx="11" cy="11" r="6"/><path d="M20 20l-4.5-4.5"/>', bell: '<path d="M6 16V11a6 6 0 0 1 12 0v5l1.5 2h-15z"/><path d="M10 20a2 2 0 0 0 4 0"/>', storyb: '<rect x="3" y="5" width="18" height="14" rx="2"/><path d="M3 10h18"/>', motion: '<rect x="3" y="6" width="13" height="12" rx="2"/><path d="M16 10l5-3v10l-5-3"/>', send: '<path d="M4 12l16-8-6 16-2.5-6.5z"/>',
   clip: '<path d="M15.5 6.5 8.4 13.6a2.3 2.3 0 0 0 3.3 3.3l7.4-7.4a4.4 4.4 0 0 0-6.2-6.2l-7.5 7.5a6.4 6.4 0 0 0 9 9l5.4-5.4"/>',
   cube: '<path d="M12 2.5l8 4.5v9.5l-8 4.5-8-4.5V7z"/><path d="M4 7l8 4.5L20 7M12 11.5V21"/>',
   drop: '<path d="M3 8l9-5 9 5v8l-9 5-9-5z"/><path d="M3 8l9 5 9-5M12 13v8"/>',
@@ -240,7 +241,7 @@ function sideHtml() {
   const brand = '<div class="brandrow"><button class="brand" data-nav="overview" title="대시보드로" aria-label="hyperflow 대시보드로">' + hfLogo(30) + '<span class="bt">' + hfWord() + '<small>' + (window.HF_VERSION ? "v" + esc(window.HF_VERSION) : "") + "</small></span></button>" +
     '<button class="otherapp" data-act="openOtherApp" title="' + (window.HF_APP === "factory" ? "hyperflow 열기" : "hyperfactory 열기 (팀 메신저)") + '">' + hfLogo(22, window.HF_APP === "factory" ? "flow" : "factory") + "</button></div>";
   const ws = S.settings && S.settings.workspace ? '<div class="side-foot" title="' + esc(S.settings.workspace) + '">' + ico("folder") + "<span>" + esc(S.settings.workspace.split(/[\\/]/).filter(Boolean).slice(-2).join(" / ")) + "</span></div>" : "";
-  if (S.view === "project" && S.cur && window.homeSideHtml) return brand + homeSideHtml() + ws;
+  if (S.view === "project" && S.cur && window.homeSideHtml) return brand + homeSideHtml();
   // 주 메뉴 — 설계안: 대시보드 · 프로덕션 · 렌더 큐 · 에셋 · 팀 허브 · 일정 · 설정
   const items = [["overview", "대시보드", "OVERVIEW", "grid"], ["projects", "프로덕션", "PRODUCTIONS", "film"], ["queue", "렌더 큐", "QUEUE", "list"], ["library", "에셋 라이브러리", "ASSETS", "lib"], ["factory", "팀 허브", "TEAM", "team"], ["board", "일정", "SCHEDULE", "calendar"], ["settings", "설정", "SETTINGS", "gear"]];
   return brand + '<nav class="pnav">' + items.map(([k, label, en, ic]) => '<button class="navi' + (S.view === k ? " on" : "") + '" data-nav="' + k + '">' + ico(ic) + "<span>" + label + '</span><em class="nen">' + en + "</em></button>").join("") + "</nav>" +

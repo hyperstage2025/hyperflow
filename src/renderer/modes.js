@@ -59,18 +59,62 @@ function methodCard(p) {
 ACT.homeMethod = async (d) => { S.cur.project.method = d.k; await saveProject(); render(); toast("완성 방식을 '" + METHODS[d.k].label + "'(으)로 정했어요."); };
 window.methodCard = methodCard;
 
+// ---------- 개요 윗줄: 경로 · 담당자 · 검색 · 알림 (시안) ----------
+function homeTop(p) {
+  const ppl = (window.TM && TM.users) || [], own = ppl.find((u) => u.id === p.owner);
+  const dots = ppl.slice(0, 3).map((u) => '<i class="hav">' + (window.avatarSvg ? avatarSvg(u.avatar, "happy") : "") + "</i>").join("");
+  return '<div class="htop"><span class="hcrumb"><button class="linkbtn" data-act="back">모든 프로젝트</button><i>/</i><b>' + esc(p.name) + '</b></span><span class="sp"></span>' +
+    '<button class="hteam" data-act="ownerPick" title="담당자 정하기 — 진행 소식이 hyperfactory 메신저로 가요">' + (dots ? '<span class="havs">' + dots + "</span>" : "") + (own ? "담당 " + esc(own.name) : ppl.length ? "팀 " + ppl.length + "명 · 담당자 정하기" : "담당자 정하기") + "</button>" +
+    (p.owner ? '<button class="hcirc" data-act="ownerSend" title="담당자에게 진행 상황 · 다음 작업 지시 보내기 (hyperfactory 메신저)">' + ico("send") + "</button>" : "") + '<button class="hcirc" data-act="tourOpen" title="사용 가이드">' + ico("help") + "</button></div>";
+}
+function homeLead(p, m) {
+  const g = S.gen && S.gen.items ? S.gen : { items: [], bible: {} };
+  const bits = [m.ko, p.ratio || "", p.seconds ? p.seconds + "초" : ""].filter(Boolean).join(" · ");
+  let st = "";
+  try { const na = typeof nextAction === "function" && S.gen ? nextAction() : null; if (na) st = na.t; } catch {}
+  if (!st) st = !g.items.length ? "오른쪽 채팅에 자료를 넣고 '이대로 이어서 진행'을 누르면 시작돼요." : "";
+  return bits + (st ? " — " + st : "");
+}
+const SF = (window.SF = { f: "all" });
+function sceneState(it) { const rs = it.results || []; if (rs.some((r) => r.aFile)) return "pick"; if (rs.length) return "cand"; return "wait"; }
+function filterRow() {
+  const items = (S.gen && S.gen.items) || [];
+  const n = (k) => items.filter((it) => k === "all" || sceneState(it) === k).length;
+  const chip = (k, l) => '<button class="chip' + (SF.f === k ? " on" : "") + '" data-act="sfSet" data-f="' + k + '">' + (k === "all" ? '<i class="gdot"></i>' : "") + l + " " + n(k) + "</button>";
+  return '<div class="hfil">' + chip("all", "전체") + chip("pick", "채택") + chip("cand", "후보 있음") + chip("wait", "대기") + '<span class="sp"></span>' +
+    btn("+ 장면 추가", "tab", { data: { tab: "scenes" } }) + '<button class="btn primary" data-act="chainGo">이어서 진행</button></div>';
+}
+ACT.sfSet = (d) => { SF.f = d.f; render(); };
+ACT.chainGo = () => { const t = document.querySelector("#wcText"); if (window.CH) { CH.open = true; CH.tab = "work"; } if (t) { t.value = "이대로 이어서 진행해줘"; if (ACT.wcSend) ACT.wcSend(); } else render(); };
+ACT.ownerPick = () => {
+  const ppl = (window.TM && TM.users) || [];
+  if (!ppl.length) return toast("팀 메신저에 들어가면 담당자를 고를 수 있어요. (설정 → 팀 메신저)", true);
+  const p = S.cur.project;
+  const m = dialogBox('<h2>담당자 정하기</h2><p class="sub">이 프로젝트의 진행 소식(단계 완료 · 확인 필요 · 다음 작업 지시)이 담당자의 hyperfactory 메신저로 가요.</p><div class="ownl">' +
+    ppl.map((u) => '<button class="ownb' + (p.owner === u.id ? " on" : "") + '" data-id="' + esc(u.id) + '">' + (window.avatarSvg ? avatarSvg(u.avatar, "happy") : "") + "<b>" + esc(u.name) + (TM.me && u.id === TM.me.id ? " (나)" : "") + "</b></button>").join("") +
+    '</div><label class="f ownauto"><input type="checkbox" id="ownAuto"' + (p.notifyOwner !== false ? " checked" : "") + '> <span>단계가 끝나거나 확인이 필요할 때 자동으로 보내기</span></label><div class="row end"><button class="btn" id="ownNo">취소</button><button class="btn" id="ownClear">담당자 없음</button></div>');
+  const save = async (id) => { p.owner = id || ""; p.notifyOwner = $("#ownAuto", m).checked; await saveProject(); closeDialog(); render(); toast(id ? "담당자를 정했어요. 진행 소식이 메신저로 가요." : "담당자를 비웠어요."); };
+  m.querySelectorAll(".ownb").forEach((b) => (b.onclick = () => save(b.dataset.id)));
+  $("#ownClear", m).onclick = () => save("");
+  $("#ownNo", m).onclick = closeDialog;
+};
+
 // ---------- 개요의 장면 목록 (시안: 썸네일 · 제목 · 설명 · 상태) ----------
 function sceneRows() {
   const g = S.gen && S.gen.items ? S.gen : null;
   if (!g || !g.items.length) return '<div class="srow empty">아직 장면이 없어요. 오른쪽 채팅에 자료를 넣고 \'이대로 이어서 진행\'을 누르면 AI가 장면을 구성해요.</div>';
-  return '<div class="shead"><b>장면 ' + g.items.length + "</b></div>" + g.items.map((it, i) => {
+  const list = g.items.map((it, i) => [it, i]).filter(([it]) => SF.f === "all" || sceneState(it) === SF.f);
+  if (!list.length) return '<div class="srow empty">이 조건의 장면이 없어요.</div>';
+  return list.map(([it, i]) => {
     const rs = it.results || [], a = rs.find((r) => r.aFile), last = a || rs.filter((r) => r.url).slice(-1)[0];
-    const vid = rs.some((r) => r.video || (r.videos && r.videos.length));
-    const st = vid ? "영상 있음" : a ? "채택" : rs.length ? "후보 " + rs.length + "장" : "대기";
-    const act = a ? ["결과 보기", "pick"] : rs.length ? ["고르기", "pick"] : ["장면 보기", "scenes"];
-    return '<div class="srow' + (a ? " on" : "") + '"><div class="sth">' + (last && last.url ? '<img src="' + esc(last.url) + '" alt="">' : "") + "</div>" +
-      '<div class="stx"><small>S' + String(i + 1).padStart(2, "0") + " · " + st + "</small><b>" + esc(it.title || "장면 " + (i + 1)) + "</b><p>" + esc(it.desc || it.prompt || "") + "</p></div>" +
-      '<button class="btn small" data-act="tab" data-tab="' + act[1] + '">' + act[0] + "</button></div>";
+    const vids = rs.filter((r) => r.video || (r.videos && r.videos.length)).length;
+    const run = (typeof isRunning === "function" && isRunning(it.id)) || it.status === "생성 중";
+    const st = run ? "만드는 중" : vids ? "영상 " + vids : a ? "채택" : rs.length ? "후보 " + rs.length + "장" : "대기";
+    const act = a ? ["결과 보기", "pick"] : rs.length ? ["고르기", "pick"] : ["만들기 전 확인", "scenes"];
+    const chips = [last && last.model, vids ? "Veo 3.1 Lite" : ""].filter(Boolean).map((x) => '<span class="schip">' + esc(x) + "</span>").join("");
+    return '<div class="srow' + (a || run ? " on" : "") + '"><div class="sth">' + (last && last.url ? '<img src="' + esc(last.url) + '" alt="">' : "") + (it.seconds || S.cur.project.seconds ? '<em>' + esc(it.seconds || Math.round(S.cur.project.seconds / g.items.length) || "") + "초</em>" : "") + "</div>" +
+      '<div class="stx"><small>S' + String(i + 1).padStart(2, "0") + " · " + st + "</small><b>" + esc(it.title || "장면 " + (i + 1)) + "</b><p>" + esc(it.desc || it.prompt || "") + "</p>" + (chips ? '<div class="schips">' + chips + "</div>" : "") + "</div>" +
+      '<div class="sact">' + '<button class="btn small" data-act="tab" data-tab="' + act[1] + '">' + act[0] + "</button></div></div>";
   }).join("");
 }
 
@@ -113,10 +157,8 @@ window.tabHome = function () {
     return '<div class="home kick"><div class="crumb">' + esc(c.ko || m.ko) + '</div><h1 class="hh">자료를 넣어 주세요</h1>' + kickFlow(p, 0) +
       '<button class="kdrop" data-act="kickDrop"><b>파일을 여기로 끌어다 놓거나 Ctrl+V로 붙여 넣기</b><span>기획서 · 대본 · 레퍼런스 이미지 · 로고 · 도면 — 여러 개 한 번에</span><em>오른쪽 채팅에 한 줄 설명만 적어도 돼요. 자료를 받으면 AD가 기획 정리 카드로 정리하고, 이어서 진행할지 물어봐요.</em></button></div>';
   }
-  return '<div class="home"><div class="crumb">' + esc([p.field, m.label].filter(Boolean).join(" · ")) + '</div><h1 class="hh">' + esc(p.name) + "</h1>" + kickFlow(p) + methodCard(p) + '<p class="sub">오른쪽 채팅에 자료를 넣고 말하면 기획 → 스타일 → 장면 → 이미지 → 영상 순서로 이어서 진행해요. 이미지와 영상은 만들기 전에 꼭 승인을 받아요.</p>' +
-    sceneRows() +
-    '<div class="mnext">' + btn("작업 단계로 →", "modeGo", { cls: "primary", data: { i: Math.max(0, S.lastStep || 0) } }) +
-    extra.map((x) => btn(MODES[x].label + " · " + MODES[x].ko, "modeSet", { data: { m: x } })).join("") + btn("+ 다른 출력 더하기", "modeAdd", { cls: "ghost" }) + "</div></div>";
+  return '<div class="home hv">' + homeTop(p) + '<h1 class="hh">' + esc(p.name) + '</h1><p class="sub hsub">' + esc(homeLead(p, m)) + "</p>" + kickFlow(p) + filterRow() + sceneRows() + methodCard(p) +
+    '<details class="hmore2"><summary>다른 출력 더하기</summary><div class="mnext">' + extra.map((x) => btn(MODES[x].label + " · " + MODES[x].ko, "modeSet", { data: { m: x } })).join("") + btn("+ 다른 출력 더하기", "modeAdd", { cls: "ghost" }) + "</div></details></div>";
 };
 
 // ---------- 프로덕션 목록 ----------

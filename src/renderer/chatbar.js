@@ -166,12 +166,12 @@
       }
       return;
     }
-    const tabs = '<div class="wch"><div class="wctabs"><button class="' + (CH.tab === "work" ? "on" : "") + '" data-act="wcTab" data-t="work">명령창' + (sm.wait ? ' <i class="warn">' + sm.wait + "</i>" : "") + "</button>" +
+    const tabs = '<div class="wch"><div class="wctabs"><button class="' + (CH.tab === "work" ? "on" : "") + '" data-act="wcTab" data-t="work"><span class="wcav">AD</span><span class="wcti"><b>AD · 채팅</b><small>● 연결됨</small></span>' + (sm.wait ? ' <i class="warn">' + sm.wait + "</i>" : "") + "</button>" +
       '<button class="' + (CH.tab === "msg" ? "on" : "") + '" data-act="wcTab" data-t="msg">팀 메신저' + (un ? " <i>" + un + "</i>" : "") + "</button></div>" +
       '<button class="ib" data-act="dropOpen" title="파일 전송 (팀원에게)">' + ico("drop") + "</button>" + '<button class="ib' + (CH.pin ? " on" : "") + '" data-act="wcPin" title="' + (CH.pin ? "고정 풀기 (쓰지 않으면 저절로 접혀요)" : "펼친 채로 고정") + '">' + ico("pin") + "</button>" +
       (CH.tab === "work" ? '<button class="ib" data-act="wcClear" title="명령 기록 지우기">' + ico("trash") + "</button>" : "") +
       '<button class="ib" data-act="wcFold" title="접기">' + ico("back") + "</button></div>";
-    el.innerHTML = tabs + (CH.tab === "msg" ? '<div class="wcmsg" data-slot="tdock"></div>' : workBody()) + (rsHere() && window.usageHtml ? '<div class="wcres">' + usageHtml() + "</div>" : "");
+    el.innerHTML = '<div class="wcbox">' + tabs + (CH.tab === "msg" ? '<div class="wcmsg" data-slot="tdock"></div>' : workBody()) + "</div>" + (rsHere() && window.usageHtml ? '<div class="wcres">' + usageHtml() + "</div>" : "");
     if (CH.tab === "msg") {
       const slot = el.querySelector('[data-slot="tdock"]');
       if (tdock.closest(".hubx")) { slot.innerHTML = '<div class="wcempty"><b>팀 메신저</b><p>지금 팀 허브 화면에 크게 열려 있어요.</p></div>'; return; }
@@ -196,7 +196,7 @@
     const box = el.querySelector("#wcMsgs"); if (!box) return paint();
     box.innerHTML = CH.msgs.length ? CH.msgs.map(msgHtml).join("") + (CH.busy ? '<div class="wcm ai"><div class="wcb typing"><span></span><span></span><span></span></div></div>' : "") : box.innerHTML;
     box.scrollTop = box.scrollHeight;
-    const w = el.querySelector('.wctabs [data-t="work"]'), sm = summary(); if (w) w.innerHTML = "명령창" + (sm.wait ? ' <i class="warn">' + sm.wait + "</i>" : "");
+    const w = el.querySelector('.wctabs [data-t="work"]'), sm = summary(); if (w) w.innerHTML = '<span class="wcav">AD</span><span class="wcti"><b>AD · 채팅</b><small>● 연결됨</small></span>' + (sm.wait ? ' <i class="warn">' + sm.wait + "</i>" : "");
   }
   window.wchatPaint = paint;
 
