@@ -67,7 +67,7 @@ function runAe(app, jsx) {
 const waitFile = (f, ms) => new Promise((ok, bad) => { const t0 = Date.now(); const tick = () => { if (fs.existsSync(f)) return ok(); if (Date.now() - t0 > ms) return bad(new Error("시간이 너무 오래 걸립니다. 프로그램 창에 확인 메시지가 떠 있는지 봐 주세요.")); setTimeout(tick, 1500); }; tick(); });
 
 // ---------- 포토샵: 레이어 분리 PSD ----------
-function psJsx(jobs, done) {
+function psJsx(jobs, done, target) {
   return `#target photoshop
 app.displayDialogs = DialogModes.NO;
 var jobs = ${JSON.stringify(jobs.map((j) => ({ src: j.src.replace(/\\/g, "/"), out: j.out.replace(/\\/g, "/") })))};
@@ -109,6 +109,12 @@ for (var i = 0; i < jobs.length; i++) {
     var doc = app.open(File(j.src));
     if (doc.mode !== DocumentMode.RGB) doc.changeMode(ChangeMode.RGB);
     if (doc.bitsPerChannel !== BitsPerChannelType.EIGHT) doc.bitsPerChannel = BitsPerChannelType.EIGHT;
+    var TG = ${JSON.stringify(target || null)};
+    if (TG) { // 처음 정한 해상도로: 화면을 꽉 채우게 맞춘 뒤 가운데 기준으로 자른다
+      var w0 = doc.width.as("px"), h0 = doc.height.as("px"), k = Math.max(TG[0] / w0, TG[1] / h0);
+      if (Math.abs(k - 1) > 0.001) doc.resizeImage(new UnitValue(Math.round(w0 * k), "px"), new UnitValue(Math.round(h0 * k), "px"), doc.resolution, ResampleMethod.BICUBICAUTOMATIC);
+      if (Math.round(doc.width.as("px")) !== TG[0] || Math.round(doc.height.as("px")) !== TG[1]) doc.resizeCanvas(new UnitValue(TG[0], "px"), new UnitValue(TG[1], "px"), AnchorPosition.MIDDLECENTER);
+    }
     var base = doc.activeLayer;
     if (base.isBackgroundLayer) base.isBackgroundLayer = false;
     base.name = "원본";
@@ -154,7 +160,7 @@ log.toSource();
 }
 
 // ---------- 애프터 이펙트: PSD → 컴프 + 깊이감 카메라 ----------
-function aeJsx(jobs, aep, secs, fps, errf) {
+function aeJsx(jobs, aep, secs, fps, errf, target) {
   return `app.beginSuppressDialogs();
 var errs = [];
 var jobs = ${JSON.stringify(jobs.map((j) => ({ psd: j.psd.replace(/\\/g, "/"), name: j.name })))};
@@ -168,6 +174,9 @@ for (var i = 0; i < jobs.length; i++) {
     var io = new ImportOptions(File(jobs[i].psd)); io.importAs = ImportAsType.COMP;
     var comp = proj.importFile(io); comp.name = jobs[i].name; comp.parentFolder = folder;
     comp.duration = ${Number(secs) || 10}; comp.frameRate = ${Number(fps) || 30};
+    var TG = ${JSON.stringify(target || null)}, SW = comp.width, SH = comp.height, FIT = 1;
+    if (TG && (TG[0] !== SW || TG[1] !== SH)) { comp.width = TG[0]; comp.height = TG[1]; FIT = Math.max(TG[0] / SW, TG[1] / SH);
+      for (var q = 1; q <= comp.numLayers; q++) { var LQ = comp.layer(q); var tp = LQ.property("ADBE Transform Group"); tp.property("ADBE Position").setValue([TG[0] / 2, TG[1] / 2]); tp.property("ADBE Anchor Point").setValue([SW / 2, SH / 2]); } }
     var W = comp.width, H = comp.height;
     var cam = comp.layers.addCamera("카메라 (천천히 다가가기)", [W / 2, H / 2]);
     var zoom = cam.property("ADBE Camera Options Group").property("ADBE Camera Zoom").value;
@@ -178,7 +187,7 @@ for (var i = 0; i < jobs.length; i++) {
       L.threeDLayer = true;
       var z = L.name.indexOf("배경") === 0 ? zoom * 0.6 : 0;
       var p = L.property("ADBE Transform Group").property("ADBE Position"); var v = p.value; p.setValue([v[0], v[1], z]);
-      var s = (100 * (zoom + z) / zoom) * 1.06; L.property("ADBE Transform Group").property("ADBE Scale").setValue([s, s, s]);
+      var s = (100 * (zoom + z) / zoom) * 1.06 * FIT; L.property("ADBE Transform Group").property("ADBE Scale").setValue([s, s, s]);
     }
     var cp = cam.property("ADBE Transform Group").property("ADBE Position");
     cp.setValueAtTime(0, [W / 2, H / 2, -zoom]); cp.setValueAtTime(comp.duration, [W / 2, H / 2, -zoom * 0.9]);
@@ -239,14 +248,25 @@ module.exports = function ({ handle, workspace, invoke, progress }) {
     return fs.readdirSync(d).filter((f) => /\.(psd|aep|xml|mp4)$/i.test(f)).map((f) => { const p = path.join(d, f), st = fs.statSync(p); return { name: f, path: p, kind: /\.psd$/i.test(f) ? "ps" : /\.aep$/i.test(f) ? "ae" : /\.mp4$/i.test(f) ? "mp4" : "pr", at: st.mtimeMs }; }).sort((a, b) => b.at - a.at);
   }
 
-  handle("edit:status", async ({ id }) => ({ ps: findApp("ps"), ae: findApp("ae"), pr: findApp("pr"), sources: id ? await sources(id) : [], outputs: id ? listOut(id) : [], dir: id ? path.join(projDir(id), EDIT_DIR) : "" }));
+  // 처음 정한 해상도·길이를 따른다: 프로젝트 화면 규격 → 화면 비율 → 첫 채택 이미지 크기. 길이는 지시(총 길이 ÷ 장면 수)
+  const RATIO_SIZE = { "16:9": "1920x1080", "9:16": "1080x1920", "1:1": "1080x1080", "21:9": "2560x1080", "4:3": "1440x1080", "3:4": "1080x1440" };
+  async function editDefaults(id, src) {
+    let pj = {}; try { pj = JSON.parse(fs.readFileSync(path.join(projDir(id), "project.json"), "utf8")); } catch {}
+    const first = (src || []).map((x) => (x.kind === "image" ? imgSize(x.file) : null)).find(Boolean);
+    const scr = /^(\d+)\s*[x×]\s*(\d+)$/.exec(String(pj.screen || "")) ? String(pj.screen).replace(/\s*[x×]\s*/, "x") : "";
+    const size = scr || RATIO_SIZE[pj.ratio] || (first ? first[0] + "x" + first[1] : "1920x1080");
+    const scenes = new Set((src || []).map((x) => x.order)).size || 0;
+    const sec = Number(pj.seconds) > 0 && scenes ? Math.max(1, Math.round(Number(pj.seconds) / scenes)) : 5;
+    return { size, still: sec, video: Math.max(sec, 5), fps: Number(pj.fps) || 30, total: Number(pj.seconds) || 0 };
+  }
+  handle("edit:status", async ({ id }) => { const src = id ? await sources(id) : []; return { ps: findApp("ps"), ae: findApp("ae"), pr: findApp("pr"), sources: src, outputs: id ? listOut(id) : [], dir: id ? path.join(projDir(id), EDIT_DIR) : "", defaults: id ? await editDefaults(id, src) : null }; });
 
   handle("edit:psAllow", () => {
     const files = psConfigFiles(); if (!files.length) throw new Error("포토샵 설정 폴더를 찾지 못했어요. 포토샵을 한 번 켰다 끈 뒤 다시 해 주세요.");
     for (const f of files) { let t = ""; try { t = fs.readFileSync(f, "utf8"); } catch {} if (/WarnRunningScripts\s+0/.test(t)) continue; t = t.replace(/WarnRunningScripts\s+\d+\s*/g, ""); fs.writeFileSync(f, t + (t && !/\n$/.test(t) ? "\n" : "") + "WarnRunningScripts 0\n"); }
     return { files, restart: true };
   });
-  handle("edit:psd", async ({ id, keys }) => {
+  handle("edit:psd", async ({ id, keys, size }) => {
     const ps = findApp("ps"); if (!ps) throw new Error("이 PC에서 포토샵을 찾지 못했습니다.");
     if (isWin && !psWarnOff()) throw new Error("[PS_WARN] 포토샵이 스크립트마다 확인창을 띄워서 자동 작업이 멈춰요. 확인창 끄기를 허락해 주세요.");
     const src = (await sources(id)).filter((x) => x.kind === "image" && (!keys || keys.includes(x.key)));
@@ -254,7 +274,8 @@ module.exports = function ({ handle, workspace, invoke, progress }) {
     const od = outDir(id), jobs = src.map((x) => ({ src: x.file, out: path.join(od, unique(od, safe(x.scene) + "_레이어", ".psd")) }));
     const done = path.join(tmpDir(), "ps_done_" + Date.now() + ".txt");
     progress("포토샵에서 레이어를 나누는 중입니다… (" + jobs.length + "장)");
-    await runPs(psJsx(jobs, done), ps);
+    const sz = /^(\d+)x(\d+)$/.exec(String(size || (await editDefaults(id, await sources(id))).size).replace(/\s*[x×]\s*/, "x"));
+    await runPs(psJsx(jobs, done, sz ? [+sz[1], +sz[2]] : null), ps);
     await waitFile(done, 15 * 60000).catch(() => {});
     const made = jobs.filter((j) => fs.existsSync(j.out));
     if (!made.length) throw new Error("포토샵이 작업을 끝내지 못했어요. 포토샵 창에 확인 메시지(스크립트 실행 허용 등)가 떠 있으면 눌러 주시고 다시 시도해 주세요.");
@@ -263,7 +284,7 @@ module.exports = function ({ handle, workspace, invoke, progress }) {
     return { made: made.map((j) => j.out), notes: (notes.match(/note:"([^"]+)"/g) || []).map((x) => x.slice(6, -1)).filter(Boolean).join(" / "), outputs: listOut(id) };
   });
 
-  handle("edit:ae", async ({ id, psds, secs, fps }) => {
+  handle("edit:ae", async ({ id, psds, secs, fps, size }) => {
     const ae = findApp("ae"); if (!ae) throw new Error("이 PC에서 애프터 이펙트를 찾지 못했습니다.");
     const list = (psds && psds.length ? psds : listOut(id).filter((x) => x.kind === "ps").map((x) => x.path)).filter((f) => fs.existsSync(f));
     if (!list.length) throw new Error("먼저 포토샵 레이어 PSD를 만들어 주세요.");
@@ -271,7 +292,9 @@ module.exports = function ({ handle, workspace, invoke, progress }) {
     const jobs = list.map((f) => ({ psd: f, name: path.basename(f, ".psd") }));
     progress("애프터 이펙트에서 컴프를 만드는 중입니다… (렌더는 하지 않아요)");
     const errf = path.join(tmpDir(), "ae_err_" + Date.now() + ".txt");
-    runAe(ae, aeJsx(jobs, aep, secs, fps, errf));
+    const dflt = await editDefaults(id, await sources(id));
+    const sz = /^(\d+)x(\d+)$/.exec(String(size || dflt.size).replace(/\s*[x×]\s*/, "x"));
+    runAe(ae, aeJsx(jobs, aep, secs || dflt.still, fps || dflt.fps, errf, sz ? [+sz[1], +sz[2]] : null));
     await waitFile(aep, 15 * 60000).catch((e) => { let t = ""; try { t = fs.readFileSync(errf, "utf8"); } catch {} throw t ? new Error("애프터 이펙트 오류: " + t.slice(0, 200)) : e; });
     try { process.emit("hs-notify", { title: "하이퍼 플로우 · 애프터 이펙트", body: "컴프 " + jobs.length + "개를 담은 프로젝트를 만들었어요. 렌더는 확인 후에 걸어 주세요.", tag: "edit-ae", kind: "edit" }); } catch {}
     return { aep, outputs: listOut(id) };
@@ -348,7 +371,8 @@ module.exports = function ({ handle, workspace, invoke, progress }) {
     }
     if (!clips.length) throw new Error("이어 붙일 영상이 없어요.");
     let pj = {}; try { pj = JSON.parse(fs.readFileSync(path.join(dir, "project.json"), "utf8")); } catch {}
-    const [W, H] = outSize(pj.ratio), sec = Number(seconds) > 0 ? Number(seconds) : 0;
+    const scr = /^(\d+)\s*[x×]\s*(\d+)$/.exec(String(pj.screen || ""));
+    const [W, H] = scr ? [+scr[1] + (+scr[1] % 2), +scr[2] + (+scr[2] % 2)] : outSize(pj.ratio), sec = Number(seconds) > 0 ? Number(seconds) : (Number(pj.seconds) > 0 && clips.length ? Math.max(1, Math.round(Number(pj.seconds) / clips.length)) : 0);
     const od = outDir(id), stamp = new Date().toISOString().slice(2, 10).replace(/-/g, "");
     const base = safe(pj.name || "컷편집") + "_컷편집_" + stamp;
     let mp4 = "", note = "";
