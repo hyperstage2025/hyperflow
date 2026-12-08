@@ -441,8 +441,11 @@ input, select, textarea { border-radius: 12px; }
 html.shell-win, html.shell-mac { --frame: 0px; }
 html.shell-win:not(.theme-black):not(.app-factory) body, html.shell-mac:not(.theme-black):not(.app-factory) body { background:
   radial-gradient(1200px 380px at 55% 112%, rgba(255, 170, 110, 0.26), transparent 70%),
-  linear-gradient(180deg, rgba(14, 20, 48, 0.88) 0%, rgba(24, 30, 66, 0.86) 60%, rgba(46, 40, 76, 0.88) 100%) fixed; }
-html.shell-win.app-factory body, html.shell-mac.app-factory body, html.shell-win.theme-black body, html.shell-mac.theme-black body { background: rgba(10, 10, 12, 0.86); }
+  linear-gradient(180deg, rgba(14, 20, 48, 0.58) 0%, rgba(24, 30, 66, 0.52) 60%, rgba(46, 40, 76, 0.58) 100%) fixed; }
+html.shell-win, html.shell-mac { background: transparent !important; }
+html.shell-win body::before, html.shell-mac body::before { background-image: none !important; }
+html.shell-win #side, html.shell-mac #side { background: rgba(8, 10, 24, 0.28) !important; }
+html.shell-win.app-factory body, html.shell-mac.app-factory body, html.shell-win.theme-black body, html.shell-mac.theme-black body { background: rgba(10, 10, 12, 0.62); }
 @media (min-width: 900px) {
   html.shell-win body::before, html.shell-mac body::before { inset: 0 !important; border-radius: 0 !important; border: 0 !important; box-shadow: none !important; background: transparent !important; }
   html.shell-win:not(.app-factory) #side, html.shell-mac:not(.app-factory) #side { border-radius: 0 !important; }

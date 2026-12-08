@@ -183,7 +183,8 @@ function createWindow() {
   win = new BrowserWindow(Object.assign(FACTORY ? Object.assign({ minWidth: 360, minHeight: 520 }, fb) : { width: 1500, height: 960, minWidth: 1100, minHeight: 700 }, {
     title: FACTORY ? "hyperfactory" : "hyperflow", show: false,
     // 애플 앱처럼: 상단바 없는 둥근 창 + 뒤가 은은하게 비치는 유리 (맥은 기본 신호등 버튼, 윈도우는 화면이 직접 그림)
-    frame: process.platform === "darwin", titleBarStyle: process.platform === "darwin" ? "hiddenInset" : undefined,
+    // 윈도우: frame:false 이면 아크릴(뒤 비침)이 꺼지므로 상단바만 숨기는 방식(hidden)을 쓴다 — 크기 조절·화면 가장자리 붙이기도 그대로
+    titleBarStyle: process.platform === "darwin" ? "hiddenInset" : process.platform === "win32" ? "hidden" : undefined,
     trafficLightPosition: process.platform === "darwin" ? { x: 22, y: 22 } : undefined,
     vibrancy: process.platform === "darwin" ? "under-window" : undefined, visualEffectState: process.platform === "darwin" ? "active" : undefined,
     backgroundMaterial: process.platform === "win32" ? "acrylic" : undefined,
