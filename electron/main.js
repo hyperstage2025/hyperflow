@@ -170,6 +170,23 @@ function ping() {
 }
 
 let shownOnce = false;
+// 윈도우 바탕화면 바로가기: 실행 파일(포터블)을 켤 때마다 바탕화면 아이콘이 지금 이 파일을 가리키게 만든다
+// (새 버전을 받아 켜면 바로가기도 새 버전으로 바뀜 · 바로가기를 일부러 지웠으면 다시 만들지 않는다)
+function ensureDesktopShortcut() {
+  if (process.platform !== "win32" || !app.isPackaged) return;
+  try {
+    const exe = process.env.PORTABLE_EXECUTABLE_FILE || process.execPath;
+    const name = FACTORY ? "HyperFactory" : "HyperFlow";
+    const lnk = path.join(app.getPath("desktop"), name + ".lnk");
+    const pr = winPrefs();
+    if (pr.shortcutRemoved) return;
+    if (!fsx.existsSync(lnk) && pr.shortcutMade) { saveWinPrefs({ shortcutRemoved: true }); return; }
+    let cur = null; try { cur = shell.readShortcutLink(lnk); } catch {}
+    if (cur && cur.target === exe) return;
+    const ok = shell.writeShortcutLink(lnk, cur ? "replace" : "create", { target: exe, cwd: path.dirname(exe), icon: exe, iconIndex: 0, description: FACTORY ? "하이퍼 팩토리 — 팀 메신저" : "하이퍼 플로우 — AI 콘텐츠 제작" });
+    if (ok) saveWinPrefs({ shortcutMade: true });
+  } catch {}
+}
 const fsx = require("fs");
 const WIN_FILE = () => path.join(app.getPath("userData"), "window.json");
 function winPrefs() { try { return JSON.parse(fsx.readFileSync(WIN_FILE(), "utf8")); } catch { return {}; } }
@@ -186,9 +203,8 @@ function createWindow() {
     // 윈도우: frame:false 이면 아크릴(뒤 비침)이 꺼지므로 상단바만 숨기는 방식(hidden)을 쓴다 — 크기 조절·화면 가장자리 붙이기도 그대로
     titleBarStyle: process.platform === "darwin" ? "hiddenInset" : process.platform === "win32" ? "hidden" : undefined,
     trafficLightPosition: process.platform === "darwin" ? { x: 22, y: 22 } : undefined,
-    vibrancy: process.platform === "darwin" ? "under-window" : undefined, visualEffectState: process.platform === "darwin" ? "active" : undefined,
-    backgroundMaterial: process.platform === "win32" ? "acrylic" : undefined,
-    backgroundColor: process.platform === "linux" ? (FACTORY ? "#0a0a0c" : "#10142c") : "#00000000",
+    // 창 안에 노을 하늘을 직접 그린다 (바탕화면이 비치면 밝은 테마에서 하얗게 바램)
+    backgroundColor: FACTORY ? "#0a0a0c" : "#0b1230",
     roundedCorners: true,
     alwaysOnTop: !!(FACTORY && pr.onTop),
     icon: path.join(__dirname, "..", "build", FACTORY ? "factory.png" : "icon.png"),
@@ -271,6 +287,7 @@ if (!gotLock) {
       message: "하이퍼 플로우를 응용 프로그램 폴더로 옮길까요?", detail: "옮겨 두면 Launchpad와 Dock에서 바로 열 수 있습니다." });
     if (r === 0) { try { if (app.moveToApplicationsFolder()) return; } catch (e) { dialog.showErrorBox("옮기지 못했습니다", String(e.message || e)); } }
   }
+    ensureDesktopShortcut();
     if (process.platform === "darwin") {
       // a Mac app needs an Edit menu or Cmd+C / Cmd+V / Cmd+A do nothing
       Menu.setApplicationMenu(Menu.buildFromTemplate([

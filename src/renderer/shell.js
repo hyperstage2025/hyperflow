@@ -8,7 +8,8 @@
     const d = document.createElement("div"); d.id = "windrag"; document.body.appendChild(d);
     if (m[1] !== "win") return; // 맥은 기본 신호등 버튼을 그대로 쓴다
     const c = document.createElement("div"); c.id = "winctl";
-    c.innerHTML = '<button class="c" title="닫기" aria-label="닫기">×</button><button class="m" title="최소화" aria-label="최소화">−</button><button class="x" title="최대화" aria-label="최대화">+</button>';
+    // 오른쪽 위: 최소화 · 최대화 · 닫기 (애플 앱 같은 동그란 버튼)
+    c.innerHTML = '<button class="m" title="최소화" aria-label="최소화">−</button><button class="x" title="최대화" aria-label="최대화">+</button><button class="c" title="닫기" aria-label="닫기">×</button>';
     c.querySelector(".c").onclick = () => win("close");
     c.querySelector(".m").onclick = () => win("minimize");
     c.querySelector(".x").onclick = () => win("maximize");
