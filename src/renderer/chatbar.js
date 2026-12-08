@@ -2,7 +2,7 @@
 /* global S, HM, GEN, ACT, esc, ico, call, toast, render, openProject, mdLite, runAction */
 (function () {
   const CH = (window.CH = { open: false, msgs: [], busy: false, orders: {}, target: "auto", loaded: false, att: [] });
-  const ST = { "완료": "ok", "진행 중": "run", "정리 중": "run", "그리는 중": "run", "승인 대기": "warn", "멈춤": "err", "오류": "err" };
+  const ST = { "완료": "ok", "순서 대기": "run", "진행 중": "run", "정리 중": "run", "그리는 중": "run", "승인 대기": "warn", "멈춤": "err", "오류": "err" };
   const ROLE = { direction: "AI 디렉터", planning: "기획", generate: "생성", review: "검수" };
   const el = document.createElement("aside"); el.id = "wchat"; document.body.appendChild(el);
 

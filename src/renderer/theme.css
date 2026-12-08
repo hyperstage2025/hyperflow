@@ -319,7 +319,7 @@ html:not(.theme-black):not(.app-factory) .home.hv .hh { background: linear-gradi
   html:not(.app-factory):not(.theme-black) body { background: radial-gradient(1200px 420px at 50% 118%, rgba(255, 175, 130, 0.08), transparent 60%), linear-gradient(180deg, #0a0f26 0%, #101838 55%, #18214a 100%); }
   html:not(.app-factory):not(.theme-black) body::before { background: rgba(16, 22, 48, 0.62); }
   #wchat.wcd.open .wccomp { align-items: center; }
-  #wchat.wcd.open .wccomp textarea { flex: 1; height: 24px !important; min-height: 24px; max-height: 96px; resize: none; }
+  #wchat.wcd.open .wccomp textarea { flex: 1; min-height: 24px; resize: none; }
   #wchat.wcd.open .wccomp .wcatt { order: -1; width: 100%; }
   #wchat.wcd.open .wccomp { flex-wrap: wrap; }
 }
@@ -355,3 +355,11 @@ html, body { overflow: hidden; }
 #wchat .wcmsgs { overflow-x: hidden; }
 #wchat .wcm, #wchat .wco, #wchat .wccard { max-width: 100%; min-width: 0; }
 #wchat .wcb, #wchat .wcrep { overflow-wrap: anywhere; }
+/* 채팅 입력: 글자가 잘리지 않게 — 줄이 늘면 칸도 같이 커짐 */
+@media (min-width: 900px) {
+  #wchat.wcd.open .wccomp { border-radius: 18px; align-items: flex-end; padding: 6px 6px 6px 10px; }
+  #wchat.wcd.open .wccomp textarea { min-height: 24px; max-height: 140px; line-height: 1.5; padding: 5px 2px; overflow-y: auto; white-space: pre-wrap; overflow-wrap: anywhere; }
+  #wchat.wcd.open .wccomp .wcattb, #wchat.wcd.open .wccomp .wcsend { margin-bottom: 1px; }
+}
+#wchat .wcb { white-space: pre-wrap; overflow-wrap: anywhere; word-break: keep-all; }
+#wchat .wcm.me { max-width: 88%; }

@@ -38,6 +38,10 @@ module.exports = function ({ handle, invoke, workspace, progress }) {
     if (j.orders.some((o) => o.status === "승인 대기" || o.status === "그리는 중")) live.add(id); else live.delete(id);
   };
   const busy = new Set(); // 지금 단계를 진행 중인 프로젝트
+  // 같은 프로젝트에 지시가 겹치면 거절하지 않고 줄을 세운다 — 앞의 일이 끝나는 대로 자동으로 이어서 (다른 프로젝트는 동시에 진행)
+  const queue = new Map(); // id -> [fn]
+  function enqueue(id, fn) { if (!queue.has(id)) queue.set(id, []); queue.get(id).push(fn); }
+  function kick(id) { setTimeout(() => { if (busy.has(id)) return; const q = queue.get(id); const fn = q && q.shift(); if (fn) fn(); }, 300); }
   const ping = (id, notify) => {
     progress({ type: "ad", project: id });
     if (notify) try { process.emit("hs-notify", notify); } catch {}
@@ -160,6 +164,7 @@ module.exports = function ({ handle, invoke, workspace, progress }) {
       }
     } finally {
       busy.delete(id);
+      kick(id);
     }
   }
 
@@ -167,7 +172,7 @@ module.exports = function ({ handle, invoke, workspace, progress }) {
   let scanned = false;
   async function watch() {
     if (!scanned) { scanned = true; try { for (const p of workspace().listProjects()) { const j = read(p.id); let fix = false;
-      for (const o of j.orders) if (o.status === "정리 중" || o.status === "진행 중") { fix = true; o.status = "멈춤"; for (const st of o.steps) if (st.status === "진행 중") st.status = "오류"; o.reports.push({ role: "direction", text: "프로그램이 다시 켜지면서 작업이 멈췄어요. '다시 이어서'를 누르면 이어서 할게요.", kind: "error", at: now() }); }
+      for (const o of j.orders) if (o.status === "정리 중" || o.status === "진행 중" || o.status === "순서 대기") { fix = true; o.status = "멈춤"; for (const st of o.steps) if (st.status === "진행 중") st.status = "오류"; o.reports.push({ role: "direction", text: "프로그램이 다시 켜지면서 작업이 멈췄어요. '다시 이어서'를 누르면 이어서 할게요.", kind: "error", at: now() }); }
       if (fix) write(p.id, j); else if (j.orders.some((o) => o.status === "승인 대기" || o.status === "그리는 중")) live.add(p.id); } } catch { scanned = false; return; } }
     for (const id of [...live]) {
       let j; try { j = read(id); } catch { continue; }
@@ -206,12 +211,14 @@ module.exports = function ({ handle, invoke, workspace, progress }) {
   handle("ad:order", async ({ id, text }) => {
     text = String(text || "").trim();
     if (!text) throw new Error("아트디렉터에게 할 말을 적어 주세요.");
-    if (busy.has(id)) throw new Error("아트디렉터가 앞의 지시를 처리하고 있어요. 끝나면 다시 말해 주세요.");
     const j = read(id);
-    const o = { id: newId(), text, at: now(), status: "정리 중", steps: [{ key: "think", role: "direction", title: "지시 읽고 일 나누기", status: "진행 중" }], reports: [] };
+    const wait = busy.has(id) || (queue.get(id) || []).length > 0;
+    const o = { id: newId(), text, at: now(), status: wait ? "순서 대기" : "정리 중", steps: [{ key: "think", role: "direction", title: "지시 읽고 일 나누기", status: wait ? "대기" : "진행 중" }], reports: [] };
+    if (wait) report(o, "direction", "앞의 지시를 하고 있어서 끝나는 대로 바로 이어서 할게요. (기다리는 지시 " + ((queue.get(id) || []).length + 1) + "개)");
     j.orders.push(o); write(id, j); ping(id);
-    (async () => {
+    const start = async () => {
       busy.add(id);
+      update(id, o.id, (x) => { x.status = "정리 중"; x.steps[0].status = "진행 중"; });
       let plan;
       try {
         const g = await invoke("gen:read", { id });
@@ -232,18 +239,19 @@ module.exports = function ({ handle, invoke, workspace, progress }) {
         });
       } catch (e) {
         update(id, o.id, (x) => { x.steps[0].status = "오류"; x.status = "멈춤"; report(x, "direction", "지시를 정리하지 못했어요: " + (e.message || e) + " (설정에서 기획 담당 연결을 확인해 주세요)", "error"); });
-        busy.delete(id);
+        busy.delete(id); kick(id);
         return;
       }
       busy.delete(id);
-      run(id, o.id).catch(() => {});
-    })();
+      run(id, o.id).catch(() => { busy.delete(id); kick(id); });
+    };
+    if (wait) enqueue(id, () => start().catch(() => { busy.delete(id); kick(id); }));
+    else start().catch(() => { busy.delete(id); kick(id); });
     return read(id).orders.slice().reverse();
   });
 
   // 방향 잡기에서 정한 내용 그대로 작업 시작 (AI 해석 없이 정해진 순서로)
   handle("ad:start", async ({ id, count }) => {
-    if (busy.has(id)) throw new Error("팀이 앞의 작업을 하고 있어요. 끝나면 다시 눌러 주세요.");
     const g = await invoke("gen:read", { id });
     const b = g.bible || {}, items = g.items || [];
     const plan = { reply: "방향 잡기에서 정한 내용으로 시작할게요.", direction: "", bible: b.locked ? "keep" : String(b.promptCore || "").trim() ? "lock" : "make", bibleNote: "방향 잡기의 공연 정보·참고 이미지·무대 디자인을 기준으로", scenes: { add: items.length ? 0 : Math.max(1, Math.min(12, Number(count) || 6)), note: "방향 잡기에서 정한 공연 정보·스타일·무대 디자인 기준" }, rewrite: false, draw: "new", plan: [] };
@@ -256,7 +264,8 @@ module.exports = function ({ handle, invoke, workspace, progress }) {
     const o = { id: newId(), text: "방향 잡기에서 정한 대로 작업 시작", at: now(), status: "진행 중", steps, reports: [], plan };
     report(o, "direction", plan.reply + "\n" + plan.plan.map((p) => "· " + p).join("\n"));
     j.orders.push(o); write(id, j); ping(id);
-    run(id, o.id).catch(() => {});
+    if (busy.has(id)) { update(id, o.id, (x) => { x.status = "순서 대기"; report(x, "direction", "앞의 작업이 끝나는 대로 바로 이어서 할게요."); }); enqueue(id, () => { update(id, o.id, (x) => { x.status = "진행 중"; }); run(id, o.id).catch(() => {}); }); }
+    else run(id, o.id).catch(() => {});
     return read(id).orders.slice().reverse();
   });
 
