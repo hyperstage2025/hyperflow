@@ -43,7 +43,7 @@ window.tabEdit = function () {
       '<div class="row"><label class="f edsec"><span>컷(이미지) 길이 (초)</span><input id="edStill" type="number" min="1" value="5"></label><label class="f edsec"><span>영상 길이 (초)</span><input id="edVid" type="number" min="1" value="8"></label><label class="f edsec"><span>프레임</span><select id="edFps2"><option>30</option><option>29.97</option><option>25</option><option>24</option><option>60</option></select></label><label class="f edsec"><span>화면</span><input id="edSize" value="' + esc(p.screen || "1920x1080") + '"></label></div>' +
       '<div class="row end">' + btn("프리미어 시퀀스 만들기", "edPr", { cls: "primary", ic: "board" }) + "</div></div>";
   }
-  const outs = st.outputs.length ? '<div class="sect"><h2>만든 편집 파일 <span class="muted">05_편집</span></h2><div class="edlist">' + st.outputs.map((x) => '<div class="edrow2"><span class="edk ' + x.kind + '">' + { ps: "PS", ae: "AE", pr: "PR" }[x.kind] + '</span><b class="grow">' + esc(x.name) + "</b>" + btn(x.kind === "pr" ? "프리미어로 열기" : "열기", "edOpen", { cls: "small", data: { p: x.path } }) + btn("폴더", "genShow", { cls: "ghost small", data: { path: x.path } }) + "</div>").join("") + "</div></div>" : "";
+  const outs = st.outputs.length ? '<div class="sect"><h2>만든 편집 파일 <span class="muted">05_편집</span></h2><div class="edlist">' + st.outputs.map((x) => '<div class="edrow2"><span class="edk ' + x.kind + '">' + { ps: "PS", ae: "AE", pr: "PR", mp4: "MP4" }[x.kind] + '</span><b class="grow">' + esc(x.name) + "</b>" + btn(x.kind === "pr" ? "프리미어로 열기" : "열기", "edOpen", { cls: "small", data: { p: x.path } }) + btn("폴더", "genShow", { cls: "ghost small", data: { path: x.path } }) + "</div>").join("") + "</div></div>" : "";
   return '<p class="sub edlead">AI로 끝내지 않고, 우리가 고치기 쉬운 파일로 넘겨요. 방식을 고르세요.</p><div class="edms">' + cards + "</div>" + panel + outs;
 };
 document.addEventListener("change", (e) => {
@@ -57,7 +57,14 @@ Object.assign(ACT, {
   async edPsd() {
     const keys = [...ED.sel]; if (!keys.length) return toast("나눌 채택 컷을 골라 주세요.", true);
     if (!ED.st.ps) return toast("이 PC에서 포토샵을 찾지 못했어요.", true);
-    try { const r = await busy("포토샵에서 레이어를 나누는 중입니다. 장당 20~40초 걸려요. 포토샵 창은 건드리지 말아 주세요.", () => call("edit:psd", { id: S.cur.id, keys })); ED.st.outputs = r.outputs; toast("PSD " + r.made.length + "개를 만들었어요." + (r.notes ? " " + r.notes : "")); } catch { /* 표시됨 */ }
+    const go = () => busy("포토샵에서 레이어를 나누는 중입니다. 장당 20~40초 걸려요. 다른 작업을 하셔도 돼요.", () => call("edit:psd", { id: S.cur.id, keys }));
+    try { const r = await go(); ED.st.outputs = r.outputs; toast("PSD " + r.made.length + "개와 영상용 PNG(피사체·배경·알파)를 만들었어요." + (r.notes ? " " + r.notes : "")); }
+    catch (e) {
+      if (!/\[PS_WARN\]/.test(e && e.message || "")) return;
+      const ok = await askText("포토샵 스크립트 확인창 끄기", "끄기", "포토샵이 자동 작업마다 '실행할까요?' 창을 띄워 멈춰요. 확인을 누르면 포토샵 설정(PSUserConfig.txt)에 WarnRunningScripts 0 을 넣어요. 포토샵을 한 번 껐다 켜야 적용돼요.");
+      if (ok === null) return;
+      try { await call("edit:psAllow"); toast("확인창을 껐어요. 포토샵을 껐다 켠 뒤 다시 눌러 주세요."); } catch (e2) { toast(e2.message, true); }
+    }
     render();
   },
   async edAe() {

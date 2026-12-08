@@ -34,6 +34,15 @@ function findApp(kind) {
 
 // ---------- 스크립트 실행 ----------
 const tmpDir = () => { const d = path.join(os.tmpdir(), "hyperstudio", "adobe"); fs.mkdirSync(d, { recursive: true }); return d; };
+// 포토샵은 밖에서 보낸 스크립트마다 '실행할까요?' 확인창을 띄워 자동 작업이 멈춘다.
+// 사용자가 한 번 허락하면 설정 파일(PSUserConfig.txt)에 WarnRunningScripts 0 을 넣는다 (포토샵 다시 켜면 적용)
+function psConfigFiles() {
+  const out = [];
+  const base = isWin ? path.join(process.env.APPDATA || "", "Adobe") : path.join(os.homedir(), "Library", "Preferences");
+  try { for (const d of fs.readdirSync(base)) if (/^Adobe Photoshop/i.test(d)) { if (/Settings$/i.test(d)) { out.push(path.join(base, d, "PSUserConfig.txt")); continue; } const dd = path.join(base, d); for (const s2 of fs.readdirSync(dd)) if (/Settings$/i.test(s2)) out.push(path.join(dd, s2, "PSUserConfig.txt")); } } catch {}
+  return out;
+}
+const psWarnOff = () => { const f = psConfigFiles(); return f.length > 0 && f.every((x) => { try { return /WarnRunningScripts\s+0/.test(fs.readFileSync(x, "utf8")); } catch { return false; } }); };
 // ExtendScript는 BOM이 없으면 한글 경로를 시스템 코드페이지로 읽어 깨진다 — 항상 UTF-8 BOM으로 쓴다
 const writeJsx = (f, jsx) => fs.writeFileSync(f, "\ufeff" + jsx, "utf8");
 function runPs(jsx, app) {
@@ -64,42 +73,83 @@ app.displayDialogs = DialogModes.NO;
 var jobs = ${JSON.stringify(jobs.map((j) => ({ src: j.src.replace(/\\/g, "/"), out: j.out.replace(/\\/g, "/") })))};
 var log = [];
 function sid(s){ return stringIDToTypeID(s); } function cid(s){ return charIDToTypeID(s); }
+function px(v){ return new UnitValue(v, "px"); }
+function caFill(){ var f = new ActionDescriptor(); f.putEnumerated(cid("Usng"), cid("FlCn"), sid("contentAware")); f.putUnitDouble(cid("Opct"), cid("#Prc"), 100); f.putEnumerated(cid("Md  "), cid("BlnM"), cid("Nrml")); executeAction(cid("Fl  "), f, DialogModes.NO); }
+function maskFromSel(){ var m = new ActionDescriptor(); m.putClass(cid("Nw  "), cid("Chnl")); var r = new ActionReference(); r.putEnumerated(cid("Chnl"), cid("Chnl"), cid("Msk ")); m.putReference(cid("At  "), r); m.putEnumerated(cid("Usng"), cid("UsrM"), cid("RvlS")); executeAction(cid("Mk  "), m, DialogModes.NO); }
+function savePng(doc, layer, file, hideOthers){ // 한 레이어만 보이게 해서 투명 PNG로 내보낸다
+  var vis = []; for (var k = 0; k < doc.layers.length; k++) { vis.push(doc.layers[k].visible); doc.layers[k].visible = (doc.layers[k] === layer); }
+  var o = new PNGSaveOptions(); o.compression = 6; doc.saveAs(File(file), o, true, Extension.LOWERCASE);
+  for (var k2 = 0; k2 < doc.layers.length; k2++) doc.layers[k2].visible = vis[k2];
+}
+// 빈 자리 채우기: 한 번에 → 안 되면 가로 띠로 나눠 조금씩 → 그래도 안 되면 주변 색을 번지게
+function fillHole(doc, ch){
+  var W = doc.width.as("px"), H = doc.height.as("px");
+  doc.selection.load(ch); doc.selection.expand(px(Math.max(10, Math.round(W / 150))));
+  try { caFill(); return "한 번에 채움"; } catch (e) {}
+  var bands = [8, 16, 32], okAll = false;
+  for (var bi = 0; bi < bands.length && !okAll; bi++) {
+    var n = bands[bi], fails = 0;
+    for (var y = 0; y < n; y++) {
+      var y0 = Math.floor(H * y / n), y1 = Math.ceil(H * (y + 1) / n);
+      doc.selection.load(ch); doc.selection.expand(px(Math.max(10, Math.round(W / 150))));
+      doc.selection.select([[0, y0], [W, y0], [W, y1], [0, y1]], SelectionType.INTERSECT, 0, false);
+      var has = true; try { doc.selection.bounds; } catch (eb) { has = false; }
+      if (has) { try { caFill(); } catch (e2) { fails++; } }
+    }
+    okAll = fails === 0;
+  }
+  if (okAll) return "나눠서 채움";
+  // 마지막: 남은 구멍을 주변 색으로 (흐림 확산) — 영상에서 비어 보이지 않게
+  try { doc.selection.load(ch); doc.selection.expand(px(4)); var d = new ActionDescriptor(); d.putUnitDouble(cid("Rds "), cid("#Pxl"), Math.max(30, W / 20)); executeAction(sid("gaussianBlur"), d, DialogModes.NO); } catch (e3) {}
+  return "일부는 주변 색으로 채움";
+}
 for (var i = 0; i < jobs.length; i++) {
-  var j = jobs[i], note = "";
+  var j = jobs[i], note = "", fill = "";
   try {
     var doc = app.open(File(j.src));
     if (doc.mode !== DocumentMode.RGB) doc.changeMode(ChangeMode.RGB);
+    if (doc.bitsPerChannel !== BitsPerChannelType.EIGHT) doc.bitsPerChannel = BitsPerChannelType.EIGHT;
     var base = doc.activeLayer;
     if (base.isBackgroundLayer) base.isBackgroundLayer = false;
     base.name = "원본";
     var plate = base.duplicate(); plate.name = "배경 (빈 자리 채움)";
     var subj = base.duplicate(); subj.name = "피사체 (마스크로 고치기)";
+    subj.move(plate, ElementPlacement.PLACEBEFORE); // 위에서부터 피사체 · 배경 · 원본
     doc.activeLayer = subj;
     var got = false;
-    try { var d = new ActionDescriptor(); d.putBoolean(sid("sampleAllLayers"), false); executeAction(sid("autoCutout"), d, DialogModes.NO); got = true; } catch (e) { note = "피사체를 자동으로 찾지 못했어요 — 마스크를 직접 그려 주세요"; }
+    try { var d0 = new ActionDescriptor(); d0.putBoolean(sid("sampleAllLayers"), false); executeAction(sid("autoCutout"), d0, DialogModes.NO); got = true; } catch (e) { note = "피사체를 자동으로 찾지 못했어요 — 마스크를 직접 그려 주세요"; }
+    var base0 = j.out.replace(/\\.psd$/i, "");
     if (got) {
       // 넉넉하게 + 페더 (나중에 마스크로 고치기 쉽게)
-      doc.selection.expand(new UnitValue(Math.max(6, Math.round(doc.width.as("px") / 300)), "px"));
-      doc.selection.feather(new UnitValue(Math.max(3, Math.round(doc.width.as("px") / 600)), "px"));
-      var ch = doc.channels.add(); ch.name = "피사체 영역"; doc.selection.store(ch); doc.activeChannels = doc.componentChannels;
-      // 피사체 레이어에 레이어 마스크
-      var m = new ActionDescriptor(); m.putClass(cid("Nw  "), cid("Chnl"));
-      var r = new ActionReference(); r.putEnumerated(cid("Chnl"), cid("Chnl"), cid("Msk ")); m.putReference(cid("At  "), r);
-      m.putEnumerated(cid("Usng"), cid("UsrM"), cid("RvlS")); executeAction(cid("Mk  "), m, DialogModes.NO);
-      // 배경: 피사체 자리를 주변으로 채운다 (내용 인식 채우기)
-      doc.activeLayer = plate; doc.selection.load(ch); doc.selection.expand(new UnitValue(8, "px"));
-      try { var f = new ActionDescriptor(); f.putEnumerated(cid("Usng"), cid("FlCn"), sid("contentAware")); f.putUnitDouble(cid("Opct"), cid("#Prc"), 100); f.putEnumerated(cid("Md  "), cid("BlnM"), cid("Nrml")); executeAction(cid("Fl  "), f, DialogModes.NO); } catch (e2) { note = "배경 채우기를 못 했어요 — 배경 레이어는 원본과 같아요"; }
-      doc.selection.deselect();
+      doc.selection.expand(px(Math.max(6, Math.round(doc.width.as("px") / 300))));
+      doc.selection.feather(px(Math.max(3, Math.round(doc.width.as("px") / 600))));
+      var ch = doc.channels.add(); ch.name = "피사체 알파"; doc.selection.store(ch); doc.activeChannels = doc.componentChannels;
+      doc.activeLayer = subj; doc.selection.load(ch); maskFromSel(); doc.selection.deselect();
+      // 배경: 피사체가 빠진 자리를 채워서, 피사체가 움직여도 뒤가 비지 않게
+      // 피사체가 화면 대부분이면 채울 '주변'이 없다 → 억지로 채우면 깨지므로 배경은 원본 그대로 두고 알려 준다
+      var hist = ch.histogram, tot = 0, on = 0; for (var hb = 0; hb < 256; hb++) { tot += hist[hb]; if (hb >= 128) on += hist[hb]; }
+      var cover = tot ? on / tot : 0;
+      if (cover > 0.55) { fill = "건너뜀"; note = "피사체가 화면의 " + Math.round(cover * 100) + "%라 배경을 채울 수 없어요 — 이 장면은 통째로 한 레이어로 쓰는 게 좋아요"; }
+      else { doc.activeLayer = plate; fill = fillHole(doc, ch); doc.selection.deselect(); }
+      // 영상용 따로 내보내기: 피사체(투명 PNG) · 배경(꽉 찬 PNG) · 알파(흑백 매트)
+      base.visible = false;
+      savePng(doc, subj, base0 + "_피사체.png"); savePng(doc, plate, base0 + "_배경.png");
+      try {
+        var m = doc.duplicate("matte", true); m.flatten(); m.selection.selectAll();
+        var bc = new SolidColor(); bc.rgb.red = bc.rgb.green = bc.rgb.blue = 0; m.selection.fill(bc);
+        m.selection.load(m.channels.getByName("피사체 알파")); var wc = new SolidColor(); wc.rgb.red = wc.rgb.green = wc.rgb.blue = 255; m.selection.fill(wc); m.selection.deselect();
+        var po = new PNGSaveOptions(); m.saveAs(File(base0 + "_알파.png"), po, true, Extension.LOWERCASE); m.close(SaveOptions.DONOTSAVECHANGES);
+      } catch (e5) { note += " 알파 PNG 실패: " + e5; }
     }
-    base.visible = false;
-    // 폴더를 접어 둔 것처럼 깔끔하게: 위에서부터 피사체 · 배경 · 원본(숨김)
+    base.visible = false; plate.visible = true; subj.visible = true;
     var o = new PhotoshopSaveOptions(); o.layers = true; o.alphaChannels = true;
     doc.saveAs(File(j.out), o, true);
     doc.close(SaveOptions.DONOTSAVECHANGES);
-    log.push({ out: j.out, ok: true, note: note });
-  } catch (e) { log.push({ out: j.out, ok: false, note: String(e) }); try { app.activeDocument.close(SaveOptions.DONOTSAVECHANGES); } catch (e3) {} }
+    log.push({ out: j.out, ok: true, note: note, fill: fill });
+  } catch (e) { log.push({ out: j.out, ok: false, note: String(e) + " (line " + e.line + ")" }); try { app.activeDocument.close(SaveOptions.DONOTSAVECHANGES); } catch (e3) {} }
 }
 var lf = File(${jsStr(done)}); lf.encoding = "UTF-8"; lf.open("w"); lf.write(log.toSource ? log.toSource() : String(log)); lf.close();
+log.toSource();
 `;
 }
 
@@ -142,14 +192,26 @@ app.endSuppressDialogs(false);
 }
 
 // ---------- 프리미어: 시퀀스 XML (FCP 7 XML — 프리미어 '가져오기'로 열림) ----------
+// 이미지 크기 (PNG·JPG 머리만 읽음) — 시퀀스 크기와 화면 맞춤에 쓴다
+function imgSize(f) {
+  try {
+    const fd = fs.openSync(f, "r"), b = Buffer.alloc(65536); const n = fs.readSync(fd, b, 0, b.length, 0); fs.closeSync(fd);
+    if (b.readUInt32BE(0) === 0x89504e47) return [b.readUInt32BE(16), b.readUInt32BE(20)];
+    if (b[0] === 0xff && b[1] === 0xd8) { let i = 2; while (i < n - 9) { if (b[i] !== 0xff) { i++; continue; } const mk = b[i + 1]; if (mk >= 0xc0 && mk <= 0xcf && mk !== 0xc4 && mk !== 0xc8 && mk !== 0xcc) return [b.readUInt16BE(i + 7), b.readUInt16BE(i + 5)]; i += 2 + b.readUInt16BE(i + 2); } }
+  } catch {}
+  return null;
+}
 function premiereXml(name, clips, fps, w, h) {
   const esc = (s) => String(s).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
   const url = (f) => "file://localhost/" + encodeURI(f.replace(/\\/g, "/").replace(/^\//, "")).replace(/#/g, "%23");
   const tb = Math.round(fps);
   let t = 0;
   const items = clips.map((c, i) => {
-    const d = Math.max(1, Math.round(c.sec * tb)), x = `<clipitem id="c${i + 1}"><name>${esc(c.name)}</name><duration>${d}</duration><rate><timebase>${tb}</timebase></rate><start>${t}</start><end>${t + d}</end><in>0</in><out>${d}</out>` +
-      `<file id="f${i + 1}"><name>${esc(path.basename(c.file))}</name><pathurl>${esc(url(c.file))}</pathurl><rate><timebase>${tb}</timebase></rate><duration>${d}</duration><media><video><samplecharacteristics><width>${w}</width><height>${h}</height></samplecharacteristics></video></media></file></clipitem>`;
+    const d = Math.max(1, Math.round(c.sec * tb)), dims = c.dims || imgSize(c.file) || [w, h];
+    // 시퀀스와 크기가 다르면 화면에 꽉 차게 맞춘다 (잘리지 않게: 긴 쪽 기준)
+    const fit = dims[0] === w && dims[1] === h ? "" : `<filter><effect><name>Basic Motion</name><effectid>basic</effectid><effectcategory>motion</effectcategory><effecttype>motion</effecttype><mediatype>video</mediatype><parameter><parameterid>scale</parameterid><name>Scale</name><valuemin>0</valuemin><valuemax>1000</valuemax><value>${Math.round(Math.min(w / dims[0], h / dims[1]) * 10000) / 100}</value></parameter></effect></filter>`;
+    const x = `<clipitem id="c${i + 1}"><name>${esc(c.name)}</name><duration>${d}</duration><rate><timebase>${tb}</timebase></rate><start>${t}</start><end>${t + d}</end><in>0</in><out>${d}</out>` +
+      `<file id="f${i + 1}"><name>${esc(path.basename(c.file))}</name><pathurl>${esc(url(c.file))}</pathurl><rate><timebase>${tb}</timebase></rate><duration>${d}</duration><media><video><samplecharacteristics><width>${dims[0]}</width><height>${dims[1]}</height></samplecharacteristics></video></media></file>${fit}</clipitem>`;
     t += d; return x;
   }).join("");
   return `<?xml version="1.0" encoding="UTF-8"?>\n<!DOCTYPE xmeml>\n<xmeml version="4"><sequence id="seq1"><name>${esc(name)}</name><duration>${t}</duration><rate><timebase>${tb}</timebase></rate>` +
@@ -174,13 +236,19 @@ module.exports = function ({ handle, workspace, invoke, progress }) {
   function listOut(id) {
     const d = path.join(projDir(id), EDIT_DIR);
     if (!fs.existsSync(d)) return [];
-    return fs.readdirSync(d).filter((f) => /\.(psd|aep|xml|mp4)$/i.test(f)).map((f) => { const p = path.join(d, f), st = fs.statSync(p); return { name: f, path: p, kind: /\.psd$/i.test(f) ? "ps" : /\.aep$/i.test(f) ? "ae" : "pr", at: st.mtimeMs }; }).sort((a, b) => b.at - a.at);
+    return fs.readdirSync(d).filter((f) => /\.(psd|aep|xml|mp4)$/i.test(f)).map((f) => { const p = path.join(d, f), st = fs.statSync(p); return { name: f, path: p, kind: /\.psd$/i.test(f) ? "ps" : /\.aep$/i.test(f) ? "ae" : /\.mp4$/i.test(f) ? "mp4" : "pr", at: st.mtimeMs }; }).sort((a, b) => b.at - a.at);
   }
 
   handle("edit:status", async ({ id }) => ({ ps: findApp("ps"), ae: findApp("ae"), pr: findApp("pr"), sources: id ? await sources(id) : [], outputs: id ? listOut(id) : [], dir: id ? path.join(projDir(id), EDIT_DIR) : "" }));
 
+  handle("edit:psAllow", () => {
+    const files = psConfigFiles(); if (!files.length) throw new Error("포토샵 설정 폴더를 찾지 못했어요. 포토샵을 한 번 켰다 끈 뒤 다시 해 주세요.");
+    for (const f of files) { let t = ""; try { t = fs.readFileSync(f, "utf8"); } catch {} if (/WarnRunningScripts\s+0/.test(t)) continue; t = t.replace(/WarnRunningScripts\s+\d+\s*/g, ""); fs.writeFileSync(f, t + (t && !/\n$/.test(t) ? "\n" : "") + "WarnRunningScripts 0\n"); }
+    return { files, restart: true };
+  });
   handle("edit:psd", async ({ id, keys }) => {
     const ps = findApp("ps"); if (!ps) throw new Error("이 PC에서 포토샵을 찾지 못했습니다.");
+    if (isWin && !psWarnOff()) throw new Error("[PS_WARN] 포토샵이 스크립트마다 확인창을 띄워서 자동 작업이 멈춰요. 확인창 끄기를 허락해 주세요.");
     const src = (await sources(id)).filter((x) => x.kind === "image" && (!keys || keys.includes(x.key)));
     if (!src.length) throw new Error("레이어로 나눌 A컷 이미지를 골라 주세요.");
     const od = outDir(id), jobs = src.map((x) => ({ src: x.file, out: path.join(od, unique(od, safe(x.scene) + "_레이어", ".psd")) }));
@@ -192,7 +260,7 @@ module.exports = function ({ handle, workspace, invoke, progress }) {
     if (!made.length) throw new Error("포토샵이 작업을 끝내지 못했어요. 포토샵 창에 확인 메시지(스크립트 실행 허용 등)가 떠 있으면 눌러 주시고 다시 시도해 주세요.");
     let notes = ""; try { notes = fs.readFileSync(done, "utf8"); } catch {}
     try { process.emit("hs-notify", { title: "하이퍼 플로우 · 포토샵 레이어", body: "PSD " + made.length + "개를 만들었어요. 05_편집 폴더", tag: "edit-ps", kind: "edit" }); } catch {}
-    return { made: made.map((j) => j.out), notes: /피사체를 자동으로|배경 채우기를/.test(notes) ? "일부 장면은 자동 분리가 덜 됐어요. PSD를 열어 마스크를 확인해 주세요." : "", outputs: listOut(id) };
+    return { made: made.map((j) => j.out), notes: (notes.match(/note:"([^"]+)"/g) || []).map((x) => x.slice(6, -1)).filter(Boolean).join(" / "), outputs: listOut(id) };
   });
 
   handle("edit:ae", async ({ id, psds, secs, fps }) => {
@@ -218,7 +286,9 @@ module.exports = function ({ handle, workspace, invoke, progress }) {
     }
     if (!src.length) throw new Error("이어 붙일 A컷이나 영상이 없습니다.");
     let pj = {}; try { pj = JSON.parse(fs.readFileSync(path.join(projDir(id), "project.json"), "utf8")); } catch {}
-    const m = /^(\d+)\s*[x×]\s*(\d+)$/.exec(String(size || pj.screen || "1920x1080")) || [0, 1920, 1080];
+    // 시퀀스 크기: 직접 정한 값 → 프로젝트 화면 규격 → 첫 A컷 이미지 크기 → 1920x1080 (세로 이미지가 잘리지 않게)
+    const first = src.map((x) => (x.kind === "image" ? imgSize(x.file) : null)).find(Boolean);
+    const m = /^(\d+)\s*[x×]\s*(\d+)$/.exec(String(size || pj.screen || (first ? first[0] + "x" + first[1] : "1920x1080"))) || [0, 1920, 1080];
     const clips = src.map((x) => ({ name: x.scene, file: x.file, sec: x.kind === "video" ? Number(videoSec) || 8 : Number(stillSec) || 5 }));
     const od = outDir(id), name = unique(od, safe(pj.name || "시퀀스") + "_프리미어", ".xml");
     fs.writeFileSync(path.join(od, name), premiereXml((pj.name || "하이퍼 플로우") + " 시퀀스", clips, Number(fps) || 30, +m[1], +m[2]), "utf8");
@@ -358,9 +428,10 @@ if (!app.project.file || app.project.file.fsName !== File(${jsStr(file)}).fsName
 var rq = app.project.renderQueue, made = [];
 for (var i = 1; i <= app.project.numItems; i++) { var c = app.project.item(i); if (!(c instanceof CompItem) || c.parentFolder.name !== "하이퍼 플로우 장면") continue;
   var it = rq.items.add(c), om = it.outputModule(1), tpl = om.templates, pick = "";
-  for (var k = 0; k < tpl.length; k++) if (/H\\.264/i.test(tpl[k])) { pick = tpl[k]; break; }
+  var pref = [/H\\.264.*40/i, /H\\.264.*15/i, /H\\.264/i];
+  for (var q = 0; q < pref.length && !pick; q++) for (var k = 0; k < tpl.length; k++) if (pref[q].test(tpl[k])) { pick = tpl[k]; break; }
   if (pick) om.applyTemplate(pick);
-  var base = ${jsStr(od)} + "/" + c.name.replace(/[^\\w가-힣]/g, "_"); om.file = File(base); made.push(om.file.fsName); }
+  var base = ${jsStr(od)} + "/" + c.name.replace(/[^\\w가-힣]/g, "_"); om.file = File(base + (pick ? ".mp4" : "")); made.push(om.file.fsName); }
 rq.render();
 var d = File(${jsStr(done2)}); d.open("w"); d.write(made.join("\\n")); d.close();
 app.endSuppressDialogs(false);`);
@@ -376,6 +447,12 @@ app.endSuppressDialogs(false);`);
     if (/\.mp4$/i.test(f)) { require("./platform").openUrl(f); return true; }
     const kind = /\.psd$/i.test(f) ? "ps" : /\.aep$/i.test(f) ? "ae" : "pr", app = findApp(kind);
     if (isMac) { spawn("open", app ? ["-a", app.path, f] : [f], { detached: true, stdio: "ignore" }).unref(); return true; }
+    if (app && kind === "pr" && /\.xml$/i.test(f)) {
+      // 프리미어는 XML을 실행 인자로 받지 않는다 → 프리미어를 켜고 파일 위치를 보여 준 뒤 '가져오기(Ctrl+I)'를 안내
+      spawn(app.path, [], { detached: true, stdio: "ignore" }).unref(); require("./platform").revealPath(f);
+      try { process.emit("hs-notify", { title: "하이퍼 플로우 · 프리미어", body: "프리미어에서 Ctrl+I(가져오기)로 " + path.basename(f) + " 을 고르면 시퀀스가 열려요.", tag: "edit-pr", kind: "edit" }); } catch {}
+      return { hint: "프리미어에서 Ctrl+I로 XML을 가져오세요" };
+    }
     if (app) { spawn(app.path, [f], { detached: true, stdio: "ignore" }).unref(); return true; }
     require("./platform").openUrl(f); return true;
   });
