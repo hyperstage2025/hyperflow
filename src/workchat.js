@@ -20,9 +20,10 @@ module.exports = function ({ handle, invoke, progress, workspace }) {
     const s = t.replace(/\s+/g, " ").trim();
     if (PATH_RE.test(s)) return "folder";
     if (/^(기획만\s*하고\s*(멈|끝|스톱|그만)|기획까지만)/.test(s)) return "stop";
-    if (/(이대로\s*(이어서\s*)?(진행|가)|이어서\s*진행|영상까지\s*(쭉|한\s*번에|이어서)|쭉\s*(진행|가\s*줘))/.test(s)) return "chain";
     // 채팅 안에서 하는 방향 잡기 (예전 브리프·룩 개발)
     if (/(영상으로만|영상만\s*(만들|뽑)|영상화만|이미지(들)?\s*(로|으로)?\s*영상(만|으로)\s*(만들|뽑))/.test(s)) return "img2vid";
+    // 한 번에 맡기기: 자료 → 이미지 → 영상 → 컷편집까지 한 마디로
+    if (/(이대로\s*(이어서\s*)?(진행|가)|이어서\s*진행|영상까지|쭉\s*(진행|가|만들)|끝까지|한\s*번에|컷\s*편집|편집해서|영상화\s*(해서|하고|한\s*(후|뒤|다음))|넣어\s*(놔|둬)|완성까지)/.test(s) && !/[?？]\s*$/.test(s)) return "auto";
     if (/(스타일\s*방향|방향\s*(을\s*)?(잡|정해|다시|바꿔)|룩\s*개발|톤\s*(을\s*)?(잡|정해)|스타일\s*(을\s*)?(잡|정해|분석))/.test(s)) return "style";
     if (/(작업\s*설명|브리프|작업\s*정리해|이런\s*작업|(공연|작업|행사|영상)이야|(공연|작업|행사)\s*(이고|인데))/.test(s)) return "brief";
     if (/^(진행해|진행\s*해\s*줘|진행시켜|시작해|시작\s*해\s*줘|ㄱㄱ|고고|go)[.! ~]*$/i.test(s) || /리스트\s*(대로|순서대로)\s*(진행|시작)/.test(s)) return "go";
@@ -172,11 +173,22 @@ module.exports = function ({ handle, invoke, progress, workspace }) {
     const me = um[um.length - 1];
     const reply = (m) => push(Object.assign({ role: "assistant", pid: pid || null, re: me.id }, m));
     try {
-      if (pid && !["find", "folder", "show"].includes(kind) && !(kind === "ask" && !files.length)) {
+      if (pid && !["find", "folder", "show", "auto"].includes(kind) && !(kind === "ask" && !files.length)) {
         const pj = await invoke("project:read", { id: pid }).then((d) => d.project || {}).catch(() => ({}));
         if (pj.kickoff) return reply(Object.assign({ pid }, await kickoff(pid, pj.kickoff, text, files)));
       }
       if (kind === "stop") return reply({ pid, text: "기획까지만 해 두었어요. 이어서 하고 싶을 때 '이대로 이어서 진행해줘'라고 하시거나, 스타일 방향만 먼저 보고 싶으면 '스타일 방향 잡아줘'라고 해 주세요." });
+      if (kind === "auto") {
+        let made = null;
+        if (!pid) { const hit = await matchProject(text); if (hit) pid = hit.id; }
+        if (!pid) { made = await newProjectFor(text); pid = made.id; }
+        patch(me.id, (m) => { m.pid = pid; });
+        await attachTo(pid);
+        try { const d = await invoke("project:read", { id: pid }); const pj = d.project || d; if (pj.kickoff || !pj.intent) { delete pj.kickoff; pj.intent = pj.intent || text; await invoke("project:save", { id: pid, project: pj }); } } catch {}
+        const orders = await invoke("ad:auto", { id: pid, text });
+        const o = orders && orders[0];
+        return reply({ pid, order: o ? o.id : null, opened: made ? pid : null, text: made ? "'" + made.name + "' 프로덕션을 만들고 시작했어요." : "" });
+      }
       if (kind === "chain") {
         if (!pid) return reply({ text: "어느 프로젝트를 이어서 할까요? 프로젝트를 열고 다시 말해 주세요." });
         await attachTo(pid);

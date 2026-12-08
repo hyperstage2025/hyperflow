@@ -380,3 +380,15 @@ button.kst { font: inherit; text-align: left; cursor: pointer; }
 /* 스토리보드 목록·상세: 좁으면 위아래로 (목록이 126px로 찌그러지던 문제) */
 .split { grid-template-columns: repeat(auto-fit, minmax(320px, 1fr)); }
 .slist .srow .st2 { flex-wrap: wrap; }
+/* 1.24 한 번에 맡기기 확인 창 */
+.apsum { display: grid; gap: 4px; padding: 12px 14px; border-radius: 12px; background: rgba(255, 255, 255, 0.04); border: 1px solid var(--line2); margin: 10px 0 14px; font-size: 13px; }
+.apsum b { display: inline-block; min-width: 52px; color: var(--acc, #8fa3ff); }
+.apopts { display: grid; gap: 12px; margin-bottom: 14px; }
+.apopts .f { display: grid; gap: 6px; }
+.apopts .apnote { font-size: 12px; font-style: normal; }
+.apopts input { max-width: 120px; }
+.aplist { margin: 6px 0 10px; padding-left: 20px; max-height: 34vh; overflow: auto; }
+.aplist li { margin-bottom: 8px; }
+.aplist li span { display: block; font-size: 12.5px; color: var(--dim); }
+.aplist pre { white-space: pre-wrap; font-size: 11.5px; }
+.apopts .seg { width: fit-content; }

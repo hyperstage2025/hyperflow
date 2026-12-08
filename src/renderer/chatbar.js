@@ -27,7 +27,12 @@
     if (!o) return '<div class="wco muted">팀 작업을 불러오는 중…</div>';
     const steps = '<div class="wcsteps">' + o.steps.map((s) => '<i class="' + (ST[s.status] || "") + '" title="' + esc((ROLE[s.role] || "") + " · " + s.title + " · " + s.status) + '"></i>').join("") + "</div>";
     const reps = o.reports.slice(-3).map((r) => '<div class="wcrep' + (r.kind === "error" ? " err" : "") + '"><b>' + esc(ROLE[r.role] || "팀") + "</b> " + esc(r.text).replace(/\n/g, "<br>") + "</div>").join("");
-    const acts = o.status === "승인 대기"
+    const A = (act, label, cls, ic, extra) => '<button class="btn small ' + (cls || "") + '" data-act="' + act + '" data-pid="' + esc(pid) + '" data-order="' + esc(o.id) + '"' + (extra || "") + ">" + (ic ? ico(ic) : "") + label + "</button>";
+    const acts = o.auto && o.status === "승인 대기"
+      ? (o.gate === "plan" ? A("wcGate", "계획 보고 승인", "primary", "play") + A("wcGateStop", "여기서 멈추기", "ghost")
+        : o.gate === "video" ? A("wcGateVideo", "영상 승인", "primary", "play") + A("wcGateStop", "여기서 멈추기", "ghost")
+        : o.gate === "pick" ? A("wcGatePickOpen", "고르기 화면 열기", "", "check") + A("wcGatePicked", "고른 컷으로 계속", "primary", "arrow") : "")
+      : o.status === "승인 대기"
       ? '<button class="btn small primary" data-act="wcDraw" data-pid="' + esc(pid) + '" data-order="' + esc(o.id) + '">' + ico("play") + "승인하고 생성</button>" + '<button class="btn small ghost" data-act="wcSkip" data-pid="' + esc(pid) + '" data-order="' + esc(o.id) + '">이번엔 생성 안 함</button>'
       : o.status === "멈춤" ? '<button class="btn small" data-act="wcRetry" data-pid="' + esc(pid) + '" data-order="' + esc(o.id) + '">다시 이어서</button>' : "";
     return '<div class="wco ' + (ST[o.status] || "") + '"><div class="wcoh"><span class="pill ' + (ST[o.status] || "") + '">' + esc(o.status) + "</span>" +
@@ -234,6 +239,11 @@
     async wcOpen(d) { await openProject(d.pid); },
     async wcDraw(d) { await useProject(d.pid); await ACT.adDraw({ order: d.order }); CH.orders[d.pid] = HM.orders; paint(); },
     async wcSkip(d) { await useProject(d.pid); await ACT.adSkip({ order: d.order }); CH.orders[d.pid] = HM.orders; paint(); },
+    async wcGate(d) { await useProject(d.pid); if (window.autoGate) await window.autoGate(d.pid, d.order); CH.orders[d.pid] = await call("ad:list", { id: d.pid }); paint(); },
+    async wcGateVideo(d) { CH.orders[d.pid] = await call("ad:gate", { id: d.pid, orderId: d.order, action: "approve" }); paint(); toast("영상 만들기를 시작해요."); },
+    async wcGatePicked(d) { CH.orders[d.pid] = await call("ad:gate", { id: d.pid, orderId: d.order, action: "picked" }); paint(); },
+    async wcGatePickOpen(d) { await useProject(d.pid); S.view = "project"; ACT.tab({ tab: "pick" }); },
+    async wcGateStop(d) { if (!confirm("여기서 멈출까요? 지금까지 만든 것은 그대로 남아요.")) return; CH.orders[d.pid] = await call("ad:gate", { id: d.pid, orderId: d.order, action: "cancel" }); paint(); },
     async wcRetry(d) { await useProject(d.pid); await ACT.adRetry({ order: d.order }); CH.orders[d.pid] = HM.orders; paint(); },
     async wcAction(d) { const m = CH.msgs[Number(d.i)]; const a = m && m.actions && m.actions[Number(d.k)]; if (!a) return; if (m.pid && (!S.cur || S.cur.id !== m.pid)) await openProject(m.pid); if (typeof runAction === "function") runAction(a); },
     async wcFileOpen(d) { try { await call("share:open", { path: d.p }); } catch (e) { toast(e.message, true); } },

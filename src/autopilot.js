@@ -1,0 +1,258 @@
+// 한 번에 맡기기 — "자료 줄게, 이미지 만들고 영상화해서 컷편집까지 넣어놔줘" 한 마디로 끝까지.
+//   자료 읽기 → 스타일 방향 → 장면 구성 → [확인: 계획·비용·진행 방식] → 이미지 → A컷 고르기 → (단계마다 확인 모드면 영상 승인) → 영상 → 컷편집(mp4 + 프리미어 시퀀스)
+// 생성(이미지·영상)은 반드시 사용자가 누른 승인 뒤에만 시작한다.
+//   한 번에 끝까지: 처음 확인 한 번으로 이미지·영상까지 승인
+//   단계마다 확인: 이미지 전 · 영상 전에 각각 확인
+// A컷: AI가 고름 / 내가 고름 — 지시에서 읽고, 없으면 지난번에 고른 방식을 따른다(학습).
+const fs = require("fs");
+const path = require("path");
+
+const IMG_MODEL = "Nano Banana 2.1";
+const VID_MODEL = "Veo 3.1 Lite";
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+
+// 지시에서 진행 방식·A컷 고르는 사람 읽기 (없으면 null)
+function readMode(t) {
+  t = String(t || "");
+  const flow = /(단계마다|단계별|하나씩\s*(확인|컨펌)|중간(에|중간)?\s*(확인|컨펌)|확인\s*받으면서|컨펌\s*받으면서)/.test(t) ? "step"
+    : /(한\s*번에|한번에|쭉|끝까지|알아서\s*(다|끝까지|진행)|중간\s*확인\s*없이|넣어\s*놔|넣어\s*둬)/.test(t) ? "oneshot" : null;
+  const pick = /(내가\s*(고를|골라|고르|컨펌|확인|선택|볼게|정할)|직접\s*(고를|골라|고르|선택))/.test(t) ? "me"
+    : /((AI|ai|에이아이|니|네|너|클로드)가?\s*(알아서\s*)?(골라|고르|컨펌|선택|정해)|알아서\s*(골라|고르|선택))/.test(t) ? "ai" : null;
+  const video = /(영상|비디오|모션|움직|영상화|컷\s*편집|편집)/.test(t);
+  const edit = /(컷\s*편집|편집|이어\s*붙|시퀀스|프리미어|한\s*편으로|합쳐)/.test(t) || (video && /(넣어\s*놔|완성|끝까지)/.test(t));
+  const n = Number((/(\d{1,2})\s*(개|컷|장면|장)/.exec(t) || [])[1]) || 0;
+  return { flow, pick, video, edit, n };
+}
+
+module.exports = function ({ handle, invoke, workspace, settings, read, write, update, report, step, ping, parseJson, context, busy, enqueue, kick, now, newId }) {
+  const projDir = (id) => workspace().projDir(id);
+  const pj = (id) => { try { return JSON.parse(fs.readFileSync(path.join(projDir(id), "project.json"), "utf8")); } catch { return {}; } };
+  const learned = () => { try { return settings.publicView().autopilot || {}; } catch { return {}; } };
+  const learn = (o) => { try { settings.update({ autopilot: Object.assign({}, learned(), o) }); } catch {} };
+
+  const STEPS = (want, flow) => [
+    { key: "read", role: "direction", title: "자료·지시 읽기" },
+    { key: "bible", role: "direction", title: "스타일 방향" },
+    { key: "scenes", role: "planning", title: "장면 구성" },
+    { key: "gate", role: "direction", title: "계획 확인 (승인)" },
+    { key: "images", role: "generate", title: "이미지 생성" },
+    { key: "pick", role: "review", title: "A컷 고르기" },
+  ].concat(want.video ? [
+    flow === "step" ? { key: "vgate", role: "direction", title: "영상 승인" } : null,
+    { key: "video", role: "generate", title: "영상 만들기" },
+  ].filter(Boolean) : [])
+    .concat(want.video && want.edit ? [{ key: "edit", role: "review", title: "컷편집 (mp4 + 프리미어)" }] : [])
+    .map((s) => Object.assign({ status: "대기" }, s));
+
+  // ---------- 시작 ----------
+  handle("ad:auto", async ({ id, text }) => {
+    text = String(text || "").trim() || "넣어 둔 자료로 이미지 만들고 영상화해서 컷편집까지 해줘";
+    const m = readMode(text), L = learned();
+    const want = { video: m.video || /^(video|motion)$/.test(pj(id).mode || ""), edit: m.edit };
+    if (want.video && !/이미지만|영상\s*(은|는)\s*(빼|말고)/.test(text) && m.edit === false && /(완성|넣어\s*놔)/.test(text)) want.edit = true;
+    const o = {
+      id: newId(), auto: true, text, at: now(), status: "진행 중", reports: [],
+      mode: { flow: m.flow || L.flow || "", pick: m.pick || L.pick || "", fromText: { flow: !!m.flow, pick: !!m.pick } },
+      want, count: m.n, steps: STEPS(want, m.flow || L.flow || "step"),
+    };
+    report(o, "direction", "알겠어요. " + ["자료 읽기", "스타일 방향", "장면 구성"].join(" → ") + "까지 먼저 해 두고, 그리기 전에 계획과 진행 방식을 한 번 보여 드릴게요." +
+      (want.video ? " 그다음 이미지 → A컷 → 영상" + (want.edit ? " → 컷편집(mp4 + 프리미어 시퀀스)" : "") + "까지 이어서 해요." : ""));
+    const j = read(id); j.orders.push(o); write(id, j); ping(id);
+    const go = () => runAuto(id, o.id).catch(() => {});
+    if (busy.has(id)) { update(id, o.id, (x) => { x.status = "순서 대기"; }); enqueue(id, go); } else go();
+    return read(id).orders.slice().reverse();
+  });
+
+  // 확인 카드에서 누른 것: 계획 승인(진행 방식·A컷 방식 포함) / 영상 승인 / 고르기 끝 / 이번엔 안 함
+  handle("ad:gate", async ({ id, orderId, action, flow, pick, seconds }) => {
+    const o = read(id).orders.find((x) => x.id === orderId);
+    if (!o || !o.auto) throw new Error("이 작업을 찾지 못했어요.");
+    if (action === "cancel") {
+      update(id, orderId, (x) => { for (const s of x.steps) if (s.status !== "완료") s.status = "건너뜀"; x.status = "완료"; x.gate = null; report(x, "direction", "여기서 멈췄어요. 만든 것은 그대로 남아 있어요."); });
+      return read(id).orders.slice().reverse();
+    }
+    if (o.gate === "plan" && action === "approve") {
+      const f = flow === "oneshot" ? "oneshot" : "step", p = pick === "ai" ? "ai" : "me";
+      learn({ flow: f, pick: p });
+      update(id, orderId, (x) => {
+        x.mode = Object.assign({}, x.mode, { flow: f, pick: p });
+        x.approved = { images: true, video: f === "oneshot", at: now() };
+        if (Number(seconds) > 0) x.secEach = Number(seconds);
+        // 진행 방식이 바뀌었으면 영상 승인 단계를 맞춘다
+        const has = x.steps.some((s) => s.key === "vgate");
+        if (x.want.video && f === "step" && !has) x.steps.splice(x.steps.findIndex((s) => s.key === "video"), 0, { key: "vgate", role: "direction", title: "영상 승인", status: "대기" });
+        if (f === "oneshot" && has) x.steps = x.steps.filter((s) => s.key !== "vgate");
+        step(x, "gate").status = "완료"; x.gate = null; x.status = "진행 중";
+        report(x, "direction", "승인 확인했어요. " + (f === "oneshot" ? "끝까지 이어서 진행할게요." : "이미지부터 만들고, 영상 전에 다시 확인받을게요.") + " A컷은 " + (p === "ai" ? "제가 골라서 이유와 함께 보고할게요." : "직접 골라 주세요 (하트)."));
+      });
+    } else if (o.gate === "video" && action === "approve") {
+      update(id, orderId, (x) => { x.approved = Object.assign({}, x.approved, { video: true }); step(x, "vgate").status = "완료"; x.gate = null; x.status = "진행 중"; report(x, "direction", "영상 승인 확인했어요. 만들기 시작할게요."); });
+    } else if (o.gate === "pick" && action === "picked") {
+      update(id, orderId, (x) => { x.gate = null; x.status = "진행 중"; });
+    } else throw new Error("지금 기다리는 확인이 아니에요.");
+    runAuto(id, orderId).catch(() => {});
+    return read(id).orders.slice().reverse();
+  });
+
+  // ---------- 진행 ----------
+  const setS = (id, oid, key, status, note) => update(id, oid, (x) => { const s = step(x, key); if (s) { s.status = status; if (note != null) s.note = note; } });
+  const waitGate = (id, oid, gate, text, notify) => {
+    update(id, oid, (x) => { x.gate = gate; x.status = "승인 대기"; report(x, "direction", text); });
+    ping(id, { title: "하이퍼 플로우 · 확인이 필요해요", body: notify || text.slice(0, 100) }, { refresh: true });
+  };
+  async function until(fn, ms, every) { const end = Date.now() + ms; while (Date.now() < end) { if (await fn()) return true; await sleep(every || 4000); } return false; }
+
+  async function runAuto(id, oid) {
+    if (busy.has(id)) return;
+    busy.add(id);
+    let cur = null;
+    try {
+      for (;;) {
+        const o = read(id).orders.find((x) => x.id === oid);
+        if (!o || o.status === "완료" || o.gate) return;
+        const s = o.steps.find((x) => x.status === "대기" || x.status === "진행 중" || x.status === "오류");
+        if (!s) {
+          update(id, oid, (x) => { x.status = "완료"; report(x, "direction", doneText(x), "done"); });
+          ping(id, { title: "하이퍼 플로우 · 끝났어요", body: doneText(read(id).orders.find((x) => x.id === oid)).slice(0, 120) }, { refresh: true });
+          return;
+        }
+        cur = s.key;
+        setS(id, oid, s.key, "진행 중");
+        const r = await STEP[s.key](id, o);
+        if (r === "wait") return; // 확인을 기다린다
+        setS(id, oid, s.key, "완료");
+        ping(id, null, { refresh: true });
+      }
+    } catch (e) {
+      update(id, oid, (x) => { const st = cur && step(x, cur); if (st) { st.status = "오류"; st.note = String(e.message || e); } x.status = "멈춤"; report(x, (st && st.role) || "direction", "막혔어요: " + (e.message || e) + " — 고친 뒤 '다시 이어서'를 누르면 여기서부터 이어서 해요.", "error"); });
+      ping(id, { title: "하이퍼 플로우 · 작업이 멈췄어요", body: String(e.message || e).slice(0, 100) });
+    } finally { busy.delete(id); kick(id); }
+  }
+  function doneText(o) {
+    const out = o.outputs || {};
+    return "다 끝났어요." + (out.mp4 ? "\n· 컷편집 영상: " + out.mp4 : "") + (out.xml ? "\n· 프리미어 시퀀스: " + out.xml : "") + (out.note ? "\n· " + out.note : "") +
+      (!o.want.video ? "\n· A컷은 01_시안 폴더에 있어요." : "");
+  }
+
+  const STEP = {
+    async read(id, o) {
+      const p = pj(id);
+      const bits = [];
+      try {
+        const mat = path.join(projDir(id), "00_자료");
+        const n = fs.existsSync(mat) ? fs.readdirSync(mat).filter((f) => !f.startsWith(".")).length : 0;
+        const refs = path.join(projDir(id), "레퍼런스");
+        const r = fs.existsSync(refs) ? fs.readdirSync(refs).filter((f) => /\.(png|jpe?g|webp)$/i.test(f)).length : 0;
+        if (n) bits.push("자료 " + n + "개"); if (r) bits.push("레퍼런스 " + r + "장");
+      } catch {}
+      if (!p.intent) { p.intent = o.text; await invoke("project:save", { id, project: p }).catch(() => {}); }
+      update(id, o.id, (x) => report(x, "direction", (bits.length ? bits.join(" · ") + "를 읽고 " : "") + "지시를 정리했어요. 화면 비율 " + (p.ratio || "16:9") + (p.seconds ? " · 길이 " + p.seconds + "초" : "") + "로 진행해요."));
+    },
+    async bible(id, o) {
+      let g = await invoke("gen:read", { id });
+      if (g.bible && g.bible.locked) return update(id, o.id, (x) => report(x, "direction", "고정된 스타일 방향을 그대로 써요."));
+      if (!String((g.bible && g.bible.promptCore) || "").trim()) await invoke("plan:run", { id, task: "bible", note: o.text });
+      g = await invoke("gen:read", { id });
+      if (String(g.bible.promptCore || "").trim()) { await invoke("bible:lock", { id, on: true }).catch(() => {}); }
+      update(id, o.id, (x) => report(x, "direction", "스타일 방향을 잡았어요: " + (g.bible.summary || "").slice(0, 140)));
+    },
+    async scenes(id, o) {
+      const g = await invoke("gen:read", { id });
+      if ((g.items || []).length && !o.count) return update(id, o.id, (x) => report(x, "planning", "이미 있는 장면 " + g.items.length + "개로 진행해요."));
+      const p = pj(id);
+      const n = Math.max(2, Math.min(12, o.count || Math.round((Number(p.seconds) || 30) / 6) || 5));
+      const g2 = await invoke("plan:run", { id, task: "scenes", note: "이번 지시: " + o.text + "\n장면 수: " + n + "개" + (o.want.video ? "\n각 장면은 영상(약 5~8초)으로 움직일 것을 생각해 구성한다." : ""), count: n });
+      update(id, o.id, (x) => report(x, "planning", "장면 " + g2.items.length + "개를 구성했어요: " + g2.items.map((y) => y.title).slice(0, 8).join(", ")));
+    },
+    async gate(id, o) {
+      if (o.approved && o.approved.images) return;
+      const g = await invoke("gen:read", { id });
+      const imgs = g.items.reduce((n, it) => n + (it.stage === "탐색" && (it.variants || []).some((v) => v.on) ? it.variants.filter((v) => v.on).length : 1), 0);
+      waitGate(id, o.id, "plan", "계획이 준비됐어요. 장면 " + g.items.length + "개 · 이미지 " + imgs + "장(Flow · " + IMG_MODEL + ")" + (o.want.video ? " · 영상 " + g.items.length + "개(Flow · " + VID_MODEL + ")" : "") +
+        ". '계획 보고 승인'을 눌러 장면 설명·프롬프트와 진행 방식을 확인해 주세요." + (g.flowUrl ? "" : "\n※ 이 프로덕션에 연결된 Flow 창이 아직 없어요. 승인 전에 생성 탭에서 'Flow 열기 → 생성할 창 지정'을 해 주세요."), "계획을 확인하고 승인해 주세요.");
+      return "wait";
+    },
+    async images(id, o) {
+      if (!(o.approved && o.approved.images)) throw new Error("이미지 생성 승인이 없어요.");
+      let g = await invoke("gen:read", { id });
+      const todo = g.items.filter((it) => !it.results.some((r) => r.aFile) && !(o.made || {})[it.id]);
+      if (todo.length) {
+        const base = Object.fromEntries(g.items.map((it) => [it.id, it.results.length]));
+        await invoke("gen:run", { id, itemIds: todo.map((x) => x.id), approved: true, tool: "flow", model: IMG_MODEL });
+        await sleep(3000);
+        await until(async () => { g = await invoke("gen:read", { id }); return !(g.state && ((g.state.running && g.state.project === id) || g.state.queued)); }, 3 * 3600000, 5000);
+        g = await invoke("gen:read", { id });
+        const got = g.items.filter((it) => it.results.length > (base[it.id] || 0));
+        update(id, o.id, (x) => { x.made = Object.assign({}, x.made, Object.fromEntries(got.map((it) => [it.id, true]))); report(x, "generate", "이미지 " + got.reduce((n, it) => n + it.results.length - (base[it.id] || 0), 0) + "장을 만들었어요." + (got.length < todo.length ? " (" + (todo.length - got.length) + "개 장면은 안 나왔어요: " + todo.filter((t) => !got.includes(t)).map((t) => t.title).slice(0, 3).join(", ") + ")" : "")); });
+        if (!got.length) throw new Error("이미지가 하나도 나오지 않았어요. Flow 창 연결과 로그인을 확인해 주세요.");
+      }
+    },
+    async pick(id, o) {
+      let g = await invoke("gen:read", { id });
+      const need = g.items.filter((it) => it.results.length && !it.results.some((r) => r.aFile));
+      if (!need.length) return;
+      if ((o.mode && o.mode.pick) !== "ai") {
+        if (o.pickAsked) return update(id, o.id, (x) => report(x, "review", "고른 A컷으로 이어서 진행해요." + (need.length ? " (A컷이 없는 " + need.length + "개 장면은 빼고)" : "")));
+        update(id, o.id, (x) => { x.pickAsked = true; });
+        waitGate(id, o.id, "pick", "이미지가 나왔어요. 장면마다 마음에 드는 이미지에 하트(채택)를 눌러 주세요. 다 고르면 '고른 컷으로 계속'을 눌러 주세요.", "A컷을 골라 주세요.");
+        return "wait";
+      }
+      const why = [];
+      for (const it of need) {
+        const rs = it.results.slice(-6);
+        let best = rs[rs.length - 1], reason = "가장 최근 결과";
+        if (rs.length > 1) {
+          try {
+            const files = rs.map((r, k) => (k + 1) + ". 04_생성/" + r.file);
+            const a = await invoke("planner:ask", { id, images: rs.map((r) => path.join(projDir(id), "04_생성", r.file)), rules: "너는 영상팀 아트디렉터다. 같은 장면의 후보 이미지들을 직접 열어 보고 가장 좋은 한 장을 고른다. 기준: 장면 설명·스타일 방향과 맞는지, 구도, 일그러짐·뭉개짐·글자 같은 AI 티가 없는지, 영상으로 움직이기 좋은지. JSON만: {\"n\":번호,\"why\":\"한국어 한 문장\"}", prompt: "장면: " + it.title + " — " + (it.desc || "") + "\n후보 파일 (프로젝트 폴더 기준, 하나씩 열어서 볼 것):\n" + files.join("\n") });
+            const j = parseJson(a.text); const k = Number(j.n) - 1;
+            if (rs[k]) { best = rs[k]; reason = String(j.why || "").slice(0, 120); }
+          } catch (e) { reason = "비교하지 못해 가장 최근 결과로 골랐어요"; }
+        }
+        await invoke("gen:pick", { id, itemId: it.id, mediaId: best.mediaId }); // Flow 하트 + 2K, 한 번에 한 장씩
+        why.push("· " + it.title + ": " + reason);
+      }
+      update(id, o.id, (x) => report(x, "review", "A컷을 골랐어요 (01_시안에 2K 저장).\n" + why.join("\n")));
+    },
+    async vgate(id, o) {
+      if (o.approved && o.approved.video) return;
+      const g = await invoke("gen:read", { id });
+      const n = g.items.filter((it) => it.results.some((r) => r.aFile)).length;
+      waitGate(id, o.id, "video", "A컷 " + n + "개로 영상 " + n + "개를 만들 차례예요 (Flow · " + VID_MODEL + "). '영상 승인'을 누르면 시작해요.", "영상 만들기를 승인해 주세요.");
+      return "wait";
+    },
+    async video(id, o) {
+      if (!(o.approved && o.approved.video)) throw new Error("영상 생성 승인이 없어요.");
+      let g = await invoke("gen:read", { id });
+      const jobs = [];
+      for (const it of g.items) {
+        const a = it.results.slice().reverse().find((r) => r.aFile);
+        if (!a || (it.videos || []).some((v) => v.fromMedia === a.mediaId)) continue;
+        jobs.push({ itemId: it.id, tool: "flow", model: VID_MODEL, mediaId: a.mediaId, prompt: it.motion || motionOf(it) });
+      }
+      if (jobs.length) {
+        const base = g.items.reduce((n, it) => n + (it.videos || []).length, 0);
+        await invoke("vid:run", { id, jobs, approved: true });
+        await sleep(4000);
+        await until(async () => { g = await invoke("gen:read", { id }); return !(g.video && (g.video.running || g.video.queued)); }, 4 * 3600000, 6000);
+        g = await invoke("gen:read", { id });
+        const got = g.items.reduce((n, it) => n + (it.videos || []).length, 0) - base;
+        update(id, o.id, (x) => report(x, "generate", "영상 " + got + "/" + jobs.length + "개를 만들었어요 (03_영상)."));
+        if (!got) throw new Error("영상이 하나도 나오지 않았어요. Flow 창을 확인해 주세요.");
+      }
+    },
+    async edit(id, o) {
+      const p = pj(id), g = await invoke("gen:read", { id });
+      const n = g.items.filter((it) => (it.videos || []).length).length || 1;
+      const each = o.secEach || (Number(p.seconds) > 0 ? Math.max(2, Math.min(8, Number(p.seconds) / n)) : 0);
+      const r = await invoke("edit:auto", { id, seconds: each });
+      update(id, o.id, (x) => { x.outputs = { mp4: r.mp4 ? "05_편집/" + path.basename(r.mp4) : "", xml: r.xml ? "05_편집/" + path.basename(r.xml) : "", note: r.note || "" }; report(x, "review", "컷편집을 했어요: 장면 " + r.clips + "개 · 총 " + Math.round(r.total) + "초." + (r.note ? " " + r.note : "")); });
+    },
+  };
+  function motionOf(it) {
+    return "slow cinematic camera move, subtle natural motion, keep the composition and details stable, no new objects appearing, no morphing";
+  }
+
+  return { readMode, runAuto };
+};
+module.exports.readMode = readMode;

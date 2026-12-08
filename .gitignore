@@ -5,3 +5,6 @@ _백업_*/
 
 dist-factory/
 __pycache__/
+
+resources/bin/win/ffmpeg.exe
+resources/bin/mac/ffmpeg

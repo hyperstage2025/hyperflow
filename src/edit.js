@@ -166,7 +166,7 @@ module.exports = function ({ handle, workspace, invoke, progress }) {
   function listOut(id) {
     const d = path.join(projDir(id), EDIT_DIR);
     if (!fs.existsSync(d)) return [];
-    return fs.readdirSync(d).filter((f) => /\.(psd|aep|xml)$/i.test(f)).map((f) => { const p = path.join(d, f), st = fs.statSync(p); return { name: f, path: p, kind: /\.psd$/i.test(f) ? "ps" : /\.aep$/i.test(f) ? "ae" : "pr", at: st.mtimeMs }; }).sort((a, b) => b.at - a.at);
+    return fs.readdirSync(d).filter((f) => /\.(psd|aep|xml|mp4)$/i.test(f)).map((f) => { const p = path.join(d, f), st = fs.statSync(p); return { name: f, path: p, kind: /\.psd$/i.test(f) ? "ps" : /\.aep$/i.test(f) ? "ae" : "pr", at: st.mtimeMs }; }).sort((a, b) => b.at - a.at);
   }
 
   handle("edit:status", async ({ id }) => ({ ps: findApp("ps"), ae: findApp("ae"), pr: findApp("pr"), sources: id ? await sources(id) : [], outputs: id ? listOut(id) : [], dir: id ? path.join(projDir(id), EDIT_DIR) : "" }));
@@ -215,9 +215,70 @@ module.exports = function ({ handle, workspace, invoke, progress }) {
     return { xml: path.join(od, name), clips: clips.length, total: clips.reduce((n, c) => n + c.sec, 0), outputs: listOut(id) };
   });
 
+
+  // ---------- 컷편집 자동: 장면 순서대로 영상을 잘라 이어 붙인 mp4 + 같은 구성의 프리미어 시퀀스 ----------
+  function ffmpegPath() {
+    const roots = [process.env.HS_RESOURCES, process.resourcesPath && path.join(process.resourcesPath, "resources"), path.join(__dirname, "..", "resources")].filter(Boolean);
+    const name = isWin ? path.join("bin", "win", "ffmpeg.exe") : isMac ? path.join("bin", "mac", "ffmpeg") : path.join("bin", "linux", "ffmpeg");
+    for (const r of roots) { const f = path.join(r, name); if (fs.existsSync(f)) return f; }
+    try { const r = spawnSync(isWin ? "where" : "which", ["ffmpeg"], { encoding: "utf8" }); const f = String(r.stdout || "").split(/\r?\n/)[0].trim(); if (f && fs.existsSync(f)) return f; } catch {}
+    return "";
+  }
+  const run = (bin, args) => new Promise((res, rej) => {
+    const p = spawn(bin, args, { windowsHide: true }); let err = "";
+    p.stderr.on("data", (d) => { err = (err + d).slice(-4000); });
+    p.on("error", rej); p.on("close", (c) => (c === 0 ? res() : rej(new Error("ffmpeg 오류: " + err.split(/\r?\n/).filter(Boolean).slice(-2).join(" ")))));
+  });
+  const SIZE = { "16:9": [1920, 1080], "9:16": [1080, 1920], "1:1": [1080, 1080], "4:3": [1440, 1080], "3:4": [1080, 1440] };
+  function outSize(ratio) {
+    const m = String(ratio || "16:9").split(/[:x×]/).map(Number), r = m[0] > 0 && m[1] > 0 ? m[0] / m[1] : 16 / 9;
+    let best = "16:9", d = 9;
+    for (const k of Object.keys(SIZE)) { const x = Math.abs(Math.log(r / (SIZE[k][0] / SIZE[k][1]))); if (x < d) { d = x; best = k; } }
+    return SIZE[best];
+  }
+  handle("edit:auto", async ({ id, seconds }) => {
+    const g = await invoke("gen:read", { id });
+    const dir = projDir(id), vdir = path.join(dir, "03_영상");
+    const clips = [];
+    for (const it of g.items || []) {
+      const vs = (it.videos || []).filter((v) => v.file && fs.existsSync(path.join(vdir, v.aFile || v.file)));
+      const v = vs.find((x) => x.aFile) || vs.find((x) => x.liked) || vs[vs.length - 1];
+      if (v) clips.push({ name: it.title, file: path.join(vdir, v.aFile || v.file) });
+    }
+    if (!clips.length) throw new Error("이어 붙일 영상이 없어요.");
+    let pj = {}; try { pj = JSON.parse(fs.readFileSync(path.join(dir, "project.json"), "utf8")); } catch {}
+    const [W, H] = outSize(pj.ratio), sec = Number(seconds) > 0 ? Number(seconds) : 0;
+    const od = outDir(id), stamp = new Date().toISOString().slice(2, 10).replace(/-/g, "");
+    const base = safe(pj.name || "컷편집") + "_컷편집_" + stamp;
+    let mp4 = "", note = "";
+    const ff = ffmpegPath();
+    if (ff) {
+      const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "hfcut-"));
+      try {
+        const parts = [];
+        for (let k = 0; k < clips.length; k++) {
+          progress("컷편집 중… (" + (k + 1) + "/" + clips.length + ") " + clips[k].name);
+          const out = path.join(tmp, "p" + k + ".mp4");
+          await run(ff, ["-y", "-i", clips[k].file].concat(sec ? ["-t", String(sec)] : []).concat(["-an", "-vf", "scale=" + W + ":" + H + ":force_original_aspect_ratio=decrease,pad=" + W + ":" + H + ":(ow-iw)/2:(oh-ih)/2,setsar=1,fps=30", "-c:v", "libx264", "-preset", "veryfast", "-crf", "18", "-pix_fmt", "yuv420p", out]));
+          parts.push(out);
+        }
+        const list = path.join(tmp, "list.txt");
+        fs.writeFileSync(list, parts.map((f) => "file '" + f.replace(/\\/g, "/").replace(/'/g, "'\\''") + "'").join("\n"), "utf8");
+        mp4 = path.join(od, unique(od, base, ".mp4"));
+        await run(ff, ["-y", "-f", "concat", "-safe", "0", "-i", list, "-c", "copy", "-movflags", "+faststart", mp4]);
+      } finally { try { fs.rmSync(tmp, { recursive: true, force: true }); } catch {} }
+    } else note = "이 PC에서 영상 합치기 도구(ffmpeg)를 찾지 못해 mp4는 만들지 않았어요. 프리미어 시퀀스로 열어 내보내 주세요.";
+    const xml = path.join(od, unique(od, base + "_프리미어", ".xml"));
+    fs.writeFileSync(xml, premiereXml((pj.name || "하이퍼 플로우") + " 컷편집", clips.map((c) => ({ name: c.name, file: c.file, sec: sec || 8 })), 30, W, H), "utf8");
+    if (!note && pj.screen && /\d+\s*[x×]\s*\d+/.test(pj.screen) && !SIZE[pj.ratio]) note = "LED 규격(" + pj.screen + ")에는 납품 단계에서 맞춰요.";
+    try { process.emit("hs-notify", { title: "하이퍼 플로우 · 컷편집", body: "장면 " + clips.length + "개를 이어 붙였어요. 05_편집 폴더", tag: "edit-cut", kind: "edit" }); } catch {}
+    return { mp4, xml, clips: clips.length, total: clips.length * (sec || 8), note };
+  });
+
   // 결과 파일을 그 프로그램으로 열기 (프리미어는 XML을 '가져오기')
   handle("edit:open", ({ file }) => {
     const f = path.resolve(String(file || "")); if (!fs.existsSync(f)) throw new Error("파일을 찾을 수 없습니다.");
+    if (/\.mp4$/i.test(f)) { require("./platform").openUrl(f); return true; }
     const kind = /\.psd$/i.test(f) ? "ps" : /\.aep$/i.test(f) ? "ae" : "pr", app = findApp(kind);
     if (isMac) { spawn("open", app ? ["-a", app.path, f] : [f], { detached: true, stdio: "ignore" }).unref(); return true; }
     if (app) { spawn(app.path, [f], { detached: true, stdio: "ignore" }).unref(); return true; }

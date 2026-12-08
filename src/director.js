@@ -41,7 +41,7 @@ const RULES = [
   "장면이 하나도 없는데 그림을 원하면 scenes.add를 3~6으로 잡는다. 스타일 바이블이 고정되지 않았고 그림을 원하면 bible을 make로 한다.",
 ].join("\n");
 
-module.exports = function ({ handle, invoke, workspace, progress }) {
+module.exports = function ({ handle, invoke, workspace, progress, settings }) {
   const fileOf = (id, make) => { const d = path.join(workspace().projDir(id), "04_생성"); if (make) fs.mkdirSync(d, { recursive: true }); return path.join(d, FILE); };
   const read = (id) => { try { const j = JSON.parse(fs.readFileSync(fileOf(id), "utf8")); j.orders = j.orders || []; return j; } catch { return { orders: [] }; } };
   const live = new Set(); // 승인·그리기를 기다리는 지시가 있는 프로젝트
@@ -310,7 +310,7 @@ module.exports = function ({ handle, invoke, workspace, progress }) {
       if (fix) write(p.id, j); else if (j.orders.some((o) => o.status === "승인 대기" || o.status === "그리는 중")) live.add(p.id); } } catch { scanned = false; return; } }
     for (const id of [...live]) {
       let j; try { j = read(id); } catch { continue; }
-      const live = j.orders.filter((o) => o.status === "승인 대기" || o.status === "그리는 중");
+      const live = j.orders.filter((o) => !o.auto && (o.status === "승인 대기" || o.status === "그리는 중"));
       if (!live.length) continue;
       let g; try { g = await invoke("gen:read", { id }); } catch { continue; }
       const running = !!(g.state && ((g.state.running && g.state.project === id) || g.state.queued));
@@ -408,6 +408,8 @@ module.exports = function ({ handle, invoke, workspace, progress }) {
   // 그리기 담당이 기다리는 장면 (화면의 '확인하고 그리기'가 기존 승인 창을 연다)
   handle("ad:drawIds", ({ id, orderId }) => { const o = read(id).orders.find((x) => x.id === orderId); return (o && o.drawIds) || []; });
   handle("ad:skip", ({ id, orderId }) => {
+    const so = read(id).orders.find((x) => x.id === orderId);
+    if (so && so.auto) return invoke("ad:gate", { id, orderId, action: "cancel" });
     update(id, orderId, (x) => { for (const s of x.steps) if (s.status === "대기" || s.status === "승인 대기") s.status = "건너뜀"; x.status = "완료"; report(x, "generate", "이번엔 그리지 않기로 했어요. 필요하면 다시 말해 주세요."); });
     return read(id).orders.slice().reverse();
   });
@@ -420,8 +422,16 @@ module.exports = function ({ handle, invoke, workspace, progress }) {
     return j.orders.slice().reverse();
   });
   handle("ad:retry", ({ id, orderId }) => {
+    const ao = read(id).orders.find((x) => x.id === orderId);
+    if (ao && ao.auto) {
+      update(id, orderId, (x) => { for (const st of x.steps) if (st.status === "오류" || st.status === "진행 중") st.status = "대기"; x.status = "진행 중"; });
+      auto.runAuto(id, orderId).catch(() => {});
+      return read(id).orders.slice().reverse();
+    }
     update(id, orderId, (x) => { for (const s of x.steps) if (s.status === "오류" && s.key !== "think") s.status = "대기"; x.status = "진행 중"; });
     run(id, orderId).catch(() => {});
     return read(id).orders.slice().reverse();
   });
+  // 한 번에 맡기기 (자료 → 이미지 → A컷 → 영상 → 컷편집)
+  const auto = require("./autopilot")({ handle, invoke, workspace, settings, read, write, update, report, step, ping, parseJson, context, busy, enqueue, kick, now, newId });
 };

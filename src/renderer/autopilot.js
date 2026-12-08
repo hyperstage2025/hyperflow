@@ -1,0 +1,69 @@
+// 한 번에 맡기기 — 계획 확인 창 (장면 설명·프롬프트 + 진행 방식 + A컷 고르는 사람)
+// 여기서 '승인하고 시작'을 눌러야만 이미지 생성이 시작된다. '한 번에 끝까지'면 영상까지 같은 승인으로 진행.
+(function () {
+  window.autoGate = async function (pid, orderId) {
+    const orders = await call("ad:list", { id: pid });
+    const o = orders.find((x) => x.id === orderId);
+    if (!o) return toast("작업을 찾지 못했어요.", true);
+    const g = await call("gen:read", { id: pid });
+    let pj = {}; try { const d = await call("project:read", { id: pid }); pj = d.project || {}; } catch {}
+    const items = g.items || [];
+    const imgs = items.reduce((n, it) => n + (it.stage === "탐색" && (it.variants || []).some((v) => v.on) ? it.variants.filter((v) => v.on).length : 1), 0);
+    const flow0 = (o.mode && o.mode.flow) || "step", pick0 = (o.mode && o.mode.pick) || "me";
+    const fromText = (o.mode && o.mode.fromText) || {};
+    const video = o.want && o.want.video, edit = o.want && o.want.edit;
+    const per = pj.seconds && items.length ? Math.max(2, Math.min(8, Math.round(pj.seconds / items.length))) : 5;
+    const seg = (name, val, opts) => '<div class="seg apseg" data-name="' + name + '">' + opts.map(([k, l]) => '<button type="button" data-v="' + k + '" class="' + (val === k ? "on" : "") + '">' + l + "</button>").join("") + "</div>";
+    const m = dialogBox(
+      "<h2>이 계획으로 만들까요?</h2>" +
+      '<p class="sub">' + esc(pj.name || "") + " · 화면 비율 " + esc(pj.ratio || "16:9") + (pj.seconds ? " · " + pj.seconds + "초" : "") + "</p>" +
+      '<div class="apsum"><div><b>이미지</b> ' + imgs + "장 · Flow · Nano Banana 2.1</div>" +
+      (video ? "<div><b>영상</b> " + items.length + "개 · Flow · Veo 3.1 Lite</div>" : "") +
+      (edit ? "<div><b>컷편집</b> 장면 순서대로 이어 붙인 mp4 + 프리미어 시퀀스 → 05_편집</div>" : "") + "</div>" +
+      '<div class="apopts">' +
+      (video ? '<label class="f"><span>진행 방식' + (fromText.flow ? " · 지시에서 읽음" : "") + "</span>" + seg("flow", flow0, [["oneshot", "한 번에 끝까지"], ["step", "단계마다 확인"]]) +
+        '<em class="muted apnote" data-for="flow"></em></label>' : "") +
+      '<label class="f"><span>A컷 고르기' + (fromText.pick ? " · 지시에서 읽음" : "") + "</span>" + seg("pick", pick0, [["ai", "AI가 고름"], ["me", "내가 고름"]]) + '<em class="muted apnote" data-for="pick"></em></label>' +
+      (edit ? '<label class="f"><span>장면당 길이 (초)</span><input id="apSec" type="number" min="2" max="8" step="0.5" value="' + per + '"></label>' : "") +
+      "</div>" +
+      '<div class="muted">장면 ' + items.length + "개</div><ol class=\"aplist\">" + items.map((it) => "<li><b>" + esc(it.title || "제목 없음") + "</b>" + (it.desc ? "<span>" + esc(it.desc) + "</span>" : "") +
+        (it.prompt ? '<details><summary>보내는 프롬프트</summary><pre>' + esc(it.prompt) + "</pre></details>" : "") + "</li>").join("") + "</ol>" +
+      '<p class="note">장면을 고치고 싶으면 닫고 채팅에 말하거나 스토리보드에서 고친 뒤 다시 승인해 주세요. 고른 진행 방식은 다음 작업의 기본값으로 기억해요.</p>' +
+      '<div class="row end"><button class="btn" id="apNo">닫기</button><button class="btn primary" id="apYes">' + ico("play") + "승인하고 시작</button></div>", "wide");
+    const val = (n) => { const b = m.querySelector('.apseg[data-name="' + n + '"] button.on'); return b ? b.dataset.v : ""; };
+    const notes = () => {
+      const f = m.querySelector('[data-for="flow"]'), p = m.querySelector('[data-for="pick"]');
+      if (f) f.textContent = val("flow") === "oneshot" ? "지금 한 번 승인으로 이미지 → A컷 → 영상" + (edit ? " → 컷편집" : "") + "까지 멈추지 않고 진행해요." : "이미지를 만든 뒤, 영상 만들기 전에 한 번 더 확인받아요.";
+      if (p) p.textContent = val("pick") === "ai" ? "장면마다 AI가 가장 좋은 컷을 골라 Flow 하트 + 2K로 받고, 고른 이유를 보고해요." : "이미지가 나오면 멈추고 기다려요. 고르기 화면에서 하트를 눌러 주세요.";
+    };
+    m.querySelectorAll(".apseg").forEach((sg) => sg.querySelectorAll("button").forEach((b) => (b.onclick = () => { sg.querySelectorAll("button").forEach((x) => x.classList.toggle("on", x === b)); notes(); })));
+    notes();
+    return new Promise((resolve) => {
+      $("#apNo", m).onclick = () => { closeDialog(); resolve(false); };
+      $("#apYes", m).onclick = async () => {
+        const sec = m.querySelector("#apSec");
+        try {
+          await call("ad:gate", { id: pid, orderId, action: "approve", flow: video ? val("flow") : "step", pick: val("pick"), seconds: sec ? Number(sec.value) : 0 });
+          closeDialog(); toast("승인했어요. 이미지부터 만들기 시작해요."); resolve(true);
+        } catch (e) { toast(e.message || String(e), true); }
+      };
+    });
+  };
+  // 홈의 작업 카드에서 누른 '승인하고 생성'도 한 번에 맡기기 작업이면 이 창으로
+  const _draw = ACT.adDraw, _skip = ACT.adSkip;
+  ACT.adDraw = async (d) => {
+    const o = (window.HM && HM.orders || []).find((x) => x.id === d.order);
+    if (o && o.auto) {
+      if (o.gate === "plan") { await window.autoGate(S.cur.id, o.id); }
+      else if (o.gate === "video") await call("ad:gate", { id: S.cur.id, orderId: o.id, action: "approve" });
+      else if (o.gate === "pick") await call("ad:gate", { id: S.cur.id, orderId: o.id, action: "picked" });
+      HM.orders = await call("ad:list", { id: S.cur.id }); return render();
+    }
+    return _draw(d);
+  };
+  ACT.adSkip = async (d) => {
+    const o = (window.HM && HM.orders || []).find((x) => x.id === d.order);
+    if (o && o.auto) { HM.orders = await call("ad:gate", { id: S.cur.id, orderId: o.id, action: "cancel" }); return render(); }
+    return _skip(d);
+  };
+})();

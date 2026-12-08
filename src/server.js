@@ -427,7 +427,7 @@ require("./teamclient")({ handle, progress });
 const invoke = async (ch, a) => { const f = handlers.get(ch); if (!f) throw new Error("없는 기능: " + ch); return f(a || {}); };
 require("./stage3d")({ handle, workspace, progress, invoke });
 require("./cad")({ handle, workspace, progress, invoke });
-require("./director")({ handle, workspace, progress, invoke });
+require("./director")({ handle, workspace, progress, invoke, settings });
 require("./workchat")({ handle, invoke, progress, workspace });
 require("./share")({ handle, workspace, progress });
 require("./collab")({ handle, progress, workspace, settings, platform });
