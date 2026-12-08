@@ -145,7 +145,7 @@ module.exports = function ({ handle, invoke, workspace, progress, settings }) {
   async function reviewPick(id, op) {
     const g = await invoke("gen:read", { id });
     const its = pickScenes(g.items || [], op).filter((it) => it.results.some((r) => r.file) && (op.confirm ? !it.results.some((r) => r.aFile) : true));
-    if (!its.length) return ["검수할 결과가 없어요"];
+    if (!its.length) return [op.confirm ? "모든 장면에 이미 채택 컷이 있어요 — 고르기 화면의 채택 컷에서 볼 수 있어요" : "검수할 결과가 없어요"];
     const dir = workspace().projDir(id), picks = [], lines = [];
     const one = async (it) => {
       const rs = it.results.filter((r) => r.file).slice(-8);
@@ -413,8 +413,8 @@ module.exports = function ({ handle, invoke, workspace, progress, settings }) {
       try {
         const g = await invoke("gen:read", { id });
         // "골라줘·선별·검수" + 컷/이미지 → 해석 없이 바로 AI 검수 (화면만 열고 끝나지 않게)
-        if (/(골라|고르|선별|검수|추천)/.test(text) && /(a\s*컷|컷|이미지|결과|후보|사진)/i.test(text) && (g.items || []).some((x) => x.results.length)) {
-          plan = { reply: "결과를 직접 보고 장면마다 가장 좋은 컷을 골라 볼게요.", direction: "", bible: "keep", scenes: { add: 0 }, rewrite: false, draw: "none", ops: [{ op: "review", scene: "*", confirm: /(확정|받아|2k|다운)/i.test(text) }], plan: ["검수 담당: 장면마다 결과를 보고 추천 컷 고르기"] };
+        if (/(골라|고르|선별|검수|추천|채택)/.test(text) && /(a\s*컷|컷|이미지|결과|후보|사진)/i.test(text) && (g.items || []).some((x) => x.results.length)) {
+          plan = { reply: "결과를 직접 보고 장면마다 가장 좋은 컷을 골라 볼게요.", direction: "", bible: "keep", scenes: { add: 0 }, rewrite: false, draw: "none", ops: [{ op: "review", scene: "*", confirm: /(채택|확정|받아|2k|다운)/i.test(text) }], plan: ["검수 담당: 장면마다 결과를 보고 추천 컷 고르기"] };
         } else {
           const r = await invoke("planner:ask", { id, rules: RULES, prompt: context(id, g) + "\n\n## 사용자의 지시\n" + text });
           plan = parseJson(r.text);
