@@ -658,6 +658,9 @@ module.exports = function register({ handle, workspace, progress, settings }) {
   });
   handle("flow:picked", async () => ({ targetId: await flow.pollPick() }));
   handle("flow:disarm", async () => { await flow.disarmPick(); return true; });
+  // 작업 창: 보면서(직접) / 뒤에서(백그라운드) — 설정에 기억
+  try { flow.windowMode = (settings && settings.publicView().workWindow) || "show"; } catch {}
+  handle("flow:windowMode", async ({ mode }) => { const m = await flow.setWindowMode(mode).catch(() => (flow.windowMode = mode === "back" ? "back" : "show")); try { settings.update({ workWindow: m }); } catch {} return m; });
   handle("flow:pin", ({ id, targetId }) => queue(async () => {
     const info = await flow.pin(targetId);
     if (id && info.project) { const job = read(id); job.flowUrl = info.url; write(id, job); }

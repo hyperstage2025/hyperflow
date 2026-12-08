@@ -118,6 +118,18 @@ class Flow {
     await this.cdp.send("Browser.setDownloadBehavior", { behavior: "allowAndName", downloadPath: this.dlDir, eventsEnabled: true });
     return this.cdp;
   }
+  // 작업 창 보기 방식: show = 내 화면에 띄워 보면서(직접 이어받기 가능) · back = 최소화해 두고 뒤에서 (화면을 가리지 않음)
+  async setWindowMode(mode) { this.windowMode = mode === "back" ? "back" : "show"; if (await this.alive()) { await this.connect(); await this.applyWindowMode(true); } return this.windowMode; }
+  async applyWindowMode(force) {
+    if (!this.cdp || !this.targetId) { if (!force) return; }
+    const { targetInfos } = await this.cdp.send("Target.getTargets");
+    const tid = this.targetId || (targetInfos.find((x) => x.type === "page") || {}).targetId; if (!tid) return;
+    const w = await this.cdp.send("Browser.getWindowForTarget", { targetId: tid });
+    const want = this.windowMode === "back" ? "minimized" : "normal";
+    if (!force && w.bounds && w.bounds.windowState === want) return;
+    if (!force && this.windowMode !== "back") return; // 보기 모드는 사용자가 창을 옮기거나 줄여도 그대로 둔다
+    await this.cdp.send("Browser.setWindowBounds", { windowId: w.windowId, bounds: { windowState: want } });
+  }
   // attach to the Flow tab (prefer one already on wantUrl); open one if none
   async page(wantUrl) {
     await this.connect();
@@ -130,7 +142,8 @@ class Flow {
     const { sessionId } = await this.cdp.send("Target.attachToTarget", { targetId: t.targetId, flatten: true });
     this.session = sessionId; this.targetId = t.targetId;
     await this.send("Page.enable"); await this.send("Runtime.enable"); await this.send("DOM.enable");
-    await this.cdp.send("Target.activateTarget", { targetId: t.targetId }).catch(() => {});
+    if (this.windowMode !== "back") await this.cdp.send("Target.activateTarget", { targetId: t.targetId }).catch(() => {});
+    await this.applyWindowMode().catch(() => {});
     return sessionId;
   }
   send(method, params, timeout) { return this.cdp.send(method, params, this.session, timeout); }
@@ -346,6 +359,7 @@ class Flow {
     const ok = await this.waitUntil("return !!__box();", 30000);
     if (!ok) {
       const st = await this.status();
+      if (st.signIn && this.windowMode === "back") { this.windowMode = "show"; await this.applyWindowMode(true).catch(() => {}); this.windowMode = "back"; } // 로그인은 사람이 해야 하니 창을 띄운다
       if (st.signIn) throw new Error("Flow 창에서 구글 로그인이 필요합니다. 열린 창에서 로그인한 뒤 다시 실행하세요.");
       throw new Error("Flow 프로젝트 화면이 열리지 않았습니다. 연결된 Flow 프로젝트 주소를 확인하세요.");
     }

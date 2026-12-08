@@ -187,7 +187,7 @@ module.exports = function ({ handle, invoke, workspace, settings, read, write, u
       const p = pj(id);
       const n = Math.max(2, Math.min(12, o.count || Math.round((Number(p.seconds) || 30) / 6) || 5));
       const g = await invoke("gen:read", { id });
-      const r = await invoke("planner:ask", { id, rules: PLAN_RULES, prompt: context(id, g) + "\n\n## 지시\n" + o.text + "\n\n## 조건\n화면 비율 " + (p.ratio || "16:9") + (p.seconds ? " · 총 " + p.seconds + "초" : "") + " · 장면 " + n + "개 안팎" + (p.field ? "\n분야: " + p.field + (fieldGuide(p.field) ? " — " + fieldGuide(p.field) : "") : "") + (o.want.video ? " · 장면마다 영상(5~8초)으로 움직일 것" : " · 스틸 이미지") + "\n프로젝트 폴더의 00_자료·레퍼런스·brief.md 를 먼저 읽고 반영한다." + (o.planDoc && (o.planFix || []).length ? "\n\n## 이전 기획안 (이걸 바탕으로 수정 요청만 반영해 고친다)\n" + JSON.stringify(o.planDoc.scenes) + "\n## 수정 요청\n" + o.planFix.join("\n") : "") });
+      const r = await invoke("planner:ask", { id, rules: PLAN_RULES, prompt: context(id, g) + "\n\n## 지시\n" + o.text + "\n\n## 조건\n화면 비율 " + (p.ratio || "16:9") + (p.seconds ? " · 총 " + p.seconds + "초" : "") + " · 장면 " + n + "개 안팎" + (p.field ? "\n분야: " + p.field + (fieldGuide(p.field) ? " — " + fieldGuide(p.field) : "") : "") + (global.HF_TRENDS ? "\n" + global.HF_TRENDS.textFor(p.field) : "") + (o.want.video ? " · 장면마다 영상(5~8초)으로 움직일 것" : " · 스틸 이미지") + "\n프로젝트 폴더의 00_자료·레퍼런스·brief.md 를 먼저 읽고 반영한다." + (o.planDoc && (o.planFix || []).length ? "\n\n## 이전 기획안 (이걸 바탕으로 수정 요청만 반영해 고친다)\n" + JSON.stringify(o.planDoc.scenes) + "\n## 수정 요청\n" + o.planFix.join("\n") : "") });
       const j = parseJson(r.text);
       const sc = (Array.isArray(j.scenes) ? j.scenes : []).slice(0, 12);
       if (!sc.length) throw new Error("기획안을 만들지 못했어요. 다시 이어서를 눌러 주세요.");

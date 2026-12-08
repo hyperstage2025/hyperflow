@@ -74,6 +74,7 @@ function onEvent(e) {
     if (d && typeof d === "object" && d.type === "vqueue") { if (window.onVqueueEvent) window.onVqueueEvent(d.q); return; }
     if (d && typeof d === "object" && d.type === "drop") { if (window.onDropEvent) window.onDropEvent(d); return; }
     if (d && typeof d === "object" && d.type === "projects") { if (window.onProjectsEvent) window.onProjectsEvent(d); return; }
+    if (d && typeof d === "object" && d.type === "trends") { if (window.onTrendsEvent) window.onTrendsEvent(d); return; }
     if (d && typeof d === "object" && d.type === "fun") { if (window.onFunEvent) window.onFunEvent(d); return; }
     if (d && typeof d === "object" && d.type === "taste") { if (window.TST) window.TST.v = d.taste; if (S.view === "taste") render(); return; }
     if (typeof d === "string" && window.onProgressText) window.onProgressText(d);

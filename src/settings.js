@@ -70,6 +70,7 @@ function publicView() {
     shareRoots: Array.isArray(s.shareRoots) ? s.shareRoots : [],
     teamRoot: typeof s.teamRoot === "string" ? s.teamRoot : "",
     teamRoles: s.teamRoles || null,
+    workWindow: s.workWindow === "back" ? "back" : "show",
     autopilot: s.autopilot && typeof s.autopilot === "object" ? s.autopilot : {},
     keys,
     encrypted: false,
@@ -78,7 +79,7 @@ function publicView() {
 
 function update(patch) {
   const s = load();
-  for (const k of ["workspace", "imageTool", "videoTool", "textTool", "plannerEngine", "setupDone", "flowSignedIn", "tourApp2", "tourProject5", "teamRoles", "flowModel", "videoModel", "runwayModel", "gptModel", "imgTool", "vidTool", "hfImageModel", "hfVideoModel", "hfVideoDur", "roles", "plugins", "rolesDone", "company", "suggestLevel", "shareRoots", "teamRoot", "autopilot"]) if (patch[k] !== undefined) s[k] = patch[k];
+  for (const k of ["workspace", "imageTool", "videoTool", "textTool", "plannerEngine", "setupDone", "flowSignedIn", "tourApp2", "tourProject5", "teamRoles", "flowModel", "videoModel", "runwayModel", "gptModel", "imgTool", "vidTool", "hfImageModel", "hfVideoModel", "hfVideoDur", "roles", "plugins", "rolesDone", "company", "suggestLevel", "shareRoots", "teamRoot", "autopilot", "workWindow"]) if (patch[k] !== undefined) s[k] = patch[k];
   save(s);
   return publicView();
 }

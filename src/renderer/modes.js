@@ -158,7 +158,7 @@ window.tabHome = function () {
     return '<div class="home kick"><div class="crumb">' + esc(c.ko || m.ko) + '</div><h1 class="hh">자료를 넣어 주세요</h1>' + kickFlow(p, 0) +
       '<button class="kdrop" data-act="kickDrop"><b>파일을 여기로 끌어다 놓거나 Ctrl+V로 붙여 넣기</b><span>기획서 · 대본 · 레퍼런스 이미지 · 로고 · 도면 — 여러 개 한 번에</span><em>오른쪽 채팅에 한 줄 설명만 적어도 돼요. 자료를 받으면 AD가 기획 정리 카드로 정리하고, 이어서 진행할지 물어봐요.</em></button></div>';
   }
-  return '<div class="home hv">' + homeTop(p) + '<h1 class="hh">' + esc(p.name) + '</h1><p class="sub hsub">' + esc(homeLead(p, m)) + "</p>" + kickFlow(p) + filterRow() + sceneRows() + methodCard(p) +
+  return '<div class="home hv">' + homeTop(p) + '<h1 class="hh">' + esc(p.name) + '</h1><p class="sub hsub">' + esc(homeLead(p, m)) + "</p>" + kickFlow(p) + filterRow() + sceneRows() + methodCard(p) + (window.trendCard ? trendCard(p) : "") +
     '<details class="hmore2"><summary>다른 출력 더하기</summary><div class="mnext">' + extra.map((x) => btn(MODES[x].label + " · " + MODES[x].ko, "modeSet", { data: { m: x } })).join("") + btn("+ 다른 출력 더하기", "modeAdd", { cls: "ghost" }) + "</div></details></div>";
 };
 
