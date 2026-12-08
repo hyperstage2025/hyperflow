@@ -98,6 +98,7 @@ function entSize(e) {
     case "seats": return [p.cols * p.sp, p.rows * p.gap, 900];
     case "person": return [500, 300, p.h];
     case "speaker": return [p.w, 700, p.n * 300];
+    case "mesh": { const b = meshBounds(p); return [b[3] - b[0], b[4] - b[1], b[5] - b[2]]; }
     default: return [400, 400, 400];
   }
 }
@@ -116,6 +117,7 @@ function build(e, sel) {
   const p = e.p || {}, mat = e.mat || (TYPES[e.type] || {}).mat || "white";
   switch (e.type) {
     case "box": meshBox(g, p.w, p.d, p.h, 0, 0, 0, mat, sel, "box"); break;
+    case "mesh": buildMesh(g, e, sel); break;
     case "deck": {
       meshBox(g, p.w, p.d, p.h, 0, 0, 0, mat, sel, "box");
       // 덱 모듈 줄눈
@@ -245,6 +247,7 @@ function footprint(e) {
   const [w, d] = entSize(e), c = Math.cos((e.rz || 0) * D2R), s = Math.sin((e.rz || 0) * D2R);
   let loc;
   if (e.type === "prism" || e.type === "line") loc = (e.p.pts || []).map((q) => [q[0], q[1]]);
+  else if (e.type === "mesh") { const b = meshBounds(e.p); loc = [[b[0], b[1]], [b[3], b[1]], [b[3], b[4]], [b[0], b[4]]]; }
   else if (e.type === "cyl") loc = Array.from({ length: 24 }, (_, i) => [Math.cos((i / 24) * 6.283) * e.p.r, Math.sin((i / 24) * 6.283) * e.p.r]);
   else loc = [[-w / 2, -d / 2], [w / 2, -d / 2], [w / 2, d / 2], [-w / 2, d / 2]];
   return loc.map(([x, y]) => [e.x + x * c - y * s, e.y + x * s + y * c]);
@@ -254,6 +257,7 @@ function zRange(e) {
   if (e.type === "light") return [e.z - 700, e.z];
   if (e.type === "speaker") return [e.z - e.p.n * 300, e.z];
   if (e.type === "truss") return [e.z, e.z + e.p.size];
+  if (e.type === "mesh") { const b = meshBounds(e.p); return [e.z + b[2], e.z + b[5]]; }
   return [e.z, e.z + h];
 }
 
@@ -303,7 +307,9 @@ class Editor {
     this.rebuild(); this.bind(); this.resize();
     this.ro = new ResizeObserver(() => this.resize()); this.ro.observe(host);
     let seenVer = matVer;
-    const loop = () => { if (this.dead) return; this.raf = requestAnimationFrame(loop); if (!this.canvas.isConnected) return; this.ctl.update(); if (seenVer !== matVer) { seenVer = matVer; this.rebuild(); } this.r.render(this.scene, this.cam); this.drawLabels(); };
+    const loop = () => { if (this.dead) return; this.raf = requestAnimationFrame(loop); if (!this.canvas.isConnected) return; this.ctl.update(); if (seenVer !== matVer) { seenVer = matVer; this.rebuild(); } this.frame(); this.drawLabels(); if (this.opts.onFrame) this.opts.onFrame(); };
+    this.keymap = (() => { try { return localStorage.getItem("hfCadKeys") || "blender"; } catch { return "blender"; } })();
+    this.lookInit();
     loop();
     if (this.m.ents.length) setTimeout(() => this.zoomExtents(), 30);
   }
@@ -313,10 +319,12 @@ class Editor {
     this.r.setSize(w, h, false); this.canvas.style.width = w + "px"; this.canvas.style.height = h + "px";
     this.pcam.aspect = w / h; this.pcam.updateProjectionMatrix();
     const k = this.ocam.top; this.ocam.left = -k * (w / h); this.ocam.right = k * (w / h); this.ocam.updateProjectionMatrix();
+    if (this.composer) { this.composer.setSize(w, h); if (this.ao && this.ao.setSize) this.ao.setSize(w, h); }
+    if (this.pt && this.pt.tracer) this.pt.tracer.updateCamera();
   }
   // ---------- 모델 변경 ----------
   push() { this.undoS.push(JSON.stringify(this.m)); if (this.undoS.length > 80) this.undoS.shift(); this.redoS = []; }
-  changed(noRebuild) { if (!noRebuild) this.rebuild(); this.opts.onChange && this.opts.onChange(this.m); this.emitSel(); }
+  changed(noRebuild) { if (!noRebuild) this.rebuild(); if (this.em) { const e = this.ent(this.em.id); if (!e || e.type !== "mesh") this.editExit(); else this.emDraw(); } this.opts.onChange && this.opts.onChange(this.m); this.emitSel(); }
   undo() { if (!this.undoS.length) return; this.redoS.push(JSON.stringify(this.m)); this.m = JSON.parse(this.undoS.pop()); this.sel = new Set([...this.sel].filter((id) => this.ent(id))); this.changed(); }
   redo() { if (!this.redoS.length) return; this.undoS.push(JSON.stringify(this.m)); this.m = JSON.parse(this.redoS.pop()); this.changed(); }
   ent(id) { return this.m.ents.find((e) => e.id === id); }
@@ -343,7 +351,7 @@ class Editor {
     CUSTOM = this.m.mats = this.m.mats || {};
     this.root.clear(); this.groups = {};
     for (const e of this.m.ents) {
-      if (!this.layerVis(e.layer)) continue;
+      if (!this.layerVis(e.layer) || e.hidden) continue;
       const g = build(e, this.sel.has(e.id)); this.groups[e.id] = g; this.root.add(g);
       if (this.section) g.traverse((o) => { if (o.material && !Array.isArray(o.material)) { o.material = o.material.clone(); o.material.clippingPlanes = [this.section.plane]; } });
     }
@@ -440,7 +448,7 @@ class Editor {
     for (const id of ids) { if (add && this.sel.has(id)) this.sel.delete(id); else this.sel.add(id); }
     this.rebuild(); this.emitSel();
   }
-  emitSel() { this.opts.onSelect && this.opts.onSelect([...this.sel].map((id) => this.ent(id)).filter(Boolean)); }
+  emitSel() { this.opts.onSelect && this.opts.onSelect([...this.sel].map((id) => this.ent(id)).filter(Boolean)); if (this.gizmoSync && !this.gz) this.gizmoSync(); }
   selected() { return [...this.sel].map((id) => this.ent(id)).filter(Boolean); }
   del() { if (!this.sel.size) return; this.push(); this.m.ents = this.m.ents.filter((e) => !this.sel.has(e.id)); this.sel.clear(); this.changed(); }
   copySel() { this.clip = this.selected().map(clone); }
@@ -456,7 +464,7 @@ class Editor {
     this.tool = t; this.st = null; this.axis = null; this.clearOver(); this.snapDot.visible = false;
     this.ctl.mouseButtons.LEFT = t === "orbit" ? THREE.MOUSE.ROTATE : t === "pan" ? THREE.MOUSE.PAN : null;
     this.canvas.style.cursor = t === "select" ? "default" : t === "orbit" || t === "pan" ? "grab" : "crosshair";
-    this.hint(); this.opts.onTool && this.opts.onTool(t);
+    this.hint(); this.opts.onTool && this.opts.onTool(t); if (this.gizmoSync) this.gizmoSync();
   }
   hint(extra) {
     const H = {
@@ -593,10 +601,14 @@ class Editor {
   bind() {
     const cv = this.canvas;
     const down = (ev) => {
+      if (this.modal) { ev.preventDefault(); ev.stopPropagation(); this.modalEnd(ev.button === 0); return; }
       if (ev.button !== 0 || ev.altKey) return; // Alt + 왼쪽은 화면 돌리기
       cv.focus();
+      if (this.pt && this.pt.on) return;
+      if (this.tc && this.tc.axis && this.tc.object) return; // 기즈모 손잡이를 잡았을 때
       const t = this.tool;
       if (t === "orbit" || t === "pan") return;
+      if (t === "select" && this.em) { this.emPick(ev, ev.shiftKey); return; }
       if (t === "select") {
         const h = this.pick(ev);
         if (h) { const e = this.ent(h.id), ids = e && e.g ? this.m.ents.filter((x) => x.g === e.g).map((x) => x.id) : [h.id]; this.setSel(ids, ev.shiftKey); this.drag = { start: ev, moved: false, sel: true, from: this.pointer(ev), ids }; }
@@ -647,6 +659,8 @@ class Editor {
       if (t === "paint") { const h = this.pick(ev); if (h) { this.push(); const e = this.ent(h.id); e.mat = this.matPick; this.changed(); } return; }
     };
     const move = (ev) => {
+      { const r0 = cv.getBoundingClientRect(); this.lastMouse = { x: ev.clientX - r0.left, y: ev.clientY - r0.top }; }
+      if (this.modal) { this.modalMove(ev); return; }
       const t = this.tool;
       if (this.drag && t === "select") {
         const d = this.drag, dist = Math.hypot(ev.clientX - d.start.clientX, ev.clientY - d.start.clientY);
@@ -695,6 +709,7 @@ class Editor {
     const key = (ev) => {
       if (/INPUT|TEXTAREA|SELECT/.test((ev.target && ev.target.tagName) || "")) return;
       if (!this.host.isConnected) return;
+      if ((this.keymap !== "sketchup" || this.modal) && (this.modal || document.activeElement === cv || this.hover) && this.blenderKey(ev)) { ev.preventDefault(); ev.stopPropagation(); return; }
       const k = ev.key, ctrl = ev.ctrlKey || ev.metaKey;
       if (ctrl && k.toLowerCase() === "z") { ev.preventDefault(); ev.shiftKey ? this.redo() : this.undo(); return; }
       if (ctrl && k.toLowerCase() === "y") { ev.preventDefault(); this.redo(); return; }
@@ -714,10 +729,14 @@ class Editor {
       if (map[k.toLowerCase()] && (k !== " " || this.tool !== "select")) { ev.preventDefault(); this.setTool(map[k.toLowerCase()]); return; }
       if (k.toLowerCase() === "z" && ev.shiftKey) this.zoomExtents();
     };
+    cv.addEventListener("pointerenter", () => (this.hover = true)); cv.addEventListener("pointerleave", () => (this.hover = false));
     cv.addEventListener("pointerdown", down); cv.addEventListener("pointermove", move); window.addEventListener("pointerup", up); cv.addEventListener("dblclick", dbl);
-    window.addEventListener("keydown", key);
+    window.addEventListener("keydown", key, true);
     cv.addEventListener("contextmenu", (e) => e.preventDefault());
-    this.unbind = () => { window.removeEventListener("pointerup", up); window.removeEventListener("keydown", key); };
+    // 재질 칩을 끌어다 놓으면 놓은 자리의 부재에 입힌다
+    cv.addEventListener("dragover", (e) => { if ([...(e.dataTransfer.types || [])].includes("text/hf-mat")) { e.preventDefault(); e.dataTransfer.dropEffect = "copy"; const h = this.pick(e); this.canvas.style.cursor = h ? "copy" : "no-drop"; } });
+    cv.addEventListener("drop", (e) => { const k = e.dataTransfer.getData("text/hf-mat"); if (!k) return; e.preventDefault(); this.canvas.style.cursor = "default"; if (!this.dropMat(e, k)) this.opts.onToast && this.opts.onToast("부재 위에 놓아 주세요."); });
+    this.unbind = () => { window.removeEventListener("pointerup", up); window.removeEventListener("keydown", key, true); };
   }
   dragBox(a, b) {
     const r = this.canvas.getBoundingClientRect();
@@ -769,7 +788,7 @@ class Editor {
     if (!on) this.section = null; else this.section = { plane: new THREE.Plane(new THREE.Vector3(0, 0, -1), (h || 1500) * MM), h: h || 1500 };
     this.rebuild();
   }
-  shot() { this.r.render(this.scene, this.cam); return this.canvas.toDataURL("image/png"); }
+  shot() { this.frame(); return this.canvas.toDataURL("image/png"); }
 }
 
 // ======================= 내보내기 =======================
@@ -870,5 +889,401 @@ function fromSpec(sp) {
   return m;
 }
 
-window.CAD = { Editor, TYPES, MATS, matDef: (k) => matDef(k), LAYER_COLORS, newModel, ledInfo, entSize, toOBJ, toDXF, sheetSVG, fromSpec, fmt };
+function meshBounds(p) { const v = (p && p.v) || []; if (!v.length) return [0, 0, 0, 0, 0, 0]; const b = [Infinity, Infinity, Infinity, -Infinity, -Infinity, -Infinity]; for (const q of v) for (let i = 0; i < 3; i++) { if (q[i] < b[i]) b[i] = q[i]; if (q[i] > b[i + 3]) b[i + 3] = q[i]; } return b; }
+// =====================================================================
+// 블렌더식 편집 (2026-12): 메쉬 부재 · 오브젝트/점/선/면 모드 · 기즈모(이동·회전·크기) · G/R/S/E 모달
+//  · 재질 끌어다 놓기 · 고품질 보기(ACES + 환경광 + GTAO) · 경로 추적 렌더(글로벌 일루미네이션)
+// 메쉬 부재: { type: "mesh", x, y, z, rz, p: { v: [[x,y,z] mm, 로컬], f: [[i,j,k,...]] }, mat }
+// =====================================================================
+TYPES.mesh = TYPES.mesh || { ko: "메쉬", mat: "white", layer: "기본", def: { v: [], f: [] } };
+const KEYQ = (v) => v.map((x) => Math.round(x * 10)).join(",");
+function meshGeo(p) {
+  // 면마다 평평하게(플랫 셰이딩): 다각형을 부채꼴 삼각형으로, 삼각형 → 면 번호 표를 같이 만든다
+  const pos = [], triFace = [];
+  (p.f || []).forEach((f, fi) => {
+    if (f.length < 3) return;
+    const a = p.v[f[0]]; if (!a) return;
+    for (let k = 1; k < f.length - 1; k++) { const b = p.v[f[k]], c = p.v[f[k + 1]]; if (!b || !c) continue; pos.push(a[0] * MM, a[1] * MM, a[2] * MM, b[0] * MM, b[1] * MM, b[2] * MM, c[0] * MM, c[1] * MM, c[2] * MM); triFace.push(fi); }
+  });
+  const geo = new THREE.BufferGeometry(); geo.setAttribute("position", new THREE.Float32BufferAttribute(pos, 3)); geo.computeVertexNormals();
+  geo.userData.triFace = triFace; return geo;
+}
+function meshEdges(p) { const set = new Map(); (p.f || []).forEach((f) => f.forEach((a, i) => { const b = f[(i + 1) % f.length], k = a < b ? a + "-" + b : b + "-" + a; if (!set.has(k)) set.set(k, [Math.min(a, b), Math.max(a, b)]); })); return [...set.values()]; }
+function buildMesh(g, e, sel) {
+  const p = e.p || {}, mat = e.mat || "white", geo = meshGeo(p);
+  const m = new THREE.Mesh(geo, material(mat, sel, true)); m.castShadow = m.receiveShadow = true; m.userData.mesh = true; g.add(m);
+  const pts = []; for (const [a, b] of meshEdges(p)) { const A = p.v[a], B = p.v[b]; if (A && B) pts.push(new THREE.Vector3(A[0] * MM, A[1] * MM, A[2] * MM), new THREE.Vector3(B[0] * MM, B[1] * MM, B[2] * MM)); }
+  const l = new THREE.LineSegments(new THREE.BufferGeometry().setFromPoints(pts), sel ? EDGE_SEL : isDark(mat) ? EDGE_LIGHT : EDGE); l.userData.edge = true; g.add(l);
+}
+// 지금 모양(부재)을 메쉬로: 삼각형을 모아 같은 평면에 붙은 것끼리 다각형 면으로 묶는다
+function entToMesh(e) {
+  const g = build(Object.assign(clone(e), { x: 0, y: 0, z: 0, rz: 0 }), false); g.updateMatrixWorld(true);
+  const V = [], VI = new Map(), tris = [];
+  const vid = (x, y, z) => { const k = KEYQ([x, y, z]); if (VI.has(k)) return VI.get(k); V.push([Math.round(x * 10) / 10, Math.round(y * 10) / 10, Math.round(z * 10) / 10]); VI.set(k, V.length - 1); return V.length - 1; };
+  let instanced = false;
+  g.traverse((o) => {
+    if (o.isInstancedMesh) { instanced = true; return; }
+    if (!o.isMesh || o.userData.hit || !o.geometry || !o.visible) return;
+    const geo = o.geometry.index ? o.geometry.toNonIndexed() : o.geometry, P = geo.getAttribute("position"); if (!P) return;
+    const v = new THREE.Vector3();
+    for (let i = 0; i + 2 < P.count; i += 3) { const t = []; for (let j = 0; j < 3; j++) { v.fromBufferAttribute(P, i + j).applyMatrix4(o.matrixWorld).multiplyScalar(1 / MM); t.push(vid(v.x, v.y, v.z)); } if (t[0] !== t[1] && t[1] !== t[2] && t[0] !== t[2]) tris.push(t); }
+  });
+  if (instanced) throw new Error("객석처럼 같은 모양이 반복되는 부재는 메쉬로 바꿀 수 없어요.");
+  if (!tris.length) throw new Error("메쉬로 바꿀 면이 없어요.");
+  // 같은 평면·이웃한 삼각형 묶기
+  const nrm = tris.map((t) => { const a = new THREE.Vector3(...V[t[0]]), b = new THREE.Vector3(...V[t[1]]), c = new THREE.Vector3(...V[t[2]]); const n = b.sub(a).cross(c.sub(a)).normalize(); return { n, d: n.dot(a) }; });
+  const par = tris.map((_, i) => i), find = (i) => (par[i] === i ? i : (par[i] = find(par[i])));
+  const edgeT = new Map(); tris.forEach((t, i) => t.forEach((a, k) => { const b = t[(k + 1) % 3], key = a < b ? a + "-" + b : b + "-" + a; (edgeT.get(key) || edgeT.set(key, []).get(key)).push(i); }));
+  for (const list of edgeT.values()) for (let x = 1; x < list.length; x++) { const i = list[0], j = list[x]; if (nrm[i].n.dot(nrm[j].n) > 0.9999 && Math.abs(nrm[i].d - nrm[j].d) < 0.5) par[find(i)] = find(j); }
+  const groups = new Map(); tris.forEach((t, i) => { const r = find(i); (groups.get(r) || groups.set(r, []).get(r)).push(t); });
+  const F = [];
+  for (const ts of groups.values()) {
+    if (ts.length === 1) { F.push(ts[0]); continue; }
+    // 경계 변(한 번만 쓰인 방향 변)을 이어 고리 하나로 — 고리가 여러 개(구멍)면 삼각형 그대로
+    const cnt = new Map(); for (const t of ts) for (let k = 0; k < 3; k++) { const a = t[k], b = t[(k + 1) % 3], key = Math.min(a, b) + "-" + Math.max(a, b); cnt.set(key, (cnt.get(key) || 0) + 1); }
+    const next = new Map(); let ok = true;
+    for (const t of ts) for (let k = 0; k < 3; k++) { const a = t[k], b = t[(k + 1) % 3]; if (cnt.get(Math.min(a, b) + "-" + Math.max(a, b)) === 1) { if (next.has(a)) ok = false; next.set(a, b); } }
+    if (!ok || !next.size) { F.push(...ts); continue; }
+    const start = next.keys().next().value, loop = [start]; let cur = next.get(start), guard = 0;
+    while (cur !== start && cur != null && guard++ < 10000) { loop.push(cur); cur = next.get(cur); }
+    if (cur !== start || loop.length !== next.size) { F.push(...ts); continue; }
+    // 한 줄 위의 점(같은 직선) 빼기
+    const L = loop.filter((vi, i) => { const a = new THREE.Vector3(...V[loop[(i - 1 + loop.length) % loop.length]]), b = new THREE.Vector3(...V[vi]), c = new THREE.Vector3(...V[loop[(i + 1) % loop.length]]); return b.clone().sub(a).cross(c.clone().sub(b)).length() > 1e-3; });
+    // 볼록하지 않으면 부채꼴 삼각형이 틀어지므로 원래 삼각형 유지
+    const n0 = nrm[ts.length ? tris.indexOf(ts[0]) : 0].n; let convex = L.length >= 3;
+    for (let i = 0; i < L.length && convex; i++) { const a = new THREE.Vector3(...V[L[i]]), b = new THREE.Vector3(...V[L[(i + 1) % L.length]]), c = new THREE.Vector3(...V[L[(i + 2) % L.length]]); if (b.clone().sub(a).cross(c.clone().sub(b)).dot(n0) < -1e-3) convex = false; }
+    if (convex) F.push(L); else F.push(...ts);
+  }
+  // 쓰지 않는 점 정리
+  const used = new Map(), V2 = []; const F2 = F.map((f) => f.map((i) => { if (!used.has(i)) { used.set(i, V2.length); V2.push(V[i]); } return used.get(i); }));
+  return { id: e.id, type: "mesh", name: e.name || (TYPES[e.type] || {}).ko || "메쉬", layer: e.layer, x: e.x, y: e.y, z: e.z, rz: e.rz || 0, mat: e.mat || (TYPES[e.type] || {}).mat || "white", p: { v: V2, f: F2 } };
+}
+const PRIM = {
+  cube: () => { const s = 1000; const v = [[-s / 2, -s / 2, 0], [s / 2, -s / 2, 0], [s / 2, s / 2, 0], [-s / 2, s / 2, 0], [-s / 2, -s / 2, s], [s / 2, -s / 2, s], [s / 2, s / 2, s], [-s / 2, s / 2, s]]; return { v, f: [[0, 3, 2, 1], [4, 5, 6, 7], [0, 1, 5, 4], [1, 2, 6, 5], [2, 3, 7, 6], [3, 0, 4, 7]] }; },
+  plane: () => ({ v: [[-1000, -1000, 0], [1000, -1000, 0], [1000, 1000, 0], [-1000, 1000, 0]], f: [[0, 1, 2, 3]] }),
+  cylinder: () => { const n = 24, r = 500, h = 1000, v = [], f = []; for (let i = 0; i < n; i++) { const a = (i / n) * Math.PI * 2; v.push([Math.cos(a) * r, Math.sin(a) * r, 0], [Math.cos(a) * r, Math.sin(a) * r, h]); } for (let i = 0; i < n; i++) { const j = (i + 1) % n; f.push([i * 2, j * 2, j * 2 + 1, i * 2 + 1]); } f.push([...Array(n).keys()].map((i) => i * 2).reverse(), [...Array(n).keys()].map((i) => i * 2 + 1)); return { v, f }; },
+  sphere: () => { const W = 24, H = 14, r = 500, v = [[0, 0, 0]], f = []; for (let y = 1; y < H; y++) for (let x = 0; x < W; x++) { const t = (y / H) * Math.PI, a = (x / W) * Math.PI * 2; v.push([Math.cos(a) * Math.sin(t) * r, Math.sin(a) * Math.sin(t) * r, r - Math.cos(t) * r]); } v.push([0, 0, 2 * r]); const id = (y, x) => 1 + (y - 1) * W + (x % W); for (let x = 0; x < W; x++) f.push([0, id(1, x + 1), id(1, x)]); for (let y = 1; y < H - 1; y++) for (let x = 0; x < W; x++) f.push([id(y, x), id(y, x + 1), id(y + 1, x + 1), id(y + 1, x)]); const top = v.length - 1; for (let x = 0; x < W; x++) f.push([id(H - 1, x), id(H - 1, x + 1), top]); return { v, f }; },
+};
+const QUICK_COLORS = ["#f2f2f2", "#1a1a1d", "#8b8f99", "#c8a27a", "#7a4e2d", "#b8453a", "#e3b23c", "#4f8a5b", "#3c6fd8", "#5ec7e0", "#9b6ee8", "#e86fa3"];
+
+Object.assign(Editor.prototype, {
+  // ---------- 보기 품질 ----------
+  async lookInit() {
+    const R = this.r; R.toneMapping = THREE.ACESFilmicToneMapping; R.toneMappingExposure = 1.0; R.outputColorSpace = THREE.SRGBColorSpace;
+    R.shadowMap.type = THREE.PCFSoftShadowMap; this.sun.shadow.mapSize.set(4096, 4096); this.sun.shadow.radius = 4;
+    try {
+      const FX = await import("./vendor/fx.bundle.js"); this.FX = FX;
+      const pm = new THREE.PMREMGenerator(R); this.scene.environment = pm.fromScene(new FX.RoomEnvironment(), 0.04).texture; this.scene.environmentIntensity = 0.55;
+      this.hq = (() => { try { return localStorage.getItem("hfCadHq") !== "0"; } catch { return true; } })();
+      this.makeComposer();
+      this.gizmoInit();
+    } catch (err) { console.warn("고품질 보기 준비 실패", err); }
+  },
+  makeComposer() {
+    const FX = this.FX; if (!FX) return;
+    const w = this.host.clientWidth || 800, h = this.host.clientHeight || 600;
+    const c = new FX.EffectComposer(this.r); c.setPixelRatio(Math.min(2, window.devicePixelRatio || 1)); c.setSize(w, h);
+    this.rp = new FX.RenderPass(this.scene, this.cam); c.addPass(this.rp);
+    try { this.ao = new FX.GTAOPass(this.scene, this.cam, w, h); this.ao.blendIntensity = 0.85; c.addPass(this.ao); } catch {}
+    c.addPass(new FX.OutputPass()); this.composer = c;
+  },
+  frame() {
+    if (this.pt && this.pt.on) { this.pt.step(); return; }
+    if (this.hq && this.composer) { if (this.rp.camera !== this.cam) { this.rp.camera = this.cam; if (this.ao) this.ao.camera = this.cam; } this.composer.render(); }
+    else this.r.render(this.scene, this.cam);
+  },
+  setHq(on) { this.hq = !!on; try { localStorage.setItem("hfCadHq", on ? "1" : "0"); } catch {} },
+  // ---------- 경로 추적 렌더 (빛이 튕기는 것까지 계산 — 오래 둘수록 깨끗해짐) ----------
+  async pathStart(onProg) {
+    await import("./vendor/pt-shim.js");
+    const { WebGLPathTracer } = await import("./vendor/pathtracer.bundle.js");
+    if (this.emG) this.emG.visible = false; if (this.tc) this.tc.getHelper().visible = false;
+    const hide = []; this.scene.traverse((o) => { if ((o.isLine || o.isLineSegments || o.isPoints || o.isGridHelper || o === this.snapDot || o === this.ground || o.userData.hit || (o.isMesh && o.material && o.material.visible === false)) && o.visible) { o.visible = false; hide.push(o); } });
+    // 같은 모양이 반복되는 부재(객석 등)는 렌더 동안만 낱개 메쉬로 풀어 둔다 (경로 추적이 반복 메쉬를 못 그림)
+    const unInst = [];
+    this.scene.traverse((o) => { if (o.isInstancedMesh && o.visible) unInst.push(o); });
+    const tmp = [];
+    for (const o of unInst) {
+      const g = new THREE.Group(), M = new THREE.Matrix4();
+      const base = Array.isArray(o.material) ? o.material[0] : o.material, cache = {}, C = new THREE.Color();
+      for (let i = 0; i < o.count; i++) {
+        o.getMatrixAt(i, M); let mt = base;
+        if (o.instanceColor) { o.getColorAt(i, C); const k = C.getHexString(); if (!cache[k]) { cache[k] = base.clone(); cache[k].color = (base.color ? base.color.clone() : new THREE.Color()).multiply(C); } mt = cache[k]; }
+        const m = new THREE.Mesh(o.geometry, mt); m.matrixAutoUpdate = false; m.matrix.copy(M); g.add(m);
+      }
+      g.matrixAutoUpdate = false; g.matrix.copy(o.matrix); o.parent.add(g); o.visible = false; tmp.push([o, g]);
+    }
+    const tracer = new WebGLPathTracer(this.r); tracer.tiles.set(2, 2); tracer.filterGlossyFactor = 0.5; tracer.minSamples = 1; tracer.renderScale = 1;
+    // 바닥이 있어야 그림자·반사가 보인다
+    const floor = new THREE.Mesh(new THREE.PlaneGeometry(400, 400), new THREE.MeshStandardMaterial({ color: "#3a3c44", roughness: 0.6 })); floor.position.z = -0.002; this.scene.add(floor);
+    const bg = this.scene.background; this.scene.background = new THREE.Color("#0e1018");
+    tracer.setScene(this.scene, this.cam);
+    const stop = () => { for (const [o, g] of tmp) { g.parent && g.parent.remove(g); o.visible = true; } this.pt = null; this.scene.remove(floor); this.scene.background = bg; hide.forEach((o) => (o.visible = true)); if (this.emG) this.emG.visible = true; if (this.tc) this.tc.getHelper().visible = !!this.tc.object; this.ctl.removeEventListener("change", onMove); this.opts.onMode && this.opts.onMode(this.modeInfo()); };
+    const onMove = () => { if (this.pt) tracer.updateCamera(); };
+    this.ctl.addEventListener("change", onMove);
+    this.pt = { on: true, tracer, stop, step: () => { tracer.renderSample(); onProg && onProg(Math.floor(tracer.samples)); } };
+    this.opts.onMode && this.opts.onMode(this.modeInfo());
+  },
+  pathStop() { if (this.pt) this.pt.stop(); },
+  snapshot() { this.frame(); return this.canvas.toDataURL("image/png"); },
+
+  // ---------- 기즈모 (오브젝트·편집 모드 공통) ----------
+  gizmoInit() {
+    const FX = this.FX; if (!FX || this.tc) return;
+    this.pivot = new THREE.Object3D(); this.scene.add(this.pivot);
+    const tc = (this.tc = new FX.TransformControls(this.cam, this.canvas)); tc.setSize(0.9); tc.setSpace("world");
+    this.scene.add(tc.getHelper()); tc.getHelper().visible = false;
+    tc.addEventListener("dragging-changed", (ev) => { this.ctl.enabled = !ev.value; if (ev.value) this.gzBegin(); else this.gzEnd(); });
+    tc.addEventListener("objectChange", () => this.gzApply());
+    this.gizmoMode = "translate";
+  },
+  gizmoSet(mode) { this.gizmoMode = mode; if (this.tc) this.tc.setMode(mode); this.gizmoSync(); this.opts.onMode && this.opts.onMode(this.modeInfo()); },
+  gizmoSync() {
+    const tc = this.tc; if (!tc) return;
+    tc.camera = this.cam;
+    const piv = this.selPivot();
+    if (!piv || this.tool !== "select" || this.gizmoMode === "none") { tc.detach(); tc.getHelper().visible = false; return; }
+    this.pivot.position.copy(piv); this.pivot.rotation.set(0, 0, 0); this.pivot.scale.set(1, 1, 1); this.pivot.updateMatrixWorld();
+    tc.attach(this.pivot); tc.getHelper().visible = true; tc.setMode(this.gizmoMode);
+    const mesh = this.em ? true : this.selected().every((e) => e.type === "mesh");
+    tc.showX = tc.showY = true; tc.showZ = true;
+    if (this.gizmoMode === "rotate" && !mesh) { tc.showX = tc.showY = false; }
+  },
+  entMatrix(e) { return new THREE.Matrix4().compose(new THREE.Vector3((e.x || 0) * MM, (e.y || 0) * MM, (e.z || 0) * MM), new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 0, 1), (e.rz || 0) * D2R), new THREE.Vector3(1, 1, 1)); },
+  selPivot() {
+    if (this.em) { const e = this.ent(this.em.id), vs = this.emVerts(); if (!e || !vs.length) return null; const M = this.entMatrix(e), c = new THREE.Vector3(); for (const i of vs) c.add(new THREE.Vector3(...e.p.v[i]).multiplyScalar(MM).applyMatrix4(M)); return c.multiplyScalar(1 / vs.length); }
+    const s = this.selected(); if (!s.length) return null;
+    const c = new THREE.Vector3(); for (const e of s) c.add(new THREE.Vector3(e.x * MM, e.y * MM, e.z * MM)); return c.multiplyScalar(1 / s.length);
+  },
+  gzBegin() { this.push(); this.gz = { m0: this.pivot.matrixWorld.clone(), orig: clone(this.em ? [this.ent(this.em.id)] : this.selected()) }; },
+  gzEnd() { if (!this.gz) return; this.gz = null; this.changed(); this.gizmoSync(); },
+  gzApply() {
+    if (!this.gz) return; this.pivot.updateMatrixWorld();
+    const D = this.pivot.matrixWorld.clone().multiply(this.gz.m0.clone().invert()); // 시작 → 지금
+    this.applyDelta(D, this.gz.orig, this.pivot.position.clone().sub(new THREE.Vector3().setFromMatrixPosition(this.gz.m0)));
+  },
+  // D: 세계 좌표 변환(시작 기준). orig: 시작 때 부재 복사본
+  applyDelta(D, orig, dMove) {
+    if (this.em) {
+      const o = orig[0], e = this.ent(o.id), M = this.entMatrix(o), Mi = M.clone().invert(), vs = new Set(this.emVerts());
+      e.p.v = o.p.v.map((q, i) => { if (!vs.has(i)) return q.slice(); const w = new THREE.Vector3(...q).multiplyScalar(MM).applyMatrix4(M).applyMatrix4(D).applyMatrix4(Mi).multiplyScalar(1 / MM); return [Math.round(w.x * 10) / 10, Math.round(w.y * 10) / 10, Math.round(w.z * 10) / 10]; });
+      this.rebuildOne(e); this.emDraw(); return;
+    }
+    const pos = new THREE.Vector3(), q = new THREE.Quaternion(), sc = new THREE.Vector3(); D.decompose(pos, q, sc);
+    const eul = new THREE.Euler().setFromQuaternion(q, "XYZ");
+    for (const o of orig) {
+      const e = this.ent(o.id); if (!e) continue;
+      const w = new THREE.Vector3(o.x * MM, o.y * MM, o.z * MM).applyMatrix4(D);
+      e.x = Math.round(w.x / MM); e.y = Math.round(w.y / MM); e.z = Math.round(w.z / MM);
+      if (e.type === "mesh") {
+        // 회전(X·Y)과 크기는 점에 굽는다. Z 회전은 rz로
+        const rot = new THREE.Matrix4().makeRotationFromQuaternion(new THREE.Quaternion().setFromEuler(new THREE.Euler(eul.x, eul.y, 0)));
+        const S0 = new THREE.Matrix4().makeScale(sc.x, sc.y, sc.z), L = new THREE.Matrix4().makeRotationZ((o.rz || 0) * D2R), Li = L.clone().invert();
+        const K = Li.clone().multiply(rot).multiply(S0).multiply(L);
+        e.p.v = o.p.v.map((v) => { const t = new THREE.Vector3(...v).applyMatrix4(K); return [Math.round(t.x * 10) / 10, Math.round(t.y * 10) / 10, Math.round(t.z * 10) / 10]; });
+        e.rz = ((o.rz || 0) + eul.z / D2R) % 360;
+      } else {
+        e.rz = ((o.rz || 0) + eul.z / D2R) % 360;
+        const p = e.p || {}, op = o.p || {};
+        if (Math.abs(sc.x - 1) > 1e-4 || Math.abs(sc.y - 1) > 1e-4 || Math.abs(sc.z - 1) > 1e-4) {
+          if (typeof op.w === "number") p.w = Math.max(1, Math.round(op.w * sc.x)); if (typeof op.d === "number") p.d = Math.max(1, Math.round(op.d * sc.y)); if (typeof op.h === "number") p.h = Math.max(1, Math.round(op.h * sc.z));
+          if (typeof op.r === "number") p.r = Math.max(1, Math.round(op.r * (sc.x + sc.y) / 2)); if (typeof op.len === "number") p.len = Math.max(1, Math.round(op.len * sc.x));
+        }
+      }
+      this.rebuildOne(e);
+    }
+  },
+  rebuildOne(e) { const old = this.groups[e.id]; if (old) this.root.remove(old); const g = build(e, this.sel.has(e.id)); this.groups[e.id] = g; this.root.add(g); },
+
+  // ---------- 편집 모드 (점 · 선 · 면) ----------
+  editToggle() {
+    if (this.em) return this.editExit();
+    const s = this.selected(); if (s.length !== 1) { this.opts.onToast && this.opts.onToast("부재 하나를 고른 뒤 Tab을 누르세요."); return; }
+    let e = s[0];
+    if (e.type !== "mesh") {
+      let m; try { m = entToMesh(e); } catch (err) { this.opts.onToast && this.opts.onToast(err.message); return; }
+      this.push(); Object.keys(e).forEach((k) => delete e[k]); Object.assign(e, m); this.rebuild();
+      this.opts.onToast && this.opts.onToast("편집할 수 있게 메쉬로 바꿨어요 (Ctrl+Z로 되돌리기).");
+    }
+    this.em = { id: e.id, mode: this.emMode || "vert", sel: new Set() };
+    this.emG = new THREE.Group(); this.emG.renderOrder = 998; this.scene.add(this.emG); this.emDraw(); this.gizmoSync();
+    this.opts.onMode && this.opts.onMode(this.modeInfo());
+  },
+  editExit() { if (!this.em) return; this.scene.remove(this.emG); this.emG = null; this.em = null; this.changed(); this.gizmoSync(); this.opts.onMode && this.opts.onMode(this.modeInfo()); },
+  emSetMode(mode) { this.emMode = mode; if (!this.em) { const s = this.selected(); if (s.length === 1) this.editToggle(); if (!this.em) return; } this.em.mode = mode; this.em.sel.clear(); this.emDraw(); this.gizmoSync(); this.opts.onMode && this.opts.onMode(this.modeInfo()); },
+  modeInfo() { return { edit: !!this.em, mode: this.em ? this.em.mode : "object", gizmo: this.gizmoMode, hq: !!this.hq, keymap: this.keymap || "blender", n: this.em ? this.em.sel.size : this.sel.size }; },
+  emVerts() {
+    const em = this.em, e = em && this.ent(em.id); if (!e) return [];
+    const out = new Set();
+    for (const k of em.sel) { const [t, a] = k.split(":"); if (t === "v") out.add(+a); else if (t === "e") a.split("-").forEach((x) => out.add(+x)); else if (t === "f") (e.p.f[+a] || []).forEach((x) => out.add(x)); }
+    return [...out];
+  },
+  emDraw() {
+    const em = this.em, e = em && this.ent(em.id); if (!e || !this.emG) return;
+    this.emG.clear(); this.emG.matrixAutoUpdate = false; this.emG.matrix.copy(this.entMatrix(e)); this.emG.matrixWorldNeedsUpdate = true;
+    const p = e.p, V = (i) => new THREE.Vector3(...p.v[i]).multiplyScalar(MM), selV = new Set(this.emVerts());
+    // 선
+    const ep = [], ec = [], ON = new THREE.Color("#ffa63d"), OFF = new THREE.Color("#0c0d10");
+    for (const [a, b] of meshEdges(p)) { const s = em.mode === "edge" ? em.sel.has("e:" + a + "-" + b) : em.mode === "vert" ? selV.has(a) && selV.has(b) : false; ep.push(V(a), V(b)); ec.push(s ? ON : OFF, s ? ON : OFF); }
+    const lg = new THREE.BufferGeometry().setFromPoints(ep); lg.setAttribute("color", new THREE.Float32BufferAttribute(ec.flatMap((c) => [c.r, c.g, c.b]), 3));
+    const lines = new THREE.LineSegments(lg, new THREE.LineBasicMaterial({ vertexColors: true, depthTest: true, transparent: true, opacity: 0.95 })); lines.renderOrder = 998; this.emG.add(lines);
+    // 고른 면
+    if (em.mode === "face" && em.sel.size) {
+      const f = { v: p.v, f: [...em.sel].map((k) => p.f[+k.split(":")[1]]).filter(Boolean) };
+      const fm = new THREE.Mesh(meshGeo(f), new THREE.MeshBasicMaterial({ color: "#ffa63d", transparent: true, opacity: 0.32, depthWrite: false, side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: -2 })); fm.renderOrder = 997; this.emG.add(fm);
+    }
+    // 점
+    if (em.mode === "vert" || em.mode === "edge") {
+      const pts = p.v.map((_, i) => V(i)), col = p.v.flatMap((_, i) => (selV.has(i) && em.mode === "vert" ? [1, 0.65, 0.24] : [0.06, 0.06, 0.08]));
+      const pg = new THREE.BufferGeometry().setFromPoints(pts); pg.setAttribute("color", new THREE.Float32BufferAttribute(col, 3));
+      const pm = new THREE.Points(pg, new THREE.PointsMaterial({ size: em.mode === "vert" ? 7 : 4, sizeAttenuation: false, vertexColors: true, depthTest: true })); pm.renderOrder = 999; this.emG.add(pm);
+    }
+    this.opts.onMode && this.opts.onMode(this.modeInfo());
+  },
+  emPick(ev, add) {
+    const em = this.em, e = this.ent(em.id); if (!e) return;
+    const r = this.canvas.getBoundingClientRect(), mx = ev.clientX - r.left, my = ev.clientY - r.top, M = this.entMatrix(e);
+    const scr = (i) => { const w = new THREE.Vector3(...e.p.v[i]).multiplyScalar(MM).applyMatrix4(M).project(this.cam); return { x: ((w.x + 1) / 2) * r.width, y: ((1 - w.y) / 2) * r.height, z: w.z }; };
+    let key = null;
+    if (em.mode === "vert") { let bd = 14; e.p.v.forEach((_, i) => { const s = scr(i); if (s.z > 1) return; const d = Math.hypot(s.x - mx, s.y - my); if (d < bd) { bd = d; key = "v:" + i; } }); }
+    else if (em.mode === "edge") {
+      let bd = 10;
+      for (const [a, b] of meshEdges(e.p)) { const A = scr(a), B = scr(b); if (A.z > 1 || B.z > 1) continue; const vx = B.x - A.x, vy = B.y - A.y, L2 = vx * vx + vy * vy || 1, t = Math.max(0, Math.min(1, ((mx - A.x) * vx + (my - A.y) * vy) / L2)); const d = Math.hypot(A.x + vx * t - mx, A.y + vy * t - my); if (d < bd) { bd = d; key = "e:" + a + "-" + b; } }
+    } else {
+      const g = this.groups[e.id], m = g && g.children.find((o) => o.userData.mesh);
+      if (m) { this.ray.setFromCamera(this.ndc(ev), this.cam); const h = this.ray.intersectObject(m, false)[0]; if (h) key = "f:" + m.geometry.userData.triFace[h.faceIndex]; }
+    }
+    if (!add) em.sel.clear();
+    if (key) { if (add && em.sel.has(key)) em.sel.delete(key); else em.sel.add(key); }
+    this.emDraw(); this.gizmoSync();
+  },
+  emSelectAll(on) { const em = this.em, e = em && this.ent(em.id); if (!e) return; em.sel.clear(); if (on) { if (em.mode === "vert") e.p.v.forEach((_, i) => em.sel.add("v:" + i)); else if (em.mode === "edge") meshEdges(e.p).forEach(([a, b]) => em.sel.add("e:" + a + "-" + b)); else e.p.f.forEach((_, i) => em.sel.add("f:" + i)); } this.emDraw(); this.gizmoSync(); },
+  emDelete() {
+    const em = this.em, e = em && this.ent(em.id); if (!e || !em.sel.size) return; this.push();
+    let kill;
+    if (em.mode === "face") { const fs = new Set([...em.sel].map((k) => +k.split(":")[1])); e.p.f = e.p.f.filter((_, i) => !fs.has(i)); }
+    else if (em.mode === "edge") { const es = new Set([...em.sel].map((k) => k.slice(2))); e.p.f = e.p.f.filter((f) => !f.some((a, i) => { const b = f[(i + 1) % f.length]; return es.has(Math.min(a, b) + "-" + Math.max(a, b)); })); }
+    else { kill = new Set(this.emVerts()); e.p.f = e.p.f.filter((f) => !f.some((i) => kill.has(i))); }
+    this.emCompact(e); em.sel.clear(); this.rebuildOne(e); this.emDraw(); this.gizmoSync(); this.opts.onChange && this.opts.onChange(this.m);
+  },
+  emCompact(e) { const used = new Map(), V = []; e.p.f = e.p.f.map((f) => f.map((i) => { if (!used.has(i)) { used.set(i, V.length); V.push(e.p.v[i]); } return used.get(i); })); e.p.v = V; },
+  // E: 고른 면을 밀어내기 — 새 면을 만들고 옆면을 잇는다. 이어서 법선 방향으로 끌기(G)
+  emExtrude() {
+    const em = this.em, e = em && this.ent(em.id); if (!e || em.mode !== "face" || !em.sel.size) { this.opts.onToast && this.opts.onToast("면 모드(3)에서 면을 고른 뒤 E를 누르세요."); return; }
+    this.push();
+    const fs = [...em.sel].map((k) => +k.split(":")[1]), p = e.p, map = new Map();
+    const dupe = (i) => { if (!map.has(i)) { map.set(i, p.v.length); p.v.push(p.v[i].slice()); } return map.get(i); };
+    const cnt = new Map(); for (const fi of fs) { const f = p.f[fi]; f.forEach((a, k) => { const b = f[(k + 1) % f.length], key = Math.min(a, b) + "-" + Math.max(a, b); cnt.set(key, (cnt.get(key) || 0) + 1); }); }
+    const nrm = new THREE.Vector3();
+    for (const fi of fs) {
+      const f = p.f[fi]; const a = new THREE.Vector3(...p.v[f[0]]), b = new THREE.Vector3(...p.v[f[1]]), c = new THREE.Vector3(...p.v[f[2]]); nrm.add(b.sub(a).cross(c.sub(a)).normalize());
+      for (let k = 0; k < f.length; k++) { const A = f[k], B = f[(k + 1) % f.length]; if (cnt.get(Math.min(A, B) + "-" + Math.max(A, B)) === 1) p.f.push([A, B, dupe(B), dupe(A)]); }
+    }
+    for (const fi of fs) p.f[fi] = p.f[fi].map(dupe);
+    this.rebuildOne(e); this.emDraw();
+    const n = nrm.normalize().applyQuaternion(new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 0, 1), (e.rz || 0) * D2R));
+    this.modalStart("grab", { axisVec: n });
+  },
+  // Shift+D: 복제 후 바로 옮기기
+  dupGrab() {
+    if (this.em) {
+      const em = this.em, e = this.ent(em.id); if (em.mode !== "face" || !em.sel.size) return; this.push();
+      const map = new Map(), add = []; for (const k of em.sel) { const f = e.p.f[+k.split(":")[1]]; add.push(f.map((i) => { if (!map.has(i)) { map.set(i, e.p.v.length); e.p.v.push(e.p.v[i].slice()); } return map.get(i); })); }
+      em.sel.clear(); add.forEach((f) => { e.p.f.push(f); em.sel.add("f:" + (e.p.f.length - 1)); }); this.rebuildOne(e); this.emDraw(); this.modalStart("grab"); return;
+    }
+    const s = this.selected(); if (!s.length) return; this.push();
+    const ids = s.map((e) => { const c = clone(e); c.id = uid(); this.m.ents.push(c); return c.id; }); this.sel = new Set(ids); this.rebuild(); this.emitSel(); this.modalStart("grab", { noPush: true });
+  },
+  hideSel(on) { if (on) { for (const e of this.selected()) e.hidden = true; this.sel.clear(); } else this.m.ents.forEach((e) => delete e.hidden); this.changed(); },
+  addPrim(kind) {
+    const pr = PRIM[kind]; if (!pr) return; this.push();
+    const c = this.cursor3d || new THREE.Vector3(0, 0, 0);
+    const e = { id: uid(), type: "mesh", name: { cube: "큐브", plane: "평면", cylinder: "원기둥", sphere: "구" }[kind], layer: (this.m.layers[0] || {}).name || "기본", x: Math.round(c.x), y: Math.round(c.y), z: Math.round(c.z), rz: 0, mat: "white", p: pr() };
+    this.m.ents.push(e); this.sel = new Set([e.id]); this.changed(); this.gizmoSync();
+  },
+
+  // ---------- G · R · S 모달 (블렌더처럼: 마우스로 움직이고 X·Y·Z로 축 고정, 숫자 입력, Enter 확정, Esc 취소) ----------
+  modalStart(kind, o) {
+    o = o || {};
+    const piv = this.selPivot(); if (!piv) return;
+    const pushed = !o.noPush && !(kind === "grab" && o.axisVec); if (pushed) this.push();
+    this.modal = { pushed, kind, piv, axis: null, axisVec: o.axisVec || null, typed: "", sx: this.lastMouse ? this.lastMouse.x : 0, sy: this.lastMouse ? this.lastMouse.y : 0, orig: clone(this.em ? [this.ent(this.em.id)] : this.selected()), d: new THREE.Matrix4() };
+    if (this.tc) this.tc.getHelper().visible = false;
+    this.modalHint();
+  },
+  modalHint() {
+    const m = this.modal; if (!m) return;
+    const name = { grab: "이동 (G)", rotate: "회전 (R)", scale: "크기 (S)" }[m.kind];
+    this.opts.onModal && this.opts.onModal(name + (m.axis ? " · " + m.axis.toUpperCase() + "축" : m.axisVec ? " · 면 방향" : "") + (m.typed ? " · " + m.typed + (m.kind === "rotate" ? "°" : m.kind === "scale" ? "배" : " mm") : "") + "  — 마우스로 움직이고 클릭·Enter 확정, Esc·오른쪽 클릭 취소, X·Y·Z 축 고정");
+  },
+  modalMove(ev) {
+    const m = this.modal; if (!m) return;
+    const r = this.canvas.getBoundingClientRect(), px = ev.clientX - r.left, py = ev.clientY - r.top;
+    const ps = m.piv.clone().project(this.cam), cx = ((ps.x + 1) / 2) * r.width, cy = ((1 - ps.y) / 2) * r.height;
+    const T = (v) => new THREE.Matrix4().makeTranslation(v.x, v.y, v.z), P = m.piv, toP = T(P), fromP = T(P.clone().negate());
+    let D = new THREE.Matrix4(), num = m.typed !== "" && m.typed !== "-" ? Number(m.typed) : null;
+    const axisV = m.axisVec || (m.axis ? new THREE.Vector3(m.axis === "x" ? 1 : 0, m.axis === "y" ? 1 : 0, m.axis === "z" ? 1 : 0) : null);
+    if (m.kind === "grab") {
+      // 화면 이동량 → 피벗 깊이에서의 세계 이동량
+      const dist = this.cam.position.distanceTo(P), fov = this.cam.isPerspectiveCamera ? this.cam.fov * D2R : 0, k = this.cam.isPerspectiveCamera ? (2 * dist * Math.tan(fov / 2)) / r.height : (this.cam.top - this.cam.bottom) / this.cam.zoom / r.height;
+      const right = new THREE.Vector3().setFromMatrixColumn(this.cam.matrixWorld, 0), up = new THREE.Vector3().setFromMatrixColumn(this.cam.matrixWorld, 1);
+      let v = right.multiplyScalar((px - m.sx) * k).add(up.multiplyScalar(-(py - m.sy) * k));
+      if (axisV) { const a = axisV.clone().normalize(); v = a.multiplyScalar(num != null ? num * MM : v.dot(a)); }
+      else if (num != null) v = new THREE.Vector3(num * MM, 0, 0);
+      if (this.snapOn && num == null) { const g = this.grid * MM; v.set(Math.round(v.x / g) * g, Math.round(v.y / g) * g, Math.round(v.z / g) * g); }
+      D = T(v); this.liveLabel = { pos: P.clone().add(v), text: fmt(v.length() / MM) };
+    } else if (m.kind === "rotate") {
+      let ang = Math.atan2(py - cy, px - cx) - Math.atan2(m.sy - cy, m.sx - cx); ang = -ang;
+      if (num != null) ang = num * D2R; else if (this.snapOn || ev.ctrlKey) ang = Math.round(ang / (5 * D2R)) * 5 * D2R;
+      const ax = axisV ? axisV.clone().normalize() : new THREE.Vector3().setFromMatrixColumn(this.cam.matrixWorld, 2).normalize();
+      D = toP.clone().multiply(new THREE.Matrix4().makeRotationAxis(ax, ang)).multiply(fromP); this.liveLabel = { pos: P, text: Math.round(ang / D2R) + "°" };
+    } else {
+      const d0 = Math.hypot(m.sx - cx, m.sy - cy) || 1; let s = num != null ? num : Math.hypot(px - cx, py - cy) / d0; if (num == null && (this.snapOn || ev.ctrlKey)) s = Math.round(s * 20) / 20;
+      const sv = axisV ? new THREE.Vector3(1, 1, 1).add(axisV.clone().normalize().multiplyScalar(s - 1)) : new THREE.Vector3(s, s, s);
+      D = toP.clone().multiply(new THREE.Matrix4().makeScale(sv.x, sv.y, sv.z)).multiply(fromP); this.liveLabel = { pos: P, text: "× " + Math.round(s * 100) / 100 };
+    }
+    m.d = D; m.last = ev; this.applyDelta(D, m.orig);
+  },
+  modalEnd(ok) {
+    const m = this.modal; if (!m) return; this.modal = null; this.liveLabel = null; this.opts.onModal && this.opts.onModal("");
+    if (!ok) { this.applyDelta(new THREE.Matrix4(), m.orig); if (m.pushed && this.undoS.length) this.undoS.pop(); }
+    this.changed(); if (this.em) this.emDraw(); this.gizmoSync();
+  },
+  // ---------- 블렌더 단축키 ----------
+  blenderKey(ev) {
+    const k = ev.key, low = k.toLowerCase(), ctrl = ev.ctrlKey || ev.metaKey;
+    if (this.modal) {
+      const m = this.modal;
+      if (k === "Escape") { this.modalEnd(false); return true; }
+      if (k === "Enter") { this.modalEnd(true); return true; }
+      if (["x", "y", "z"].includes(low) && !ctrl) { m.axisVec = null; m.axis = m.axis === low ? null : low; this.modalHint(); if (m.last) this.modalMove(m.last); return true; }
+      if (/^[0-9.\-]$/.test(k)) { m.typed += k; this.modalHint(); this.modalMove(m.last || { clientX: m.sx + this.canvas.getBoundingClientRect().left, clientY: m.sy + this.canvas.getBoundingClientRect().top }); return true; }
+      if (k === "Backspace") { m.typed = m.typed.slice(0, -1); this.modalHint(); if (m.last) this.modalMove(m.last); return true; }
+      return true;
+    }
+    if (ctrl) return false;
+    if (k === "Tab") { this.editToggle(); return true; }
+    if (this.em && ["1", "2", "3"].includes(k)) { this.emSetMode({ 1: "vert", 2: "edge", 3: "face" }[k]); return true; }
+    if (low === "g" && !ev.shiftKey) { this.modalStart("grab"); return true; }
+    if (low === "r" && !ev.shiftKey) { this.modalStart("rotate"); return true; }
+    if (low === "s" && !ev.shiftKey) { this.modalStart("scale"); return true; }
+    if (low === "e" && this.em) { this.emExtrude(); return true; }
+    if (low === "d" && ev.shiftKey) { this.dupGrab(); return true; }
+    if (low === "a" && ev.altKey) { if (this.em) this.emSelectAll(false); else this.setSel([]); return true; }
+    if (low === "a" && ev.shiftKey && !this.em) { this.opts.onAddMenu && this.opts.onAddMenu(); return true; }
+    if (low === "a") { if (this.em) this.emSelectAll(true); else this.setSel(this.m.ents.filter((e) => this.layerVis(e.layer) && !e.hidden).map((e) => e.id)); return true; }
+    if (low === "x" || k === "Delete") { if (this.em) this.emDelete(); else this.del(); return true; }
+    if (low === "h") { if (!this.em) this.hideSel(!ev.altKey); return true; }
+    if (low === "w") { const order = ["translate", "rotate", "scale", "none"]; this.gizmoSet(order[(order.indexOf(this.gizmoMode) + 1) % order.length]); return true; }
+    return false;
+  },
+  // 재질 끌어다 놓기: 놓은 자리의 부재에 입힌다 (색 칩이면 그 색의 재질을 새로 만든다)
+  dropMat(ev, key) {
+    const h = this.pick(ev); if (!h) return false;
+    if (/^#[0-9a-f]{6}$/i.test(key)) { const k = "c_" + key.slice(1).toLowerCase(); this.m.mats = this.m.mats || {}; if (!this.m.mats[k] && !MATS[k]) this.m.mats[k] = { ko: "색 " + key, color: key, rough: 0.55 }; key = k; }
+    this.push(); const e = this.ent(h.id); if (!e) return false; e.mat = key; this.changed(); return true;
+  },
+});
+
+window.CAD = { QUICK_COLORS, PRIM, Editor, TYPES, MATS, matDef: (k) => matDef(k), LAYER_COLORS, newModel, ledInfo, entSize, toOBJ, toDXF, sheetSVG, fromSpec, fmt };
 window.dispatchEvent(new Event("cad-ready"));

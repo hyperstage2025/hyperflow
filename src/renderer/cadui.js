@@ -91,7 +91,8 @@
     const allMats = Object.keys(CAD.MATS).concat(Object.keys(ed.m.mats || {}).filter((k) => !CAD.MATS[k]));
     const md = CAD.matDef(ed.matPick), cm = (ed.m.mats || {})[ed.matPick] || {};
     const sl = (label, key, val, min, max, step) => '<label class="cad-sl"><span>' + label + "</span><input type=\"range\" data-cadm=\"" + key + '" min="' + min + '" max="' + max + '" step="' + step + '" value="' + val + '"><em>' + val + "</em></label>";
-    const mats = '<div class="cad-sec"><div class="nen">MATERIALS · 재질</div><div class="cad-mats">' + allMats.map((k) => { const d = CAD.matDef(k); return '<button class="cad-mat' + (ed.matPick === k ? " on" : "") + '" data-act="cadMatPick" data-k="' + k + '" title="' + esc(d.ko || k) + '" aria-label="' + esc(d.ko || k) + '" data-bg="' + (d.color || "#ccc") + '"' + (d.map ? ' data-img="' + esc(d.map) + '"' : "") + "></button>"; }).join("") + '<button class="cad-mat add" data-act="cadMatNew" title="새 재질" aria-label="새 재질">+</button></div>' +
+    const mats = '<div class="cad-sec"><div class="nen">COLOR · 색 팔레트</div><div class="cad-mats cad-pal">' + CAD.QUICK_COLORS.map((c) => '<button class="cad-mat" draggable="true" data-drag="' + c + '" data-act="cadColor" data-c="' + c + '" title="' + c + ' — 부재 위로 끌어다 놓기" data-bg="' + c + '"></button>').join("") + '<label class="cad-mat pick" title="다른 색 고르기"><input type="color" id="cadPalPick" value="#ffffff"></label></div><p class="cad-note">색이나 재질을 3D 화면의 부재 위로 끌어다 놓으면 바로 입혀져요.</p></div>' +
+      '<div class="cad-sec"><div class="nen">MATERIALS · 재질</div><div class="cad-mats">' + allMats.map((k) => { const d = CAD.matDef(k); return '<button class="cad-mat' + (ed.matPick === k ? " on" : "") + '" draggable="true" data-drag="' + k + '" data-act="cadMatPick" data-k="' + k + '" title="' + esc(d.ko || k) + ' — 부재 위로 끌어다 놓기" aria-label="' + esc(d.ko || k) + '" data-bg="' + (d.color || "#ccc") + '"' + (d.map ? ' data-img="' + esc(d.map) + '"' : "") + "></button>"; }).join("") + '<button class="cad-mat add" data-act="cadMatNew" title="새 재질" aria-label="새 재질">+</button></div>' +
       '<div class="cad-med"><div class="cad-medh"><b>' + esc(md.ko || ed.matPick) + "</b>" + (md.map ? '<span class="tag">텍스처</span>' : "") + "</div>" +
       '<label class="cad-sl"><span>색</span><input type="color" data-cadm="color" value="' + (md.color || "#ffffff") + '"></label>' +
       sl("거칠기 (roughness)", "rough", md.rough == null ? 0.8 : md.rough, 0, 1, 0.01) + sl("금속성 (metalness)", "metal", md.metal || 0, 0, 1, 0.01) +
@@ -125,9 +126,75 @@
       onTool: (t) => paintTool(t),
       onMeasure: (t) => { const el = $("#cadMeas"); if (el) el.textContent = "잰 길이 " + t; },
       onType: (k) => { const v = $("#cadVcb"); if (v) { v.focus(); v.value += k; } },
+      onToast: (t) => toast(t),
+      onMode: () => paintOv(),
+      onModal: (t) => { const el = host.querySelector(".cad-modal"); if (el) { el.textContent = t; el.classList.toggle("on", !!t); } },
+      onAddMenu: () => addMenu(),
     });
+    const ov = document.createElement("div"); ov.className = "cad-ov"; host.appendChild(ov);
+    const md = document.createElement("div"); md.className = "cad-modal"; host.appendChild(md);
+    ov.addEventListener("click", ovClick);
+    paintOv();
     if (!model) welcome();
     paintSide(); paintTool("select"); paintSave(); bindBar();
+  }
+  // ---------- 3D 화면 위 막대: 모드 · 기즈모 · 추가 · 보기 품질 · 렌더 · 단축키 ----------
+  const OVI = {
+    obj: '<path d="M9 2l6 3.5v7L9 16l-6-3.5v-7z M3 5.5L9 9l6-3.5 M9 9v7"/>',
+    vert: '<circle cx="4" cy="4" r="1.8" fill="currentColor"/><circle cx="14" cy="4" r="1.8" fill="currentColor"/><circle cx="4" cy="14" r="1.8" fill="currentColor"/><circle cx="14" cy="14" r="1.8" fill="currentColor"/><path d="M4 4h10v10H4z" opacity=".35"/>',
+    edge: '<path d="M4 4h10v10H4z" opacity=".35"/><path d="M4 14L14 4" stroke-width="2.4"/>',
+    face: '<path d="M4 4h10v10H4z" fill="currentColor" fill-opacity=".45"/>',
+    translate: '<path d="M9 2v14M2 9h14M9 2L7 4M9 2l2 2M16 9l-2-2M16 9l-2 2"/>',
+    rotate: '<path d="M14 9a5 5 0 11-1.5-3.5M14 3v3h-3"/>',
+    scale: '<path d="M3 15V9M3 15h6M15 3v6M15 3H9M4 14L14 4"/>',
+    none: '<path d="M4 4l10 10M14 4L4 14"/>',
+  };
+  function paintOv() {
+    const ed = CU.ed, host = CU.host; if (!ed || !host) return;
+    const ov = host.querySelector(".cad-ov"); if (!ov) return;
+    const mi = ed.modeInfo(), pt = ed.pt && ed.pt.on;
+    const b = (act, k, ic, label, on, extra) => '<button class="cov' + (on ? " on" : "") + '" data-ov="' + act + '" data-k="' + k + '" title="' + esc(label) + '">' + (ic ? svg(ic, 16) : "") + (extra || "") + "</button>";
+    ov.innerHTML = pt
+      ? '<div class="covg rend"><span class="spin"></span><b>경로 추적 렌더</b><span id="ptN">샘플 ' + (CU.ptN || 0) + '</span><em>오래 둘수록 깨끗해져요 · 화면을 움직이면 처음부터</em>' + b("ptSave", "", "", "PNG로 저장", false, "PNG 저장") + b("ptStop", "", "", "렌더 끝내기", false, "끝내기") + "</div>"
+      : '<div class="covg">' + b("mode", "object", OVI.obj, "오브젝트 모드 (Tab)", !mi.edit) + b("mode", "vert", OVI.vert, "점 편집 (Tab → 1)", mi.edit && mi.mode === "vert") + b("mode", "edge", OVI.edge, "선 편집 (Tab → 2)", mi.edit && mi.mode === "edge") + b("mode", "face", OVI.face, "면 편집 (Tab → 3)", mi.edit && mi.mode === "face") + "</div>" +
+        '<div class="covg">' + b("gz", "translate", OVI.translate, "이동 기즈모 (G · W로 바꾸기)", mi.gizmo === "translate") + b("gz", "rotate", OVI.rotate, "회전 기즈모 (R)", mi.gizmo === "rotate") + b("gz", "scale", OVI.scale, "크기 기즈모 (S)", mi.gizmo === "scale") + b("gz", "none", OVI.none, "기즈모 숨기기", mi.gizmo === "none") + "</div>" +
+        '<div class="covg">' + b("add", "", '<path d="M9 3v12M3 9h12"/>', "추가 (Shift+A)", false, "추가") + (mi.edit ? b("ext", "", '<path d="M4 12h10v3H4zM9 10V3M6.5 5.5L9 3l2.5 2.5"/>', "면 밀어내기 (E)", false, "밀어내기") : "") + "</div>" +
+        '<span class="covsp"></span>' +
+        '<div class="covg">' + b("hq", "", '<path d="M9 2l2 5h5l-4 3 1.5 5L9 12l-4.5 3L6 10 2 7h5z"/>', "고품질 보기 — 환경광·부드러운 그림자·앰비언트 오클루전", mi.hq, "고품질") + b("render", "", '<circle cx="9" cy="9" r="6.5"/><path d="M9 2.5v13M2.5 9h13" opacity=".5"/>', "경로 추적 렌더 — 빛이 튕기는 것까지 계산한 사진 같은 렌더", false, "렌더") + "</div>" +
+        '<div class="covg">' + b("keys", "", "", "단축키 방식 바꾸기", false, mi.keymap === "sketchup" ? "스케치업 키" : "블렌더 키") + b("help", "", '<circle cx="9" cy="9" r="7"/><path d="M7 7a2 2 0 113 1.7c-.6.4-1 .8-1 1.6M9 13h.01"/>', "단축키 보기") + "</div>";
+    if (mi.edit) { const e = ed.ent(ed.em.id); const info = e ? "점 " + e.p.v.length + " · 면 " + e.p.f.length + (mi.n ? " · 고른 " + mi.n : "") : ""; ov.insertAdjacentHTML("beforeend", '<div class="covinfo">편집 모드 · ' + info + "</div>"); }
+  }
+  async function ovClick(e) {
+    const t = e.target.closest("[data-ov]"); if (!t) return; const ed = CU.ed; if (!ed) return; const k = t.dataset.k;
+    switch (t.dataset.ov) {
+      case "mode": if (k === "object") { if (ed.em) ed.editExit(); } else ed.emSetMode(k); break;
+      case "gz": ed.gizmoSet(k); break;
+      case "add": addMenu(t); return;
+      case "ext": ed.emExtrude(); break;
+      case "hq": ed.setHq(!ed.hq); break;
+      case "keys": ed.keymap = ed.keymap === "sketchup" ? "blender" : "sketchup"; try { localStorage.setItem("hfCadKeys", ed.keymap); } catch {} toast(ed.keymap === "blender" ? "블렌더 단축키로 바꿨어요 (G·R·S·E·Tab…)." : "스케치업 단축키로 바꿨어요 (L·R·P·M…)."); break;
+      case "help": keyHelp(); return;
+      case "render": try { CU.ptN = 0; await ed.pathStart((n) => { CU.ptN = n; const el = document.getElementById("ptN"); if (el) el.textContent = "샘플 " + n; }); } catch (err) { toast("렌더를 시작하지 못했어요: " + err.message, true); } break;
+      case "ptStop": ed.pathStop(); break;
+      case "ptSave": { const name = ((S.cur && S.cur.project && S.cur.project.name) || "무대") + "_렌더_" + (CU.ptN || 0) + "샘플.png"; const r = await call("cad:saveFile", { id: CU.pid, name, dataUrl: ed.canvas.toDataURL("image/png") }); toast("저장했어요: " + r.name); call("shell:show", { target: r.path }).catch(() => {}); return; }
+    }
+    paintOv(); ed.canvas.focus();
+  }
+  function addMenu(anchor) {
+    const ed = CU.ed, host = CU.host; if (!ed) return;
+    const old = host.querySelector(".cad-addm"); if (old) { old.remove(); return; }
+    const m = document.createElement("div"); m.className = "cad-addm";
+    m.innerHTML = '<div class="nen">추가 · 메쉬</div>' + [["cube", "큐브"], ["cylinder", "원기둥"], ["sphere", "구"], ["plane", "평면"]].map(([k, n]) => '<button data-prim="' + k + '">' + n + "</button>").join("") + '<div class="nen">무대 부재</div><button data-lib="1">왼쪽 부재 목록에서 고르기</button>';
+    host.appendChild(m);
+    if (anchor) { const r = anchor.getBoundingClientRect(), h = host.getBoundingClientRect(); m.style.left = r.left - h.left + "px"; m.style.top = r.bottom - h.top + 6 + "px"; }
+    else if (ed.lastMouse) { m.style.left = ed.lastMouse.x + "px"; m.style.top = ed.lastMouse.y + "px"; }
+    m.onclick = (e) => { const b = e.target.closest("button"); if (!b) return; if (b.dataset.prim) ed.addPrim(b.dataset.prim); m.remove(); ed.canvas.focus(); };
+    setTimeout(() => document.addEventListener("pointerdown", function off(ev) { if (!m.contains(ev.target)) { m.remove(); document.removeEventListener("pointerdown", off, true); } }, true), 0);
+  }
+  function keyHelp() {
+    const rows = [["마우스 가운데 끌기", "화면 돌리기"], ["오른쪽 끌기 · Shift+가운데", "화면 이동"], ["휠", "확대 · 축소"], ["Tab", "오브젝트 ↔ 편집 모드"], ["1 · 2 · 3 (편집 모드)", "점 · 선 · 면"], ["G · R · S", "이동 · 회전 · 크기 (마우스로 움직이고 클릭)"], ["G → X · Y · Z", "축 고정 · 숫자 입력 후 Enter"], ["Esc · 오른쪽 클릭", "취소"], ["E (면 모드)", "면 밀어내기"], ["Shift+D", "복제해서 옮기기"], ["Shift+A", "추가 (큐브 · 원기둥 · 구 · 평면)"], ["A · Alt+A", "모두 고르기 · 고르기 해제"], ["X · Delete", "지우기"], ["H · Alt+H", "숨기기 · 모두 보이기"], ["W", "기즈모 바꾸기 (이동 → 회전 → 크기 → 끄기)"], ["Ctrl+Z · Ctrl+Shift+Z", "실행 취소 · 다시 실행"], ["숫자패드 1 · 3 · 7 · 5", "정면 · 측면 · 위 · 평행 투영"], ["재질 칩 끌어다 놓기", "놓은 부재에 색 · 재질 입히기"]];
+    const m = dialogBox('<h2>3D 단축키 (블렌더 방식)</h2><div class="cad-keys">' + rows.map(([k, v]) => "<div><kbd>" + esc(k) + "</kbd><span>" + esc(v) + "</span></div>").join("") + '</div><p class="muted">스케치업 단축키(L 선 · R 사각형 · P 밀고 당기기 …)로 바꾸려면 화면 위 \'블렌더 키\' 버튼을 누르세요.</p><div class="row end"><button class="btn primary" id="khOk">닫기</button></div>');
+    $("#khOk", m).onclick = closeDialog;
   }
   function welcome() {
     // 처음: 기본 무대 + 사람 한 명
@@ -149,6 +216,8 @@
     const side = $("#cadSide");
     if (side && !side.dataset.b) {
       side.dataset.b = 1;
+      side.addEventListener("dragstart", (e) => { const t = e.target.closest("[data-drag]"); if (!t) return; e.dataTransfer.setData("text/hf-mat", t.dataset.drag); e.dataTransfer.effectAllowed = "copy"; });
+      side.addEventListener("change", (e) => { if (e.target.id === "cadPalPick" && CU.ed) { const c = e.target.value; const ed = CU.ed; if (ed.selected().length) { ed.push(); for (const x of ed.selected()) { const k = "c_" + c.slice(1); ed.m.mats[k] = ed.m.mats[k] || { ko: "색 " + c, color: c, rough: 0.55 }; x.mat = k; } ed.changed(); } else toast("부재를 고르거나, 색 칩을 부재 위로 끌어다 놓으세요."); } });
       side.addEventListener("input", (e) => {
         const t = e.target; if (t.type === "range" && t.nextElementSibling) t.nextElementSibling.textContent = t.value;
         // 재질 슬라이더는 끄는 동안 바로 보이게 (저장은 손을 뗄 때)
@@ -197,6 +266,7 @@
     },
     cadMat(d) { if (!CU.ed) return; CU.ed.matPick = d.k; CU.ed.setTool("paint"); paintSide(); },
     cadMatPick(d) { if (!CU.ed) return; CU.ed.matPick = d.k; paintSide(); },
+    cadColor(d) { const ed = CU.ed; if (!ed) return; const k = "c_" + d.c.slice(1).toLowerCase(); ed.m.mats[k] = ed.m.mats[k] || { ko: "색 " + d.c, color: d.c, rough: 0.55 }; if (ed.selected().length) { ed.push(); for (const x of ed.selected()) x.mat = k; ed.changed(); } else { ed.matPick = k; paintSide(); toast("부재를 고르고 누르거나, 칩을 부재 위로 끌어다 놓으세요."); } },
     async cadMatNew() { const n = await askText("새 재질 이름", "", "예: 무대 바닥 나무"); if (!n || !CU.ed) return; const k = "u" + Date.now().toString(36); CU.ed.push(); CU.ed.m.mats[k] = { ko: n.trim(), color: "#c8c8c8", rough: 0.7, metal: 0 }; CU.ed.matPick = k; CU.ed.changed(); },
     cadMatApply() { const ed = CU.ed; if (!ed || !CU.sel.length) return; ed.push(); for (const e of ed.selected()) e.mat = ed.matPick; ed.changed(); toast("재질을 입혔어요."); },
     cadMatReset() { const ed = CU.ed; if (!ed) return; ed.push(); delete ed.m.mats[ed.matPick]; ed.changed(); },
