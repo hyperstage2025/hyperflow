@@ -2,13 +2,13 @@
 //   포토샵: A컷을 '피사체(레이어 마스크) · 배경(빈 자리 채움) · 원본' 레이어 PSD로 나눈다 (픽셀을 자르지 않고 마스크로)
 //   애프터 이펙트: 레이어 PSD를 컴프로 불러와 깊이감(2.5D) 카메라 움직임을 넣은 .aep 를 만든다 (렌더는 걸지 않는다)
 //   프리미어: 장면 순서대로 영상·컷을 이어 붙인 시퀀스(XML)를 만든다 — 프리미어에서 가져오기만 하면 된다
-// 결과는 프로젝트의 05_납품/편집 폴더에 쌓이고, 기존 파일은 덮어쓰지 않는다.
+// 결과는 프로젝트의 05_편집 폴더에 쌓이고, 기존 파일은 덮어쓰지 않는다.
 const fs = require("fs");
 const path = require("path");
 const os = require("os");
 const { spawn, spawnSync } = require("child_process");
 
-const EDIT_DIR = path.join("05_납품", "편집");
+const EDIT_DIR = "05_편집";
 const isWin = process.platform === "win32", isMac = process.platform === "darwin";
 const now = () => new Date().toLocaleString("ko-KR", { hour12: false });
 const unique = (dir, base, ext) => { let n = base + ext, k = 1; while (fs.existsSync(path.join(dir, n))) n = base + "_v" + ++k + ext; return n; };
@@ -182,7 +182,7 @@ module.exports = function ({ handle, workspace, invoke, progress }) {
     await waitFile(done, 10 * 60000).catch(() => {});
     const made = jobs.filter((j) => fs.existsSync(j.out));
     let notes = ""; try { notes = fs.readFileSync(done, "utf8"); } catch {}
-    try { process.emit("hs-notify", { title: "하이퍼 플로우 · 포토샵 레이어", body: "PSD " + made.length + "개를 만들었어요. 05_납품/편집 폴더", tag: "edit-ps", kind: "edit" }); } catch {}
+    try { process.emit("hs-notify", { title: "하이퍼 플로우 · 포토샵 레이어", body: "PSD " + made.length + "개를 만들었어요. 05_편집 폴더", tag: "edit-ps", kind: "edit" }); } catch {}
     return { made: made.map((j) => j.out), notes: /피사체를 자동으로|배경 채우기를/.test(notes) ? "일부 장면은 자동 분리가 덜 됐어요. PSD를 열어 마스크를 확인해 주세요." : "", outputs: listOut(id) };
   });
 

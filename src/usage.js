@@ -31,6 +31,12 @@ function claudeLimit(msg) { const u = load(); u.claudeLimit = { at: Date.now(), 
 function addDur(tool, ms) { const u = load(); u.durs = u.durs || {}; u.durs[tool] = (u.durs[tool] || []).concat([Math.round(ms)]).slice(-12); save(u); }
 function avgDur(tool, def) { const a = (load().durs || {})[tool] || []; if (!a.length) return def; const s = a.slice().sort((x, y) => x - y); return s[Math.floor(s.length / 2)]; }
 function setClaudeWeb(c) { const u = load(); u.claudeWeb = Object.assign({}, c); save(u); return view(); }
+// Higgsfield 웹 크레딧: 마지막으로 읽은 잔액 + 오늘 쓴 크레딧
+function setHf(h) { const u = load(); u.hf = Object.assign({}, u.hf || {}, h, { at: Date.now() }); save(u); return view(); }
+function spendHf(n) { const u = load(); u.counts.hfCredits = (u.counts.hfCredits || 0) + (Number(n) || 0); save(u); }
+// 모델 목록 보관 (힉스필드·런웨이 화면에서 읽은 것)
+function setModels(site, kind, list) { const u = load(); u.models = u.models || {}; u.models[site + ":" + kind] = { list, at: Date.now() }; save(u); }
+function getModels(site, kind) { const u = load(); return (u.models || {})[site + ":" + kind] || { list: [], at: 0 }; }
 function setGpt(g) { const u = load(); u.gpt = Object.assign({}, g, { at: Date.now() }); save(u); return view(); }
 function view() {
   const u = load();
@@ -41,7 +47,8 @@ function view() {
     gpt: u.gpt || null,
     claude: u.claudeDay && u.claudeDay.day === u.day ? u.claudeDay : { runs: 0, tokens: 0, ms: 0 },
     claudeWeb: u.claudeWeb || null,
+    hf: u.hf || null,
     claudeLimit: u.claudeLimit && Date.now() - u.claudeLimit.at < 6 * 3600e3 ? u.claudeLimit : null,
   };
 }
-module.exports = { inc, setFlow, setGpt, setClaudeWeb, addClaude, claudeLimit, addDur, avgDur, view };
+module.exports = { setHf, spendHf, setModels, getModels, inc, setFlow, setGpt, setClaudeWeb, addClaude, claudeLimit, addDur, avgDur, view };

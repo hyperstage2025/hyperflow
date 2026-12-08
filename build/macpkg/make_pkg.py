@@ -10,7 +10,9 @@ import hashlib, os, shutil, subprocess, sys, tempfile, time, zlib
 from xml.sax.saxutils import escape
 
 MKBOM = os.environ.get("MKBOM", "/tmp/bomutils/build/bin/mkbom")
-APP_ID = "kr.hyperstage.hyperstudio"
+APP_ID = os.environ.get("PKG_APP_ID", "kr.hyperstage.hyperstudio")
+APP = os.environ.get("PKG_APP_NAME", "HyperFlow")          # 설치될 앱 이름 (HyperFlow / HyperFactory)
+TITLE = os.environ.get("PKG_TITLE", "하이퍼 플로우")
 
 
 def sh(cmd, cwd=None):
@@ -39,10 +41,13 @@ def component(work, name, app, version, arch):
     root = os.path.join(work, "root-" + arch)
     scripts = os.path.join(work, "scripts-" + arch)
     os.makedirs(comp); os.makedirs(root); os.makedirs(scripts)
-    sh(f'cp -a "{app}" "{root}/HyperFlow.app"')
+    sh(f'cp -a "{app}" "{root}/{APP}.app"')
     sh(f'chmod -R u+rwX,go+rX,go-w "{root}"')
     with open(os.path.join(scripts, "postinstall"), "w") as f:
-        f.write('#!/bin/sh\n# 혹시 남아 있을 수 있는 다운로드 표시 제거\n/usr/bin/xattr -dr com.apple.quarantine "/Applications/HyperFlow.app" 2>/dev/null\n# 예전 이름 앱 정리 (설정·작업 폴더는 그대로)\nrm -rf "/Applications/HyperStudio.app" 2>/dev/null\n# 실행 중인 예전 버전을 닫아 새 버전이 바로 적용되게\n/usr/bin/pkill -x HyperStudio 2>/dev/null\n/usr/bin/pkill -x HyperFlow 2>/dev/null\nexit 0\n')
+        if APP == "HyperFlow":
+            f.write('#!/bin/sh\n# 혹시 남아 있을 수 있는 다운로드 표시 제거\n/usr/bin/xattr -dr com.apple.quarantine "/Applications/HyperFlow.app" 2>/dev/null\n# 예전 이름 앱 정리 (설정·작업 폴더는 그대로)\nrm -rf "/Applications/HyperStudio.app" 2>/dev/null\n# 실행 중인 예전 버전을 닫아 새 버전이 바로 적용되게\n/usr/bin/pkill -x HyperStudio 2>/dev/null\n/usr/bin/pkill -x HyperFlow 2>/dev/null\nexit 0\n')
+        else:
+            f.write(f'#!/bin/sh\n/usr/bin/xattr -dr com.apple.quarantine "/Applications/{APP}.app" 2>/dev/null\n/usr/bin/pkill -x {APP} 2>/dev/null\nexit 0\n')
     os.chmod(os.path.join(scripts, "postinstall"), 0o755)
     cpio_gz(root, os.path.join(comp, "Payload"))
     cpio_gz(scripts, os.path.join(comp, "Scripts"))
@@ -61,12 +66,12 @@ def component(work, name, app, version, arch):
 def distribution(version, parts):
     refs = "".join(f'  <pkg-ref id="{pid}" version="{version}" onConclusion="none" installKBytes="{kb}">#{name}</pkg-ref>\n' for name, pid, kb, _ in parts)
     choices = "".join(
-        f'  <choice id="{pid}" visible="false" title="HyperFlow" start_selected="{cond}" enabled="false"><pkg-ref id="{pid}"/></choice>\n'
+        f'  <choice id="{pid}" visible="false" title="{APP}" start_selected="{cond}" enabled="false"><pkg-ref id="{pid}"/></choice>\n'
         for name, pid, kb, cond in parts)
     lines = "".join(f'      <line choice="{pid}"/>\n' for _, pid, _, _ in parts)
     return f'''<?xml version="1.0" encoding="utf-8"?>
 <installer-gui-script minSpecVersion="2">
-  <title>하이퍼 플로우 {escape(version)}</title>
+  <title>{escape(TITLE)} {escape(version)}</title>
   <organization>kr.hyperstage</organization>
   <options customize="never" require-scripts="false" hostArchitectures="x86_64,arm64" rootVolumeOnly="true"/>
   <domains enable_anywhere="false" enable_currentUserHome="false" enable_localSystem="true"/>
@@ -130,11 +135,11 @@ def main():
         parts = []
         single = arm_app == "-" or x64_app == "-"
         if arm_app != "-":
-            pid, kb = component(flat, "HyperFlow-arm64.pkg", arm_app, version, "arm64")
-            parts.append(("HyperFlow-arm64.pkg", pid, kb, "true" if single else "isArm()"))
+            pid, kb = component(flat, APP + "-arm64.pkg", arm_app, version, "arm64")
+            parts.append((APP + "-arm64.pkg", pid, kb, "true" if single else "isArm()"))
         if x64_app != "-":
-            pid, kb = component(flat, "HyperFlow-x64.pkg", x64_app, version, "x64")
-            parts.append(("HyperFlow-x64.pkg", pid, kb, "true" if single else "!isArm()"))
+            pid, kb = component(flat, APP + "-x64.pkg", x64_app, version, "x64")
+            parts.append((APP + "-x64.pkg", pid, kb, "true" if single else "!isArm()"))
         # 작업용 root/scripts 폴더는 flat 안에 들어가면 안 된다
         for d in os.listdir(flat):
             if d.startswith(("root-", "scripts-")):

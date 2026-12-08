@@ -204,7 +204,7 @@ class Workspace {
 
   readProjectMeta(id) {
     const dir = this.projDir(id);
-    const def = { name: id, genre: "", styles: [], purpose: "", seconds: 30, ratio: "16:9", intent: "", must: "", avoid: "", status: "브리프 작성됨", imageTool: "", videoTool: "" };
+    const def = { name: id, genre: "", styles: [], purpose: "", seconds: 30, ratio: "16:9", intent: "", must: "", avoid: "", status: "작업 설명 작성됨", imageTool: "", videoTool: "" };
     const j = readJson(path.join(dir, "project.json"), null);
     if (j) return Object.assign(def, j);
     // Projects created through the Claude workflow only have brief.md: read what we can from it
@@ -229,7 +229,7 @@ class Workspace {
     const id = stamp + "_" + name;
     if (exists(this.projDir(id)) || (this.teamBase() && exists(path.join(this.teamBase(), id)))) throw new Error("같은 이름의 프로젝트가 이미 있습니다");
     for (const sub of [D.materials, D.art, D.refs, D.concept, D.board, D.video]) mk(path.join(this.projDir(id), sub));
-    this.saveProject(id, Object.assign({ status: "브리프 작성됨" }, data));
+    this.saveProject(id, Object.assign({ status: "작업 설명 작성됨" }, data));
     return id;
   }
 
@@ -239,7 +239,7 @@ class Workspace {
     writeJson(path.join(dir, "project.json"), pr);
     // brief.md is kept in sync so the Claude workflow can read the same project
     const md = [
-      "# " + pr.name, "- 상태: " + (pr.status || ""), "- 출력 유형: " + ({ image: "STILL 스틸", video: "MOTION 모션", stage3d: "PREVIZ 3D 프리비즈", edit: "EDIT 편집·후반", plan: "DOCS 기획 문서" }[pr.mode] || ""), "- 분야: " + (pr.field || pr.genre || ""), "- 납품일: " + (pr.due || ""), "- 장르: " + (pr.genre || ""), "- 스타일: " + (pr.styles || []).join(", "),
+      "# " + pr.name, "- 상태: " + (pr.status || ""), "- 출력 유형: " + ({ image: "STILL 스틸", video: "MOTION 모션", stage3d: "PREVIZ 3D 프리비즈", edit: "EDIT 편집·후반", plan: "DOCS 기획 문서" }[pr.mode] || ""), "- 분야: " + (pr.field || pr.genre || ""), "- 마감일: " + (pr.due || ""), "- 장르: " + (pr.genre || ""), "- 스타일: " + (pr.styles || []).join(", "),
       "- 용도: " + (pr.purpose || ""), "- 길이: " + (pr.seconds || "") + "초", "- 화면 비율: " + (pr.ratio || ""),
       "- 기획 의도·내용: " + String(pr.intent || "").replace(/\r?\n/g, " "), "- 필수 요소: " + String(pr.must || "").replace(/\r?\n/g, " "),
       "- 피할 것: " + String(pr.avoid || "").replace(/\r?\n/g, " "),

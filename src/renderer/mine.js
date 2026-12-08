@@ -38,6 +38,12 @@ function usageHtml() {
       order: r.length ? "순번 " + r.map((x) => x.order).join("·") + (r.length > 1 ? " · 대기 " + (r.length - (cur ? 1 : 0)) : "") : "쉬는 중",
       time: r.length ? "남은 약 " + mins(r[r.length - 1].doneIn) : first ? "" : "" });
   };
+  // Higgsfield: 웹 크레딧 잔액 (2,000 아래로 내리지 않음) + 진행 중 영상
+  const hfv = v.hf, hr = rows.filter((x) => x.tool === "higgsfield"), hcur = hr.find((x) => x.status === "생성 중");
+  const hfRow = row({ name: "Higgsfield", dot: hcur ? "on" : hfv && hfv.balance != null && !hfv.login ? "on" : "", warn: hfv && (hfv.login || (hfv.balance != null && hfv.balance < 2500)),
+    left: hfv && hfv.login ? "로그인 필요" : hfv && hfv.balance != null ? Math.round(hfv.balance).toLocaleString() + " 남음" : "연결 안 됨",
+    pct: hcur && q.avg ? (hcur.elapsed / Math.max(1, hcur.elapsed + hcur.left)) * 100 : null,
+    order: hr.length ? "순번 " + hr.map((x) => x.order).join("·") : !hfv || hfv.login ? '<a class="rs-link" data-act="hfConnect">' + (hfv && hfv.login ? "로그인하기" : "크레딧 연결") + "</a>" : "오늘 " + (c.hfCredits || 0).toLocaleString() + " 사용 · 하한 2,000", time: hr.length ? "남은 약 " + mins(hr[hr.length - 1].doneIn) : hfv && hfv.at ? new Date(hfv.at).toLocaleTimeString("ko-KR", { hour: "2-digit", minute: "2-digit" }) + " 기준" : "" });
   const gp = g && g.primary ? g.primary : null, gs = g && g.secondary ? g.secondary : null;
   const gpt = row({ name: "ChatGPT", dot: gp ? "on" : "", warn: gp && gp.usedPercent >= 80, left: gp ? pct(100 - (gp.usedPercent || 0)) + " 남음" : "오늘 " + (c.gptImages || 0) + "장",
     pct: gp ? 100 - gp.usedPercent : null, order: gp ? winName(gp.windowMins) + " 한도" + (gs ? " · 주간 " + pct(100 - (gs.usedPercent || 0)) : "") : "연결 확인 필요", time: gp && gp.resetsAt ? resetText(gp.resetsAt).replace(" 초기화", "") + " 리셋" : "" });
@@ -46,13 +52,15 @@ function usageHtml() {
   const cl = cw && cs ? row({ name: "Claude", dot: "on", warn: cs.pct >= 80 || !!lim, left: (100 - cs.pct) + "% 남음", pct: 100 - cs.pct,
       order: "세션 " + cs.pct + "% 사용" + (wk ? " · 주간 " + wk.pct + "%" : ""), time: (cs.reset || "").replace(/에\s*초기화|초기화/, "").replace(/^Resets\s*/i, "").trim() + " 리셋" })
     : row({ name: "Claude", dot: "", warn: !!lim, left: lim ? "한도 도달" : cw && cw.login ? "로그인 필요" : "연결 안 됨", pct: null, order: '<a class="rs-link" data-act="claudeConnect">사용량 연결</a>', time: "" });
-  return '<div class="usage rs" role="group" aria-label="프로그램별 사용량과 순번"><div class="rs-h"><span class="nen">RESOURCES</span><button class="rs-more" data-act="usageOpen">자세히</button></div>' +
-    fl + vrow("flow", "Flow 영상 · Veo") + vrow("runway", "Runway UNLIMITED", true) + gpt + gem + cl + "</div>";
+  // 줄이기: 직접 고른 적이 있으면 그대로, 없으면 화면 세로가 짧을 때(1000px 미만) 줄여서 시작
+  let fold = innerHeight < 1000; try { const v = localStorage.getItem("hfRsFold"); if (v != null) fold = v === "1"; } catch {}
+  return '<div class="usage rs' + (fold ? " fold" : "") + '" role="group" aria-label="프로그램별 사용량과 순번"><div class="rs-h"><span class="nen">RESOURCES</span><button class="rs-more" data-act="usageOpen">자세히</button><button class="rs-fold" data-act="usageFold" title="' + (fold ? "펼치기" : "줄이기") + '">' + (fold ? "▴" : "▾") + "</button></div>" +
+    fl + vrow("flow", "Flow 영상 · Veo") + vrow("runway", "Runway UNLIMITED", true) + hfRow + gpt + gem + cl + "</div>";
 }
 window.usageHtml = usageHtml;
 function vqHtml() {
   const q = VQ.q; if (!q) return "";
-  const TL = { runway: "Runway · Unlimited", flow: "Flow · Veo" };
+  const TL = { runway: "Runway · Unlimited", flow: "Flow · Veo", higgsfield: "Higgsfield · 크레딧" };
   const rows = q.rows || [];
   const waitImg = (q.waitImages || []).map((w) => "<li>" + esc(w.project) + " · 컷 " + w.scenes + "개</li>").join("");
   return '<div class="ubox"><div class="uh"><b>영상 만드는 순서</b>' + (rows.length ? pill("전체 약 " + mins(q.totalLeft), "run") : "") + "</div>" +
@@ -79,15 +87,15 @@ async function usageRefresh(quiet) {
 window.onUsageEvent = (v) => { USG.v = v; const el = $(".usage"); if (el) el.outerHTML = usageHtml(); };
 // 처음 한 번 + 10분마다
 setTimeout(() => { call("usage:get").then((v) => { USG.v = v; const el = $(".usage"); if (el) el.outerHTML = usageHtml(); }).catch(() => {}); usageRefresh(true); }, 2500);
-setInterval(() => usageRefresh(true), 10 * 60 * 1000);
+setInterval(() => usageRefresh(true), 5 * 60 * 1000);
 
 // ---------- 내 스타일 ----------
 const TST = (window.TST = { v: null, loading: false });
-const SIG = { like: ["좋음", "ok"], acut: ["셀렉트", "pink"], feedback: ["피드백", ""], direction: ["디렉션", ""], dislike: ["지움", "warn"] };
+const SIG = { like: ["좋음", "ok"], acut: ["채택 컷", "pink"], feedback: ["피드백", ""], direction: ["디렉션", ""], dislike: ["지움", "warn"] };
 function viewTaste() {
   if (!TST.v && !TST.loading) { TST.loading = true; call("taste:get").then((v) => { TST.v = v; TST.loading = false; if (S.view === "taste") render(); }).catch(() => { TST.loading = false; }); }
   const v = TST.v;
-  const head = '<div class="row spread"><div><h1>내 스타일</h1><p class="sub">좋음·셀렉트로 고른 그림, 지운 그림, 피드백과 디렉션을 모아 소라가 당신의 취향을 정리합니다. 모든 프로덕션의 기획에 참고되고(프로젝트마다 끌 수 있음), 언제든 처음부터 다시 배울 수 있어요.</p></div>' +
+  const head = '<div class="row spread"><div><h1>내 스타일</h1><p class="sub">좋음·채택 컷으로 고른 그림, 지운 그림, 피드백과 디렉션을 모아 소라가 당신의 취향을 정리합니다. 모든 프로덕션의 기획에 참고되고(프로젝트마다 끌 수 있음), 언제든 처음부터 다시 배울 수 있어요.</p></div>' +
     '<div class="row">' + btn("지금 다시 정리", "tasteLearn", { ic: "spark", cls: "primary" }) + btn("초기화", "tasteReset", { ic: "trash", cls: "ghost danger" }) + "</div></div>";
   if (!v) return head + '<div class="card row"><span class="spin"></span><span class="muted">불러오는 중…</span></div>';
   const p = v.profile;
@@ -97,7 +105,7 @@ function viewTaste() {
       (p.avoid && p.avoid.length ? '<div class="tl"><span>피함</span>' + p.avoid.map((x) => '<span class="chip">' + esc(x) + "</span>").join("") + "</div>" : "") +
       (p.promptHints ? '<div class="tl"><span>프롬프트 힌트</span><code>' + esc(p.promptHints) + "</code></div>" : "") +
       '<div class="muted small">' + esc(p.updatedAt || "") + " · 기록 " + (p.basedOn || 0) + "개로 정리</div>"
-      : '<div class="th">아직 정리한 취향이 없어요</div><p class="muted">후보에서 <b>좋음</b>이나 <b>셀렉트</b>을 고르고, 피드백을 남기면 기록이 쌓여요. 새 기록이 6개 쌓일 때마다 소라가 쉬는 시간에 알아서 다시 정리합니다.</p>') +
+      : '<div class="th">아직 정리한 취향이 없어요</div><p class="muted">후보에서 <b>좋음</b>이나 <b>채택 컷</b>을 고르고, 피드백을 남기면 기록이 쌓여요. 새 기록이 6개 쌓일 때마다 소라가 쉬는 시간에 알아서 다시 정리합니다.</p>') +
     "</div></div>";
   const counts = '<div class="tcounts">' + Object.keys(SIG).map((k) => '<div class="tc"><b>' + (v.counts[k] || 0) + "</b><span>" + SIG[k][0] + "</span></div>").join("") +
     '<div class="tc"><b>' + v.newSince + "</b><span>정리 후 새 기록</span></div></div>";
@@ -108,6 +116,19 @@ function viewTaste() {
 window.viewTaste = viewTaste;
 
 Object.assign(ACT, {
+  // Higgsfield: 로그인할 때만 창을 띄우고, 잔액은 사이트 데이터로 읽는다
+  usageFold() { const el0 = $(".usage"); const f = !!(el0 && el0.classList.contains("fold")); try { localStorage.setItem("hfRsFold", f ? "0" : "1"); } catch {} const el = $(".usage"); if (el) el.outerHTML = usageHtml(); },
+  async hfConnect() {
+    // 먼저 창 없이 읽어 보고, 로그인이 필요할 때만 창을 띄운다
+    const first = await busy("Higgsfield 잔액을 읽는 중입니다.", () => call("hf:balance")).catch(() => null);
+    if (first && first.balance != null && !first.login) { USG.v = await call("usage:get"); const el0 = $(".usage"); if (el0) el0.outerHTML = usageHtml(); return toast("Higgsfield 잔액 " + Math.round(first.balance).toLocaleString() + " 크레딧을 읽었어요."); }
+    {
+      await call("hf:open", {}).catch((e) => toast(e.message, true));
+      toast("열린 창에서 Higgsfield에 로그인해 주세요. 로그인하면 잔액을 자동으로 읽어 와요.");
+      for (let k = 0; k < 40; k++) { await new Promise((r) => setTimeout(r, 6000)); const h = await call("hf:balance").catch(() => null); if (h && h.balance != null && !h.login) { USG.v = await call("usage:get"); const el = $(".usage"); if (el) el.outerHTML = usageHtml(); return toast("Higgsfield 잔액 " + Math.round(h.balance).toLocaleString() + " 크레딧을 읽었어요."); } }
+      toast("Higgsfield 로그인을 확인하지 못했어요. 로그인한 뒤 다시 눌러 주세요.", true);
+    }
+  },
   async claudeConnect() {
     closeDialog();
     toast("하이퍼 플로우 창에 claude.ai 사용량 화면을 엽니다. 처음이면 그 창에서 로그인해 주세요.");

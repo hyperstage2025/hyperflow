@@ -2,3 +2,6 @@ node_modules/
 dist/
 _백업_*/
 *.log
+
+dist-factory/
+__pycache__/

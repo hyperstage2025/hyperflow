@@ -82,7 +82,7 @@ async function sendAssist(text) {
     const reply = await call("assist:chat", { id: S.cur && S.view === "project" ? S.cur.id : null, message: text, logs: GEN.log.slice(-30) });
     AS.msgs.push(reply);
   } catch (e) {
-    AS.msgs.push({ role: "assistant", text: "답하지 못했습니다: " + (e.message || e) + (/설치|로그인|Codex|Claude Code/.test(e.message || "") ? "\n진행 단계 화면에서 기획 담당 연결 상태를 확인하세요." : "") });
+    AS.msgs.push({ role: "assistant", text: "답하지 못했습니다: " + (e.message || e) + (/설치|로그인|Codex|Claude Code/.test(e.message || "") ? "\n설정 > AI 연결에서 기획 담당 연결 상태를 확인하세요." : "") });
   } finally { AS.busy = false; renderAssist(); }
 }
 
@@ -101,6 +101,17 @@ async function runAction(a) {
     if (!confirm("이 컷의 프롬프트를 바꿀까요?\n\n" + a.prompt)) return;
     S.gen = await call("assist:setPrompt", { id: S.cur.id, scene: a.scene, prompt: a.prompt });
     GEN.cur = a.scene; S.tab = "scenes"; render(); toast("프롬프트를 바꿨습니다. 이전 프롬프트는 기록에 남아 있습니다."); return;
+  }
+  // 채팅 카드 버튼: 말 보내기 / 스타일 방향 확정
+  if (a.type === "say") {
+    const t = document.querySelector("#wcText");
+    if (t) { t.value = a.text || ""; if (ACT.wcSend) return ACT.wcSend(); }
+    return;
+  }
+  if (a.type === "bibleLock") {
+    if (!S.cur) return toast("프로젝트를 먼저 여세요.", true);
+    try { S.gen = await call("bible:lock", { id: S.cur.id, on: true }); render(); toast("스타일 방향을 확정했어요. 이제 모든 생성에 적용됩니다."); } catch (e) { toast(e.message, true); }
+    return;
   }
   if (a.type === "run") {
     GEN.sel = new Set([a.scene]); GEN.cur = a.scene; S.tab = "scenes"; render();

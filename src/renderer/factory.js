@@ -64,11 +64,11 @@ function follow(a, sp, dt) {
 const INK = "#2d2a5e", LW = 0.55;
 
 const ST = {
-  lab: { fp: [2, 2, 6, 5], h: 18, name: "방향 연구소", sub: "02 룩 개발", role: "direction", tab: "setup", spot: [4.2, 6.3], emo: "🎨" },
-  plan: { fp: [9, 2, 13, 5], h: 16, name: "컷 설계실", sub: "03 스토리보드", role: "planning", tab: "scenes", spot: [11, 6.3], emo: "📖" },
-  gen: { fp: [16, 3, 20, 8], h: 16, name: "그리기 스테이지", sub: "04 생성 · Flow", role: "generate", tab: "queue", spot: [20.6, 9.6], emo: "⚡" },
-  review: { fp: [15, 13, 19, 17], h: 12, name: "검수 라인", sub: "05 리뷰·셀렉", role: "review", tab: "pick", spot: [17, 18.3], emo: "🔍" },
-  dock: { fp: [4, 13, 8, 17], h: 12, name: "출하장", sub: "06 딜리버리", role: "review", tab: "deliver", spot: [6, 18.3], emo: "📦" },
+  lab: { fp: [2, 2, 6, 5], h: 18, name: "방향 연구소", sub: "방향 잡기", role: "direction", tab: "setup", spot: [4.2, 6.3], emo: "🎨" },
+  plan: { fp: [9, 2, 13, 5], h: 16, name: "컷 설계실", sub: "01 스토리보드", role: "planning", tab: "scenes", spot: [11, 6.3], emo: "📖" },
+  gen: { fp: [16, 3, 20, 8], h: 16, name: "그리기 스테이지", sub: "02 생성 · Flow", role: "generate", tab: "queue", spot: [20.6, 9.6], emo: "⚡" },
+  review: { fp: [15, 13, 19, 17], h: 12, name: "검수 라인", sub: "03 고르기", role: "review", tab: "pick", spot: [17, 18.3], emo: "🔍" },
+  dock: { fp: [4, 13, 8, 17], h: 12, name: "보관함", sub: "채택 컷 · 영상", role: "review", tab: "acuts", spot: [6, 18.3], emo: "📦" },
 };
 const ORDER = ["lab", "plan", "gen", "review", "dock"];
 const WANDER = [[4, 26.5], [12.5, 29], [16, 26.5], [35, 31], [33, 25], [44, 27], [48, 26.5], [46, 11], [49, 15]];
@@ -105,13 +105,12 @@ function stationInfo(rs) {
     plan: n ? 100 : o.planning.busy ? 50 : 0,
     gen: n ? Math.round((withRes / n) * 100) : 0,
     review: n ? Math.round((withA / n) * 100) : 0,
-    dock: outs ? 100 : 0,
+    dock: n ? Math.round((withA / n) * 100) : 0,
   };
-  const dockSt = outs ? { done: true, kind: "done", say: "딜리버리 파일 " + outs + "개 출하했어요.", act: ["딜리버리 보기", "tab", { tab: "deliver" }] }
-    : n && withA === n ? { kind: "alert", say: "셀렉트가 다 모였어요. 규격 맞춰 출하할까요?", act: ["납품하러 가기", "tab", { tab: "deliver" }] }
-    : { kind: "idle", say: "셀렉트가 모이면 선물 상자에 담아 출하할게요." };
+  const dockSt = n && withA === n ? { done: true, kind: "done", say: "채택 컷이 다 모였어요. 01_시안·03_영상에 있어요.", act: ["채택 컷 보기", "tab", { tab: "acuts" }] }
+    : { kind: "idle", say: "채택 컷이 모이면 여기 모아 둘게요." };
   const S2 = { lab: o.direction, plan: o.planning, gen: o.generate, review: Object.assign({}, o.review, o.review.done && !outs ? { done: false } : {}), dock: dockSt };
-  const cnt = { lab: b.locked ? "고정" : b.summary ? "초안" : "", plan: n ? n + "컷" : "", gen: n ? withRes + "/" + n : "", review: n ? "셀렉트 " + withA + "/" + n : "", dock: outs ? outs + "개" : "" };
+  const cnt = { lab: b.locked ? "고정" : b.summary ? "초안" : "", plan: n ? n + "컷" : "", gen: n ? withRes + "/" + n : "", review: n ? "채택 컷 " + withA + "/" + n : "", dock: outs ? outs + "개" : "" };
   return { P, st: S2, cnt, total: Math.round(ORDER.reduce((s, k) => s + P[k], 0) / ORDER.length) };
 }
 
@@ -140,8 +139,8 @@ function globalInfo() {
   const total = act.length ? Math.round(act.reduce((a, x) => a + (x.w.total || 0), 0) / act.length) : 0;
   return { P, st, cnt, total, works };
 }
-const STAGE_LABEL = { lab: "02 룩 개발", plan: "03 스토리보드", gen: "04 생성", review: "05 리뷰·셀렉", dock: "06 딜리버리" };
-const STAGE_TAB = { lab: "setup", plan: "scenes", gen: "queue", review: "pick", dock: "deliver" };
+const STAGE_LABEL = { lab: "방향 잡기", plan: "01 스토리보드", gen: "02 생성", review: "03 고르기", dock: "보관함" };
+const STAGE_TAB = { lab: "setup", plan: "scenes", gen: "queue", review: "pick", dock: "acuts" };
 function workLine(w) {
   if (!w || !w.pid) return "작업 중인 프로젝트 없음";
   return (w.active ? "" : "최근 · ") + w.name + " · " + (STAGE_LABEL[w.stage] || "") + " · " + (w.total || 0) + "%" + (w.busy && w.active ? " · 🎨 그리는 중" : "");
@@ -1199,7 +1198,7 @@ Object.assign(ACT, {
     const fr = Object.keys(CHARS).map((k) => '<div class="sbf"><div class="pav">' + avatarSvg("npc-" + k, "happy") + "</div><b>" + CHARS[k].name + "</b>" + hearts(k) + "</div>").join("");
     const unlock = [[10, "🌷 화분"], [30, "🍬 뽑기 기계"], [60, "💖 하트 간판 · 로봇 청소기"], [100, "🪩 파티 조명"]].map(([n, name]) => '<span class="ul' + (v.stars >= n ? " on" : "") + '">⭐' + n + " " + name + "</span>").join("");
     const m = dialogBox('<div class="bookh"><h2>스티커북</h2><span class="fh-pill star">⭐<b>' + v.stars + '</b><span>별조각</span></span><span class="fh-pill lv">Lv.' + L.lv + " " + L.name + "</span>" + (v.streak ? '<span class="muted">🔥 ' + v.streak + "일 연속 출근</span>" : "") + "</div>" +
-      '<p class="sub">일하면 별조각이 쌓여요 — 그림 1 · 좋음 1 · 피드백 2 · 셀렉트 5 · 납품 10 · 매일 출근 3 · 바닥 별조각 1 · 응원 1 · 피버 타임 3. 처음 해 본 일은 스티커가 되고, 별조각이 모이면 레벨이 오르고 공장이 꾸며집니다.</p>' +
+      '<p class="sub">일하면 별조각이 쌓여요 — 그림 1 · 좋음 1 · 피드백 2 · 채택 컷 5 · 매일 출근 3 · 바닥 별조각 1 · 응원 1 · 피버 타임 3. 처음 해 본 일은 스티커가 되고, 별조각이 모이면 레벨이 오르고 공장이 꾸며집니다.</p>' +
       '<div class="unlocks">' + unlock + '</div><div class="sbgrid">' + grid + '</div><h3>친구 친밀도</h3><div class="sbfr">' + fr + '</div><div class="row end"><button class="btn primary" id="sbOk">닫기</button></div>', "wide");
     paintC(m);
     $("#sbOk", m).onclick = closeDialog;

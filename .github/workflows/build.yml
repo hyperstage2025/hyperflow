@@ -51,6 +51,17 @@ jobs:
           python3 build/macpkg/make_pkg.py "$VER" "$(ls -d dist/mac-arm64/*.app | head -1)" "$(ls -d dist/mac/*.app | head -1)" "dist/HyperFlow-mac-$VER.pkg"
           (cd dist && ditto -c -k --sequesterRsrc "HyperFlow-mac-$VER.pkg" "HyperFlow-mac-$VER-pkg.zip")
           ls -la dist
+      # HYPER FACTORY (팀 앱) 맥용도 같은 방식으로
+      - run: npx electron-builder --mac dir --arm64 --x64 -c.mac.identity=- -c.mac.hardenedRuntime=false --publish never -c.productName=HyperFactory -c.appId=kr.hyperstage.hyperfactory -c.extraMetadata.hfApp=factory -c.mac.icon=build/factory.png -c.directories.output=dist-factory
+        env:
+          CSC_IDENTITY_AUTO_DISCOVERY: "false"
+      - name: HYPER FACTORY 설치 프로그램(.pkg)
+        run: |
+          export PATH="$(brew --prefix cpio)/bin:$PATH" MKBOM="$RUNNER_TEMP/mkbom.sh"
+          VER=$(node -p "require('./package.json').version")
+          PKG_APP_NAME=HyperFactory PKG_APP_ID=kr.hyperstage.hyperfactory PKG_TITLE="하이퍼 팩토리" python3 build/macpkg/make_pkg.py "$VER" "$(ls -d dist-factory/mac-arm64/*.app | head -1)" "$(ls -d dist-factory/mac/*.app | head -1)" "dist/HyperFactory-mac-$VER.pkg"
+          (cd dist && ditto -c -k --sequesterRsrc "HyperFactory-mac-$VER.pkg" "HyperFactory-mac-$VER-pkg.zip")
+          ls -la dist
       - uses: actions/upload-artifact@v4
         with:
           name: HyperFlow-mac

@@ -8,10 +8,9 @@
     ["core.queue", "core", "렌더 큐 · 사용량", "프로그램별 진행 · 대기 순번 · 남은 시간 · 한도를 왼쪽 바와 큐 화면에 표시합니다."],
     ["core.team", "core", "팀 허브", "메신저 · 일정 · 예약 지시 · 요청 보드 · 파일 전송. HYPER FACTORY와 연결됩니다."],
     ["video.image", "video", "AI 이미지 생성", "Flow(나노바나나 2.1) 기본, Gemini · ChatGPT 선택. 생성 전 컷 설명과 프롬프트 승인."],
-    ["video.motion", "video", "AI 영상 생성", "Veo 3.1 Lite 기본, 다시 만들 컷만 Runway UNLIMITED."],
+    ["video.motion", "video", "AI 영상 생성", "Veo 3.1 Lite 기본, 다시 만들 컷만 Runway UNLIMITED. Higgsfield 모든 모델(크레딧, 승인 후)."],
     ["video.suggest", "video", "AI 장면 제안", "지시한 컷 외에 AI 디렉터가 더 나은 연출 · 구도 · 전환을 따로 제안합니다.", "video.image"],
-    ["video.review", "video", "리뷰 · 셀렉트", "좋음 · 셀렉트 표시, 셀렉트만 4K 순차 다운로드."],
-    ["video.deliver", "video", "납품 규격", "LED 규격 맞춤 · 와이드 이어붙이기 · 파일 이름 규칙."],
+    ["video.review", "video", "고르기 · 채택", "좋음 · 채택 컷 표시, 채택 컷만 4K 순차 다운로드."],
     ["stage.cad", "stage", "STAGE CAD", "앱 안의 3D 모델러. 선 · 사각형 · 밀고 당기기 · 이동 · 회전 · 치수 · 재질 · 사람 크기 비교."],
     ["stage.drawing", "stage", "도면 출력", "3D 모델에서 평면 · 정면 · 측면도와 치수, 타이틀 블록. PDF · DXF · SVG.", "stage.cad"],
     ["stage.import", "stage", "도면 · 스케치 가져오기", "DWG · DXF · PDF · 사진 · 러프 스케치를 읽어 치수 · 비례대로 3D를 세웁니다."],
@@ -21,11 +20,11 @@
   ];
   const GROUPS = { core: ["공통", "CORE"], video: ["영상 제작", "VIDEO"], stage: ["무대 제작", "STAGE"], plan: ["기획", "PLANNING"] };
   const ROLES = [
-    ["video", "VIDEO PRODUCTION", "영상 제작", "무대 영상 · 브랜드 필름 · 숏폼. AI 이미지 · 영상 생성, 컷 리뷰, 납품 규격까지.", ["video"]],
+    ["video", "VIDEO PRODUCTION", "영상 제작", "무대 영상 · 브랜드 필름 · 숏폼. AI 이미지 · 영상 생성, 컷 고르기까지.", ["video"]],
     ["stage", "STAGE DESIGN", "무대 제작", "도면을 3D로 세우고 직접 모델링, 조명 배치, 도면 출력, 객석 뷰포인트.", ["stage"]],
     ["plan", "PLANNING", "기획", "여러 AI에게 기획안을 받아 비교하고, 좋은 부분을 합쳐 기획서 페이퍼로.", ["plan"]],
     ["event", "EVENT · ALL-IN-ONE", "공연 · 행사 종합", "기획부터 무대, 영상까지 한 팀이 모두 하는 회사용 전체 구성.", ["video", "stage", "plan"]],
-    ["graphic", "GRAPHIC · KEY VISUAL", "그래픽 · 키비주얼", "포스터 · 키비주얼 · 인쇄물. 이미지 생성과 리뷰 · 납품 규격.", ["video.image", "video.review", "video.deliver"]],
+    ["graphic", "GRAPHIC · KEY VISUAL", "그래픽 · 키비주얼", "포스터 · 키비주얼 · 인쇄물. 이미지 생성과 고르기 · 채택.", ["video.image", "video.review"]],
     ["custom", "CUSTOM", "직접 고르기", "빈 상태로 시작하고 필요한 플러그인만 하나씩 켭니다.", []],
   ];
   const idsFor = (roles) => {

@@ -86,3 +86,44 @@
   .fbanner.cute { flex-direction: column; align-items: flex-start; gap: 8px; }
   .hfwrap { display: block; }
 }
+@media (max-width: 860px) { #sideGrip { display: none; } }
+
+/* 휴대폰에서도 PC와 같은 화면: 채팅 아래 고정, 표·확인창 한 줄, 컷 상세는 전체 화면 */
+aside.detail .mdetback { display: none; }
+@media (max-width: 860px) {
+  body:not(.phone) #wchat:not(.hidden) { display: flex !important; left: 0 !important; right: 0 !important; }
+  body:not(.phone) #wchat.wcd { left: 0 !important; }
+  body:not(.phone) #main { padding-bottom: calc(120px + env(safe-area-inset-bottom)) !important; }
+  #main .card, #main .sect, #main .svc, #main .panel { min-width: 0; max-width: 100%; }
+  .two, .three, .svgrid { grid-template-columns: minmax(0, 1fr) !important; }
+  .toolpick, .toolpick:has(> .tp:nth-child(4)) { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) !important; }
+  .mdlpick { gap: 6px; }
+  .mdlpick .mdl { flex: 1 1 calc(50% - 6px); min-width: 0; }
+  .mp-top { flex-wrap: wrap; }
+  .mp-top .mp-q { flex: 1 1 100%; order: 3; }
+  .mp-list { max-height: 46vh; }
+  .split { display: block !important; }
+  .split > aside.detail { display: none; }
+  body.mdet .split > aside.detail { display: block; position: fixed; z-index: 32; inset: calc(52px + env(safe-area-inset-top)) 0 0 0; overflow-y: auto; margin: 0; border-radius: 0; padding: 12px 14px calc(140px + env(safe-area-inset-bottom)); background: var(--bg, #0b0c0e); }
+  body.mdet aside.detail .mdetback { display: inline-flex; margin-bottom: 10px; }
+  .flowbar { flex-wrap: nowrap; overflow-x: auto; padding-bottom: 4px; }
+  .fbp { flex: none; }
+  .fbhint { display: none; }
+  .phead .row .btn { flex: 1 1 auto; }
+  .sres-g { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .slhead { flex-wrap: wrap; gap: 6px; }
+  .srow .mini { display: none; }
+}
+@media (max-width: 860px) {
+  /* 아래 명령창: 탭 아이콘을 작게, 입력칸을 넓게 */
+  #wchat.wcd.rail { padding: 8px 10px calc(8px + env(safe-area-inset-bottom)); gap: 6px; }
+  #wchat.wcd.rail .wcbtabs .wcr { width: 38px; font-size: 0; }
+  #wchat.wcd.rail .wcbtabs .wcr .ico { width: 20px; height: 20px; }
+  #wchat .wcbrow .wcsend { padding: 0 12px; }
+  #wchat .wchint, #wchat.wcd.rail .wcr:last-child { display: none; }
+  #wchat.wcd.open { height: 72vh; left: 0 !important; }
+  /* 메뉴 서랍: 한 번에 스크롤 (잔여량은 메뉴 아래) */
+  #side:has(> .sscroll) { overflow-y: auto !important; }
+  #side > .sscroll { flex: none !important; overflow: visible !important; }
+  #side > .usage.rs { max-height: none !important; overflow: visible !important; }
+}

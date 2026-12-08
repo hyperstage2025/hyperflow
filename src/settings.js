@@ -56,6 +56,12 @@ function publicView() {
     videoModel: s.videoModel || "Veo 3.1 Lite",
     runwayModel: s.runwayModel || "",
     gptModel: s.gptModel || "",
+    // 한 번 정해 두는 기본 도구·모델 (확인창은 이 값으로 바로 열림)
+    imgTool: s.imgTool || "flow",
+    vidTool: s.vidTool || "flow",
+    hfImageModel: s.hfImageModel || "",
+    hfVideoModel: s.hfVideoModel || "",
+    hfVideoDur: s.hfVideoDur || "5",
     roles: Array.isArray(s.roles) ? s.roles : null,
     plugins: Array.isArray(s.plugins) ? s.plugins : null,
     rolesDone: !!s.rolesDone,
@@ -71,7 +77,7 @@ function publicView() {
 
 function update(patch) {
   const s = load();
-  for (const k of ["workspace", "imageTool", "videoTool", "textTool", "plannerEngine", "setupDone", "flowSignedIn", "tourApp2", "tourProject5", "teamRoles", "flowModel", "videoModel", "runwayModel", "gptModel", "roles", "plugins", "rolesDone", "company", "suggestLevel", "shareRoots", "teamRoot"]) if (patch[k] !== undefined) s[k] = patch[k];
+  for (const k of ["workspace", "imageTool", "videoTool", "textTool", "plannerEngine", "setupDone", "flowSignedIn", "tourApp2", "tourProject5", "teamRoles", "flowModel", "videoModel", "runwayModel", "gptModel", "imgTool", "vidTool", "hfImageModel", "hfVideoModel", "hfVideoDur", "roles", "plugins", "rolesDone", "company", "suggestLevel", "shareRoots", "teamRoot"]) if (patch[k] !== undefined) s[k] = patch[k];
   save(s);
   return publicView();
 }

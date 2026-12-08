@@ -40,7 +40,7 @@
       (p.thumb ? '<span class="ov-th"><img src="' + esc(p.thumb) + '" alt=""></span>' : "") +
       "<b>" + esc(p.name) + '</b><small class="ov-st">' + String(p.stage + 1).padStart(2, "0") + " " + esc(p.stageName) +
       (p.running ? " · 생성 중" : p.queued ? " · 큐 대기" : p.planning ? " · 기획 중" : "") +
-      (p.cuts ? " · " + p.cuts + "컷" : "") + (p.selects ? " · 셀렉 " + p.selects : "") + "</small>" + stepBar(p.stage) +
+      (p.cuts ? " · " + p.cuts + "컷" : "") + (p.selects ? " · 고르기 " + p.selects : "") + "</small>" + stepBar(p.stage) +
       '<span class="ov-foot"><span>' + (p.visibility === "team" ? (p.shared ? "팀 공개 · 공유 드라이브" : "팀 공개") : "비공개") + "</span><span class=\"" + (/^D-[0-2]$|DAY|D\+/.test(dday(p.due)) ? "hot" : "") + '">' + esc(dday(p.due) || "마감 미정") + "</span></span></button>";
     const appr = d.approvals.length ? d.approvals.slice(0, 5).map((a) => '<div class="ov-li"><span class="tag warn">승인</span><span class="grow">' + esc(a.project) + " · " + esc(String(a.text).slice(0, 40)) + '</span><button class="linkbtn" data-act="open" data-id="' + esc(a.pid) + '">검토</button></div>').join("") : '<p class="muted">승인 기다리는 생성이 없어요.</p>';
     const reps = d.reports.length ? d.reports.slice(0, 5).map((r) => '<div class="ov-li"><span class="grow">' + esc(r.project) + " · " + esc(String(r.text).slice(0, 60)) + '</span><small class="muted">' + ago(r.at) + "</small></div>").join("") : '<p class="muted">아직 보고가 없어요.</p>';
@@ -48,7 +48,7 @@
       '<div class="ov-head"><div><span class="en">' + ["SUNDAY", "MONDAY", "TUESDAY", "WEDNESDAY", "THURSDAY", "FRIDAY", "SATURDAY"][today.getDay()] + " · " + (today.getMonth() + 1) + "월 " + today.getDate() + "일 " + wk + '요일</span><h1>오늘의 프로덕션</h1></div>' +
       '<button class="btn primary" data-act="newProject">+ 새 프로덕션</button></div>' +
       '<div class="ov-kpis">' + kpi("ACTIVE", d.prods.length, "진행 중 프로덕션") + kpi("APPROVAL", d.approvals.length, "생성 승인 대기", d.approvals.length ? "warn" : "") +
-      kpi("QUEUE", queueN, "렌더 큐" + (q && q.totalLeft ? " · 약 " + mins(q.totalLeft) : ""), "") + kpi("DUE THIS WEEK", soon, "7일 안 납품", soon ? "err" : "") + "</div>" +
+      kpi("QUEUE", queueN, "렌더 큐" + (q && q.totalLeft ? " · 약 " + mins(q.totalLeft) : ""), "") + kpi("DUE THIS WEEK", soon, "7일 안 마감", soon ? "err" : "") + "</div>" +
       '<div class="ov-sec"><h2>진행 중 프로덕션</h2><button class="linkbtn" data-nav="projects">모두 보기</button></div>' +
       (d.prods.length ? '<div class="ov-grid">' + d.prods.slice(0, 9).map(card).join("") + "</div>" : '<div class="card muted">아직 프로덕션이 없어요. 「+ 새 프로덕션」이나 오른쪽 명령창에서 바로 시작하세요.</div>') +
       '<div class="ov-two"><section class="ov-box"><div class="ov-bh"><h2>승인 대기</h2><span class="en">APPROVALS</span></div>' + appr + "</section>" +
@@ -59,7 +59,7 @@
   window.viewQueue = function () {
     const q = (VQ && VQ.q) || { rows: [], waitImages: [], done: [], avg: {} };
     const v = (USG && USG.v) || {}, f = v.flow, g = v.gpt, cl = v.claude || {};
-    const TL = { runway: "Runway · Unlimited", flow: "Flow · Veo 3.1 Lite" };
+    const TL = { runway: "Runway · Unlimited", flow: "Flow · Veo 3.1 Lite", higgsfield: "Higgsfield · 크레딧" };
     const imgNow = q.imageNow ? '<div class="qx-now"><div class="qx-nh"><span class="tag">NOW</span><b>' + esc(q.imageNow) + "</b>" + (q.imageProg ? '<span class="grow"></span><span class="mono">' + q.imageProg.n + " / " + q.imageProg.total + "</span>" : "") + "</div>" +
       (q.imageProg ? '<progress max="' + q.imageProg.total + '" value="' + Math.max(0, q.imageProg.n - 1) + '"></progress><small>' + esc(q.imageProg.label || "") + (q.imageStep ? " · 단계: " + esc(q.imageStep) : "") + "</small>" : "") + "</div>" : '<p class="muted">지금 그리는 이미지가 없어요.</p>';
     const imgWait = (q.waitImages || []).map((w, i) => '<div class="qx-row"><span class="mono">' + (i + 2) + '</span><span class="grow"><b>' + esc(w.project) + "</b> <small>· 컷 " + w.scenes + "개 · " + (w.total || w.scenes) + "장</small></span></div>").join("");

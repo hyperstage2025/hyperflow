@@ -4,7 +4,8 @@
 (function () {
   const isTouch = matchMedia("(pointer: coarse)").matches;
   const narrow = matchMedia("(max-width: 860px)");
-  const full = () => { try { return localStorage.getItem("hfPhoneFull") === "1"; } catch { return false; } };
+  // 휴대폰도 기본은 PC와 같은 화면(모든 기능). '간단 화면'을 고른 경우에만 확인·승인용 화면
+  const full = () => { try { return localStorage.getItem("hfPhoneSimple") !== "1"; } catch { return true; } };
   const on = () => narrow.matches && (location.pathname.startsWith("/pc/") || isTouch) && !full();
   const M = (window.PM = { tab: "home", pid: null, sub: "ad", filter: "all", orders: {}, spec: {}, loaded: 0, loading: false, view: null, rot: false, show: "basic", v3: "front" });
   const AD_ROLE = { direction: "AI 디렉터", planning: "기획", generate: "그리기", review: "검수" };
@@ -160,7 +161,7 @@
     const all = results().reverse();
     const f = M.filter, list = resList();
     const sc = M.scn && S.gen ? G().items.find((x) => x.id === M.scn) : null;
-    const chips = (sc ? '<div class="pchips"><button class="on" data-act="mScnOff">컷: ' + esc(sc.title || "") + " ✕</button></div>" : "") + '<div class="pchips">' + [["all", "전체 " + all.length], ["like", "좋음 " + all.filter((x) => x.r.liked).length], ["a", "셀렉트 " + all.filter((x) => x.r.aFile).length]]
+    const chips = (sc ? '<div class="pchips"><button class="on" data-act="mScnOff">컷: ' + esc(sc.title || "") + " ✕</button></div>" : "") + '<div class="pchips">' + [["all", "전체 " + all.length], ["like", "좋음 " + all.filter((x) => x.r.liked).length], ["a", "채택 컷 " + all.filter((x) => x.r.aFile).length]]
       .map(([k, l]) => '<button class="' + (f === k ? "on" : "") + '" data-act="mFilter" data-f="' + k + '">' + l + "</button>").join("") + "</div>";
     if (!list.length) return chips + '<div class="pempty">' + (all.length ? "여기에 해당하는 그림이 없어요." : "아직 만든 그림이 없어요. 지시·보고 탭에서 AI 디렉터에게 맡겨 보세요.") + "</div>";
     return chips + '<div class="pgrid">' + list.map(({ it, r }, i) => '<button class="pcell' + (r.aFile ? " a" : "") + '" data-act="mView" data-i="' + i + '"><img src="' + esc(r.fitUrl || r.url) + '" alt="" loading="lazy">' +
@@ -175,7 +176,7 @@
       // 컷을 누르면 그 컷 그림만 모아 보고, 그림을 누르면 바로 크게 본다. 그림이 없으면 설명·프롬프트를 펼친다
       return '<div class="psc' + (open ? " open" : "") + '" data-act="mScn" data-id="' + esc(it.id) + '"><span class="pth"' + (last ? ' data-act="mScnView" data-id="' + esc(it.id) + '"' : "") + ">" + (last ? '<img src="' + esc(last.fitUrl || last.url) + '" alt="" loading="lazy">' : "") + '</span><div class="prt"><b>' + esc(it.title) + "</b><em>" + esc(it.desc || "") + "</em>" +
         (open && pr ? '<p class="pscp">' + esc(pr) + "</p>" : "") +
-        '<div class="psm">' + pillS(it.stage || "탐색") + (rs.length ? pillS("결과 " + rs.length + " · 보기") : pillS("아직 그림 없음")) + (a ? pillS("셀렉트 " + a, "ok") : "") + (it.error ? pillS("오류", "err") : "") + "</div></div></div>";
+        '<div class="psm">' + pillS(it.stage || "탐색") + (rs.length ? pillS("결과 " + rs.length + " · 보기") : pillS("아직 그림 없음")) + (a ? pillS("채택 컷 " + a, "ok") : "") + (it.error ? pillS("오류", "err") : "") + "</div></div></div>";
     }).join("") + "</div>";
   }
   function s3View() {
@@ -209,7 +210,7 @@
       row("mBell", "bell", "알림 " + (bellOn ? "켜짐 · 시험 알림 보내기" : "켜기"), "그리기 끝·승인 요청을 휴대폰으로 알려 드려요") +
       row("mAssist", "help", "AI 도우미", "궁금한 것을 물어보세요") +
       row("trashOpen", "trash", "프로젝트 휴지통", "삭제한 프로젝트 되돌리기 · 완전 삭제") +
-      row("mFull", "pc", "PC 화면 그대로 보기", "무대 3D·편집·설정처럼 큰 작업은 이쪽에서") +
+      row("mFull", "pc", "전체 화면으로 돌아가기", "PC와 같은 모든 기능") +
       row("mLogout", "out", "로그아웃", "이 휴대폰에서 나가기") +
       '</div><p class="pver">HYPER FLOW ' + esc(window.HF_VERSION || "") + "</p>";
   }
@@ -221,7 +222,7 @@
       '<div class="pvimg"><img src="' + esc(r.aUrl || r.fitUrl || r.url) + '" alt="">' + (i > 0 ? '<button class="pnav l" data-act="mStep" data-d="-1">' + ic("l") + "</button>" : "") + (i < list.length - 1 ? '<button class="pnav r" data-act="mStep" data-d="1">' + ic("r") + "</button>" : "") + "</div>" +
       '<div class="pvinfo"><b>' + esc(it.title) + "</b>" + (it.desc ? "<p>" + esc(it.desc) + "</p>" : "") + "</div>" +
       '<div class="pvacts"><button class="pbtn' + (r.liked ? " on" : "") + '" data-act="mLike" data-item="' + esc(it.id) + '" data-media="' + esc(r.mediaId) + '">' + ic("thumb") + (r.liked ? "좋음 취소" : "좋음") + "</button>" +
-      (r.aFile ? '<span class="pbtn on">' + ic("heart") + "셀렉트 확정됨</span>" : '<button class="pbtn pri" data-act="mPick" data-item="' + esc(it.id) + '" data-media="' + esc(r.mediaId) + '">' + ic("heart") + "셀렉트로</button>") + "</div></div>";
+      (r.aFile ? '<span class="pbtn on">' + ic("heart") + "채택 컷 확정됨</span>" : '<button class="pbtn pri" data-act="mPick" data-item="' + esc(it.id) + '" data-media="' + esc(r.mediaId) + '">' + ic("heart") + "채택 컷으로</button>") + "</div></div>";
   }
   const resList = () => { const all = results().reverse(), f = M.filter; return all.filter(({ it, r }) => (!M.scn || it.id === M.scn) && (f === "like" ? r.liked : f === "a" ? r.aFile : true)); };
 
@@ -337,16 +338,16 @@
     mViewClose: safe(() => { M.view = null; paint(); }),
     mStep: safe((d) => { const n = resList().length; M.view = Math.max(0, Math.min(n - 1, (M.view || 0) + Number(d.d))); paint(); }),
     mLike: safe(async (d) => { await ACT.genLike(d); paint(); }),
-    mPick: safe(async (d) => { if (!confirm("이 그림을 셀렉트로 확정할까요? Flow에서 하트를 누르고 2K로 받아요.")) return; await ACT.genPick(d); paint(); }),
+    mPick: safe(async (d) => { if (!confirm("이 그림을 채택 컷으로 확정할까요? Flow에서 하트를 누르고 2K로 받아요.")) return; await ACT.genPick(d); paint(); }),
     mBell: safe(() => { const b = document.getElementById("mbBell"); if (b) b.click(); else toast("알림은 https 주소로 들어왔을 때 켤 수 있어요.", true); setTimeout(paint, 1500); }),
     mAssist: safe(async () => { if (typeof toggleAssist === "function") await toggleAssist(true); }),
-    mFactory: safe(() => { try { localStorage.setItem("hfPhoneFull", "1"); } catch {} S.view = "factory"; window.render(); toast("위쪽 📱 버튼으로 휴대폰 화면에 돌아갈 수 있어요. 공장은 옆으로 밀어 둘러봐요."); }),
-    mFull: safe(() => { try { localStorage.setItem("hfPhoneFull", "1"); } catch {} window.render(); toast("위쪽 📱 버튼으로 휴대폰 화면에 돌아올 수 있어요."); }),
+    mFactory: safe(() => { try { localStorage.removeItem("hfPhoneSimple"); } catch {} S.view = "factory"; window.render(); toast("위쪽 📱 버튼으로 휴대폰 화면에 돌아갈 수 있어요. 공장은 옆으로 밀어 둘러봐요."); }),
+    mFull: safe(() => { try { localStorage.removeItem("hfPhoneSimple"); } catch {} document.body.classList.remove("phone"); window.render(); toast("위쪽 📱 버튼으로 간단 화면에 갈 수 있어요."); }),
     mLogout: safe(() => { if (confirm("이 휴대폰에서 로그아웃할까요?")) location.href = "/pc/logout"; }),
-    mPhone: safe(() => { try { localStorage.removeItem("hfPhoneFull"); } catch {} window.render(); }),
+    mPhone: safe(() => { try { localStorage.setItem("hfPhoneSimple", "1"); } catch {} window.render(); }),
   });
   // PC 화면 그대로 보기 중일 때: 위쪽 바에 휴대폰 화면으로 돌아가는 버튼
   const mbar = document.getElementById("mbar");
-  if (mbar) { const b = document.createElement("button"); b.className = "mb"; b.id = "mbPhone"; b.setAttribute("data-act", "mPhone"); b.setAttribute("aria-label", "휴대폰 화면"); b.innerHTML = '<svg class="ico" viewBox="0 0 24 24"><rect x="7" y="3" width="10" height="18" rx="2"/><path d="M11 18h2"/></svg>'; mbar.insertBefore(b, mbar.children[1]); }
+  if (mbar) { const b = document.createElement("button"); b.className = "mb"; b.id = "mbPhone"; b.setAttribute("data-act", "mPhone"); b.setAttribute("aria-label", "간단 화면 (확인·승인만)"); b.title = "간단 화면 (확인·승인만)"; b.innerHTML = '<svg class="ico" viewBox="0 0 24 24"><rect x="7" y="3" width="10" height="18" rx="2"/><path d="M11 18h2"/></svg>'; mbar.insertBefore(b, mbar.children[1]); }
   if (on()) { document.body.classList.add("phone"); root.innerHTML = '<div class="pempty pboot">불러오는 중…</div>'; }
 })();

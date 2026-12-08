@@ -13,6 +13,7 @@ function pageLib() {
   H.qa = (s, r) => Array.from((r || document).querySelectorAll(s));
   H.vis = (e) => { if (!e || !e.getBoundingClientRect) return false; const b = e.getBoundingClientRect(); if (b.width < 2 || b.height < 2) return false; const cs = getComputedStyle(e); return cs.visibility !== "hidden" && cs.display !== "none" && cs.opacity !== "0"; };
   H.txt = (e) => (((e.getAttribute && (e.getAttribute("aria-label") || e.getAttribute("title") || "")) || "") + " " + (e.innerText || e.value || "")).replace(/\s+/g, " ").trim();
+  H.words = (e) => { const w = document.createTreeWalker(e, NodeFilter.SHOW_TEXT), a = []; for (let n = w.nextNode(); n; n = w.nextNode()) { const t = (n.textContent || "").trim(); if (t) a.push(t); } return a.join(" ").replace(/\s+/g, " ").trim(); };
   H.find = (sel, re, root) => H.qa(sel, root).find((e) => H.vis(e) && re.test(H.txt(e)));
   H.disabled = (b) => !!(b && (b.disabled || b.getAttribute("aria-disabled") === "true"));
   H.alerts = () => H.qa("[role=alert], [role=status], .toast, [class*=toast], [class*=Toast], [class*=snack]").filter(H.vis).map((e) => (e.innerText || "").trim()).filter(Boolean).join(" / ").slice(0, 400);
@@ -38,7 +39,8 @@ class Site {
     let t = pages.find((x) => x.targetId === this.targetId && this.match.test(x.url)) || pages.find((x) => this.match.test(x.url));
     if (!t) {
       if (!open) return null;
-      const r = await cdp.send("Target.createTarget", { url: this.home });
+      // 새 탭은 뒤에서 연다 (창을 앞으로 띄우지 않음)
+      const r = await cdp.send("Target.createTarget", { url: this.home, background: true });
       t = { targetId: r.targetId, url: this.home };
       await sleep(3500);
     }
@@ -47,6 +49,9 @@ class Site {
     this.session = sessionId; this.targetId = t.targetId;
     if (this.cdpRef !== cdp) { this.cdpRef = cdp; cdp.on("Target.detachedFromTarget", (p) => { if (p.sessionId === this.session) this.session = null; }); }
     await this.send("Page.enable"); await this.send("Runtime.enable"); await this.send("DOM.enable");
+    // 뒤에 있는 탭이어도 화면이 멈추지 않게
+    await this.send("Emulation.setFocusEmulationEnabled", { enabled: true }).catch(() => {});
+    if (this.onAttach) await this.onAttach().catch(() => {});
     return sessionId;
   }
   async front() { try { await this.cdp.send("Target.activateTarget", { targetId: this.targetId }); } catch {} }
@@ -210,7 +215,7 @@ const R = {
 };
 
 class Runway extends Site {
-  constructor(flow) { super(flow, { name: "Runway", match: /runwayml\.com/, home: "https://app.runwayml.com/" }); }
+  constructor(flow) { super(flow, { name: "Runway", match: /runwayml\.com/, home: "https://app.runwayml.com/" }); this.models = { list: [], at: 0 }; }
 
   async status() {
     if (!(await this.flow.alive())) return { running: false };
@@ -255,6 +260,40 @@ class Runway extends Site {
     return out;
   }
 
+
+  // ---- 모델 목록 전체 읽기 / 이름으로 고르기 (Unlimited 확인은 생성 때 따로 한다) ----
+  async openModelPicker() {
+    await this.run(pickerLib);
+    const opener = (H) => H.qa("button, [role=combobox]").filter((b) => H.vis(b) && !b.closest("[role=dialog], [role=listbox], [role=menu]")).find((b) => { const t = H.txt(b); return t.length < 60 && /(gen-?\d|seedance|veo|kling|aleph|wan\b|hailuo|act-?two|frames|model)/i.test(t); }) || null;
+    for (let k = 0; k < 3; k++) { if (!(await this.run((H) => H.layers().length).catch(() => 0))) break; await this.key("Escape", "Escape", 27); await sleep(250); }
+    await this.click(opener, [], "모델 고르기");
+    let ok = await this.waitUntil((H) => H.layers().some((l) => H.optsIn(l).length > 1), [], 6000, 300);
+    if (!ok) { await this.front(); await sleep(600); await this.click(opener, [], "모델 고르기"); ok = await this.waitUntil((H) => H.layers().some((l) => H.optsIn(l).length > 1), [], 6000, 300); }
+    if (!ok) throw new Error("Runway 모델 목록 창이 열리지 않았습니다. Runway 창에서 영상 생성 화면을 열어 주세요.");
+  }
+  async listModels() {
+    return this.queue(async () => {
+      await this.page(true);
+      const i = await this.run(R.inspect);
+      if (i.signIn) throw new Error("Runway 창에서 로그인이 필요합니다.");
+      await this.openModelPicker();
+      const opts = await this.run((H) => { const seen = new Set(), out = []; for (const l of H.layers()) for (const b of H.optsIn(l)) { const o = H.optInfo(b); const k = o.name.toLowerCase(); if (!o.name || seen.has(k) || o.name.length > 50) continue; seen.add(k); out.push(o); } return out; });
+      await this.key("Escape", "Escape", 27);
+      const list = opts.map((o) => ({ id: o.name, name: o.name, desc: o.desc || o.spec || "", tag: o.tag }));
+      if (list.length) this.models = { list, at: Date.now() };
+      return list;
+    });
+  }
+  async selectModel(name) {
+    const i = await this.run(R.inspect);
+    if (normName(i.model).includes(normName(name))) return true;
+    await this.openModelPicker();
+    const finder = (H, w) => { const norm = (x) => String(x || "").toLowerCase().replace(/[^a-z0-9.가-힣]+/g, ""); for (const l of H.layers().reverse()) { const b = H.optsIn(l).find((x) => norm(H.leafName(x)) === w) || H.optsIn(l).find((x) => norm(H.txt(x)).startsWith(w)); if (b) return b; } return null; };
+    if (!(await this.has(finder, [normName(name)]))) { await this.key("Escape", "Escape", 27); throw new Error("Runway 모델 목록에서 '" + name + "'을(를) 찾지 못했습니다. 모델 목록을 새로 읽어 보세요."); }
+    await this.click(finder, [normName(name)], name);
+    await sleep(1200);
+    return true;
+  }
   // 이미지(시작 프레임) + 프롬프트로 영상 한 개 → 영상 주소
   async generateVideo({ prompt, image, model, timeoutMs }) {
     await this.page(true); await this.front();
@@ -265,6 +304,7 @@ class Runway extends Site {
     if (!ok || !i.hasGen) throw new Error("Runway 영상 생성 화면이 아닙니다. Runway 창에서 영상 생성 화면을 연 뒤 다시 실행하세요.");
     if (model) {
       const n = (t) => String(t || "").toLowerCase().replace(/[^a-z0-9.]/g, "");
+      if (!n(i.model).includes(n(model))) { this.step = "모델 고르기"; this.log("· Runway 모델을 " + model + "(으)로 바꿉니다"); await this.selectModel(model).catch((e) => this.log("· " + e.message)); i = await this.run(R.inspect); }
       if (!n(i.model).includes(n(model))) throw new Error("Runway 화면의 모델이 " + model + "이(가) 아닙니다 (현재: " + (i.model || "확인 불가") + "). Runway 창에서 " + model + "을(를) 고른 뒤 다시 실행하세요.");
     }
     if (image) {
@@ -475,6 +515,19 @@ class ClaudeUsage extends Site {
       const url = await this.run(() => location.href).catch(() => "");
       // 로그인 중이면 화면을 옮기지 않는다 (로그인을 끊지 않게)
       if (/\/login|\/signup|\/oauth|\/magic-link|accounts\.google|appleid|\/verify/i.test(url) || !/claude\.ai/.test(url)) return { login: true };
+      // 1) 사이트가 쓰는 사용량 데이터를 바로 읽는다 (화면 이동 없음)
+      const api = await this.run(async () => {
+        const j = async (u) => { const r = await fetch(u, { credentials: "include", headers: { accept: "application/json" } }); if (r.status === 401 || r.status === 403) return { login: true }; if (!r.ok) return null; return r.json(); };
+        const orgs = await j("/api/organizations");
+        if (!orgs || orgs.login) return orgs;
+        const list = Array.isArray(orgs) ? orgs : [];
+        const org = list.find((o) => (o.capabilities || []).some((c) => /chat|claude_pro|claude_max/i.test(c))) || list[0];
+        if (!org || !org.uuid) return null;
+        return j("/api/organizations/" + org.uuid + "/usage");
+      }, [], 20000).catch(() => null);
+      if (api && api.login) return { login: true };
+      const fromApi = parseClaudeApi(api);
+      if (fromApi) return Object.assign({ at: Date.now(), src: "data" }, fromApi);
       if (!/\/settings\/usage/.test(url)) await this.goto("https://claude.ai/settings/usage");
       const got = await this.waitUntil((H) => {
         if (/\/login|\/signup/.test(location.pathname)) return { login: true };
@@ -486,6 +539,16 @@ class ClaudeUsage extends Site {
       return Object.assign({ at: Date.now() }, parseClaudeUsage(got.text));
     });
   }
+}
+// 사용량 데이터 { five_hour: { utilization, resets_at }, seven_day: {...}, ... } → 패널 모양
+function parseClaudeApi(a) {
+  if (!a || typeof a !== "object") return null;
+  const fmt = (iso) => { if (!iso) return ""; const d = new Date(iso); if (isNaN(d)) return ""; const same = d.toDateString() === new Date().toDateString(); return (same ? "" : (d.getMonth() + 1) + "/" + d.getDate() + " ") + d.toLocaleTimeString("ko-KR", { hour: "numeric", minute: "2-digit" }) + "에 초기화"; };
+  const item = (k, label) => { const v = a[k]; if (!v || v.utilization == null) return null; return { label, pct: Math.round(Number(v.utilization)), reset: fmt(v.resets_at) }; };
+  const session = item("five_hour", "현재 세션"), weekly = item("seven_day", "주간 · 모든 모델");
+  if (!session && !weekly) return null;
+  const items = [session, weekly, item("seven_day_opus", "주간 · Opus"), item("seven_day_sonnet", "주간 · Sonnet")].filter(Boolean);
+  return { session: session || weekly, weekly: session ? weekly : null, items, note: "" };
 }
 // 화면 글자에서 "현재 세션 / 오후 4:30에 초기화 / 28% 사용됨" 같은 묶음을 뽑는다
 function parseClaudeUsage(text) {
@@ -510,4 +573,295 @@ function parseClaudeUsage(text) {
   return { session, weekly, items: items.slice(0, 6), note: note.slice(0, 120) };
 }
 
-module.exports = { Site, Runway, Gemini, ClaudeUsage, parseClaudeUsage };
+
+// ======================= 공용: 모델 고르는 창 읽기/고르기 =======================
+// 버튼 안 첫 글자 덩어리를 모델 이름으로 쓴다 ("Seedance 2.5 Top 4K 4s-30s" → "Seedance 2.5")
+function pickerLib() {
+  const H = window.__hs;
+  H.leafName = (b) => {
+    const w = document.createTreeWalker(b, NodeFilter.SHOW_TEXT);
+    for (let n = w.nextNode(); n; n = w.nextNode()) { const t = (n.textContent || "").replace(/\s+/g, " ").trim(); if (t && t.length > 1) return t; }
+    return "";
+  };
+  H.layers = () => H.qa("[role=dialog], [role=listbox], [role=menu], [data-radix-popper-content-wrapper]").filter(H.vis);
+  H.optsIn = (root) => H.qa("button, [role=option], [role=menuitem], [role=menuitemradio], [role=radio]", root).filter((b) => H.vis(b) && !/^(search|close|닫기)/i.test(b.getAttribute("aria-label") || ""));
+  H.optInfo = (b) => {
+    const name = H.leafName(b), all = H.words(b);
+    const rest = all.replace(name, "").trim();
+    const p = b.querySelector("p");
+    const desc = p && p.innerText.trim() !== name ? p.innerText.trim() : "";
+    const chips = rest.replace(desc, "").replace(/\b(New|Top|Exclusive|Premium|Sign up to unlock)\b/g, "").replace(/\s+/g, " ").trim();
+    const spec = /(\d{3,4}p|\b\d+K\b|\d+s-\d+s|Edit Video|Audio)/.test(chips);
+    return { name, desc, spec: chips.slice(0, 60), tag: (all.match(/\b(New|Top|Exclusive|Premium)\b/) || [""])[0], locked: /sign up to unlock/i.test(all), family: !spec && !!desc && desc.length > 12 };
+  };
+}
+function normName(x) { return String(x || "").toLowerCase().replace(/[^a-z0-9.가-힣]+/g, ""); }
+
+// ======================= Higgsfield (웹 구독 크레딧) =======================
+// 생성 전에 반드시 화면의 Generate 버튼 크레딧과 잔액을 읽고, 승인한 금액보다 비싸거나 잔액이 2,000 아래로 내려가면 누르지 않는다.
+const HF_FLOOR = 2000;
+const HF_URL = { image: "https://higgsfield.ai/ai/image", video: "https://higgsfield.ai/ai/video" };
+const HFP = {
+  opener: (H, kind) => {
+    if (kind === "video") return H.qa("button").filter(H.vis).find((b) => /^model$/i.test((b.getAttribute("aria-label") || "").trim()) || /^Model\s/.test(H.words(b))) || null;
+    // 이미지: 아래 입력줄의 모델 이름 버튼 (비율·화질 버튼 앞)
+    const ratio = H.qa("button").filter(H.vis).find((b) => /aspect ratio|^ratio$/i.test(b.getAttribute("aria-label") || ""));
+    const bar = ratio ? ratio.closest("form, [role=group], div") : document;
+    const cands = H.qa("button", (ratio && ratio.parentElement && ratio.parentElement.parentElement) || bar).filter((b) => H.vis(b) && !b.getAttribute("aria-label") && H.txt(b).length > 2 && H.txt(b).length < 40 && !/^\d|generate|draw/i.test(H.txt(b)));
+    return cands[0] || H.qa("button").filter(H.vis).find((b) => /nano banana|seedream|soul|gpt image|flux|kling|ideogram|recraft|grok|z-image|wan|imagen/i.test(H.txt(b)) && H.txt(b).length < 40 && !b.closest("[role=dialog]")) || null;
+  },
+  gen: (H) => H.qa("button").filter((b) => H.vis(b) && /^generate(?![a-z])/i.test(H.words(b).replace(/^[^A-Za-z]+/, ""))).pop() || null,
+  prompt: (H) => H.qa("textarea, [contenteditable=true]").filter((e) => H.vis(e) && !e.closest("[role=dialog]")).sort((a, b) => ((/prompt/i.test(H.txt(b) + (b.getAttribute("aria-label") || "")) ? 1 : 0) - (/prompt/i.test(H.txt(a) + (a.getAttribute("aria-label") || "")) ? 1 : 0)) || b.getBoundingClientRect().width - a.getBoundingClientRect().width)[0] || null,
+  refBtn: (H) => H.qa("button").filter(H.vis).find((b) => /^(add references|references|upload image|upload)$/i.test((b.getAttribute("aria-label") || H.txt(b)).trim())) || null,
+  inspect: (H, kind) => {
+    const gen = H.qa("button").filter((b) => H.vis(b) && /^generate(?![a-z])/i.test(H.words(b).replace(/^[^A-Za-z]+/, ""))).pop();
+    const gt = gen ? H.words(gen) : "";
+    const cm = gt.replace(/,/g, "").match(/(\d+(?:\.\d+)?)\s*$/) || gt.replace(/,/g, "").match(/(\d+(?:\.\d+)?)/);
+    // 잔액: 'credit' 이 들어간 요소 → 숫자, 없으면 머리줄의 숫자만 있는 작은 글자
+    let balance = null;
+    const credEls = H.qa("[class*=credit i], [aria-label*=credit i], [title*=credit i], [data-testid*=credit i], a[href*=pricing], a[href*=billing], a[href*=subscription]").filter(H.vis);
+    for (const e of credEls) { const m = H.txt(e).replace(/,/g, "").match(/(\d+(?:\.\d+)?)/); if (m && !e.closest("[role=dialog]") && !/off|%/i.test(H.txt(e))) { balance = Number(m[1]); break; } }
+    if (balance == null) {
+      const hdr = H.qa("header, [role=banner]").filter(H.vis);
+      for (const h of hdr) for (const e of H.qa("span, div, p, button", h)) {
+        if (e.children.length > 2) continue;
+        const t = (e.innerText || "").trim();
+        if (/^[\d,]+(\.\d+)?$/.test(t) && Number(t.replace(/,/g, "")) >= 0) { balance = Number(t.replace(/,/g, "")); break; }
+        const m = t.match(/^([\d,]+(?:\.\d+)?)\s*(credits?|크레딧)$/i); if (m) { balance = Number(m[1].replace(/,/g, "")); break; }
+      }
+    }
+    const signIn = !!H.qa("button, a").filter(H.vis).find((b) => /^(get started|sign in|log in|sign up|로그인)$/i.test(H.txt(b))) || /\/(auth|login|sign)/i.test(location.pathname);
+    const op = (() => { const b = H.qa("button").filter(H.vis).find((x) => /^model$/i.test((x.getAttribute("aria-label") || "").trim())); return b ? H.words(b).replace(/^Model\s*/i, "") : ""; })();
+    const media = kind === "video"
+      ? H.qa("video").map((v) => v.currentSrc || v.src || (v.querySelector("source") || {}).src || "").filter((s) => s && !/^(data|blob):/.test(s))
+      : H.qa("img").filter((im) => im.naturalWidth >= 400 && !im.closest("header, [role=dialog], nav")).map((im) => im.currentSrc || im.src).filter((s) => s && !/^data:/.test(s));
+    return { url: location.href, signIn, hasGen: !!gen, genDisabled: gen ? H.disabled(gen) : null, genText: gt, cost: cm ? Number(cm[1]) : null, balance, model: op, alerts: H.alerts(), media };
+  },
+};
+
+// JSON 안에서 크레딧 잔액으로 보이는 숫자 찾기 (가격·비용 키는 제외)
+function findCredits(obj) {
+  let best = null;
+  const walk = (v, path, depth) => {
+    if (depth > 6 || v == null) return;
+    if (Array.isArray(v)) { if (v.length < 30) v.forEach((x, i) => walk(x, path.concat(i), depth + 1)); return; }
+    if (typeof v !== "object") return;
+    for (const k of Object.keys(v)) {
+      const x = v[k], p = path.concat(k);
+      if ((typeof x === "number" || (typeof x === "string" && /^\d+(\.\d+)?$/.test(x))) && /credit|balance/i.test(k) && !/price|cost|per_|usage_|spent|used|limit|bonus_rate|plan/i.test(k)) {
+        const score = (/balance|available|remaining|left|current/i.test(k) ? 3 : 1) + (/^credits?$/i.test(k) ? 2 : 0) - (/total|max|monthly|granted/i.test(k) ? 1.5 : 0) - depth * 0.1;
+        if (!best || score > best.score) best = { path: p, value: Number(x), score };
+      }
+      if (typeof x === "object") walk(x, p, depth + 1);
+    }
+  };
+  walk(obj, [], 0);
+  return best;
+}
+
+class Higgsfield extends Site {
+  constructor(flow) { super(flow, { name: "Higgsfield", match: /higgsfield\.ai/, home: HF_URL.video }); this.models = { image: [], video: [], at: 0 }; this.hint = ""; }
+  get floor() { return HF_FLOOR; }
+  // 사이트가 주고받는 데이터에서 크레딧 잔액이 든 응답을 찾아 둔다 (다음부터는 그 주소만 조용히 읽음)
+  async onAttach() {
+    await this.send("Network.enable", {}).catch(() => {});
+    if (this._sniffCdp === this.cdp) return;
+    this._sniffCdp = this.cdp;
+    this.cdp.on("Network.responseReceived", (p, sid) => {
+      if (sid !== this.session || !p.response || !/json/i.test(p.response.mimeType || "") || !/higgsfield/i.test(p.response.url)) return;
+      if (this.api && this.api.url === p.response.url.split("#")[0]) return;
+      this.send("Network.getResponseBody", { requestId: p.requestId }).then((b) => {
+        let j; try { j = JSON.parse(b.base64Encoded ? Buffer.from(b.body, "base64").toString("utf8") : b.body); } catch { return; }
+        const hit = findCredits(j);
+        if (hit) { this.api = { url: p.response.url.split("#")[0], path: hit.path }; this.lastBalance = hit.value; if (this.onApi) this.onApi(this.api, hit.value); }
+      }).catch(() => {});
+    });
+  }
+  // 사이트 데이터(지갑)에서 잔액만 바로 읽기
+  async apiBalance() {
+    if (!this.api) return null;
+    const r = await this.run(async (H, url, pathArr) => {
+      try { const res = await fetch(url, { credentials: "include", headers: { accept: "application/json" } }); if (!res.ok) return null; let v = await res.json(); for (const k of pathArr) v = v == null ? v : v[k]; return v == null ? null : Number(v); } catch { return null; }
+    }, [this.api.url, this.api.path], 20000).catch(() => null);
+    if (typeof r === "number" && isFinite(r)) { this.lastBalance = r; return r; }
+    return null;
+  }
+  // 잔액 읽기: 창을 띄우지 않는다. 탭이 없으면 뒤에서 열고, 찾아 둔 데이터 주소를 읽는다.
+  async readBalance() {
+    await this.page(true);
+    if (this.api) {
+      const r = await this.run(async (H, url, pathArr) => {
+        try { const res = await fetch(url, { credentials: "include", headers: { accept: "application/json" } }); if (res.status === 401 || res.status === 403) return { login: true }; if (!res.ok) return null; let v = await res.json(); for (const k of pathArr) v = v == null ? v : v[k]; return typeof v === "number" || /^\d/.test(String(v)) ? { balance: Number(v) } : null; } catch { return null; }
+      }, [this.api.url, this.api.path], 20000).catch(() => null);
+      if (r) return r;
+    }
+    // 아직 데이터 주소를 모르면 탭을 새로 읽어 응답을 살핀다
+    const url = await this.run(() => location.href).catch(() => "");
+    if (!/higgsfield\.ai/.test(url)) await this.goto(HF_URL.video); else await this.send("Page.reload", {}).catch(() => {});
+    for (let k = 0; k < 20 && !this.api; k++) await sleep(700);
+    const kind = /\/ai\/image/.test(url) ? "image" : "video";
+    const i = await this.run(HFP.inspect, [kind]).catch(() => null);
+    if (i && i.signIn) return { login: true };
+    if (this.lastBalance != null) return { balance: this.lastBalance };
+    return i && i.balance != null ? { balance: i.balance } : null;
+  }
+  // 화면 조작이 필요한 일: 먼저 뒤에서 시도하고, 반응이 없을 때만 탭을 앞으로
+  async ensure(kind) {
+    await this.page(true);
+    const url = await this.run(() => location.href).catch(() => "");
+    const want = kind === "image" ? /\/ai\/image/ : /\/ai\/video/;
+    if (!want.test(url)) await this.goto(HF_URL[kind]);
+    await this.waitUntil((H) => !!document.querySelector("button"), [], 20000);
+    await this.run(pickerLib);
+  }
+  async status() {
+    if (!(await this.flow.alive())) return { running: false };
+    try {
+      const s = await this.page(false);
+      if (!s) return { running: true, open: false };
+      const kind = /\/ai\/image/.test(await this.run(() => location.href)) ? "image" : "video";
+      const i = await this.run(HFP.inspect, [kind]);
+      return { running: true, open: true, url: i.url, signIn: i.signIn, balance: i.balance, model: i.model, cost: i.cost, floor: HF_FLOOR, models: { image: this.models.image.length, video: this.models.video.length, at: this.models.at } };
+    } catch (e) { return { running: true, open: true, error: e.message }; }
+  }
+  async closePicker() { for (let k = 0; k < 3; k++) { if (!(await this.run((H) => H.layers().length).catch(() => 0))) return; await this.key("Escape", "Escape", 27); await sleep(300); } }
+  async openPicker(kind) {
+    await this.closePicker();
+    await this.run(pickerLib);
+    await this.click(HFP.opener, [kind], "모델 고르기");
+    let ok = await this.waitUntil((H) => H.layers().some((l) => H.optsIn(l).length > 2), [], 6000, 300);
+    if (!ok) { await this.front(); await sleep(600); await this.click(HFP.opener, [kind], "모델 고르기"); ok = await this.waitUntil((H) => H.layers().some((l) => H.optsIn(l).length > 2), [], 6000, 300); }
+    if (!ok) throw new Error("Higgsfield 모델 목록 창이 열리지 않았습니다.");
+  }
+  // 모델 목록 전체 (영상은 'All models' 묶음을 하나씩 펼쳐 하위 모델까지)
+  async listModels(kind) {
+    return this.queue(async () => {
+      await this.ensure(kind);
+      await this.openPicker(kind);
+      const seen = new Map();
+      const add = (arr, group) => arr.forEach((o) => { if (!o.name || o.family) return; const k = normName(o.name); if (!seen.has(k)) seen.set(k, Object.assign({ group: group || "" }, o)); });
+      const first = await this.run((H) => { const l = H.layers()[0]; return l ? H.optsIn(l).map((b, i) => Object.assign({ i }, H.optInfo(b))) : []; });
+      if (kind === "image") first.forEach((o) => { o.family = false; });
+      add(first, "");
+      const fams = first.filter((o) => o.family);
+      for (const f of fams) {
+        await this.click((H, i) => { const l = H.layers()[0]; return l ? H.optsIn(l)[i] : null; }, [f.i], f.name).catch(() => {});
+        const sub = await this.waitUntil((H) => { const ls = H.layers(); if (ls.length < 2) return null; const o = H.optsIn(ls[ls.length - 1]).map((b) => H.optInfo(b)); return o.length ? o : null; }, [], 3000, 250);
+        if (sub) add(sub, f.name);
+        else { // 펼쳐지지 않고 골라졌으면 다시 연다
+          if (!(await this.run((H) => H.layers().length))) await this.openPicker(kind);
+        }
+      }
+      await this.closePicker();
+      const list = Array.from(seen.values()).map((o) => ({ id: o.name, name: o.name, desc: o.desc, spec: o.spec, tag: o.tag, locked: o.locked, group: o.group }));
+      if (list.length) { this.models[kind] = list; this.models.at = Date.now(); }
+      return list;
+    });
+  }
+  // 이름으로 모델 고르기 (검색칸 → 정확히 같은 이름, 없으면 묶음을 펼쳐 찾기)
+  async selectModel(kind, name) {
+    const cur = normName((await this.run(HFP.inspect, [kind])).model);
+    if (kind === "video" && cur === normName(name)) return true;
+    await this.openPicker(kind);
+    const want = normName(name);
+    const finder = (H, w) => { const norm = (x) => String(x || "").toLowerCase().replace(/[^a-z0-9.가-힣]+/g, ""); for (const l of H.layers().reverse()) { const b = H.optsIn(l).find((x) => norm(H.leafName(x)) === w); if (b) return b; } return null; };
+    if (!(await this.has(finder, [want]))) {
+      const box = await this.has((H) => H.layers().map((l) => l.querySelector("input, [role=searchbox], [contenteditable=true]")).find(Boolean));
+      if (box) { await this.send("Input.insertText", { text: name }); await sleep(700); }
+    }
+    if (kind === "video" && !(await this.has(finder, [want]))) {
+      // 묶음을 차례로 펼쳐 본다
+      const n = await this.run((H) => { const l = H.layers()[0]; return l ? H.optsIn(l).length : 0; });
+      for (let i = 0; i < n && !(await this.has(finder, [want])); i++) {
+        const fam = await this.run((H, k) => { const l = H.layers()[0]; const b = l && H.optsIn(l)[k]; return b ? H.optInfo(b).family : false; }, [i]);
+        if (fam) { await this.click((H, k) => H.optsIn(H.layers()[0])[k], [i], "모델 묶음").catch(() => {}); await sleep(600); }
+      }
+    }
+    if (!(await this.has(finder, [want]))) { await this.closePicker(); throw new Error("Higgsfield 모델 목록에서 '" + name + "'을(를) 찾지 못했습니다. 모델 목록을 새로 읽어 보세요."); }
+    await this.click(finder, [want], name);
+    await sleep(1200);
+    await this.closePicker();
+    return true;
+  }
+  // 비율·길이 같은 설정 버튼 고르기 (못 고르면 화면 설정 그대로 두고 알림)
+  async pickSetting(labelRe, value) {
+    if (!value) return true;
+    const opener = (H, re) => H.qa("button").filter(H.vis).find((b) => new RegExp(re, "i").test(b.getAttribute("aria-label") || ""));
+    if (!(await this.has(opener, [labelRe]))) return false;
+    const curText = await this.run((H, re) => { const b = H.qa("button").filter(H.vis).find((x) => new RegExp(re, "i").test(x.getAttribute("aria-label") || "")); return b ? H.txt(b) : ""; }, [labelRe]);
+    if (normName(curText).includes(normName(value))) return true;
+    await this.click(opener, [labelRe], value);
+    await sleep(500);
+    const opt = (H, v) => { const norm = (x) => String(x || "").toLowerCase().replace(/[^a-z0-9.:]+/g, ""); for (const l of H.qa("[role=dialog], [role=listbox], [role=menu], [data-radix-popper-content-wrapper]").filter(H.vis).reverse()) { const b = H.qa("button, [role=option], [role=menuitem], [role=radio], li", l).filter(H.vis).find((x) => norm(H.txt(x)).startsWith(norm(v))); if (b) return b; } return null; };
+    if (!(await this.has(opt, [value]))) { await this.key("Escape", "Escape", 27); return false; }
+    await this.click(opt, [value], value);
+    await sleep(500);
+    await this.closePicker();
+    return true;
+  }
+  // 생성 없이 모델·설정만 맞추고 크레딧·잔액을 읽는다
+  async prepare({ kind, model, ratio, duration, prompt }) {
+    await this.ensure(kind);
+    let i = await this.run(HFP.inspect, [kind]);
+    if (i.signIn) throw new Error("Higgsfield 창에서 로그인이 필요합니다. 열린 창에서 로그인한 뒤 다시 하세요.");
+    if (model) await this.selectModel(kind, model);
+    const notes = [];
+    if (ratio && !(await this.pickSetting("^(aspect ratio|ratio)$", ratio))) notes.push("비율 " + ratio + "을 고르지 못해 화면 설정을 씁니다");
+    if (kind === "video" && duration && !(await this.pickSetting("^duration$", String(duration).replace(/s?$/, "s")))) notes.push("길이 " + duration + "초를 고르지 못해 화면 설정을 씁니다");
+    if (prompt) await this.typeInto(HFP.prompt, prompt, "프롬프트 입력칸").catch(() => {});
+    await sleep(800);
+    i = await this.run(HFP.inspect, [kind]);
+    const bal = (await this.apiBalance()) ?? i.balance ?? this.lastBalance ?? null;
+    if (i.cost == null) notes.push("생성 버튼에서 크레딧 숫자를 읽지 못했어요 (버튼: " + (i.genText || "없음") + ")");
+    return { cost: i.cost, balance: bal, model: i.model || model || "", genText: i.genText, notes, floor: HF_FLOOR };
+  }
+  // 한 장(한 개) 생성 → 결과 주소. maxCost = 승인 때 본 크레딧. 더 비싸거나 잔액이 2,000 아래로 내려가면 멈춘다.
+  async generate({ kind, model, prompt, image, ratio, duration, maxCost, timeoutMs }) {
+    await this.ensure(kind);
+    this.step = "모델·설정 맞추기";
+    const p = await this.prepare({ kind, model, ratio, duration });
+    p.notes.forEach((n) => this.log("· Higgsfield: " + n));
+    // 결과 쪽을 '내 생성물'로
+    await this.click((H) => H.qa("[role=tab], button").filter(H.vis).find((b) => /my generations|history|내 생성/i.test(H.txt(b))), [], "My generations").catch(() => {});
+    await sleep(1200);
+    if (image) {
+      this.step = "레퍼런스 올리기";
+      const before = await this.run((H) => H.qa("img").filter(H.vis).length);
+      const put = await this.setFiles([image], HFP.refBtn);
+      if (!put) throw new Error("Higgsfield 화면에서 레퍼런스(이미지) 올리는 곳을 찾지 못했습니다.");
+      await this.waitUntil((H, n) => H.qa("img").filter(H.vis).length > n, [before], 60000, 1000);
+      await sleep(2500);
+    }
+    this.step = "프롬프트 입력";
+    if (prompt) await this.typeInto(HFP.prompt, prompt, "프롬프트 입력칸");
+    await this.waitUntil((H) => { const b = H.qa("button").filter((x) => H.vis(x) && /^generate(?![a-z])/i.test(H.words(x).replace(/^[^A-Za-z]+/, ""))).pop(); return !!b && !H.disabled(b); }, [], 90000, 1000);
+    const i = await this.run(HFP.inspect, [kind]);
+    { const b = await this.apiBalance(); if (b != null) i.balance = b; else if (i.balance == null && this.lastBalance != null) i.balance = this.lastBalance; }
+    if (i.cost == null) throw new Error("Higgsfield 생성 버튼에서 크레딧을 읽지 못해 멈췄습니다 (버튼: " + (i.genText || "없음") + ").");
+    if (maxCost != null && i.cost > maxCost) throw new Error("Higgsfield 크레딧이 승인한 금액보다 큽니다 (승인 " + maxCost + " · 지금 " + i.cost + "). 다시 확인해 주세요.");
+    if (i.balance == null) throw new Error("Higgsfield 잔액을 읽지 못해 생성하지 않았습니다. 창에서 잔액이 보이는지 확인해 주세요.");
+    if (i.balance - i.cost < HF_FLOOR) throw new Error("Higgsfield 잔액이 " + HF_FLOOR.toLocaleString() + " 아래로 내려가서 멈췄습니다 (잔액 " + i.balance.toLocaleString() + " − " + i.cost + ").");
+    const before = new Set(i.media.map((s) => s.split("?")[0]));
+    this.step = "생성 버튼 누르기";
+    await this.click(HFP.gen, [], "Generate");
+    this.log("Higgsfield 생성 요청 (" + (i.model || model || kind) + " · " + i.cost + " 크레딧, 잔액 " + i.balance.toLocaleString() + ")");
+    this.lastSpend = { cost: i.cost, balance: i.balance };
+    this.step = "결과 기다리기";
+    const end = Date.now() + (timeoutMs || (kind === "video" ? 1800000 : 600000));
+    let found = null, stable = 0;
+    while (Date.now() < end) {
+      await sleep(4000);
+      const cur = await this.run(HFP.inspect, [kind]).catch(() => null);
+      if (!cur) continue;
+      const fresh = cur.media.filter((s) => !before.has(s.split("?")[0]));
+      if (fresh.length) { if (found === fresh[0]) { if (Date.now() - stable > 6000) break; } else { found = fresh[0]; stable = Date.now(); } }
+      if (!found && /(fail|error|moderat|flagged|not allowed|insufficient|not enough)/i.test(cur.alerts)) throw new Error("Higgsfield: " + cur.alerts.slice(0, 200));
+    }
+    this.step = "";
+    if (!found) throw new Error("시간 안에 Higgsfield 결과가 나오지 않았습니다. Higgsfield 창의 My generations를 확인하세요.");
+    return found;
+  }
+  async balance() { await this.page(true); const kind = /\/ai\/image/.test(await this.run(() => location.href).catch(() => "")) ? "image" : "video"; return (await this.run(HFP.inspect, [kind])).balance; }
+}
+
+module.exports = { Site, Runway, Gemini, ClaudeUsage, Higgsfield, HF_FLOOR, parseClaudeUsage, parseClaudeApi, findCredits, _page: { pageLib, pickerLib, HFP } };

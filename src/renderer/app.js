@@ -257,6 +257,7 @@ function render() {
   main.classList.toggle("wide", S.view === "factory" || S.view === "board" || S.view === "overview" || S.view === "queue" || (S.view === "project" && ["pick", "scenes", "dash", "setup", "stage3d", "home"].includes(S.tab)));
   if (S.view === "factory") setTimeout(() => { if (window.renderDrawer) renderDrawer(); if (window.renderWorkCards) renderWorkCards(); }, 0);
   if (S.view === "settings" && window.fillHubCard) setTimeout(fillHubCard, 0);
+  if (S.view === "settings" && typeof mountAiDefaults === "function") setTimeout(mountAiDefaults, 0);
   if (window.maybeTour) window.maybeTour();
 }
 
@@ -273,21 +274,20 @@ const field = (label, path, type, extra) => '<label class="f"><span>' + label + 
   (type === "area" ? '<textarea data-bind="' + path + '" ' + (extra || "") + ">" + esc(getPath(S.cur, path)) + "</textarea>"
     : '<input type="' + (type || "text") + '" data-bind="' + path + '" value="' + esc(getPath(S.cur, path)) + '" ' + (extra || "") + ">") + "</label>";
 
-const TAB_TITLE = { setup: "02 룩 개발", pick: "05 리뷰·셀렉", dash: "팀 현황", direct: "디렉팅", plan: "01 브리프 · 산출물 목록", brief: "브리프", bible: "룩 개발 · 스타일 바이블", scenes: "03 스토리보드", queue: "04 생성", cands: "후보", acuts: "셀렉트", concept: "시안", board: "콘티 문서 (PPT)", video: "모션 · 영상", stage3d: "3D 프리비즈", cad: "STAGE CAD", plan2: "기획 스튜디오", deliver: "06 딜리버리", edit: "편집 방식" };
+const TAB_TITLE = { setup: "방향 잡기", pick: "03 고르기", dash: "팀 현황", direct: "디렉팅", plan: "작업 설명 · 산출물 목록", brief: "작업 설명", bible: "스타일 방향", scenes: "01 스토리보드", queue: "02 생성", cands: "후보", acuts: "채택 컷", concept: "시안", board: "콘티 문서 (PPT)", video: "모션 · 영상", stage3d: "3D 프리비즈", cad: "STAGE CAD", plan2: "기획 스튜디오", edit: "편집 방식" };
 const TAB_SUB = {
   dash: "네 친구가 순서대로 일을 맡아요. 지금 누구 차례인지, 다음에 뭘 하면 되는지 여기서 보면 됩니다.",
   setup: "공연 정보와 참고 이미지를 넣고 스타일을 정합니다. 위에서부터 차례로 채우면 돼요. 대본과 방향 바꾸기는 필요할 때만.",
-  pick: "만들어진 그림을 보고 고릅니다. 좋음은 다음 생성과 내 스타일에 반영되고, 셀렉트는 최종으로 2K 저장됩니다.",
+  pick: "만들어진 그림을 보고 고릅니다. 좋음은 다음 생성과 내 스타일에 반영되고, 채택 컷은 최종으로 2K 저장됩니다.",
   direct: "진행 중에 프로젝트 방향을 바꿉니다. 적어 둔 디렉션은 모든 기획에 먼저 반영되고, 바이블·컷 프롬프트 수정안을 받아 고른 것만 적용합니다.",
   plan: "대본·큐시트·기획안을 넣으면 만들어야 할 것과 내용을 정리합니다.",
   brief: "공연의 의도, 필수 요소, 피할 것, 원본 아트워크와 레퍼런스.",
   bible: "모든 컷을 하나의 아트워크로 묶는 규칙. 고정하면 모든 생성에 자동으로 적용됩니다.",
   scenes: "만들 컷 목록입니다. 컷을 누르면 오른쪽에서 프롬프트를 보고, 결과에 피드백해서 다시 만들 수 있어요.",
-  queue: "Flow 창 연결·생성할 창 지정·점검, 그리고 지금 그리고 있는 작업을 봅니다.",
-  cands: "생성된 후보입니다. 좋음을 누르면 다음 라운드에 반영되고, 셀렉트로 확정하면 2K로 받습니다.",
-  acuts: "확정한 셀렉트. Flow 하트 + 2K 원본과 화면 비율 버전이 01_시안에 저장됩니다.",
+  queue: "장면마다 만든 영상과 채택 이미지를 한눈에 봅니다. AI 연결·기본 모델은 설정에서 한 번만 정하면 돼요.",
+  cands: "생성된 후보입니다. 좋음을 누르면 다음 라운드에 반영되고, 채택 컷으로 확정하면 2K로 받습니다.",
+  acuts: "확정한 채택 컷. Flow 하트 + 2K 원본과 화면 비율 버전이 01_시안에 저장됩니다.",
   concept: "시안 방향을 정리하고 확정합니다.", board: "확정한 시안으로 컷을 구성합니다.", video: "컷을 영상으로 만듭니다.", stage3d: "무대 도면(DWG·DXF·PDF·JPG·PNG)을 3D로 세우고, 조명을 켜서 돌려 보고 렌더까지 만듭니다.",
-  deliver: "셀렉트를 납품 규격에 맞추거나 와이드로 이어 붙여 05_납품에 저장합니다.",
 };
 function viewProject() {
   const pages = { setup: () => tabSetup(), pick: () => tabPick(), direct: () => tabDirect(), dash: tabDash, plan: tabPlan, brief: tabBrief, bible: tabBible, scenes: tabScenes, queue: tabQueue, cands: tabCands, acuts: tabAcuts, concept: tabConcept, board: tabBoard, video: tabVideo, stage3d: () => tabStage3d(), deliver: tabDeliver };
@@ -406,9 +406,8 @@ function viewSettings() {
     (window.shareSettingsHtml ? shareSettingsHtml() : "") + (window.collabSettingsHtml ? collabSettingsHtml() : "") +
     (window.teamSettingsHtml ? teamSettingsHtml() : "") +
     '<h2>작업 폴더</h2><div class="card row spread"><span>' + esc(s.workspace) + '</span><button class="btn" data-act="chooseWorkspace">변경</button></div>' +
-    '<h2>기본 AI 도구</h2><div class="card cols">' +
-    '<label class="f"><span>이미지 생성</span><select data-set="imageTool">' + toolOpt(s.imageTool, "image") + "</select></label>" +
-    '<label class="f"><span>영상 생성</span><select data-set="videoTool">' + toolOpt(s.videoTool, "video") + "</select></label>" +
+    (typeof aiDefaultsHtml === "function" ? aiDefaultsHtml() : "") +
+    '<h2>기획 · 글 AI</h2><div class="card cols">' +
     '<label class="f"><span>글 작성 (시안 방향, 컷 구성, 프롬프트)</span><select data-set="textTool"><option value="auto"' + (s.textTool === "auto" ? " selected" : "") + ">자동 (Claude Code 우선 · API 요금 없음)</option>" +
     S.tools.filter((t) => t.supports.text).map((t) => '<option value="' + t.id + '"' + (s.textTool === t.id ? " selected" : "") + ">" + esc(t.label) + "</option>").join("") + "</select></label>" +
     '<label class="f"><span>ChatGPT 모델 (기획·글·GPT 이미지)</span><select data-set="gptModel">' + [["", "계정 기본 모델"], ["gpt-6-astra", "GPT-6 Astra"], ["gpt-5.6-sol", "GPT-5.6 Sol"], ["gpt-5.5", "GPT-5.5"]].concat(s.gptModel && !["", "gpt-6-astra", "gpt-5.6-sol", "gpt-5.5"].includes(s.gptModel) ? [[s.gptModel, s.gptModel]] : []).map(([v, l]) => '<option value="' + v + '"' + ((s.gptModel || "") === v ? " selected" : "") + ">" + l + "</option>").join("") + "</select></label></div>" +
@@ -758,3 +757,49 @@ document.addEventListener("drop", async (e) => {
 
 // wait until every script (gen.js, start.js …) is loaded before the first render
 if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", () => boot()); else boot();
+
+// ---------- 왼쪽 메뉴 너비 조절 (끌어서 200~460px, 두 번 누르면 기본값) ----------
+(function sideResize() {
+  const root = document.documentElement, KEY = "hfSideW2", DEF = 300;
+  const set = (w) => { w = Math.max(200, Math.min(460, Math.round(w))); root.style.setProperty("--sidew", w + "px"); return w; };
+  let cur = DEF; try { cur = Number(localStorage.getItem(KEY)) || DEF; } catch {}
+  set(cur);
+  const grip = document.createElement("div");
+  grip.id = "sideGrip"; grip.title = "끌어서 왼쪽 메뉴 너비 조절 · 두 번 누르면 기본";
+  document.body.appendChild(grip);
+  grip.addEventListener("pointerdown", (e) => {
+    e.preventDefault(); grip.setPointerCapture(e.pointerId); grip.classList.add("on"); document.body.classList.add("side-drag");
+    const mv = (ev) => { cur = set(ev.clientX); };
+    const up = () => { grip.removeEventListener("pointermove", mv); grip.removeEventListener("pointerup", up); grip.classList.remove("on"); document.body.classList.remove("side-drag"); try { localStorage.setItem(KEY, String(cur)); } catch {} window.dispatchEvent(new Event("resize")); };
+    grip.addEventListener("pointermove", mv); grip.addEventListener("pointerup", up);
+  });
+  grip.addEventListener("dblclick", () => { cur = set(DEF); try { localStorage.setItem(KEY, String(cur)); } catch {} window.dispatchEvent(new Event("resize")); });
+})();
+
+// ---------- 왼쪽 메뉴: 메뉴는 위에서 따로 스크롤, 잔여량은 맨 아래 칸에 (서로 가리지 않게) ----------
+(function sideSplit() {
+  const side = document.getElementById("side"); if (!side) return;
+  let keep = 0, busy = false;
+  const fix = () => {
+    if (busy) return; busy = true;
+    try {
+      const u = side.querySelector(":scope > .usage");
+      if (u && !side.querySelector(":scope > .sscroll")) {
+        const w = document.createElement("div"); w.className = "sscroll";
+        while (side.firstChild && side.firstChild !== u) w.appendChild(side.firstChild);
+        side.insertBefore(w, u);
+        w.scrollTop = keep;
+        w.addEventListener("scroll", () => { keep = w.scrollTop; }, { passive: true });
+      }
+    } finally { busy = false; }
+  };
+  new MutationObserver(fix).observe(side, { childList: true });
+  fix();
+})();
+
+// ---------- 색 견본: data-hex 를 가진 요소에 색을 칠한다 (인라인 style 금지 규칙 때문에 JS로) ----------
+(function swatches() {
+  const paint = (root) => { if (!root || !root.querySelectorAll) return; (root.matches && root.matches("[data-hex]") ? [root] : []).concat([...root.querySelectorAll("[data-hex]")]).forEach((e) => { const h = e.getAttribute("data-hex"); if (/^#?[0-9a-f]{3,8}$/i.test(h) && e.dataset.hexDone !== h) { e.style.background = h[0] === "#" ? h : "#" + h; e.dataset.hexDone = h; } }); };
+  new MutationObserver((ms) => { for (const m of ms) for (const n of m.addedNodes) if (n.nodeType === 1) paint(n); }).observe(document.body, { childList: true, subtree: true });
+  paint(document.body);
+})();

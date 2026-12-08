@@ -262,7 +262,9 @@ function buildStage(c, sp) {
     const cols = Math.max(1, Math.round(l.w / l.cab[0])), rows = Math.max(1, Math.round(l.h / l.cab[1]));
     const offTex = ledOffTex(cols, rows);
     const scr = new THREE.Mesh(ledSurface(l.w, l.h, l.curve, -0.002), new THREE.MeshBasicMaterial({ map: offTex, toneMapped: false })); grp.add(scr);
-    const back = new THREE.Mesh(ledSurface(l.w, l.h, l.curve, 0.11), M.ledFrame); back.material.side = THREE.DoubleSide; back.castShadow = true; grp.add(back);
+    // 뒷판: 공용 재질을 바꾸지 않고 복제해서 양면으로. 그림자는 한쪽 면만 (양면 그림자는 표면 깜빡임의 원인)
+    if (!M.ledBack) { M.ledBack = M.ledFrame.clone(); M.ledBack.side = THREE.DoubleSide; M.ledBack.shadowSide = THREE.FrontSide; }
+    const back = new THREE.Mesh(ledSurface(l.w, l.h, l.curve, 0.11), M.ledBack); back.castShadow = true; grp.add(back);
     // 위·아래 프레임과 옆면
     const frameT = 0.08;
     const topBar = new THREE.Mesh(ledSurface(l.w, frameT, l.curve, 0.05), M.blackMetal); topBar.position.z = l.h; topBar.scale.y = 1; grp.add(topBar);

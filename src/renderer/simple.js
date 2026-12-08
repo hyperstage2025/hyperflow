@@ -1,8 +1,8 @@
-/* 쉬운 화면 — 5단계 메뉴, 02 룩 개발(공연 정보·레퍼런스·스타일·대본·방향 바꾸기 한 화면), 05 리뷰·셀렉(후보+셀렉트) */
+/* 쉬운 화면 — 5단계 메뉴, 방향 잡기(공연 정보·레퍼런스·스타일·대본·방향 바꾸기 한 화면), 03 고르기(후보+채택 컷) */
 /* global S, G, GEN, ACT, $, esc, ico, btn, pill, call, toast, render, field, toolSelect, tabPlan, tabBible, tabDirect, tabCands, tabAcuts, pageActions, PASTE_KEY, listText */
 
 // 예전 메뉴 이름 → 새 화면 (다른 화면의 버튼들이 예전 이름으로 이동해도 맞게 간다)
-const TAB_ALIAS = { brief: ["setup", "info"], bible: ["setup", "style"], plan: ["setup", "script"], direct: ["setup", "direct"], cands: ["pick", "cands"], acuts: ["pick", "acuts"] };
+const TAB_ALIAS = { brief: ["setup", "info"], bible: ["setup", "style"], plan: ["setup", "script"], direct: ["setup", "direct"], cands: ["pick", "cands"], acuts: ["pick", "acuts"], deliver: ["pick", "acuts"] };
 function normTab() {
   const a = TAB_ALIAS[S.tab];
   if (!a) return;
@@ -11,7 +11,7 @@ function normTab() {
 }
 window.normTab = normTab;
 
-// ---------- 02 룩 개발 ----------
+// ---------- 방향 잡기 ----------
 const SEC_OPEN = new Set();
 function secStatus() {
   const p = S.cur.project, b = (G() && G().bible) || {};
@@ -86,15 +86,15 @@ document.addEventListener("toggle", (e) => {
   if (d.dataset && d.dataset.more === "bible") GEN.bibleOpen = d.open;
 }, true);
 
-// ---------- 05 리뷰·셀렉 ----------
+// ---------- 03 고르기 ----------
 function tabPick() {
   const g = G();
   const res = (g.items || []).reduce((n, it) => n + it.results.length, 0);
   const a = (g.items || []).reduce((n, it) => n + it.results.filter((r) => r.aFile).length, 0);
   const sub = GEN.pickSub === "acuts" ? "acuts" : "cands";
   const seg = '<div class="seg"><button class="' + (sub === "cands" ? "on" : "") + '" data-act="pickSub" data-s="cands">후보 <em>' + res + "</em></button>" +
-    '<button class="' + (sub === "acuts" ? "on" : "") + '" data-act="pickSub" data-s="acuts">셀렉트 <em>' + a + "</em></button>" +
-    '<span class="muted seghint">' + (sub === "cands" ? "좋음 = 다음 생성 참고 · 셀렉트 = 최종 확정(2K 저장) · 🗑 = 휴지통" : "확정한 컷은 01_시안 폴더에 저장돼 있어요.") + "</span></div>";
+    '<button class="' + (sub === "acuts" ? "on" : "") + '" data-act="pickSub" data-s="acuts">채택 컷 <em>' + a + "</em></button>" +
+    '<span class="muted seghint">' + (sub === "cands" ? "좋음 = 다음 생성 참고 · 채택 컷 = 최종 확정(2K 저장) · 🗑 = 휴지통" : "확정한 컷은 01_시안 폴더에 저장돼 있어요.") + "</span></div>";
   return seg + (sub === "acuts" ? tabAcuts() : tabCands());
 }
 

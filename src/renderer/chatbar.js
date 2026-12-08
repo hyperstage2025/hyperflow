@@ -3,7 +3,7 @@
 (function () {
   const CH = (window.CH = { open: false, msgs: [], busy: false, orders: {}, target: "auto", loaded: false, att: [] });
   const ST = { "완료": "ok", "진행 중": "run", "정리 중": "run", "그리는 중": "run", "승인 대기": "warn", "멈춤": "err", "오류": "err" };
-  const ROLE = { direction: "AI 디렉터", planning: "기획", generate: "생성", review: "리뷰" };
+  const ROLE = { direction: "AI 디렉터", planning: "기획", generate: "생성", review: "검수" };
   const el = document.createElement("aside"); el.id = "wchat"; document.body.appendChild(el);
 
   const curPid = () => (S.view === "project" && S.cur ? S.cur.id : null);
@@ -39,10 +39,20 @@
     return '<div class="wcfiles">' + files.slice(0, 12).map((f) => '<div class="wcf"><div class="wcft"><b>' + esc(f.name) + "</b><em>" + esc(f.rel || f.path) + (f.size ? " · " + esc(f.size) : "") + (f.mtime ? " · " + esc(f.mtime) : "") + "</em></div>" +
       '<button class="btn small" data-act="wcFileOpen" data-p="' + esc(f.path) + '">열기</button><button class="btn small ghost" data-act="wcFileReveal" data-p="' + esc(f.path) + '">폴더</button></div>').join("") + "</div>";
   }
+  // 채팅 안 정리 카드 (작업 설명 · 스타일 방향)
+  function cardHtml(c) {
+    if (c.type === "brief") return '<div class="wccard"><div class="wck">' + esc(c.title || "작업 설명") + '</div><div class="wcgrid">' + (c.fields || []).map(([k, v]) => '<div><span>' + esc(k) + "</span>" + (v === "확인 필요" ? '<em class="need">확인 필요</em>' : esc(v)) + "</div>").join("") + "</div>" + (c.note ? '<p class="wcnote">' + esc(c.note) + "</p>" : "") + "</div>";
+    if (c.type === "style") return '<div class="wccard"><div class="wck">' + esc(c.title || "스타일 방향") + (c.locked ? " · 확정됨" : " · 초안") + "</div>" +
+      ((c.palette || []).length ? '<div class="wcsw">' + c.palette.map((p) => '<i data-hex="' + esc(p.hex || p) + '" title="' + esc(p.name || p.hex || "") + '"></i>').join("") + "</div>" : "") +
+      (c.summary ? '<p class="wcnote">' + esc(c.summary) + "</p>" : "") +
+      ((c.must || []).length ? '<div class="wcli"><span>살릴 것</span>' + c.must.map(esc).join(" · ") + "</div>" : "") +
+      ((c.avoid || []).length ? '<div class="wcli"><span>피할 것</span>' + c.avoid.map(esc).join(" · ") + "</div>" : "") + "</div>";
+    return "";
+  }
   function msgHtml(m, i) {
     if (m.role === "user") return '<div class="wcm me">' + (m.files && m.files.length ? '<div class="wcatt sent">' + m.files.slice(0, 8).map((f) => '<span class="wcchip">' + ico("clip") + esc(f.name) + "</span>").join("") + (m.files.length > 8 ? '<span class="wcchip">+' + (m.files.length - 8) + "</span>" : "") + "</div>" : "") + '<div class="wcb">' + esc(m.text).replace(/\n/g, "<br>") + "</div>" + (m.pid ? '<div class="wctag">' + esc(pname(m.pid)) + "</div>" : "") + "</div>";
     const acts = m.actions && m.actions.length ? '<div class="wcacts">' + m.actions.map((a, k) => '<button class="btn small" data-act="wcAction" data-i="' + i + '" data-k="' + k + '">' + esc(a.label || "열기") + "</button>").join("") + "</div>" : "";
-    return '<div class="wcm ai">' + (m.text ? '<div class="wcb">' + (typeof mdLite === "function" ? mdLite(m.text) : esc(m.text)) + "</div>" : "") + acts + fileList(m.files) + (m.order ? orderCard(m.pid, m.order) : "") + "</div>";
+    return '<div class="wcm ai">' + (m.card ? cardHtml(m.card) : "") + (m.text ? '<div class="wcb">' + (typeof mdLite === "function" ? mdLite(m.text) : esc(m.text)) + "</div>" : "") + acts + fileList(m.files) + (m.order ? orderCard(m.pid, m.order) : "") + "</div>";
   }
   function targetSel() {
     const cp = curPid(), ps = (S.projects || []).slice(0, 40);
@@ -71,7 +81,7 @@
   el.addEventListener("mouseenter", () => { hover = true; });
   el.addEventListener("mouseleave", () => { hover = false; armIdle(); });
   function workBody() {
-    const ex = curPid() ? ["컷 4개 더 만들어서 생성해줘", "전체적으로 더 어둡고 차갑게", "지금 어디까지 됐어?"] : ["오프닝 영상 시안 만들어줘", "share에서 무대 도면 찾아줘", "자료 분석해서 산출물 목록 만들어줘"];
+    const ex = curPid() ? ["이런 작업이야: ", "스타일 방향 잡아줘", "컷 6개로 나눠줘", "이 이미지들 영상으로만 만들어줘", "지금 어디까지 됐어?"] : ["오프닝 영상 시안 만들어줘", "share에서 무대 도면 찾아줘", "자료 분석해서 산출물 목록 만들어줘"];
     return '<div class="wctg">' + targetSel() + "</div>" +
       '<div class="wcmsgs" id="wcMsgs">' + (CH.msgs.length ? CH.msgs.map(msgHtml).join("") : '<div class="wcempty"><b>말로 지시하세요</b><p>일을 맡기면 AI 디렉터가 나눠서 진행하고, 진행 상황과 승인 요청이 여기로 돌아와요. 질문·파일 찾기도 여기서 해요. 파일은 끌어다 놓거나 Ctrl+V로 붙여넣으면 함께 보내져요.</p></div>') +
       (CH.busy ? '<div class="wcm ai"><div class="wcb typing"><span></span><span></span><span></span></div></div>' : "") + "</div>" +

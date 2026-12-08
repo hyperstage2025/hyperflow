@@ -4,7 +4,7 @@
 const $ = (s, r) => (r || document).querySelector(s);
 const esc = (s) => String(s == null ? "" : s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 const LS = { get: (k) => { try { return localStorage.getItem("hs_" + k) || ""; } catch { return ""; } }, set: (k, v) => { try { v ? localStorage.setItem("hs_" + k, v) : localStorage.removeItem("hs_" + k); } catch {} } };
-const STG = { lab: "02 룩 개발", plan: "03 스토리보드", gen: "04 생성", review: "05 리뷰·셀렉", dock: "06 딜리버리" };
+const STG = { lab: "방향 잡기", plan: "01 스토리보드", gen: "02 생성", review: "03 고르기", dock: "03 고르기" };
 const workLine = (w) => (!w || !w.pid ? "" : (w.active ? (w.busy ? "● 생성 중 · " : "작업 중 · ") : "최근 · ") + w.name + " · " + (STG[w.stage] || "") + " " + (w.total || 0) + "%");
 const A = { work: {}, info: null, pass: LS.get("pass"), meId: LS.get("me"), me: null, users: [], presence: {}, unread: {}, chats: {}, peerRead: {}, typing: {}, view: "boot", open: null, ws: null, retry: 0, tab: "team" };
 const user = (id) => A.users.find((u) => u.id === id) || { id, name: "?", avatar: "worker-y" };

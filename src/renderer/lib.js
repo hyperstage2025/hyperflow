@@ -12,10 +12,10 @@ function viewLibrary() {
     '<button class="btn ghost" data-act="libReload">새로고침</button></div>' +
     '<div class="card row libbar"><input id="libQ" placeholder="검색: 프롬프트·컷·프로젝트" value="' + esc(LIB.q) + '">' +
     '<select id="libP"><option value="">모든 프로덕션</option>' + projects.map(([id, nm]) => '<option value="' + esc(id) + '"' + (LIB.project === id ? " selected" : "") + ">" + esc(nm) + "</option>").join("") + "</select>" +
-    '<select id="libO"><option value="">전체</option><option value="liked"' + (LIB.only === "liked" ? " selected" : "") + '>좋음·셀렉트</option><option value="acut"' + (LIB.only === "acut" ? " selected" : "") + ">셀렉트만</option></select>" +
+    '<select id="libO"><option value="">전체</option><option value="liked"' + (LIB.only === "liked" ? " selected" : "") + '>좋음·채택 컷</option><option value="acut"' + (LIB.only === "acut" ? " selected" : "") + ">채택 컷만</option></select>" +
     '<span class="muted">' + (LIB.items ? list.length + " / " + all.length + "장" : "불러오는 중…") + "</span></div>" +
     '<div class="libgrid">' + list.slice(0, 400).map((x, i) => '<div class="libc" data-act="libOpen" data-i="' + all.indexOf(x) + '"><img src="' + esc(x.url) + '" alt="" loading="lazy">' +
-      '<div class="small"><b>' + esc(x.item) + "</b> " + (x.acut ? '<span class="gbadge pink">셀렉트</span>' : x.liked ? '<span class="gbadge ok">좋음</span>' : "") + "</div>" +
+      '<div class="small"><b>' + esc(x.item) + "</b> " + (x.acut ? '<span class="gbadge pink">채택 컷</span>' : x.liked ? '<span class="gbadge ok">좋음</span>' : "") + "</div>" +
       '<div class="muted small">' + esc(x.projectName) + " · R" + x.round + (x.variant ? " · " + esc(x.variant) : "") + "</div></div>").join("") + "</div>" +
     (list.length > 400 ? '<p class="muted">앞의 400장만 보입니다. 검색으로 좁혀 주세요.</p>' : "");
 }

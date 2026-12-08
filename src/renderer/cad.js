@@ -38,12 +38,15 @@ function loadTex(url) {
 }
 const matDef = (key) => Object.assign({}, MATS[key] || MATS.white, CUSTOM[key] || {});
 const matCache = {};
-function material(key, sel) {
-  const def = matDef(key), k = key + (sel ? ":sel" : "") + ":" + JSON.stringify(CUSTOM[key] || {});
+// 닫힌 형상(상자·원기둥 등)은 앞면만 그린다. 양면으로 그리면 안쪽 면이 그림자 계산에 끼어 표면이 깜빡인다.
+// 판처럼 두께 없는 면만 double=true
+function material(key, sel, double) {
+  const def = matDef(key), k = key + (sel ? ":sel" : "") + (double ? ":2" : "") + ":" + JSON.stringify(CUSTOM[key] || {});
   if (matCache[k]) return matCache[k];
   const m = def;
   const mt = new THREE.MeshStandardMaterial({ color: m.color, roughness: m.rough == null ? 0.8 : m.rough, metalness: m.metal || 0, transparent: m.opacity != null && m.opacity < 1, opacity: m.opacity == null ? 1 : m.opacity,
-    emissive: m.emissive ? new THREE.Color(m.emissive) : new THREE.Color(0), emissiveIntensity: m.ei || 0, polygonOffset: true, polygonOffsetFactor: 1, polygonOffsetUnits: 1, side: THREE.DoubleSide });
+    emissive: m.emissive ? new THREE.Color(m.emissive) : new THREE.Color(0), emissiveIntensity: m.ei || 0, polygonOffset: true, polygonOffsetFactor: 1, polygonOffsetUnits: 1, side: double ? THREE.DoubleSide : THREE.FrontSide });
+  if (double) mt.shadowSide = THREE.FrontSide;
   if (m.map) { mt.map = loadTex(m.map); mt.color = new THREE.Color(m.color || "#ffffff"); if (m.bump) { mt.bumpMap = mt.map; mt.bumpScale = m.bump * 0.02; } mt.userData.scale = m.scale || 1000; }
   if (sel) { mt.color = mt.color.clone().lerp(new THREE.Color("#8b9bff"), 0.45); mt.emissive = new THREE.Color("#1d2a8a"); mt.emissiveIntensity = 0.35; }
   return (matCache[k] = mt);
@@ -134,8 +137,9 @@ function build(e, sel) {
       else { geo = new THREE.ShapeGeometry(sh); geo.translate(0, 0, 0.0015); }
       const xs = pts.map((q) => q[0]), ys = pts.map((q) => q[1]);
       // 면(ShapeGeometry) UV 는 좌표 그대로(m) → 반복 = 1m / 크기
-      const mt0 = material(mat, sel), mt1 = mt0.map ? (() => { const c2 = mt0.clone(); c2.map = mt0.map.clone(); c2.map.needsUpdate = true; const sc = (mt0.userData.scale || 1000) * MM; c2.map.repeat.set(1 / sc, 1 / sc); if (c2.bumpMap) c2.bumpMap = c2.map; return c2; })() : mt0;
-      const m = new THREE.Mesh(geo, mt1); m.userData.pp = "prism"; m.castShadow = m.receiveShadow = true; g.add(m); addEdges(g, geo, sel, mat); break;
+      const flat = !((p.h || 0) > 0.5);
+      const mt0 = material(mat, sel, flat), mt1 = mt0.map ? (() => { const c2 = mt0.clone(); c2.map = mt0.map.clone(); c2.map.needsUpdate = true; const sc = (mt0.userData.scale || 1000) * MM; c2.map.repeat.set(1 / sc, 1 / sc); if (c2.bumpMap) c2.bumpMap = c2.map; return c2; })() : mt0;
+      const m = new THREE.Mesh(geo, mt1); m.userData.pp = "prism"; m.castShadow = !flat; m.receiveShadow = true; g.add(m); addEdges(g, geo, sel, mat); break;
     }
     case "line": {
       const pts = (p.pts || []).map((q) => new THREE.Vector3(q[0] * MM, q[1] * MM, (q[2] || 0) * MM + 0.002));
@@ -174,7 +178,7 @@ function build(e, sel) {
     case "led": {
       const W = p.cols * p.pw, H = p.rows * p.ph;
       const fr = meshBox(g, W, p.t, H, 0, 0, 0, "black", sel, "led");
-      const sc = new THREE.Mesh(new THREE.PlaneGeometry(W * MM, H * MM), material("led", sel)); sc.rotation.x = Math.PI / 2; sc.position.set(0, (-p.t / 2 - 2) * MM, (H / 2) * MM); sc.userData.screen = true; g.add(sc);
+      const sc = new THREE.Mesh(new THREE.PlaneGeometry(W * MM, H * MM), material("led", sel, true)); sc.rotation.x = Math.PI / 2; sc.position.set(0, (-p.t / 2 - 2) * MM, (H / 2) * MM); sc.userData.screen = true; g.add(sc);
       const pts = [];
       for (let i = 1; i < p.cols; i++) { const x = (-W / 2 + i * p.pw) * MM; pts.push(new THREE.Vector3(x, (-p.t / 2 - 3) * MM, 0), new THREE.Vector3(x, (-p.t / 2 - 3) * MM, H * MM)); }
       for (let j = 1; j < p.rows; j++) { const z = j * p.ph * MM; pts.push(new THREE.Vector3(-W / 2 * MM, (-p.t / 2 - 3) * MM, z), new THREE.Vector3(W / 2 * MM, (-p.t / 2 - 3) * MM, z)); }
@@ -183,7 +187,7 @@ function build(e, sel) {
     }
     case "light": {
       meshBox(g, 420, 420, 120, 0, 0, -120, mat, sel);
-      const yoke = new THREE.Mesh(new THREE.TorusGeometry(160 * MM, 22 * MM, 8, 16, Math.PI), material(mat, sel)); yoke.rotation.x = Math.PI; yoke.position.z = -120 * MM; g.add(yoke);
+      const yoke = new THREE.Mesh(new THREE.TorusGeometry(160 * MM, 22 * MM, 8, 16, Math.PI), material(mat, sel, true)); yoke.rotation.x = Math.PI; yoke.position.z = -120 * MM; g.add(yoke);
       const head = new THREE.Mesh(new THREE.CylinderGeometry(130 * MM, 110 * MM, 380 * MM, 20), material(mat, sel)); head.position.z = -320 * MM; head.rotation.x = (p.tilt || 45) * D2R; g.add(head);
       const lens = new THREE.Mesh(new THREE.CircleGeometry(105 * MM, 20), new THREE.MeshBasicMaterial({ color: "#fff3c4" })); lens.position.set(0, 0, -190 * MM); lens.rotation.x = Math.PI / 2; head.add(lens);
       const hit = new THREE.Mesh(new THREE.BoxGeometry(0.42, 0.42, 0.62), new THREE.MeshBasicMaterial({ visible: false })); hit.position.z = -0.31; hit.userData.hit = true; g.add(hit);

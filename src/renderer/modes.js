@@ -3,13 +3,13 @@
 /* global S, G, GEN, ACT, $, esc, ico, btn, call, toast, render, dialogBox, closeDialog, openProject, saveProject, main, upload, busy */
 
 const MODES = {
-  image: { label: "STILL", ko: "스틸 · 키비주얼", ic: "image", cls: "image", desc: "키비주얼 · 시안 · 포스터 — 생성부터 셀렉트, 레이어 분리, 규격 출력까지",
-    steps: [["setup", "룩 개발"], ["scenes", "스토리보드"], ["queue", "생성"], ["pick", "리뷰 · 셀렉"], ["edit", "레이어 편집"], ["deliver", "딜리버리"]] },
-  video: { label: "MOTION", ko: "모션 · AI 영상", ic: "film", cls: "video", desc: "셀렉트한 컷을 Veo 3.1 Lite 모션으로 — 아쉬운 컷만 Runway Unlimited",
-    steps: [["setup", "룩 개발"], ["scenes", "스토리보드"], ["queue", "생성"], ["pick", "시작 컷 셀렉"], ["acuts", "모션"], ["edit", "편집 · 후반"]] },
+  image: { label: "STILL", ko: "스틸 · 키비주얼", ic: "image", cls: "image", desc: "키비주얼 · 시안 · 포스터 — 생성부터 채택 컷, 레이어 분리, 규격 출력까지",
+    steps: [["setup", "룩 개발"], ["scenes", "스토리보드"], ["queue", "생성"], ["pick", "고르기"], ["edit", "레이어 편집"]] },
+  video: { label: "MOTION", ko: "모션 · AI 영상", ic: "film", cls: "video", desc: "채택한 컷을 Veo 3.1 Lite 모션으로 — 아쉬운 컷만 Runway Unlimited",
+    steps: [["setup", "룩 개발"], ["scenes", "스토리보드"], ["queue", "생성"], ["pick", "시작 컷 고르기"], ["acuts", "모션"], ["edit", "편집 · 후반"]] },
   stage3d: { label: "PREVIZ", ko: "3D 프리비즈", ic: "board", cls: "stage3d", desc: "도면 치수로 무대·공간 모델링, 조명, 프리비즈 렌더", steps: [["stage3d", "3D 프리비즈"]] },
   edit: { label: "EDIT", ko: "편집 · 후반", ic: "list", cls: "video", desc: "컷 편집 · 자막 · 송출본 — 프리미어·AE 시퀀스로 정리",
-    steps: [["plan", "브리프"], ["edit", "편집 · 후반"], ["deliver", "딜리버리"]] },
+    steps: [["plan", "브리프"], ["edit", "편집 · 후반"]] },
   plan: { label: "DOCS", ko: "기획 문서", ic: "doc", cls: "deliver", desc: "큐시트 · 제안서 · 콘티 — 자료를 분석해 산출물 목록과 일정 정리", steps: [["plan", "브리프 · 산출물 목록"]] },
 };
 const FIELDS = ["무대·LED", "브랜드 필름", "홍보·광고", "행사·컨퍼런스", "소셜 숏폼", "미디어파사드·전시", "기타"];
@@ -65,7 +65,7 @@ window.tabHome = function () {
 
 // ---------- 프로덕션 목록 ----------
 function modeProjects() {
-  const STG = ["브리프", "룩 개발", "스토리보드", "생성", "리뷰·셀렉", "딜리버리"];
+  const STG = ["브리프", "룩 개발", "스토리보드", "생성", "고르기"];
   const ov = (window.OV && OV.d && OV.d.prods) || [];
   if (window.ovLoad) ovLoad();
   const info = (id) => ov.find((x) => x.id === id);
@@ -98,9 +98,9 @@ function newProduction(preset) {
       '<div class="np-lbl en">01 · OUTPUT 출력 유형</div><div class="np-types" id="npTypes">' + typeCards() + "</div>" +
       '<div class="np-lbl en">02 · FIELD 분야</div><div class="chips" id="npFields">' + fieldChips() + "</div>" +
       '<div class="np-lbl en">03 · SPEC 규격 · 일정</div><div class="np-grid">' +
-      '<label class="f"><span>납품 규격</span><select id="npScr">' + SCREENS.map(([, , l], i) => '<option value="' + i + '">' + l + "</option>").join("") + '</select><input id="npCustom" class="hidden" placeholder="가로x세로 예) 7680x1080"></label>' +
+      '<label class="f"><span>화면 규격</span><select id="npScr">' + SCREENS.map(([, , l], i) => '<option value="' + i + '">' + l + "</option>").join("") + '</select><input id="npCustom" class="hidden" placeholder="가로x세로 예) 7680x1080"></label>' +
       '<label class="f"><span>러닝타임 (초)</span><input id="npSec" type="number" min="1" value="30"></label>' +
-      '<label class="f"><span>납품일</span><input id="npDue" type="date" value="' + d7 + '"></label>' +
+      '<label class="f"><span>마감일</span><input id="npDue" type="date" value="' + d7 + '"></label>' +
       '<label class="f np-wide"><span>작업 폴더 (선택 · 공유 드라이브 경로)</span><input id="npFolder" placeholder="예) \\\\NAS\\share\\2026\\신년 하례회"></label>' +
       '<label class="f"><span>공개 범위</span><select id="npVis"><option value="private">비공개</option><option value="team">팀 공개 · 함께 작업</option></select></label></div>' +
       '<div class="row end np-foot"><button class="btn ghost" id="npNo">취소</button><button class="btn primary big" id="npYes">만들고 브리프 시작</button></div></div>' +

@@ -296,7 +296,7 @@ function s3Media() {
   if (!g) return out;
   for (const it of g.items || []) {
     for (const v of it.videos || []) if (v.url) out.push({ k: "영상", t: it.title, url: v.aUrl || v.url, thumb: v.srcUrl || "", video: true, a: !!v.liked });
-    for (const r of it.results || []) if (r.url || r.aUrl) out.push({ k: r.aFile ? "셀렉트" : r.liked ? "좋음" : "후보", t: it.title, url: r.fitUrl || r.aUrl || r.url, thumb: r.url || r.aUrl, a: !!r.aFile });
+    for (const r of it.results || []) if (r.url || r.aUrl) out.push({ k: r.aFile ? "채택 컷" : r.liked ? "좋음" : "후보", t: it.title, url: r.fitUrl || r.aUrl || r.url, thumb: r.url || r.aUrl, a: !!r.aFile });
   }
   return out.sort((x, y) => (y.a - x.a) || (x.k === "영상" ? -1 : 0)).slice(0, 60);
 }
@@ -305,7 +305,7 @@ Object.assign(ACT, {
     const list = s3Media();
     const m = dialogBox("<h2>LED에 얹어 보기</h2><p class=\"sub\">무대 위 LED에 우리 영상·시안을 띄워서 무대와 어울리는지 봅니다. LED 전체를 한 화면으로 펼쳐요.</p>" +
       (list.length ? '<div class="s3pick">' + list.map((x, i) => '<button data-i="' + i + '">' + (x.video ? (x.thumb ? '<img src="' + esc(x.thumb) + '" alt="">' : '<div class="vph">▶</div>') : '<img src="' + esc(x.thumb) + '" alt="">') + "<span><b>" + esc(x.k) + "</b> " + esc(x.t) + "</span></button>").join("") + "</div>"
-        : '<p class="muted">아직 후보·셀렉트·영상이 없어요. 파일에서 골라 올릴 수 있어요.</p>') +
+        : '<p class="muted">아직 후보·채택 컷·영상이 없어요. 파일에서 골라 올릴 수 있어요.</p>') +
       '<div class="row spread"><button class="btn ghost" id="lpFile">' + ico("folder") + "파일에서 고르기</button><div class=\"row\">" + (S3.ledSrc ? '<button class="btn" id="lpOff">LED 비우기</button>' : "") + '<button class="btn" id="lpNo">닫기</button></div></div>', "wide");
     m.querySelectorAll(".s3pick [data-i]").forEach((b) => (b.onclick = () => { closeDialog(); ACT.s3OnLed({ url: list[+b.dataset.i].url }); }));
     $("#lpNo", m).onclick = closeDialog;
@@ -443,7 +443,7 @@ function s3Step3(v) {
   const views = [["front", "객석"], ["left", "왼쪽"], ["right", "오른쪽"], ["top", "위"], ["back", "뒤"]].map(([k, l]) => tb("s3View", l, S3.viewName === k, { v: k })).join("");
   const scene = sp.lightScene === undefined ? "basic" : sp.lightScene;
   const scenes = S3_SCENES.map(([k, l]) => tb("s3Show", l, scene === k, { s: k || "" })).join("");
-  const leds = [["demo", "기본 화면"], ["green", "그린"], ["off", "끄기"]].map(([k, l]) => tb("s3LedMode", l, !S3.ledSrc && S3.ledMode === k, { m: k })).join("") + tb("s3LedPick", S3.ledSrc ? "영상 바꾸기" : "영상 얹기", !!S3.ledSrc, null, "셀렉트·후보·영상을 LED에 얹어 봅니다");
+  const leds = [["demo", "기본 화면"], ["green", "그린"], ["off", "끄기"]].map(([k, l]) => tb("s3LedMode", l, !S3.ledSrc && S3.ledMode === k, { m: k })).join("") + tb("s3LedPick", S3.ledSrc ? "영상 바꾸기" : "영상 얹기", !!S3.ledSrc, null, "채택 컷·후보·영상을 LED에 얹어 봅니다");
   const gal = [].concat((v.rendersList || []).map((o) => Object.assign({ k: "렌더" }, o)), (v.shotsList || []).map((o) => Object.assign({ k: "캡처" }, o))).slice(0, 24);
   const seatN = window.S3D_VIEW && S3D_VIEW.seatCount ? S3D_VIEW.seatCount() : 0;
   return '<div class="s3work' + (S3.panelOpen ? " panel" : "") + '"><div class="s3stage s3stage2"><div class="s3view" id="s3View"></div>' +

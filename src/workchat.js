@@ -19,6 +19,10 @@ module.exports = function ({ handle, invoke, progress, workspace }) {
   function intent(t) {
     const s = t.replace(/\s+/g, " ").trim();
     if (PATH_RE.test(s)) return "folder";
+    // 채팅 안에서 하는 방향 잡기 (예전 브리프·룩 개발)
+    if (/(영상으로만|영상만\s*(만들|뽑)|영상화만|이미지(들)?\s*(로|으로)?\s*영상(만|으로)\s*(만들|뽑))/.test(s)) return "img2vid";
+    if (/(스타일\s*방향|방향\s*(을\s*)?(잡|정해|다시|바꿔)|룩\s*개발|톤\s*(을\s*)?(잡|정해)|스타일\s*(을\s*)?(잡|정해|분석))/.test(s)) return "style";
+    if (/(작업\s*설명|브리프|작업\s*정리해|이런\s*작업|(공연|작업|행사|영상)이야|(공연|작업|행사)\s*(이고|인데))/.test(s)) return "brief";
     if (/^(진행해|진행\s*해\s*줘|진행시켜|시작해|시작\s*해\s*줘|ㄱㄱ|고고|go)[.! ~]*$/i.test(s) || /리스트\s*(대로|순서대로)\s*(진행|시작)/.test(s)) return "go";
     if (/((자료|폴더|파일).*(분석|정리|읽고|보고).*(리스트|목록|작업)|(작업|제작)\s*리스트\s*(만들|뽑|정리|짜)|자료\s*분석)/.test(s)) return "analyze";
     if (/(찾아|어디\s*있|어딨|검색해|찾기)/.test(s) && /(파일|자료|문서|폴더|사진|이미지|영상|psd|ai\b|pdf|pptx?|xlsx?|hwp|mp4|mov|도면|로고|시안)/i.test(s)) return "find";
@@ -70,6 +74,31 @@ module.exports = function ({ handle, invoke, progress, workspace }) {
       (plan.questions.length ? "\n\n클라이언트에게 확인할 것 " + plan.questions.length + "개도 정리해 뒀어요." : "") + (plan.skipped.length ? "\n못 읽은 파일: " + plan.skipped.slice(0, 5).join(", ") : "") +
       "\n\n'진행해'라고 하시면 목록 순서대로 컷을 구성하고, 생성 전에는 승인을 받을게요.";
   }
+
+  // ---- 작업 설명: 말에서 길이·화면·마감 등을 뽑아 프로덕션 정보에 넣고 카드로 보여 준다 ----
+  async function brief(pid, text) {
+    const cur = await invoke("project:read", { id: pid }).then((d) => d.project || {}).catch(() => ({}));
+    let j = {};
+    try {
+      const r = await invoke("planner:ask", { id: pid, rules: "너는 영상 제작 프로덕션의 작업 설명을 정리한다. 사용자의 말에 있는 것만 JSON 한 줄로 답한다. 없는 값은 빈 문자열. {\"purpose\":\"무엇을 만드는지 한 줄\",\"intent\":\"기획 의도·내용 2~3문장\",\"screen\":\"화면 크기나 장치 (예: 13680x540 LED)\",\"ratio\":\"16:9|21:9|9:16|1:1|4:3 또는 빈값\",\"seconds\":\"길이(초, 숫자만)\",\"due\":\"마감일\",\"must\":\"꼭 들어갈 것\",\"avoid\":\"피할 것\",\"questions\":[\"빠진 중요한 정보에 대한 짧은 질문 최대 3개\"]}", prompt: "기존 정보: " + JSON.stringify({ purpose: cur.purpose, intent: cur.intent, screen: cur.screen, ratio: cur.ratio, seconds: cur.seconds, due: cur.due, must: cur.must, avoid: cur.avoid }) + "\n\n사용자의 말: " + text });
+      const m = /\{[\s\S]*\}/.exec(r.text || ""); if (m) j = JSON.parse(m[0]);
+    } catch {}
+    const next = Object.assign({}, cur);
+    for (const k of ["purpose", "intent", "screen", "ratio", "due", "must", "avoid"]) if (j[k] && String(j[k]).trim()) next[k] = String(j[k]).trim();
+    if (j.seconds && Number(String(j.seconds).replace(/[^\d.]/g, ""))) next.seconds = Number(String(j.seconds).replace(/[^\d.]/g, ""));
+    if (!next.intent) next.intent = text;
+    await invoke("project:save", { id: pid, project: next });
+    const fields = [["작업", next.purpose], ["화면", next.screen || next.ratio], ["길이", next.seconds ? next.seconds + "초" : ""], ["마감", next.due], ["꼭 넣을 것", next.must], ["피할 것", next.avoid]].map(([k, v]) => [k, v || "확인 필요"]);
+    const qs = (j.questions || []).filter(Boolean).slice(0, 3);
+    return { card: { type: "brief", title: "작업 설명", fields, note: next.intent }, text: qs.length ? "확인할 것: " + qs.join(" / ") : "", actions: [{ type: "open", tab: "brief", label: "직접 고치기" }, { type: "say", text: "스타일 방향 잡아줘", label: "다음: 스타일 방향 잡기" }] };
+  }
+  // ---- 스타일 방향: 레퍼런스·작업 설명으로 바이블 초안을 만들고 카드로 ----
+  async function style(pid, text) {
+    const v = await invoke("plan:run", { id: pid, task: "bible", note: text });
+    const b = (v && v.bible) || {};
+    return { card: { type: "style", title: "스타일 방향", summary: b.summary || "", palette: (b.palette || []).slice(0, 6), must: (b.must || []).slice(0, 4), avoid: (b.avoid || []).slice(0, 4), locked: !!b.locked },
+      actions: [{ type: "bibleLock", label: "이 방향으로 확정" }, { type: "say", text: "스타일 방향 다시 잡아줘 — 다른 느낌으로", label: "다른 방향으로 다시" }, { type: "open", tab: "bible", label: "자세히 보기·고치기" }] };
+  }
   handle("work:history", () => read());
   handle("work:clear", () => { write([]); progress({ type: "wchat" }); return []; });
 
@@ -120,6 +149,20 @@ module.exports = function ({ handle, invoke, progress, workspace }) {
       if (kind === "go") {
         if (!pid) return reply({ text: "어느 프로덕션을 진행할까요? 프로덕션을 열거나 채팅 위의 대상을 골라 주세요." });
         text = "제작 리스트(없으면 지금 브리프)를 바탕으로 필요한 장면을 순서대로 만들고, 그릴 준비가 되면 확인을 받아서 그려줘.";
+      }
+      if (kind === "brief" || kind === "style" || kind === "img2vid") {
+        let made = null;
+        if (!pid) { const hit = await matchProject(text); if (hit) pid = hit.id; }
+        if (!pid) { made = await newProjectFor(text); pid = made.id; }
+        patch(me.id, (m) => { m.pid = pid; });
+        if (kind === "img2vid") {
+          if (!files.length) return reply({ pid, opened: made ? pid : null, text: "영상으로 만들 이미지를 채팅에 붙여 넣거나 끌어다 놓고 다시 말해 주세요. 스토리보드의 [이미지 가져와서 영상만 만들기] 버튼으로도 넣을 수 있어요." });
+          const r = await invoke("gen:importImages", { id: pid, paths: files.map((f) => f.path) });
+          return reply({ pid, opened: made ? pid : null, text: "이미지 " + r.added + "장을 컷으로 넣었어요. 이미지 생성은 건너뛰고 바로 영상화할 수 있어요.", actions: [{ type: "open", tab: "acuts", label: "영상 만들기로" }] });
+        }
+        await attachTo(pid);
+        const out = kind === "brief" ? await brief(pid, text) : await style(pid, text);
+        return reply(Object.assign({ pid, opened: made ? pid : null }, out));
       }
       if (kind === "show") {
         const hit = pid ? { id: pid } : await matchProject(text);

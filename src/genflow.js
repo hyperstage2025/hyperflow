@@ -6,7 +6,7 @@ const fs = require("fs");
 const path = require("path");
 const os = require("os");
 const { Flow, FLOW_MODELS, DEFAULT_MODEL, VIDEO_MODELS, DEFAULT_VIDEO_MODEL } = require("./flow");
-const { Runway, Gemini, ClaudeUsage } = require("./sites");
+const { Runway, Gemini, ClaudeUsage, Higgsfield, HF_FLOOR } = require("./sites");
 const planner = require("./planner");
 const codex = require("./codex");
 
@@ -34,6 +34,7 @@ module.exports = function register({ handle, workspace, progress, settings }) {
   const engName = (e) => (e === "codex" ? "ChatGPT" : e === "gemini" ? "Gemini" : "Claude");
   const flow = new Flow((msg) => event({ log: msg }));
   const runway = new Runway(flow);
+  const hf = new Higgsfield(flow);
   const gemini = new Gemini(flow);
   planner.setGemini(gemini);
   let gemLast = null; // 마지막으로 확인한 Gemini 창 상태 (상태 확인 때마다 브라우저를 건드리지 않게)
@@ -57,6 +58,21 @@ module.exports = function register({ handle, workspace, progress, settings }) {
 
   const projDir = (id) => workspace().projDir(id);
   const usage = require("./usage");
+  // 잔액 데이터 주소를 기억해 두고 다음부터 조용히 읽는다
+  { const h0 = usage.view().hf; if (h0 && h0.api && h0.api.url) hf.api = h0.api; if (h0 && h0.balance != null) hf.lastBalance = h0.balance; }
+  hf.onApi = (api, value) => { usage.setHf({ api, balance: value, login: false }); progress({ type: "usage", usage: usage.view() }); };
+  let hfReadAt = 0;
+  async function readHfBalance(force) {
+    if (hf.busy || (!force && Date.now() - hfReadAt < 3 * 60e3)) return null;
+    if (!(await flow.alive().catch(() => false))) return null; // 크롬이 꺼져 있으면 새로 띄우지 않는다
+    const h = usage.view().hf;
+    if (!force && !h) return null; // 한 번도 연결한 적 없으면 건드리지 않는다
+    hfReadAt = Date.now();
+    const r = await hf.queue(() => hf.readBalance()).catch(() => null);
+    if (r && r.login) usage.setHf({ login: true });
+    else if (r && r.balance != null) usage.setHf({ balance: r.balance, login: false });
+    return r;
+  }
   const fun = require("./fun");
   function funAward(kind, n, extra) {
     const r = fun.award(kind, n, extra);
@@ -425,6 +441,7 @@ module.exports = function register({ handle, workspace, progress, settings }) {
       }
       const cs = codex.status();
       if (cs.found && cs.loggedIn) { const g = await codex.rateLimits().catch(() => null); if (g && !g.error) usage.setGpt(g); }
+      await readHfBalance(false);
       const cw = usage.view().claudeWeb;
       if ((!cw || Date.now() - (cw.at || 0) > 5 * 60e3) && (await flow.alive().catch(() => false))) {
         const c = await claudeWeb().read().catch((e) => ({ error: e.message, at: Date.now() }));
@@ -833,15 +850,18 @@ module.exports = function register({ handle, workspace, progress, settings }) {
     const vs = it.stage === "탐색" ? it.variants.filter((v) => v.on && String(v.prompt || "").trim()) : [];
     return vs.length ? vs.map((v) => ({ prompt: v.prompt, variant: v.label })) : [{ prompt: it.prompt, variant: "" }];
   }
-  handle("gen:run", ({ id, itemIds, approved, tool, model }) => {
+  handle("gen:run", ({ id, itemIds, approved, tool, model, hfCost }) => {
+    const useHf = tool === "higgsfield";
     const useGem = tool === "gemini";
-    const useGpt = tool === "codex" || useGem; // 둘 다 '이 PC에 파일로 받는' 그리기 도구 (Flow 하트·2K 없음)
+    const useGpt = tool === "codex" || useGem || useHf; // 둘 다 '이 PC에 파일로 받는' 그리기 도구 (Flow 하트·2K 없음)
     const fModel = FLOW_MODELS.includes(model) ? model : flowModel();
     if (!useGpt && settings) { try { settings.update({ flowModel: fModel }); } catch {} }
+    if (useHf && !String(model || "").trim()) throw new Error("Higgsfield 모델을 고르세요.");
+    if (useHf && !(Number(hfCost) >= 0)) throw new Error("Higgsfield 예상 크레딧을 먼저 확인해야 합니다.");
     if (!approved) throw new Error("생성 승인이 확인되지 않았습니다.");
     const job = read(id);
     if (!useGpt && !job.flowUrl && !flow.pinned) throw new Error("연결된 Flow 프로젝트가 없습니다. 'Flow 열기' → 프로젝트를 연 뒤 '이 Flow 프로젝트 연결'을 누르세요.");
-    if (useGpt && !useGem) { const st = codex.status(true); if (!st.found) throw new Error("ChatGPT용 Codex CLI가 설치되어 있지 않습니다."); if (!st.loggedIn) throw new Error("Codex에 ChatGPT 계정으로 로그인하지 않았습니다. 진행 단계의 ChatGPT 카드에서 [ChatGPT 로그인]을 눌러 주세요."); }
+    if (useGpt && !useGem && !useHf) { const st = codex.status(true); if (!st.found) throw new Error("ChatGPT용 Codex CLI가 설치되어 있지 않습니다."); if (!st.loggedIn) throw new Error("Codex에 ChatGPT 계정으로 로그인하지 않았습니다. 진행 단계의 ChatGPT 카드에서 [ChatGPT 로그인]을 눌러 주세요."); }
     const items = (itemIds || []).map((x) => job.items.find((y) => y.id === x)).filter(Boolean);
     if (!items.length) throw new Error("생성할 장면을 고르세요.");
     const empty = items.filter((x) => !jobsFor(x).every((j) => String(j.prompt || "").trim()));
@@ -849,7 +869,7 @@ module.exports = function register({ handle, workspace, progress, settings }) {
     const total = items.reduce((n, x) => n + jobsFor(x).length, 0);
     const start = () => {
     state.running = true; state.stop = false; state.project = id; state.prog = null;
-    event({ log: items.length + "개 장면, 생성 " + total + "번을 시작합니다. (" + (useGem ? "Gemini 앱 · 내 구글 구독" : useGpt ? "ChatGPT · GPT Image 2" : "Flow · " + fModel) + ")" });
+    event({ log: items.length + "개 장면, 생성 " + total + "번을 시작합니다. (" + (useHf ? "Higgsfield · " + model + " · 한 번에 " + hfCost + " 크레딧 이하" : useGem ? "Gemini 앱 · 내 구글 구독" : useGpt ? "ChatGPT · GPT Image 2" : "Flow · " + fModel) + ")" });
     queue(async () => {
       let ok = 0, n = 0;
       outer: for (const first of items) {
@@ -872,11 +892,19 @@ module.exports = function register({ handle, workspace, progress, settings }) {
               // ChatGPT gets local files: Flow images (liked results) are taken from 04_생성
               const files = refs.map((r) => r.file || localOf(id, cur, r.mediaId)).filter(Boolean);
               const ratio = readJson(path.join(projDir(id), "project.json"), {}).ratio || "16:9";
-              const img = useGem ? await gemini.image(prompt, { refs: files, ratio }) : await codex.image(prompt, { refs: files, ratio });
-              const m = (useGem ? "gem-" : "gpt-") + newId() + newId();
+              let img;
+              if (useHf) {
+                hf.busy = true;
+                try {
+                  const url = await hf.queue(() => hf.generate({ kind: "image", model, prompt, image: files[0], ratio, maxCost: Number(hfCost) }));
+                  img = await hf.queue(() => hf.pull(url));
+                  if (hf.lastSpend) { usage.spendHf(hf.lastSpend.cost); usage.setHf({ balance: hf.lastSpend.balance - hf.lastSpend.cost }); event({ log: "Higgsfield " + hf.lastSpend.cost + " 크레딧 사용 · 남은 잔액 약 " + (hf.lastSpend.balance - hf.lastSpend.cost).toLocaleString() }); }
+                } finally { hf.busy = false; }
+              } else img = useGem ? await gemini.image(prompt, { refs: files, ratio }) : await codex.image(prompt, { refs: files, ratio });
+              const m = (useHf ? "hf-" : useGem ? "gem-" : "gpt-") + newId() + newId();
               const name = safe(it.title) + "_R" + it.round + "_" + m.slice(0, 10) + img.ext;
               fs.writeFileSync(path.join(genDir(id, true), name), img.buffer);
-              saved.push({ mediaId: m, file: name, at: now(), round: it.round, stage: it.stage, variant: g.variant, prompt, refs: files.map((f) => path.relative(projDir(id), f)), model: useGem ? GEM_MODEL : GPT_MODEL, liked: false, hearted: false });
+              saved.push({ mediaId: m, file: name, at: now(), round: it.round, stage: it.stage, variant: g.variant, prompt, refs: files.map((f) => path.relative(projDir(id), f)), model: useHf ? "Higgsfield · " + model : useGem ? GEM_MODEL : GPT_MODEL, liked: false, hearted: false });
             }
             const ids = useGpt ? [] : await flow.generate({ url: cur.flowUrl, prompt, refs, model: fModel });
             for (const m of ids) {
@@ -888,19 +916,20 @@ module.exports = function register({ handle, workspace, progress, settings }) {
             cur = read(id); it = cur.items.find((x) => x.id === itemId);
             if (!useGpt && flow.pinnedUrl && flow.pinnedUrl !== cur.flowUrl) cur.flowUrl = flow.pinnedUrl;
             it.results = it.results.concat(saved); write(id, cur);
-            if (!useGem) usage.inc(useGpt ? "gptImages" : "flowImages", saved.length);
+            if (!useGem) usage.inc(useHf ? "hfImages" : useGpt ? "gptImages" : "flowImages", saved.length);
             funAward("image", saved.length);
             made += saved.length;
             event({ log: (it.title || "장면") + (g.variant ? " · " + g.variant : "") + ": " + saved.length + "장 완료", changed: true });
           } catch (e) {
-            if (useGem) await gemini.snapshot(diagDir(id), "생성실패_" + (it.title || ""), e);
+            if (useHf) await hf.snapshot(diagDir(id), "생성실패_" + (it.title || ""), e);
+            else if (useGem) await gemini.snapshot(diagDir(id), "생성실패_" + (it.title || ""), e);
             else if (!useGpt) await snap(id, "생성실패_" + (it.title || ""), e);
             cur = read(id); it = cur.items.find((x) => x.id === itemId);
             it.error = e.message + (flow.step && !useGpt ? " (단계: " + flow.step + ")" : ""); write(id, cur);
             event({ log: "실패: " + e.message, error: true, changed: true });
-            if (/로그인|모델을|연결|브라우저|입력칸/.test(e.message)) { state.stop = true; break outer; }
+            if (/로그인|모델을|모델 목록|연결|브라우저|입력칸|크레딧|잔액/.test(e.message)) { state.stop = true; break outer; }
           }
-          if (!state.stop && (!useGpt || useGem)) await sleep(6000 + Math.random() * 6000); // a human-ish pace
+          if (!state.stop && (!useGpt || useGem || useHf)) await sleep(6000 + Math.random() * 6000); // a human-ish pace
         }
         cur = read(id); it = cur.items.find((x) => x.id === itemId);
         it.status = made ? "완료" : "실패"; it.lastAt = now(); write(id, cur);
@@ -951,7 +980,7 @@ module.exports = function register({ handle, workspace, progress, settings }) {
     return f;
   }
   // 영상 한 개 만들기 (승인 후에만 호출) → 저장한 기록
-  async function makeVideo(id, itemId, { tool, model, prompt, mediaId, source }) {
+  async function makeVideo(id, itemId, { tool, model, prompt, mediaId, source, hfCost, ratio, duration }) {
     const job = read(id), it = job.items.find((x) => x.id === itemId);
     if (!it) throw new Error("장면을 찾을 수 없습니다.");
     const r = mediaId ? it.results.find((x) => x.mediaId === mediaId) : null;
@@ -960,7 +989,18 @@ module.exports = function register({ handle, workspace, progress, settings }) {
     const rel = src ? path.relative(projDir(id), src) : "";
     const pr = String(prompt || "").trim() || "slow cinematic camera move, subtle natural motion";
     let out, vkey = "", usedModel;
-    if (tool === "runway") {
+    if (tool === "higgsfield") {
+      if (!model) throw new Error("Higgsfield 모델을 고르세요.");
+      usedModel = "Higgsfield · " + model;
+      event({ log: "Higgsfield(" + model + ")로 영상 생성 중…" });
+      hf.busy = true;
+      try {
+        const srcUrl = await hf.queue(() => hf.generate({ kind: "video", model, prompt: pr, image: src, ratio: ratio || readJson(path.join(projDir(id), "project.json"), {}).ratio || "", duration, maxCost: Number(hfCost) }));
+        out = await hf.queue(() => hf.pull(srcUrl));
+        if (hf.lastSpend) { usage.spendHf(hf.lastSpend.cost); usage.setHf({ balance: hf.lastSpend.balance - hf.lastSpend.cost }); event({ log: "Higgsfield " + hf.lastSpend.cost + " 크레딧 사용 · 남은 잔액 약 " + (hf.lastSpend.balance - hf.lastSpend.cost).toLocaleString() }); }
+      } catch (e) { await hf.snapshot(diagDir(id), "영상실패", e); throw e; } finally { hf.busy = false; }
+      vkey = "hf-" + newId() + newId();
+    } else if (tool === "runway") {
       usedModel = "Runway · " + (model || "화면 설정 모델") + " · Unlimited";
       event({ log: "Runway(Unlimited)로 영상 생성 중…" });
       try {
@@ -973,7 +1013,7 @@ module.exports = function register({ handle, workspace, progress, settings }) {
       usedModel = "Flow · " + vm;
       if (!job.flowUrl && !flow.pinned) throw new Error("연결된 Flow 프로젝트가 없습니다. 진행 단계에서 '생성할 창 지정'을 먼저 하세요.");
       // Flow에 이미 있는 이미지면 업로드 없이 그대로 붙인다
-      const refs = r && r.mediaId && !/^(gpt|gem)-/.test(r.mediaId) ? [{ mediaId: r.mediaId }] : src ? [{ file: src }] : [];
+      const refs = r && r.mediaId && !/^(gpt|gem|hf)-/.test(r.mediaId) ? [{ mediaId: r.mediaId }] : src ? [{ file: src }] : [];
       try {
         const keys = await queue(() => flow.generateVideo({ url: job.flowUrl, prompt: pr, refs, model: vm }));
         vkey = keys[0];
@@ -981,16 +1021,16 @@ module.exports = function register({ handle, workspace, progress, settings }) {
       } catch (e) { await snap(id, "영상실패", e); throw e; }
       if (keys.length > 1) event({ log: "Flow가 영상 " + keys.length + "개를 만들었습니다. 첫 번째만 받았습니다 (나머지는 Flow 창에 있습니다)." });
     }
-    const name = unique(vidDir(id, true), safe(it.title) + "_" + (tool === "runway" ? "RW" : "Veo") + "_" + newId(), out.ext && VIDEO_EXT.test(out.ext) ? out.ext : ".mp4");
+    const name = unique(vidDir(id, true), safe(it.title) + "_" + (tool === "runway" ? "RW" : tool === "higgsfield" ? "HF" : "Veo") + "_" + newId(), out.ext && VIDEO_EXT.test(out.ext) ? out.ext : ".mp4");
     fs.writeFileSync(path.join(vidDir(id), name), out.buffer);
-    const rec = { id: newId(), key: vkey, tool: tool === "runway" ? "runway" : "flow", model: usedModel, prompt: pr, source: rel, fromMedia: mediaId || "", file: name, at: now(), liked: false };
+    const rec = { id: newId(), key: vkey, tool: tool === "runway" || tool === "higgsfield" ? tool : "flow", model: usedModel, prompt: pr, source: rel, fromMedia: mediaId || "", file: name, at: now(), liked: false };
     const j2 = read(id), t2 = j2.items.find((x) => x.id === itemId);
     t2.videos.push(rec); write(id, j2);
     // 영상리스트.json: 사람이 보기 쉬운 기록
     const lf = path.join(vidDir(id), VID_LIST), log = readJson(lf, []);
     log.push(Object.assign({ scene: t2.title, sceneId: itemId }, rec));
     fs.writeFileSync(lf, JSON.stringify(log, null, 2), "utf8");
-    usage.inc(tool === "runway" ? "runwayVideos" : "flowVideos", 1);
+    usage.inc(tool === "runway" ? "runwayVideos" : tool === "higgsfield" ? "hfVideos" : "flowVideos", 1);
     event({ log: (it.title || "장면") + ": 영상 저장 — " + VID_DIR + "/" + name, changed: true });
     return rec;
   }
@@ -998,15 +1038,16 @@ module.exports = function register({ handle, workspace, progress, settings }) {
   handle("vid:run", ({ id, jobs, approved }) => {
     if (!approved) throw new Error("생성 승인이 확인되지 않았습니다.");
     jobs = (jobs || []).filter((j) => j && j.itemId);
+    if (jobs.some((j) => j.tool === "higgsfield" && !(Number(j.hfCost) >= 0))) throw new Error("Higgsfield 예상 크레딧을 먼저 확인해야 합니다.");
     if (!jobs.length) throw new Error("만들 영상이 없습니다.");
     if (vwaitQ.some((q) => q.id === id)) throw new Error("이 프로젝트 영상이 이미 순서를 기다리고 있어요.");
     // 순서·남은 시간 표시용 기록
     const jv = read(id), nm = pname(id);
-    const track = jobs.map((j) => ({ key: newId() + newId(), id, project: nm, scene: ((jv.items.find((x) => x.id === j.itemId) || {}).title) || "장면", tool: j.tool === "runway" ? "runway" : "flow", status: "대기", at: Date.now() }));
+    const track = jobs.map((j) => ({ key: newId() + newId(), id, project: nm, scene: ((jv.items.find((x) => x.id === j.itemId) || {}).title) || "장면", tool: j.tool === "runway" || j.tool === "higgsfield" ? j.tool : "flow", status: "대기", at: Date.now() }));
     vtrack.push(...track); while (vtrack.length > 80) vtrack.shift();
     const start = () => {
     Object.assign(vstate, { running: true, stop: false, tool: jobs[0].tool });
-    event({ log: "영상 " + jobs.length + "개를 시작합니다. (" + (jobs[0].tool === "runway" ? "Runway · Unlimited" : "Flow · " + (jobs[0].model || DEFAULT_VIDEO_MODEL)) + ", 한 번에 하나씩)" });
+    event({ log: "영상 " + jobs.length + "개를 시작합니다. (" + (jobs[0].tool === "runway" ? "Runway · Unlimited" + (jobs[0].model ? " · " + jobs[0].model : "") : jobs[0].tool === "higgsfield" ? "Higgsfield · " + jobs[0].model + " · 한 개에 " + jobs[0].hfCost + " 크레딧 이하" : "Flow · " + (jobs[0].model || DEFAULT_VIDEO_MODEL)) + ", 한 번에 하나씩)" });
     (async () => {
       let ok = 0, n = 0;
       for (const j of jobs) {
@@ -1019,7 +1060,7 @@ module.exports = function register({ handle, workspace, progress, settings }) {
         catch (e) {
           tk.status = "실패"; tk.endAt = Date.now(); tk.error = String(e.message || e).slice(0, 160);
           event({ log: "영상 실패: " + e.message, error: true, changed: true });
-          if (/로그인|모델|연결|브라우저|Unlimited|크레딧|화면이 아닙니다/.test(e.message)) break;
+          if (/로그인|모델|연결|브라우저|Unlimited|크레딧|잔액|화면이 아닙니다/.test(e.message)) break;
         }
         vtell();
         if (!vstate.stop && n < jobs.length) await sleep(5000 + Math.random() * 5000);
@@ -1048,9 +1089,9 @@ module.exports = function register({ handle, workspace, progress, settings }) {
     try { q.run(); } catch (e) { for (const tk of q.track) tk.status = "취소"; event({ log: q.name + " 영상 시작 실패: " + e.message, error: true }); nextVid(); }
   }
   // 영상 순서·남은 시간 (Runway Unlimited 대기열 포함)
-  const DEF_DUR = { runway: 6 * 60e3, flow: 2.5 * 60e3 };
+  const DEF_DUR = { runway: 6 * 60e3, flow: 2.5 * 60e3, higgsfield: 4 * 60e3 };
   function vqueue() {
-    const avg = { runway: usage.avgDur("runway", DEF_DUR.runway), flow: usage.avgDur("flow", DEF_DUR.flow) };
+    const avg = { runway: usage.avgDur("runway", DEF_DUR.runway), flow: usage.avgDur("flow", DEF_DUR.flow), higgsfield: usage.avgDur("higgsfield", DEF_DUR.higgsfield) };
     const live = vtrack.filter((t) => t.status === "대기" || t.status === "생성 중");
     // 실제로 도는 순서: 지금 실행 중인 묶음 → 기다리는 묶음 순
     const order = live.filter((t) => t.status === "생성 중").concat(live.filter((t) => t.status === "대기" && !vwaitQ.some((q) => q.track.includes(t)))).concat(...vwaitQ.map((q) => q.track));
@@ -1067,7 +1108,7 @@ module.exports = function register({ handle, workspace, progress, settings }) {
   function vtell() { try { progress({ type: "vqueue", q: vqueue() }); } catch {} }
   handle("vid:queue", () => vqueue());
   // ---------- 대시보드: 모든 프로덕션의 단계·승인 대기·최근 보고 ----------
-  const STAGES = ["브리프", "룩 개발", "스토리보드", "생성", "리뷰·셀렉", "딜리버리"];
+  const STAGES = ["브리프", "룩 개발", "스토리보드", "생성", "고르기"];
   handle("overview:get", () => {
     let ws; try { ws = workspace(); } catch { return { prods: [], approvals: [], reports: [], stages: [] }; }
     const prods = [], approvals = [], reports = [];
@@ -1085,7 +1126,6 @@ module.exports = function register({ handle, workspace, progress, settings }) {
       if (job.items.length) stage = 2;
       if (res) stage = 3;
       if (sel) stage = 4;
-      if (outs) stage = 5;
       const running = state.running && state.project === p.id, queued = waitQ.some((q) => q.id === p.id) || vwaitQ.some((q) => q.id === p.id);
       prods.push({ id: p.id, name: p.name, mode: p.mode, field: readJson(path.join(dir, "project.json"), {}).field || "", due: p.due, visibility: p.visibility, shared: p.shared, thumb: p.thumb, stage, stageName: STAGES[stage], cuts: job.items.length, results: res, selects: sel, outs, planItems: plan && plan.items ? plan.items.length : 0, running, queued, planning: plans.get(p.id) || "" });
       const orders = readJson(path.join(genDir(p.id), "작업지시.json"), null);
@@ -1127,7 +1167,7 @@ module.exports = function register({ handle, workspace, progress, settings }) {
       fs.copyFileSync(dl.file, path.join(vidDir(id), name));
       try { fs.unlinkSync(dl.file); } catch {}
     } else {
-      name = unique(vidDir(id, true), "A컷_" + safe(it.title) + "_" + (v.tool === "runway" ? "RW" : "Veo") + "_" + v.id, path.extname(v.file) || ".mp4");
+      name = unique(vidDir(id, true), "A컷_" + safe(it.title) + "_" + (v.tool === "runway" ? "RW" : v.tool === "higgsfield" ? "HF" : "Veo") + "_" + v.id, path.extname(v.file) || ".mp4");
       fs.copyFileSync(path.join(vidDir(id), v.file), path.join(vidDir(id), name));
     }
     const j2 = read(id), v2 = j2.items.find((x) => x.id === itemId).videos.find((x) => x.id === vid);
@@ -1150,9 +1190,10 @@ module.exports = function register({ handle, workspace, progress, settings }) {
 
   // ---------- Runway · Gemini 창 ----------
   handle("sites:status", async () => {
-    const [rw, gm] = await Promise.all([runway.status().catch((e) => ({ error: e.message })), gemini.status().catch((e) => ({ error: e.message }))]);
+    const [rw, gm, hs] = await Promise.all([runway.status().catch((e) => ({ error: e.message })), gemini.status().catch((e) => ({ error: e.message })), hf.status().catch((e) => ({ error: e.message }))]);
     gemLast = Object.assign({ checked: true }, gm);
-    return { runway: rw, gemini: gm, runwayModel: RUNWAY_MODEL(), video: { running: vstate.running } };
+    if (hs && hs.balance != null) usage.setHf({ balance: hs.balance });
+    return { runway: rw, gemini: gm, higgsfield: Object.assign({ floor: HF_FLOOR }, hs), runwayModel: RUNWAY_MODEL(), video: { running: vstate.running } };
   });
   handle("runway:open", () => runway.queue(async () => runway.open()));
   handle("gemini:open", () => gemini.queue(async () => { const s = await gemini.open(); gemLast = Object.assign({ checked: true }, s); return s; }));
@@ -1173,6 +1214,52 @@ module.exports = function register({ handle, workspace, progress, settings }) {
     event({ log: bad.length ? "Gemini 점검: 문제 " + bad.length + "개 — " + bad.map((c) => c.name).join(", ") : "Gemini 점검: 모두 정상", error: bad.length > 0, changed: true });
     return { at: now(), checks };
   }));
+  // ---------- Higgsfield (웹 구독 크레딧) ----------
+  // 로그인할 때만 창을 앞으로 띄운다
+  handle("hf:open", ({ kind } = {}) => hf.queue(async () => { await hf.ensure(kind === "image" ? "image" : "video"); await hf.front(); return hf.status(); }));
+  handle("hf:status", async () => { const st = await hf.status().catch((e) => ({ error: e.message })); if (st && st.balance != null) usage.setHf({ balance: st.balance }); return Object.assign({ floor: HF_FLOOR, usage: usage.view().hf, spentToday: (usage.view().counts || {}).hfCredits || 0 }, st); });
+  // 잔액 새로 읽기 (창 없이 사이트 데이터로)
+  handle("hf:balance", async () => { await readHfBalance(true); const v = usage.view(); progress({ type: "usage", usage: v }); return v.hf; });
+  // 모델 목록: 저장된 것 → refresh면 화면에서 새로 읽기
+  handle("hf:models", async ({ kind, refresh } = {}) => {
+    kind = kind === "image" ? "image" : "video";
+    const saved = usage.getModels("hf", kind);
+    if (!refresh && saved.list.length) return saved;
+    hf.busy = true;
+    try {
+      const list = await hf.listModels(kind);
+      if (!list.length) throw new Error("Higgsfield 모델 목록을 읽지 못했습니다.");
+      usage.setModels("hf", kind, list);
+      event({ log: "Higgsfield " + (kind === "image" ? "이미지" : "영상") + " 모델 " + list.length + "개를 읽었어요." });
+      return usage.getModels("hf", kind);
+    } finally { hf.busy = false; }
+  });
+  // 생성 없이 예상 크레딧·잔액 (모델·비율·길이를 화면에 맞춰 본 뒤 Generate 버튼 숫자를 읽음)
+  handle("hf:estimate", async ({ kind, model, ratio, duration, count, id } = {}) => {
+    kind = kind === "image" ? "image" : "video";
+    if (!model) throw new Error("Higgsfield 모델을 고르세요.");
+    if (!ratio && id) ratio = readJson(path.join(projDir(id), "project.json"), {}).ratio || "";
+    hf.busy = true;
+    try {
+      const p = await hf.queue(() => hf.prepare({ kind, model, ratio, duration }));
+      if (p.balance == null) { const hv = usage.view().hf; if (hv && hv.balance != null) { p.balance = hv.balance; p.notes.push("잔액은 마지막으로 읽은 값 기준"); } }
+      if (p.balance != null) usage.setHf({ balance: p.balance });
+      const n = Math.max(1, Number(count) || 1);
+      const total = p.cost != null ? p.cost * n : null;
+      const after = p.balance != null && total != null ? p.balance - total : null;
+      return Object.assign(p, { count: n, total, after, ok: after != null && after >= HF_FLOOR, floor: HF_FLOOR });
+    } finally { hf.busy = false; }
+  });
+  // Runway 모델 목록 (Unlimited 확인과 별개)
+  handle("runway:models", async ({ refresh } = {}) => {
+    const saved = usage.getModels("runway", "video");
+    if (!refresh && saved.list.length) return saved;
+    const list = await runway.listModels();
+    if (!list.length) throw new Error("Runway 모델 목록을 읽지 못했습니다.");
+    usage.setModels("runway", "video", list);
+    event({ log: "Runway 모델 " + list.length + "개를 읽었어요." });
+    return usage.getModels("runway", "video");
+  });
   handle("runway:setModel", ({ model }) => { settings.update({ runwayModel: String(model || "").trim() }); return RUNWAY_MODEL(); });
 
   // 스토리보드 '영상' 탭과 설정의 도구 목록에서도 같은 창·같은 줄로 쓰도록 연결
@@ -1201,7 +1288,7 @@ module.exports = function register({ handle, workspace, progress, settings }) {
     const r = it && it.results.find((x) => x.mediaId === mediaId);
     if (!r) throw new Error("결과를 찾을 수 없습니다.");
     if (r.aFile && fs.existsSync(path.join(projDir(id), "01_시안", r.aFile))) return view(id);
-    if (/^(ChatGPT|Gemini)/.test(String(r.model || ""))) {
+    if (/^(ChatGPT|Gemini|Higgsfield|가져온)/.test(String(r.model || ""))) {
       // ChatGPT images are already full size on this PC: copy as the A-cut (no Flow heart/2K)
       const cdir0 = path.join(projDir(id), "01_시안");
       fs.mkdirSync(cdir0, { recursive: true });
@@ -1233,6 +1320,31 @@ module.exports = function register({ handle, workspace, progress, settings }) {
     return view(id);
   }));
 
+  // 이미 만든 이미지를 컷으로 넣기 — 이미지 생성은 건너뛰고 바로 영상화할 수 있게 채택 컷으로 둔다
+  handle("bible:lock", ({ id, on }) => {
+    const b = readBible(id);
+    if (on && !String(b.promptCore || "").trim()) throw new Error("스타일 방향이 아직 비어 있어요. 먼저 '스타일 방향 잡아줘'라고 말해 주세요.");
+    b.locked = !!on; writeBible(id, b); event({ log: on ? "스타일 방향을 확정했어요. 이제 모든 생성에 적용됩니다." : "스타일 방향 확정을 풀었어요.", changed: true });
+    return view(id);
+  });
+  handle("gen:importImages", ({ id, paths }) => {
+    const list = (Array.isArray(paths) ? paths : []).map((x) => path.resolve(String(x || ""))).filter((x) => IMG.test(x) && fs.existsSync(x)).slice(0, 60);
+    if (!list.length) throw new Error("넣을 이미지가 없습니다 (jpg·png·webp).");
+    const gdir = genDir(id), cdir = path.join(projDir(id), "01_시안");
+    fs.mkdirSync(gdir, { recursive: true }); fs.mkdirSync(cdir, { recursive: true });
+    const job = read(id);
+    for (const src of list) {
+      const base = path.basename(src).replace(/\.[^.]+$/, ""), ext = path.extname(src) || ".png";
+      const mid = "imp-" + newId() + newId();
+      const gname = unique(gdir, "가져옴_" + safe(base), ext); fs.copyFileSync(src, path.join(gdir, gname));
+      const aname = unique(cdir, "A컷_" + safe(base) + "_가져옴", ext); fs.copyFileSync(src, path.join(cdir, aname));
+      job.items.push(normItem({ title: base.slice(0, 40), desc: "가져온 이미지 · 이미지 생성 건너뜀", prompt: "", refs: [], stage: "확정", status: "완료", imported: true,
+        results: [{ mediaId: mid, file: gname, aFile: aname, liked: true, hearted: false, model: "가져온 이미지", round: 1, stage: "확정", prompt: "", at: now() }] }));
+    }
+    write(id, job);
+    event({ log: "이미지 " + list.length + "장을 컷으로 넣었어요 (바로 영상화 가능).", changed: true });
+    return Object.assign(view(id), { added: list.length });
+  });
   const fromUploads = (file) => {
     const src = path.resolve(String(file || ""));
     const up = path.join(os.tmpdir(), "hyperstudio-uploads");
