@@ -43,6 +43,7 @@ const RULES = [
   " {\"op\":\"cut\",\"seconds\":장면당초} — 만든 영상을 장면 순서대로 잘라 이어 붙인 mp4 + 프리미어 시퀀스",
   " {\"op\":\"aerender\"} — 애프터 이펙트 컴프를 AI가 프레임으로 검수하고, 문제가 없을 때만 렌더 (사용자가 렌더를 지시했을 때만)",
   " {\"op\":\"check\"} — 컷편집 영상을 AI가 프레임으로 검수해서 문제를 보고",
+  " {\"op\":\"organize\"} — 작업 폴더를 단계별(01_기획·02_이미지_A컷·03_영상_A컷·04_편집·05_납품)로 정리하고 빠진 결과물을 넣기 ('파일 정리해줘', '폴더 정리')",
   " {\"op\":\"premiere\"} — A컷 이미지·영상으로 프리미어 시퀀스(XML)만 만들기",
   " {\"op\":\"open\",\"tab\":\"home|brief|bible|scenes|pick|acuts|cands\"} — 그 화면 열어 보여주기",
   "지우기·정리·이름·순서·작업 설명 변경처럼 생성이 아닌 일은 묻지 말고 ops로 바로 처리한다. 사용자가 '기획 바뀌었어', '내용 바뀌었으니 정리해' 처럼 말하면 brief ops로 작업 설명을 고치고 sync를 true로 한다.",
@@ -218,6 +219,8 @@ module.exports = function ({ handle, invoke, workspace, progress, settings }) {
         const r = await invoke("edit:ae", { id }); done.push("애프터 이펙트 프로젝트를 만들었어요: " + path.basename(r.aep || "") + " (렌더는 확인 후에 걸어 주세요)");
       } else if (op.op === "cut") {
         const r = await invoke("edit:auto", { id, seconds: Number(op.seconds) || 0 }); done.push("컷편집: 장면 " + r.clips + "개 · " + (r.mp4 ? path.basename(r.mp4) + " · " : "") + path.basename(r.xml) + (r.note ? " — " + r.note : ""));
+      } else if (op.op === "organize") {
+        const r = await invoke("project:organize", { id }); done.push("작업 폴더를 정리했어요: 기획 " + r.plan + " · 이미지 " + r.image + " · 영상 " + r.video + " · 편집 " + r.edit + "개 (" + r.folder + ")");
       } else if (op.op === "aerender") {
         const r = await invoke("edit:aeReviewRender", { id, render: true });
         done.push(r.rendered ? "AI 검수 통과 → 애프터 이펙트 렌더를 마쳤어요 (05_편집). " + (r.note || "") : "AI 검수에서 문제가 있어 렌더하지 않았어요: " + (r.issues || []).join(" / "));

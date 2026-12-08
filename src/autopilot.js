@@ -194,9 +194,13 @@ module.exports = function ({ handle, invoke, workspace, settings, read, write, u
       const md = ["# " + (j.title || p.name || "기획안"), "", j.logline ? "> " + j.logline : "", "", "## 콘셉트", j.concept || "", "", "## 톤", j.tone || "", "", "## 장면 구성",
         ...sc.map((x, i) => "### " + (i + 1) + ". " + (x.title || "") + (x.seconds ? " (" + x.seconds + "초)" : "") + "\n- 내용: " + (x.content || "") + "\n- 그릴 이미지: " + (x.visual || "") + (o.want.video ? "\n- 움직임: " + (x.motion || "") : "")),
         "", (j.trends || []).length ? "## 참고한 트렌드\n" + j.trends.map((q) => "- " + q).join("\n") + "\n" : "", (j.questions || []).length ? "## 확인할 것\n" + j.questions.map((q) => "- " + q).join("\n") : ""].join("\n");
-      const dir = projDir(id), stamp = new Date().toISOString().slice(2, 10).replace(/-/g, "");
+      // 기획안은 프로젝트의 00_기획 폴더에 (작업 폴더를 연결했으면 거기 01_기획에도)
+      const dir = path.join(projDir(id), "00_기획"), stamp = new Date().toISOString().slice(2, 10).replace(/-/g, "");
+      fs.mkdirSync(dir, { recursive: true });
       let name = "기획안_" + stamp + ".md", k = 1; while (fs.existsSync(path.join(dir, name))) name = "기획안_" + stamp + "_v" + ++k + ".md";
       fs.writeFileSync(path.join(dir, name), md, "utf8");
+      if (global.HF_TO_WORK) global.HF_TO_WORK(id, path.join(dir, name), "기획");
+      name = "00_기획/" + name;
       update(id, o.id, (x) => {
         x.planDoc = { file: name, title: j.title || "", logline: j.logline || "", scenes: sc };
         report(x, "planning", "기획안을 정리했어요 (" + name + ")\n" + (j.title ? "「" + j.title + "」 " : "") + (j.logline || "") + "\n" +

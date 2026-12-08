@@ -262,18 +262,48 @@ module.exports = function register({ handle, workspace, progress, settings }) {
     return flow.fetchPreview(ids[0]);
   }));
 
+  // 작업 폴더 구조 — 연결한 작업 폴더에 단계별로 정리해서 넣는다
+  const WF = { plan: "01_기획", image: "02_이미지_A컷", video: "03_영상_A컷", edit: "04_편집", deliver: "05_납품", ref: "00_자료·레퍼런스" };
+  const SUBMAP = { "A컷": WF.image, "편집": WF.edit, "기획": WF.plan, "영상": WF.video, "납품": WF.deliver };
+  const WF_README = ["하이퍼 플로우가 이 폴더를 단계별로 정리해요.", "", "00_자료·레퍼런스 — 받은 자료와 참고 이미지 (직접 넣어 두면 기획할 때 읽어요)", "01_기획 — 기획안·제작 리스트", "02_이미지_A컷 — 확정한 A컷 이미지 (2K)", "03_영상_A컷 — 확정한 영상", "04_편집 — 컷편집 mp4·프리미어 시퀀스·PSD·AE 프로젝트", "05_납품 — 규격에 맞춘 최종 파일", "", "같은 이름이 있으면 덮어쓰지 않고 _v2, _v3 를 붙여요."].join("\r\n");
+  function ensureWorkTree(f) {
+    for (const d of Object.values(WF)) fs.mkdirSync(path.join(f, d), { recursive: true });
+    const rd = path.join(f, "폴더 안내.txt"); if (!fs.existsSync(rd)) fs.writeFileSync(rd, WF_README, "utf8");
+  }
   // 프로젝트에 작업 폴더를 연결해 두면 결과물(A컷 등)을 그 폴더에도 바로 넣는다 (기존 파일은 덮어쓰지 않음)
   function toWorkFolder(id, file, sub) {
+    sub = SUBMAP[sub] || sub;
     try {
       const f = readJson(path.join(projDir(id), "project.json"), {}).folder;
       if (!f || !fs.existsSync(f)) return "";
+      ensureWorkTree(f);
       const d = path.join(f, sub); fs.mkdirSync(d, { recursive: true });
+      // 같은 파일을 이미 넣었으면 다시 넣지 않는다
+      const same = fs.readdirSync(d).find((x) => x === path.basename(file) && fs.statSync(path.join(d, x)).size === fs.statSync(file).size);
+      if (same) return "";
       const ext = path.extname(file), name = unique(d, path.basename(file, ext), ext);
       fs.copyFileSync(file, path.join(d, name));
       return " · 작업 폴더에도 넣음(" + sub + "/" + name + ")";
     } catch (e) { return " · 작업 폴더에 넣지 못함: " + (e.message || e); }
   }
   global.HF_TO_WORK = toWorkFolder;
+  // 한 번에 정리: 이미 만든 결과물(기획안·A컷·A컷 영상·편집 파일)을 작업 폴더 구조에 맞춰 빠진 것만 넣는다
+  handle("project:organize", ({ id }) => {
+    const dir = projDir(id), f = readJson(path.join(dir, "project.json"), {}).folder;
+    if (!f || !fs.existsSync(f)) throw new Error("이 프로젝트에 연결한 작업 폴더가 없어요. 첫 화면의 '작업 폴더'에서 먼저 연결해 주세요.");
+    ensureWorkTree(f);
+    const job = read(id), n = { plan: 0, image: 0, video: 0, edit: 0 };
+    const put = (file, sub, k) => { if (file && fs.existsSync(file) && toWorkFolder(id, file, sub)) n[k]++; };
+    for (const x of fs.readdirSync(dir)) if (/^기획안_.*\.md$|^제작리스트\.json$/.test(x)) put(path.join(dir, x), "기획", "plan");
+    const pd = path.join(dir, "00_기획"); if (fs.existsSync(pd)) for (const x of fs.readdirSync(pd)) put(path.join(pd, x), "기획", "plan");
+    for (const it of job.items) {
+      for (const r of it.results) if (r.aFile) put(path.join(dir, "01_시안", r.aFile), "A컷", "image");
+      for (const v of it.videos || []) if (v.aFile) put(path.join(vidDir(id), v.aFile), "영상", "video");
+    }
+    const ed = path.join(dir, "05_편집"); if (fs.existsSync(ed)) for (const x of fs.readdirSync(ed)) if (/\.(mp4|xml|psd|aep)$/i.test(x)) put(path.join(ed, x), "편집", "edit");
+    event({ log: "작업 폴더 정리: 기획 " + n.plan + " · 이미지 " + n.image + " · 영상 " + n.video + " · 편집 " + n.edit + "개를 넣었어요.", changed: true });
+    return Object.assign({ folder: f }, n);
+  });
   handle("gen:read", ({ id }) => view(id));
   handle("gen:save", ({ id, job }) => {
     const cur = read(id);
@@ -1232,7 +1262,7 @@ module.exports = function register({ handle, workspace, progress, settings }) {
     }
     const j2 = read(id), v2 = j2.items.find((x) => x.id === itemId).videos.find((x) => x.id === vid);
     v2.aFile = name; v2.liked = true; write(id, j2);
-    event({ log: "A컷 영상 저장: " + VID_DIR + "/" + name, changed: true });
+    event({ log: "A컷 영상 저장: " + VID_DIR + "/" + name + toWorkFolder(id, path.join(vidDir(id), name), "영상"), changed: true });
     return view(id);
   }));
   handle("vid:remove", ({ id, itemId, vid }) => {

@@ -49,7 +49,8 @@
         const pj = await call("project:setFolder", { id: S.cur.id, folder: f });
         S.cur.project.folder = pj.folder;
         try { const d = await call("project:read", { id: S.cur.id }); if (d) S.cur = d; } catch {}
-        render(); toast("작업 폴더를 연결했어요: " + pj.folder);
+        render(); toast("작업 폴더를 연결했어요: " + pj.folder + " — 단계별 폴더를 만들고 지금까지 만든 결과물을 정리해 넣어요.");
+        call("project:organize", { id: S.cur.id }).catch(() => {});
       } catch (e) {
         // 고른 경로를 못 찾으면 직접 붙여 넣을 수 있게
         toast(e.message, true);
