@@ -119,6 +119,7 @@ function sceneRows() {
 }
 
 // ---------- 진행 막대: 자료 → 기획 정리 → 스타일 → 장면 → 이미지·승인 → 영상·승인 ----------
+const KTAB = ["plan", "brief", "bible", "scenes", "pick", "acuts"];
 function kickFlow(p, force) {
   const g = (S.gen && S.gen.items) ? S.gen : { items: [], bible: {} };
   const res = (g.items || []).flatMap((it) => it.results || []);
@@ -128,7 +129,7 @@ function kickFlow(p, force) {
   if (vid) st.push(["영상 · 승인", res.some((r) => r.video || r.clip || (r.videos && r.videos.length)), 1]);
   if (!["image", "video"].includes(p.mode)) return "";
   let cur = force === 0 ? 0 : st.findIndex((x) => !x[1]);
-  return '<div class="kflow">' + st.map((x, i) => { const d = x[1] && i !== cur, c = i === cur; return '<div class="kst' + (d ? " d" : "") + (c ? " c" : "") + (x[2] ? " g" : "") + '"><small>' + (d ? "✓ " : "") + String(i + 1).padStart(2, "0") + (c ? " · 지금" : x[2] ? " · 확인 필요" : "") + "</small><b>" + esc(x[0].replace(" · 승인", "")) + "</b></div>"; }).join("") + "</div>";
+  return '<div class="kflow">' + st.map((x, i) => { const d = x[1] && i !== cur, c = i === cur; return '<button class="kst' + (d ? " d" : "") + (c ? " c" : "") + (x[2] ? " g" : "") + '" data-act="tab" data-tab="' + KTAB[i] + '" data-nk="' + (i === 5 ? "video" : "image") + '" title="' + esc(x[0].replace(" · 승인", "")) + ' 화면으로"><small>' + (d ? "✓ " : "") + String(i + 1).padStart(2, "0") + (c ? " · 지금" : x[2] ? " · 확인 필요" : "") + "</small><b>" + esc(x[0].replace(" · 승인", "")) + "</b></button>"; }).join("") + "</div>";
 }
 ACT.kickDrop = () => { if (window.CH) { CH.open = true; CH.tab = "work"; } const i = document.createElement("input"); i.type = "file"; i.multiple = true; i.onchange = () => window.wcAddFiles && wcAddFiles(i.files); i.click(); };
 document.addEventListener("dragover", (e) => { const k = e.target && e.target.closest && e.target.closest(".kdrop"); if (k) { e.preventDefault(); k.classList.add("over"); } });

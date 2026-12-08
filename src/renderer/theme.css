@@ -346,7 +346,7 @@ html, body { overflow: hidden; }
   #wchat.wcd.open .wcres { max-height: 34vh; overflow-y: auto; }
   #wchat.wcd.open .wcres .usage .rs-row small, #wchat.wcd.open .wcres .usage .ur-sub { display: none; }
 }
-@media (min-width: 900px) and (max-width: 1280px) { html:not(.app-factory) #wchat.wcd.open { width: 320px !important; } html:not(.app-factory) #side { width: 220px; } }
+@media (min-width: 900px) and (max-width: 1280px) { html:not(.app-factory) #wchat.wcd.open { width: 320px !important; } }
 .fxpane, .fx { overflow-x: hidden; }
 #wchat .wctabs button { white-space: nowrap; }
 #wchat .wch { flex-wrap: nowrap; overflow: hidden; }
@@ -363,3 +363,12 @@ html, body { overflow: hidden; }
 }
 #wchat .wcb { white-space: pre-wrap; overflow-wrap: anywhere; word-break: keep-all; }
 #wchat .wcm.me { max-width: 88%; }
+/* 왼쪽 메뉴 너비 조절 손잡이: 떠 있는 창 테두리에 맞춰 위치, 밝은 선 대신 은은하게 */
+@media (min-width: 900px) { html:not(.app-factory) #sideGrip { left: calc(var(--frame) + var(--sidew, 300px)); top: var(--frame); bottom: var(--frame); } }
+#sideGrip:hover, #sideGrip.on { background: linear-gradient(90deg, transparent 3px, rgba(160, 180, 255, 0.35) 3px, rgba(160, 180, 255, 0.35) 4px, transparent 4px); }
+/* 왼쪽 메뉴 안 카드가 메뉴 밖으로 삐져나가 잘리지 않게 */
+#side > *, #side .sscroll > * { max-width: 100%; box-sizing: border-box; }
+#side .usage.rs, #side .tside, #side .navguide { width: auto; margin-left: 0; margin-right: 0; }
+button.kst { font: inherit; text-align: left; cursor: pointer; }
+.kflow .kst:hover { border-color: var(--line3); background: rgba(255, 255, 255, 0.06); }
+.kflow .kst.c:hover { border-color: var(--acc-line); }

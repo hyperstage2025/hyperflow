@@ -292,7 +292,7 @@ const TAB_SUB = {
   concept: "시안 방향을 정리하고 확정합니다.", board: "확정한 시안으로 컷을 구성합니다.", video: "컷을 영상으로 만듭니다.", stage3d: "무대 도면(DWG·DXF·PDF·JPG·PNG)을 3D로 세우고, 조명을 켜서 돌려 보고 렌더까지 만듭니다.",
 };
 function viewProject() {
-  const pages = { setup: () => { if (GEN.sec) return tabSetup(); S.tab = "home"; if (window.CH) { CH.open = true; CH.tab = "work"; } return tabHome(); }, pick: () => tabPick(), direct: () => tabDirect(), dash: tabDash, plan: tabPlan, brief: tabBrief, bible: tabBible, scenes: tabScenes, queue: tabQueue, cands: tabCands, acuts: tabAcuts, concept: tabConcept, board: tabBoard, video: tabVideo, stage3d: () => tabStage3d(), deliver: tabDeliver };
+  const pages = { setup: () => { if (GEN.sec || S.setupStay) { S.setupStay = true; return tabSetup(); } S.tab = "home"; if (window.CH) { CH.open = true; CH.tab = "work"; } return tabHome(); }, pick: () => tabPick(), direct: () => tabDirect(), dash: tabDash, plan: tabPlan, brief: tabBrief, bible: tabBible, scenes: tabScenes, queue: tabQueue, cands: tabCands, acuts: tabAcuts, concept: tabConcept, board: tabBoard, video: tabVideo, stage3d: () => tabStage3d(), deliver: tabDeliver };
   pages.home = () => tabHome();
   if (window.tabCad) pages.cad = () => tabCad();
   if (window.tabPlan2) pages.plan2 = () => tabPlan2();
@@ -643,7 +643,7 @@ const ACT = {
   newProject: newProjectDialog,
   open: (d) => { S.tab = "home"; S.navKey = null; S.sec = 0; return openProject(d.id); },
   async back() { S.projects = await call("projects:list"); S.view = "projects"; render(); },
-  tab: (d) => { S.tab = d.tab; S.navKey = d.nk || null; if (d.sec) GEN.sec = d.sec; render(); main.scrollTop = 0; },
+  tab: (d) => { S.setupStay = false; S.tab = d.tab; S.navKey = d.nk || null; if (d.sec) GEN.sec = d.sec; render(); main.scrollTop = 0; },
   openFolder: () => call("shell:open", { target: S.cur.dir }),
   openImage: (d) => { if (d.path) call("shell:open", { target: d.path }); },
   async toggleStyle(d) {
