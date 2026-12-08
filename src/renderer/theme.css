@@ -348,3 +348,10 @@ html, body { overflow: hidden; }
 }
 @media (min-width: 900px) and (max-width: 1280px) { html:not(.app-factory) #wchat.wcd.open { width: 320px !important; } html:not(.app-factory) #side { width: 220px; } }
 .fxpane, .fx { overflow-x: hidden; }
+#wchat .wctabs button { white-space: nowrap; }
+#wchat .wch { flex-wrap: nowrap; overflow: hidden; }
+#wchat .wch .ib { flex: none; }
+@media (max-width: 1280px) { #wchat .wctabs button[data-t="msg"] { font-size: 11px; padding: 4px 6px; } #wchat .wch .ib { width: 26px; } #wchat.wcd.open .wcres { max-height: 30vh; } }
+#wchat .wcmsgs { overflow-x: hidden; }
+#wchat .wcm, #wchat .wco, #wchat .wccard { max-width: 100%; min-width: 0; }
+#wchat .wcb, #wchat .wcrep { overflow-wrap: anywhere; }
