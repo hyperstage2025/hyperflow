@@ -78,7 +78,7 @@ function isElectronApp(exe) {
 }
 // 자식 프로그램 환경: 우리 앱을 Node로 쓸 때만 ELECTRON_RUN_AS_NODE를 남긴다
 function envFor(c) {
-  const e = envFor(c);
+  const e = Object.assign({}, process.env, c.env || {});
   if (c.cmd !== process.execPath) delete e.ELECTRON_RUN_AS_NODE;
   return e;
 }
