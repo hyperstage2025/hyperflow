@@ -99,7 +99,7 @@ module.exports = function ({ handle, invoke, workspace, progress, settings }) {
     const b = g.bible || {}, items = g.items || [];
     const notes = ((g.direction && g.direction.notes) || []).filter((n) => n.active).map((n) => "- " + n.text).join("\n");
     let brief = "";
-    try { const pj = JSON.parse(fs.readFileSync(path.join(workspace().projDir(id), "project.json"), "utf8")); brief = [pj.name, pj.field && "분야: " + pj.field, pj.genre, pj.ratio, pj.intent, pj.must && "필수: " + pj.must, pj.avoid && "피할 것: " + pj.avoid].filter(Boolean).join(" / "); } catch {}
+    try { const pj = JSON.parse(fs.readFileSync(path.join(workspace().projDir(id), "project.json"), "utf8")); brief = [pj.name, pj.field && "분야: " + pj.field, pj.genre, pj.ratio, pj.intent, pj.must && "필수: " + pj.must, pj.avoid && "피할 것: " + pj.avoid, (pj.refNotes && Object.keys(pj.refNotes).length ? "참고 이미지 메모: " + Object.entries(pj.refNotes).map(([k, n]) => k + " — " + n).join(" / ") : "")].filter(Boolean).join(" / "); } catch {}
     return [
       "## 프로젝트", brief || "(브리프 없음)",
       "## 스타일 바이블", b.locked ? "고정됨 — " + (b.summary || "") : b.summary ? "초안만 있음 — " + b.summary : "없음",

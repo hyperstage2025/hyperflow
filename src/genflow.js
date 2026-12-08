@@ -218,7 +218,7 @@ module.exports = function register({ handle, workspace, progress, settings }) {
     const pj = readJson(path.join(dir, "project.json"), {});
     const md = fs.existsSync(path.join(dir, "brief.md")) ? fs.readFileSync(path.join(dir, "brief.md"), "utf8") : "";
     return [pj.name && "공연/프로젝트: " + pj.name, pj.genre && "장르: " + pj.genre, pj.ratio && "화면 비율: " + pj.ratio, pj.purpose && "용도: " + pj.purpose,
-      pj.intent && "기획 의도: " + pj.intent, pj.must && "필수: " + pj.must, pj.avoid && "피할 것: " + pj.avoid].filter(Boolean).join("\n") || md.slice(0, 4000) || "(브리프 없음)";
+      pj.intent && "기획 의도: " + pj.intent, pj.must && "필수: " + pj.must, pj.avoid && "피할 것: " + pj.avoid, (pj.refNotes && Object.keys(pj.refNotes).length ? "참고 이미지 메모: " + Object.entries(pj.refNotes).map(([k, n]) => k + " — " + n).join(" / ") : "")].filter(Boolean).join("\n") || md.slice(0, 4000) || "(브리프 없음)";
   }
 
   // references for one generation, best first, max 4:

@@ -18,8 +18,9 @@ function secStatus() {
   const refs = (S.cur.refs || []).length + (S.cur.artworks || []).length;
   const dirs = ((G() && G().direction && G().direction.notes) || []).filter((n) => n.active).length;
   return {
-    info: p.intent || p.genre ? ["완료", "ok"] : ["먼저 해 주세요", "warn"],
-    refs: refs ? [refs + "장", "ok"] : ["넣어 주세요", "warn"],
+    info: p.intent || p.genre ? ["완료", "ok"] : ["채워 주세요", "warn"],
+    refs: refs ? [refs + "장" + (b.locked ? " · 스타일 고정" : ""), "ok"] : ["넣어 주세요", "warn"],
+    extra: (S.cur.materials || []).length || dirs ? ["사용 중", "ok"] : ["선택", ""],
     style: b.locked ? ["고정됨", "ok"] : b.summary ? ["확인 후 고정", "warn"] : ["아직", ""],
     script: (S.cur.materials || []).length ? [(S.cur.materials || []).length + "개", "ok"] : ["선택", ""],
     direct: dirs ? ["적용 중 " + dirs, "ok"] : ["필요할 때", ""],
@@ -38,23 +39,41 @@ function infoBody() {
   const genres = '<select data-bind="project.genre"><option value="">선택 안 함</option>' + S.presets.genres.map((g) => "<option" + (p.genre === g.name ? " selected" : "") + ">" + esc(g.name) + "</option>").join("") + "</select>";
   const ratios = ["16:9", "21:9", "9:16", "1:1", "4:3"].map((r) => "<option" + (p.ratio === r ? " selected" : "") + ">" + r + "</option>").join("");
   const styles = S.presets.styles.map((s) => '<button class="chip' + ((p.styles || []).includes(s.name) ? " on" : "") + '" data-act="toggleStyle" data-name="' + esc(s.name) + '">' + esc(s.name) + "</button>").join("");
-  return '<div class="cols">' + field("프로젝트 이름", "project.name") + '<label class="f"><span>장르</span>' + genres + '</label><label class="f"><span>화면 비율</span><select data-bind="project.ratio">' + ratios + "</select></label></div>" +
-    field("무엇을 만들고, 어떤 느낌이면 좋을지", "project.intent", "area", 'rows="3" placeholder="예) 오페라 카르멘 막별 무대 배경. 붉은 천과 하프톤 질감, 인물 얼굴은 나오지 않게."') +
-    '<details class="more"><summary>더 자세히 (필수 요소·피할 것·스타일 프리셋·도구)</summary>' +
+  return '<div class="cols">' + field("프로젝트 이름", "project.name") + '<label class="f"><span>화면 비율</span><select data-bind="project.ratio">' + ratios + "</select></label></div>" +
+    field("무엇을 만들고, 어떤 느낌이면 좋을지", "project.intent", "area", 'rows="2" placeholder="예) 오페라 카르멘 막별 무대 배경. 붉은 천과 하프톤 질감, 인물 얼굴은 나오지 않게."') +
+    '<details class="more"><summary>더 자세히 (장르·꼭 들어갈 것·피할 것·길이·도구)</summary>' +
+    '<div class="cols"><label class="f"><span>장르</span>' + genres + "</label>" + field("길이 (초)", "project.seconds", "number", 'min="1"') + field("용도", "project.purpose") + "</div>" +
     '<div class="cols">' + field("꼭 들어갈 것", "project.must", "area") + field("피할 것", "project.avoid", "area") + "</div>" +
     '<label class="f"><span>스타일 프리셋</span><div class="chips">' + (styles || '<span class="muted">프리셋 메뉴에서 추가할 수 있어요.</span>') + "</div></label>" +
-    '<div class="cols">' + field("길이 (초)", "project.seconds", "number", 'min="1"') + field("용도", "project.purpose") +
-    '<label class="f"><span>이미지 도구</span>' + toolSelect("project.imageTool", "image") + "</label></div></details>";
+    '<label class="f"><span>이미지 도구</span>' + toolSelect("project.imageTool", "image") + "</label></details>";
 }
+// 참고 이미지 하나로: 아트워크·레퍼런스·무대 시안을 한 곳에, 사진마다 메모 (예: "무대 디자인 시안", "이 색감만")
+const refName = (r) => String(r.path || r.url || "").split(/[\\/]/).pop().split("?")[0];
 function refsBody() {
-  const t = (r) => '<div class="t"><img src="' + esc(r.url) + '" alt=""><button data-act="removeFile" data-path="' + esc(r.path) + '" title="삭제">×</button></div>';
-  return '<div class="refcols"><div><div class="ch">우리 아트워크 <em>가장 먼저 참고</em></div>' +
-    '<div class="drop art" data-drop="artworks"><div class="row spread"><span class="hint">팀이 만든 아트워크를 끌어다 놓거나 복사해서 붙여넣기(' + PASTE_KEY + ")</span>" + btn("파일 선택", "pickArtworks", { cls: "small" }) + "</div>" +
-    '<div class="thumbs">' + S.cur.artworks.map(t).join("") + "</div></div></div>" +
-    '<div><div class="ch">참고 이미지 <em>분위기·색·질감</em></div>' +
-    '<div class="drop" data-drop="projectRefs"><div class="row spread"><span class="hint">참고 이미지를 끌어다 놓거나 복사해서 붙여넣기(' + PASTE_KEY + ")</span>" + btn("파일 선택", "pickProjectRefs", { cls: "small" }) + "</div>" +
-    '<div class="thumbs">' + S.cur.refs.map(t).join("") + "</div></div></div></div>";
+  const notes = S.cur.project.refNotes || {};
+  const st = GEN.stage && GEN.stage.pid === S.cur.id ? GEN.stage : null; if (!st) stageLoad();
+  const t = (r, tag) => { const n = refName(r); return '<div class="rt"><div class="t"><img src="' + esc(r.url) + '" alt="">' + (tag ? '<span class="cap">' + tag + "</span>" : "") +
+    (r.group === "무대 3D" ? "" : '<button data-act="' + (tag === "무대" ? "stageRemove" : "removeFile") + '" data-path="' + esc(r.path) + '" title="삭제">×</button>') + "</div>" +
+    '<input class="rnote" data-refnote="' + esc(n) + '" value="' + esc(notes[n] || (tag === "무대" ? "무대 디자인" : "")) + '" placeholder="메모 (예: 무대 시안 · 이 색감만)"></div>'; };
+  const all = (S.cur.artworks || []).map((r) => t(r, "우리 작업")).concat((S.cur.refs || []).map((r) => t(r, "")), ((st && st.images) || []).filter((r) => r.group === "무대디자인").map((r) => t(r, "무대")));
+  return '<div class="drop" data-drop="projectRefs"><div class="row spread"><span class="hint">참고 이미지 · 우리 아트워크 · 무대 시안을 끌어다 놓거나 붙여넣기(' + PASTE_KEY + ") — 사진마다 메모를 남기면 AI가 그 뜻대로 참고해요</span>" +
+    '<div class="row">' + btn("파일 선택", "pickProjectRefs", { cls: "small" }) + btn("우리 아트워크로 넣기", "pickArtworks", { cls: "small ghost", title: "팀이 만든 작업은 가장 먼저 참고해요" }) + "</div></div>" +
+    '<div class="rthumbs">' + all.join("") + "</div></div>" + styleLine();
 }
+// 스타일은 참고 이미지 바로 아래 한 줄로 (세부 규칙은 접어 둠)
+function styleLine() {
+  const b = G().bible || {};
+  return '<div class="styleline"><div class="grow"><span class="muted">스타일</span> ' + (b.summary ? "<b>" + esc(b.summary) + "</b>" : '<span class="muted">참고 이미지를 넣고 [스타일 정리]를 누르면 색·질감·구도 규칙을 만들어요.</span>') + "</div>" +
+    btn(b.summary ? "다시 정리" : "스타일 정리", "genPlan", { ic: "spark", cls: "small" + (b.summary ? " ghost" : " primary"), data: { task: "bible" } }) +
+    (b.summary ? (b.locked ? btn("고정 해제", "genBibleLock", { ic: "lock", cls: "small ghost", data: { on: "0" } }) : btn("이 스타일로 고정", "genBibleLock", { ic: "lock", cls: "small primary", data: { on: "1" } })) : "") + "</div>" +
+    (b.summary ? '<details class="more stylefull"' + (GEN.bibleOpen ? " open" : "") + ' data-more="bible"><summary>세부 규칙 보기·고치기 (스타일 레퍼런스·팔레트·질감·구도·조명·피할 것)</summary>' + tabBible() + "</details>" : "");
+}
+document.addEventListener("change", (e) => {
+  const n = e.target && e.target.dataset && e.target.dataset.refnote; if (n == null || !S.cur) return;
+  S.cur.project.refNotes = Object.assign({}, S.cur.project.refNotes || {}, { [n]: e.target.value.trim() });
+  if (!S.cur.project.refNotes[n]) delete S.cur.project.refNotes[n];
+  Promise.resolve(saveFor("project.refNotes")).then(() => toast("메모를 저장했어요.")).catch(() => {});
+});
 function styleBody() {
   const b = G().bible || {};
   const ut = G().useTaste !== false;
@@ -69,15 +88,14 @@ function styleBody() {
 }
 
 function tabSetup() {
-  if (!SEC_OPEN.size) { const st = secStatus(); const first = ["info", "refs", "style"].find((k) => st[k][1] !== "ok"); SEC_OPEN.add(first || "style"); }
-  const html = '<div class="accs">' +
-    acc("info", 1, "작업 정보", "무엇을 만드는지, 어떤 느낌을 원하는지", infoBody()) +
-    acc("refs", 2, "참고 이미지", "아트워크와 레퍼런스 — 복사해서 붙여넣어도 돼요", refsBody()) +
-    acc("stage", 3, "무대 디자인", "선택 · 무대나 공간 시안·도면을 넣으면 그 공간에 어울리게 기획돼요", stageBody()) +
-    acc("style", 4, "스타일 정하기", "레퍼런스를 보고 색·질감·구도 규칙을 만들고 고정하면 모든 컷이 같은 톤", styleBody()) +
-    acc("script", "+", "대본·자료로 컷 만들기", "선택 · 대본·큐시트를 넣으면 만들 것 목록을 정리", tabPlan()) +
-    acc("direct", "+", "진행 중 방향 바꾸기", "선택 · \"더 차갑게\"처럼 적으면 바이블·컷 수정안", tabDirect()) + "</div>" + setupGoBar();
-  if (GEN.sec) { const k = GEN.sec; GEN.sec = null; setTimeout(() => { const e = document.querySelector('.acc[data-sec="' + k + '"]'); if (e) e.scrollIntoView({ block: "start", behavior: "smooth" }); }, 60); }
+  if (!SEC_OPEN.size) { const st = secStatus(); SEC_OPEN.add(st.info[1] !== "ok" ? "info" : "refs"); }
+  // 가장 쉬운 시작: 채팅창에 자료를 넣고 한 줄로 지시 → AD가 정리해 아래 칸을 채운다
+  const chat = '<div class="chatstart">' + ico("send") + '<div class="grow"><b>채팅으로 시작해도 돼요</b><span>오른쪽 채팅창에 자료(기획서·이미지·도면)를 끌어다 놓고 한 줄로 지시하면, AI가 읽고 아래 칸을 채운 뒤 할 일 목록으로 보여 줘요.</span></div>' + btn("채팅에 지시하기", "setupChat", { cls: "small primary" }) + "</div>";
+  const html = chat + '<div class="accs">' +
+    acc("info", 1, "기본 정보", "이름 · 화면 비율 · 무엇을 어떤 느낌으로", infoBody()) +
+    acc("refs", 2, "참고 이미지 · 스타일", "아트워크·레퍼런스·무대 시안을 한 곳에, 사진마다 메모", refsBody()) +
+    acc("extra", "+", "대본 · 방향 바꾸기", "선택 · 대본·큐시트로 컷 목록, \"더 차갑게\" 같은 방향 수정", '<details class="more"><summary>대본·자료로 컷 만들기</summary>' + tabPlan() + '</details><details class="more"><summary>진행 중 방향 바꾸기</summary>' + tabDirect() + "</details>") + "</div>" + setupGoBar();
+  if (GEN.sec) { const k = { style: "refs", stage: "refs", script: "extra", direct: "extra" }[GEN.sec] || GEN.sec; GEN.sec = null; SEC_OPEN.add(k); setTimeout(() => { const e = document.querySelector('.acc[data-sec="' + k + '"]'); if (e) e.scrollIntoView({ block: "start", behavior: "smooth" }); }, 60); }
   return html;
 }
 document.addEventListener("toggle", (e) => {
@@ -143,12 +161,13 @@ function setupGoBar() {
   const ready = ok("info") || ok("refs");
   const g = G(), b = (g && g.bible) || {}, items = (g && g.items) || [];
   const what = [b.locked ? "고정된 스타일로" : b.promptCore ? "스타일을 고정하고" : "스타일 바이블을 만들어 고정하고", items.length ? "컷 " + items.length + "개를" : "컷을 만든 뒤", "그릴 준비까지 (그리기는 승인 후)"].join(" ");
-  const chk = ["info", "refs", "stage", "style"].map((k) => '<span class="sgk ' + (ok(k) ? "ok" : "") + '">' + (ok(k) ? "✓ " : "· ") + { info: "작업 정보", refs: "참고 이미지", stage: "무대 디자인", style: "스타일" }[k] + "</span>").join("");
+  const chk = ["info", "refs", "style"].map((k) => '<span class="sgk ' + (ok(k) ? "ok" : "") + '">' + (ok(k) ? "✓ " : "· ") + { info: "기본 정보", refs: "참고 이미지", style: "스타일" }[k] + "</span>").join("");
   return '<div class="setupgo"><div class="grow"><div class="sgt">이 방향으로 작업 시작</div><div class="sgd">' + esc(what) + '</div><div class="sgks">' + chk + "</div></div>" +
     (items.length ? '<label class="sgn">컷 <b>' + items.length + "개</b> 있음</label>" : '<label class="sgn">컷 수 <input id="sgCount" type="number" min="1" max="12" value="6"></label>') +
     '<button class="btn primary big" data-act="setupGo"' + (ready ? "" : ' title="작업 정보나 참고 이미지를 먼저 넣어 주세요"') + ">" + ico("arrow") + "다음 단계로</button></div>";
 }
 Object.assign(ACT, {
+  setupChat() { const CH = window.CH; if (CH) { CH.open = true; CH.target = S.cur ? S.cur.id : "auto"; if (window.wchatPaint) wchatPaint(); } setTimeout(() => { const t = document.getElementById("wcText"); if (t) { t.focus(); t.placeholder = "예) 첨부한 기획서대로 30초 세로 영상, 따뜻한 손그림 느낌으로 만들어줘"; } }, 80); },
   async stagePick() { const files = await pickUpload(IMAGE_TYPES, true); if (!files.length) return; GEN.stage = Object.assign(await call("stage:add", { id: S.cur.id, files }), { pid: S.cur.id }); render(); },
   async stageRemove(d) { await call("file:remove", { target: d.path }); await stageLoad(true); render(); },
   async setupGo() {

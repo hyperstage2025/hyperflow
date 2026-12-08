@@ -23,6 +23,7 @@ function context(ctx) {
     "Intent and content: " + (p.intent || ""),
     "Must include: " + (p.must || ""),
     "Avoid: " + (p.avoid || ""),
+    "Reference image notes (the team's notes on each reference — follow them): " + (p.refNotes ? Object.entries(p.refNotes).map(([k, n]) => k + " = " + n).join("; ") : "(none)"),
     "",
     "## Genre preset",
     ctx.genreText || "(none)",

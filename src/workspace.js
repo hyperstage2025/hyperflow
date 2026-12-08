@@ -253,6 +253,7 @@ class Workspace {
       "- 용도: " + (pr.purpose || ""), "- 길이: " + (pr.seconds || "") + "초", "- 화면 비율: " + (pr.ratio || ""),
       "- 기획 의도·내용: " + String(pr.intent || "").replace(/\r?\n/g, " "), "- 필수 요소: " + String(pr.must || "").replace(/\r?\n/g, " "),
       "- 피할 것: " + String(pr.avoid || "").replace(/\r?\n/g, " "),
+      "- 참고 이미지 메모: " + (pr.refNotes ? Object.entries(pr.refNotes).map(([k, n]) => k + " — " + n).join(" / ") : ""),
       "- 이미지 도구: " + (pr.imageTool || "매번 묻기"), "- 영상 도구: " + (pr.videoTool || "매번 묻기"), "",
     ].join("\n");
     fs.writeFileSync(path.join(dir, "brief.md"), md, "utf8");
