@@ -185,7 +185,7 @@ function flowBar() {
     it(done[2], cur === 2, "컷 구성" + (n ? " " + n + "개" : ""), 'data-act="genPlan" data-task="scenes"') +
     it(done[3], cur === 3, "생성" + (gen ? " " + gen + "/" + n : ""), 'data-act="tab" data-tab="queue"') +
     it(done[4], cur === 4, "고르기" + (picked ? " " + picked + "/" + n : ""), 'data-act="tab" data-tab="pick"') +
-    '<span class="fbhint">작업 설명·스타일 방향은 아래 채팅에서 말로 정해요</span></div>';
+    '<span class="fbhint">작업 설명·스타일 방향은 채팅에서 말로 정해요</span></div>';
 }
 function tabScenes() {
   return flowBar() + tabScenes0();

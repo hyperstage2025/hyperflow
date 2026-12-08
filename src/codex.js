@@ -29,16 +29,16 @@ function findCodex() {
     ? [path.join(os.homedir(), ".local", "bin", "codex.exe"), path.join(os.homedir(), ".codex", "bin", "codex.exe"), path.join(process.env.LOCALAPPDATA || "", "Programs", "OpenAI", "Codex", "bin", "codex.exe"),
        path.join(process.env.LOCALAPPDATA || "", "Programs", "codex", "codex.exe"), path.join(process.env.LOCALAPPDATA || "", "Microsoft", "WinGet", "Links", "codex.exe")]
     : [path.join(os.homedir(), ".local", "bin", "codex"), path.join(os.homedir(), ".codex", "bin", "codex"), "/usr/local/bin/codex", "/opt/homebrew/bin/codex"];
-  let hit = exes.find((p) => p && fs.existsSync(p));
+  let hit = exes.find((p) => p && fs.existsSync(p) && !isElectronApp(p));
   if (!hit) { // the official installer puts it somewhere on PATH — look through every PATH folder
     const sep = process.platform === "win32" ? ";" : ":", name = process.platform === "win32" ? "codex.exe" : "codex";
-    hit = (process.env.PATH || "").split(sep).map((d) => path.join(d, name)).find((p) => { try { return fs.statSync(p).isFile(); } catch { return false; } });
+    hit = (process.env.PATH || "").split(sep).map((d) => path.join(d, name)).find((p) => { try { return fs.statSync(p).isFile() && !isElectronApp(p); } catch { return false; } });
   }
   if (hit) return { cmd: hit, pre: [], env: {} };
   try {
     const out = execFileSync(process.platform === "win32" ? "where" : "which", ["codex"], { encoding: "utf8", windowsHide: true, timeout: 4000 });
     const lines = out.split(/\r?\n/).map((s) => s.trim()).filter(Boolean);
-    const exe = lines.find((l) => /\.exe$/i.test(l)) || (process.platform !== "win32" && lines[0]);
+    const exe = lines.find((l) => /\.exe$/i.test(l) && !isElectronApp(l)) || (process.platform !== "win32" && lines[0]);
     if (exe && fs.existsSync(exe)) return { cmd: exe, pre: [], env: {} };
   } catch {}
   return null;
@@ -59,17 +59,42 @@ function nativeOf(pkgDir) {
   }
   return null;
 }
+// PC에 깔린 진짜 Node.js — 있으면 앱(Electron)을 Node처럼 쓰지 않는다 (포터블 앱에서 ICU 데이터 오류가 나는 원인)
+function systemNode() {
+  const name = process.platform === "win32" ? "node.exe" : "node";
+  const dirs = [];
+  if (process.env.ProgramFiles) dirs.push(path.join(process.env.ProgramFiles, "nodejs"));
+  if (process.env["ProgramFiles(x86)"]) dirs.push(path.join(process.env["ProgramFiles(x86)"], "nodejs"));
+  if (process.env.LOCALAPPDATA) dirs.push(path.join(process.env.LOCALAPPDATA, "Programs", "nodejs"));
+  dirs.push("/opt/homebrew/bin", "/usr/local/bin", "/usr/bin");
+  dirs.push(...(process.env.PATH || "").split(process.platform === "win32" ? ";" : ":"));
+  for (const d of dirs) { if (!d) continue; const f = path.join(d, name); try { if (fs.statSync(f).isFile() && !isElectronApp(f)) return f; } catch {} }
+  return null;
+}
+// 크롬 기반 데스크톱 앱(예: Codex 데스크톱 앱)의 exe는 명령줄 도구가 아니다
+function isElectronApp(exe) {
+  const d = path.dirname(exe);
+  return [path.join(d, "icudtl.dat"), path.join(d, "resources", "app.asar"), path.join(d, "..", "resources", "app.asar"), path.join(d, "..", "icudtl.dat")].some((f) => { try { return fs.existsSync(f); } catch { return false; } });
+}
+// 자식 프로그램 환경: 우리 앱을 Node로 쓸 때만 ELECTRON_RUN_AS_NODE를 남긴다
+function envFor(c) {
+  const e = envFor(c);
+  if (c.cmd !== process.execPath) delete e.ELECTRON_RUN_AS_NODE;
+  return e;
+}
 function viaNode(js) {
+  const node = systemNode();
+  if (node) return { cmd: node, pre: [js], env: {} };
   // inside the installed app process.execPath is the app itself; ELECTRON_RUN_AS_NODE makes it behave as plain Node
   return { cmd: process.execPath, pre: [js], env: process.versions.electron ? { ELECTRON_RUN_AS_NODE: "1" } : {} };
 }
 
 function runSync(c, args, timeout) {
-  return execFileSync(c.cmd, c.pre.concat(args), { encoding: "utf8", windowsHide: true, timeout: timeout || 10000, env: Object.assign({}, process.env, c.env) });
+  return execFileSync(c.cmd, c.pre.concat(args), { encoding: "utf8", windowsHide: true, timeout: timeout || 10000, env: envFor(c) });
 }
 // stdout + stderr together — `codex login status` prints its answer on stderr
 function runBoth(c, args, timeout) {
-  const r = spawnSync(c.cmd, c.pre.concat(args), { encoding: "utf8", windowsHide: true, timeout: timeout || 15000, env: Object.assign({}, process.env, c.env) });
+  const r = spawnSync(c.cmd, c.pre.concat(args), { encoding: "utf8", windowsHide: true, timeout: timeout || 15000, env: envFor(c) });
   return { code: r.status, text: String(r.stdout || "") + "\n" + String(r.stderr || "") };
 }
 // the login Codex saved on this PC (same file the Codex CLI, VS Code extension and Codex app use)
@@ -110,7 +135,7 @@ function login({ onLog, onUrl, timeoutMs } = {}) {
   if (!c) return Promise.reject(new Error("Codex가 아직 설치되지 않았습니다. 먼저 '설치'를 눌러 주세요."));
   if (loginProc) { try { loginProc.kill(); } catch {} loginProc = null; }
   return new Promise((ok, bad) => {
-    const child = spawn(c.cmd, c.pre.concat(["login"]), { windowsHide: true, env: Object.assign({}, process.env, c.env) });
+    const child = spawn(c.cmd, c.pre.concat(["login"]), { windowsHide: true, env: envFor(c) });
     loginProc = child;
     let all = "", urlSent = false;
     const feed = (d) => {
@@ -157,7 +182,7 @@ function install({ onLog } = {}) {
   if (process.platform === "win32" && process.env.APPDATA) args.push("--prefix", path.join(process.env.APPDATA, "npm"));
   else if (process.platform !== "win32") args.push("--prefix", path.join(os.homedir(), ".local")); // no sudo needed
   return new Promise((ok, bad) => {
-    const child = spawn(npm.cmd, npm.pre.concat(args), { windowsHide: true, env: Object.assign({}, process.env, npm.env) });
+    const child = spawn(npm.cmd, npm.pre.concat(args), { windowsHide: true, env: envFor(npm) });
     let all = "";
     child.stdout.on("data", (d) => { all += d; }); child.stderr.on("data", (d) => { all += d; });
     const t = setTimeout(() => { try { child.kill(); } catch {} bad(new Error("설치가 너무 오래 걸려 멈췄습니다.")); }, 600000);
@@ -202,7 +227,7 @@ function exec1(prompt, { cwd, images, timeoutMs, onLog, model } = {}) {
   if (imgs.length) args.push("-i", imgs.join(","));
   args.push("-");
   running = new Promise((ok, bad) => {
-    const child = spawn(c.cmd, c.pre.concat(args), { cwd: dir, windowsHide: true, env: Object.assign({}, process.env, c.env) });
+    const child = spawn(c.cmd, c.pre.concat(args), { cwd: dir, windowsHide: true, env: envFor(c) });
     let out = "", err = "";
     const t = setTimeout(() => { try { child.kill(); } catch {} bad(new Error("ChatGPT(Codex) 응답이 너무 오래 걸려 멈췄습니다.")); }, timeoutMs || 600000);
     child.stdout.on("data", (d) => { out += d; });
@@ -268,7 +293,7 @@ function rateLimits() {
   if (!c) return Promise.resolve(null);
   return new Promise((ok) => {
     let buf = "", done = false;
-    const child = spawn(c.cmd, c.pre.concat(["app-server"]), { windowsHide: true, env: Object.assign({}, process.env, c.env) });
+    const child = spawn(c.cmd, c.pre.concat(["app-server"]), { windowsHide: true, env: envFor(c) });
     const finish = (v) => { if (done) return; done = true; try { child.kill(); } catch {} ok(v); };
     const t = setTimeout(() => finish(null), 20000);
     const send = (o) => { try { child.stdin.write(JSON.stringify(o) + "\n"); } catch {} };

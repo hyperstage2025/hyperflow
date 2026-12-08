@@ -37,7 +37,7 @@ function navKeyNow() {
 window.homeSideHtml = function () {
   const st = homeState();
   const vid = S.navKey === "video" && ["pick", "acuts", "video"].includes(S.tab);
-  // 파이프라인: 개요(+방향 요약) → 01 스토리보드 → 02 생성 → 03 고르기 · 작업 설명·스타일 방향은 아래 채팅에서
+  // 파이프라인: 개요(+방향 요약) → 01 스토리보드 → 02 생성 → 03 고르기 · 작업 설명·스타일 방향은 채팅에서
   const step = (n, tab, ko, en, nk, extra) => {
     const on = S.tab === tab && !(vid && nk === "image");
     return '<button class="navi pstep' + (on ? " on" : "") + '" data-act="tab" data-tab="' + tab + '" data-nk="' + nk + '"><i class="nn">' + n + "</i><span>" + ko + '</span><em class="nen">' + en + "</em>" + (extra || "") + "</button>";
