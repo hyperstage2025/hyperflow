@@ -8,7 +8,7 @@
   const full = () => { try { return localStorage.getItem("hfPhoneSimple") !== "1"; } catch { return true; } };
   const on = () => narrow.matches && (location.pathname.startsWith("/pc/") || isTouch) && !full();
   const M = (window.PM = { tab: "home", pid: null, sub: "ad", filter: "all", orders: {}, spec: {}, loaded: 0, loading: false, view: null, rot: false, show: "basic", v3: "front" });
-  const AD_ROLE = { direction: "AI 디렉터", planning: "기획", generate: "그리기", review: "검수" };
+  const AD_ROLE = { direction: "AI 디렉터", planning: "기획", generate: "생성", review: "검수" };
   const ST = { "완료": "ok", "진행 중": "run", "정리 중": "run", "그리는 중": "run", "승인 대기": "warn", "멈춤": "err", "오류": "err" };
   const MODE_L = { image: "IMAGE", video: "VIDEO", stage3d: "3D STAGE", plan: "DOCS" };
   const I = {
@@ -105,7 +105,7 @@
     const steps = '<div class="psteps">' + o.steps.map((s) => '<i class="' + (ST[s.status] || "") + '" title="' + esc(AD_ROLE[s.role] || "") + '"></i>').join("") + "</div>";
     const acts = o.status === "승인 대기"
       ? '<div class="pacts"><button class="pbtn pri" data-act="mDraw" data-pid="' + esc(pid) + '" data-order="' + esc(o.id) + '">' + ic("heart") + "승인하고 생성</button>" +
-        '<button class="pbtn" data-act="mSkip" data-pid="' + esc(pid) + '" data-order="' + esc(o.id) + '">이번엔 생성 안 함</button></div>'
+        '<button class="pbtn" data-act="mSkip" data-pid="' + esc(pid) + '" data-order="' + esc(o.id) + '">이번엔 생성하지 않기</button></div>'
       : o.status === "멈춤" ? '<div class="pacts"><button class="pbtn" data-act="mRetry" data-pid="' + esc(pid) + '" data-order="' + esc(o.id) + '">다시 이어서</button><button class="pbtn" data-act="mRemove" data-pid="' + esc(pid) + '" data-order="' + esc(o.id) + '">지우기</button></div>'
       : o.status !== "정리 중" && o.status !== "진행 중" && o.status !== "그리는 중" ? '<div class="pacts"><button class="pbtn" data-act="mRemove" data-pid="' + esc(pid) + '" data-order="' + esc(o.id) + '">보고 지우기</button></div>' : "";
     return '<div class="porder ' + (ST[o.status] || "") + '">' +
@@ -146,7 +146,7 @@
     if (M.sub === "3d" && !has3d) M.sub = "ad";
     const head = '<div class="pseg">' + seg.map(([k, l]) => '<button class="' + (M.sub === k ? "on" : "") + '" data-act="mSub" data-s="' + k + '">' + l + "</button>").join("") + "</div>";
     const gs = S.gen && S.gen.state || {};
-    const prog = gs.queued && !gs.running ? '<div class="pprog"><div><b>순서 기다리는 중</b> ' + gs.queued + "번째 · " + esc(gs.busyOther || "다른 프로젝트") + " 그리기가 끝나면 자동으로 시작해요</div></div>" : GEN && GEN.progress && (!GEN.progress.project || GEN.progress.project === M.pid) ? '<div class="pprog"><div><b>그리는 중</b> ' + esc(GEN.progress.label || "") + " (" + GEN.progress.n + "/" + GEN.progress.total + ')</div><progress max="' + GEN.progress.total + '" value="' + GEN.progress.n + '"></progress></div>' : "";
+    const prog = gs.queued && !gs.running ? '<div class="pprog"><div><b>순서 기다리는 중</b> ' + gs.queued + "번째 · " + esc(gs.busyOther || "다른 프로젝트") + " 생성이 끝나면 자동으로 시작해요</div></div>" : GEN && GEN.progress && (!GEN.progress.project || GEN.progress.project === M.pid) ? '<div class="pprog"><div><b>그리는 중</b> ' + esc(GEN.progress.label || "") + " (" + GEN.progress.n + "/" + GEN.progress.total + ')</div><progress max="' + GEN.progress.total + '" value="' + GEN.progress.n + '"></progress></div>' : "";
     return head + (M.sub === "3d" ? "" : prog) + (M.sub === "3d" ? s3View() : M.sub === "res" ? resView() : M.sub === "scn" ? scnView() : adView());
   }
   function adView() {
@@ -207,7 +207,7 @@
       row("mBoard\" data-t=\"note", "note", "예약 지시", "내일 팀원에게 보낼 지시를 미리 예약") +
       row("mBoard\" data-t=\"wish", "wish", "요청 보드", "사무실 필요 물품·메모") +
       row("mBoard\" data-t=\"proj", "proj", "팀 프로덕션", "공개 프로젝트와 진행 상황") +
-      row("mBell", "bell", "알림 " + (bellOn ? "켜짐 · 시험 알림 보내기" : "켜기"), "그리기 끝·승인 요청을 휴대폰으로 알려 드려요") +
+      row("mBell", "bell", "알림 " + (bellOn ? "켜짐 · 시험 알림 보내기" : "켜기"), "생성 완료·승인 요청을 휴대폰으로 알려 드려요") +
       row("mAssist", "help", "AI 도우미", "궁금한 것을 물어보세요") +
       row("trashOpen", "trash", "프로젝트 휴지통", "삭제한 프로젝트 되돌리기 · 완전 삭제") +
       row("mFull", "pc", "전체 화면으로 돌아가기", "PC와 같은 모든 기능") +

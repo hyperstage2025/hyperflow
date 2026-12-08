@@ -17,7 +17,7 @@ function sitesCards() {
   const st = (x) => !x ? ["확인 중", ""] : x.error ? ["확인 실패", "warn"] : !x.running ? ["창 닫힘", "warn"] : !x.open ? ["탭 없음", "warn"] : x.signIn ? ["로그인 필요", "warn"] : ["열림", "ok"];
   const eng = (p && p.engine) || "claude";
   const gState = st(gm);
-  const gemCard = '<div class="card svc"><div class="svh"><span class="dot ' + gState[1] + '"></span><div class="grow"><div class="cn">Gemini</div><div class="muted">기획 · 그리기(Gemini 앱) · 내 구글 구독</div></div>' + pill(gState[0], gState[1]) + "</div>" +
+  const gemCard = '<div class="card svc"><div class="svh"><span class="dot ' + gState[1] + '"></span><div class="grow"><div class="cn">Gemini</div><div class="muted">기획 · 이미지 생성(Gemini 앱) · 내 구글 구독</div></div>' + pill(gState[0], gState[1]) + "</div>" +
     '<div class="svb"><p class="muted">Flow와 같은 전용 크롬 창에 Gemini 탭을 열어 씁니다. 처음 한 번 그 탭에서 구글 로그인만 하면 됩니다. API 요금은 따로 들지 않습니다.</p></div>' +
     '<div class="svf">' + btn("Gemini 열기", "genGeminiOpen", { ic: "arrow" }) + btn("점검", "genGeminiCheck", { cls: "small", title: "질문·생성 없이 로그인·입력칸·업로드 버튼을 확인합니다" }) +
     (eng === "gemini" ? pill("기획 담당", "run") : btn("기획 담당으로 쓰기", "genEngine", { cls: "small", data: { e: "gemini" } })) + "</div></div>";

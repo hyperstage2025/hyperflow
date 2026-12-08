@@ -1,5 +1,5 @@
 // "AI 생성" tab — the design process:
-//   스타일 바이블(고정) → 장면 리스트 → 탐색(방향 변주) → 좋음 표시 → 수렴(다듬기) → 확정(A컷: Flow 하트 + 2K) → 납품 규격
+//   스타일 가이드(고정) → 장면 리스트 → 탐색(방향 변주) → 좋음 표시 → 수렴(다듬기) → 확정(A컷: Flow 하트 + 2K) → 납품 규격
 // Planning (bible, scenes, variants, refine) is done by Claude Code on this PC (planner.js); drawing by Google Flow (flow.js).
 // Files: 프로젝트/<id>/04_생성/생성리스트.json, 스타일바이블.json, preview images; A-cuts → 01_시안; deliverables → 05_납품.
 const fs = require("fs");
@@ -375,7 +375,7 @@ module.exports = function register({ handle, workspace, progress, settings }) {
       : task === "refine" ? it.results.filter((r) => r.liked).slice(-4).map((r) => path.join(genDir(id), r.file)) : [])
       .concat(["bible", "scenes"].includes(task) ? stg.images.slice(0, 3) : []);
     const eng = engine();
-    const label = { bible: "스타일 바이블 분석", scenes: "장면 리스트 작성", variants: "방향 변주 작성", refine: "좋음 기반 다듬기" }[task];
+    const label = { bible: "스타일 가이드 분석", scenes: "장면 리스트 작성", variants: "방향 변주 작성", refine: "좋음 기반 다듬기" }[task];
     if (!label) throw new Error("알 수 없는 기획 작업입니다.");
     plans.set(id, label);
     event({ log: "기획 담당(" + engName(eng) + "): " + label + " 중… (보통 30초~2분)" });
@@ -385,7 +385,7 @@ module.exports = function register({ handle, workspace, progress, settings }) {
       if (task === "bible") {
         const b = Object.assign(readBible(id), out, { refs: ctx.refs.slice(0, 3), locked: false, note: ctx.bibleNote });
         writeBible(id, b);
-        event({ log: "스타일 바이블 초안이 나왔습니다. 확인 후 '고정'을 누르세요.", changed: true });
+        event({ log: "스타일 가이드 초안이 나왔습니다. 확인 후 '고정'을 누르세요.", changed: true });
       } else if (task === "scenes") {
         const add = (out.items || []).map((x) => normItem({ title: x.title, desc: x.desc, prompt: x.prompt, refs: [], stage: "탐색" }));
         j2.items = j2.items.concat(add); write(id, j2);
@@ -698,7 +698,7 @@ module.exports = function register({ handle, workspace, progress, settings }) {
       writeBible(id, b);
     }
     if (n) { n.applied.push({ at: now(), scenes: sc, bible: bc }); writeDir(id, d); }
-    event({ log: "디렉션 반영: 바이블 " + bc + "항목, 장면 " + sc + "개 프롬프트 변경", changed: true });
+    event({ log: "디렉션 반영: 스타일 가이드 " + bc + "항목, 장면 " + sc + "개 프롬프트 변경", changed: true });
     return view(id);
   });
 
@@ -724,7 +724,7 @@ module.exports = function register({ handle, workspace, progress, settings }) {
   // ---------- Flow window ----------
   // ---------- 프로젝트 삭제 (휴지통으로) ----------
   handle("project:trash", ({ id }) => {
-    if ((state.project === id && state.running) || plans.has(id) || waitQ.some((q) => q.id === id) || vwaitQ.some((q) => q.id === id)) throw new Error("이 프로젝트에서 그리기·기획이 진행 중이에요. 끝난 뒤에 삭제해 주세요.");
+    if ((state.project === id && state.running) || plans.has(id) || waitQ.some((q) => q.id === id) || vwaitQ.some((q) => q.id === id)) throw new Error("이 프로젝트에서 생성·기획이 진행 중이에요. 끝난 뒤에 삭제해 주세요.");
     const r = workspace().trashProject(id);
     process.emit("hs-project-trashed", id);
     progress({ type: "projects", changed: true });
@@ -842,7 +842,7 @@ module.exports = function register({ handle, workspace, progress, settings }) {
       lines.push("- Flow 프로젝트 연결: " + (job.flowUrl || "안 됨"));
       lines.push("- 생성 위치로 지정한 Flow 탭: " + (flow.pinned ? "있음" : "없음(앱이 자동으로 고름)"));
       { const dt = directionText(id); if (dt) lines.push("- 현재 프로젝트 디렉션:\n" + dt); }
-      lines.push("- 스타일 바이블: " + (b.locked ? "고정됨 — " + b.summary + " / 공통 프롬프트: " + b.promptCore : "고정 안 됨"));
+      lines.push("- 스타일 가이드: " + (b.locked ? "고정됨 — " + b.summary + " / 공통 프롬프트: " + b.promptCore : "고정 안 됨"));
       lines.push("", "## 장면 " + job.items.length + "개");
       for (const it of job.items) {
         const liked = it.results.filter((r) => r.liked).length, ac = it.results.filter((r) => r.aFile).length;
@@ -913,7 +913,7 @@ module.exports = function register({ handle, workspace, progress, settings }) {
     const near = (k) => { const x = job.items[k]; return x ? "- " + (k + 1) + ". " + (x.title || "") + " — " + (x.desc || "") : ""; };
     const prompt = "# 지금 컷 (" + (i + 1) + "/" + job.items.length + ")\n- 제목: " + (it.title || "") + "\n- 설명(지시): " + (it.desc || "") + "\n- 지금 프롬프트: " + (it.prompt || "") +
       "\n\n# 앞뒤 컷\n" + [near(i - 1), near(i + 1)].filter(Boolean).join("\n") +
-      (job.bible && job.bible.summary ? "\n\n# 스타일 바이블\n" + job.bible.summary : "") + trendNote(id) + "\n\n이 컷에 대한 AI 제안 2개를 JSON으로.";
+      (job.bible && job.bible.summary ? "\n\n# 스타일 가이드\n" + job.bible.summary : "") + trendNote(id) + "\n\n이 컷에 대한 AI 제안 2개를 JSON으로.";
     const r = await askPlanner({ id, rules: SUGGEST_RULES, prompt });
     let out;
     try { const t = String(r.text || ""); const m = /```(?:json)?\s*([\s\S]*?)```/.exec(t); out = JSON.parse(m ? m[1] : t.slice(t.indexOf("{"), t.lastIndexOf("}") + 1)); }
@@ -1031,10 +1031,10 @@ module.exports = function register({ handle, workspace, progress, settings }) {
       for (const it of cur.items) if (it.status === "생성 중") it.status = it.results.length ? "완료" : "대기";
       write(id, cur);
       event({ log: stopped ? "멈췄습니다. (" + ok + "개 장면 완료)" : "모두 끝났습니다. (" + ok + "/" + items.length + "개 장면)", done: true, changed: true });
-      try { process.emit("hs-notify", { title: "하이퍼 플로우 · 그리기 " + (stopped ? "멈춤" : "끝"), body: (stopped ? "멈췄어요. " : "다 그렸어요. ") + ok + "/" + items.length + "개 장면 — 고르기에서 확인해 주세요.", tag: "gen-" + id, kind: "gen" }); } catch {}
+      try { process.emit("hs-notify", { title: "하이퍼 플로우 · 생성 " + (stopped ? "멈춤" : "끝"), body: (stopped ? "멈췄어요. " : "다 그렸어요. ") + ok + "/" + items.length + "개 장면 — 고르기에서 확인해 주세요.", tag: "gen-" + id, kind: "gen" }); } catch {}
       setTimeout(() => refreshUsage().catch(() => {}), 1500);
       nextGen();
-    }).catch((e) => { state.running = false; event({ log: "중단: " + e.message, error: true, done: true, changed: true }); try { process.emit("hs-notify", { title: "하이퍼 플로우 · 그리기 중단", body: String(e.message || e).slice(0, 120), tag: "gen-err", kind: "gen" }); } catch {} nextGen(); });
+    }).catch((e) => { state.running = false; event({ log: "중단: " + e.message, error: true, done: true, changed: true }); try { process.emit("hs-notify", { title: "하이퍼 플로우 · 생성 중단", body: String(e.message || e).slice(0, 120), tag: "gen-err", kind: "gen" }); } catch {} nextGen(); });
     };
     if (state.running) {
       waitQ.push({ id, name: pname(id), scenes: items.length, total, at: now(), run: start });

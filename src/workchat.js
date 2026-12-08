@@ -142,7 +142,7 @@ module.exports = function ({ handle, invoke, progress, workspace }) {
     // 기획안·문서도 함께 골랐으면 작업 목록(제작 리스트)과 확인 질문도 같이 만든다
     if (cats.includes("plan")) { try { const a = await analyze(pid); if (a) b.text = (b.text ? b.text + "\n\n" : "") + "기획안 · 작업 목록도 정리했어요.\n" + a; } catch {} }
     if (cats.includes("stage3d") && cat !== "stage3d") b.actionsExtra = [{ type: "open", tab: "stage3d", label: "3D도 세우기" }];
-    if (cat === "stage3d") return Object.assign(b, { actions: [{ type: "open", tab: "stage3d", label: "3D로 세우기", primary: true }, { type: "open", tab: "brief", label: "고칠래요" }] });
+    if (cat === "stage3d") return Object.assign(b, { actions: [{ type: "open", tab: "stage3d", label: "3D로 세우기", primary: true }, { type: "open", tab: "brief", label: "수정하기" }] });
     const p2 = await invoke("project:read", { id: pid }).then((d) => d.project || {}).catch(() => proj);
     const n = sceneCount(p2.seconds), img = cat === "image";
     const s = await invoke("settings:get").catch(() => ({})) || {};
@@ -155,7 +155,7 @@ module.exports = function ({ handle, invoke, progress, workspace }) {
     if (!img) steps.push({ t: "채택 이미지로 영상 " + n + "개 · " + vt, gate: true });
     steps.push({ t: "완성 방식: " + (M[p2.method] || M.ai) + " — 개요에서 바꿀 수 있어요", gate: true });
     return { card: Object.assign(b.card, { type: "plan", title: "기획 정리", steps, legend: true }), text: b.text,
-      actions: [{ type: "say", text: "이대로 이어서 진행해줘", label: "이대로 이어서 진행", primary: true }, { type: "say", text: "기획만 하고 멈춰줘", label: "기획만 하고 멈추기" }, { type: "open", tab: "brief", label: "고칠래요" }].concat(b.actionsExtra || []) };
+      actions: [{ type: "say", text: "이대로 이어서 진행해줘", label: "이대로 이어서 진행", primary: true }, { type: "say", text: "기획만 하고 멈춰줘", label: "기획만 하고 멈추기" }, { type: "open", tab: "brief", label: "수정하기" }].concat(b.actionsExtra || []) };
   }
   async function attachNote(p, files) {
     try {
@@ -207,7 +207,7 @@ module.exports = function ({ handle, invoke, progress, workspace }) {
         await attachTo(pid);
         const pj = await invoke("project:read", { id: pid }).then((d) => d.project || {}).catch(() => ({}));
         const n = sceneCount(pj.seconds), img = pj.mode === "image";
-        const orders = await invoke("ad:order", { id: pid, text: "작업 설명과 넣어 둔 자료·레퍼런스를 바탕으로 스타일 바이블을 잡고 " + (img ? "이미지 " + Math.min(n, 4) + "장" : "장면 " + n + "개") + "를 구성한 뒤, 그릴 준비가 되면 확인을 받아서 그려줘." });
+        const orders = await invoke("ad:order", { id: pid, text: "작업 설명과 넣어 둔 자료·레퍼런스를 바탕으로 스타일 가이드을 잡고 " + (img ? "이미지 " + Math.min(n, 4) + "장" : "장면 " + n + "개") + "를 구성한 뒤, 생성 준비가 되면 확인을 받아서 생성해줘." });
         const o = orders && orders[0];
         return reply({ pid, order: o ? o.id : null, text: "이어서 진행할게요. 스타일 방향 → " + (img ? "이미지 구성" : "장면 구성") + "까지 해 두고, 그리기 전에 여기서 장면 설명과 프롬프트를 보여 드리고 승인을 받을게요." + (img ? "" : "\n이미지를 고르면 영상 만들기도 승인을 받고 이어서 해요."), actions: img ? [] : [{ type: "open", tab: "acuts", label: "영상 만들기 화면" }] });
       }
@@ -238,7 +238,7 @@ module.exports = function ({ handle, invoke, progress, workspace }) {
       }
       if (kind === "go") {
         if (!pid) return reply({ text: "어느 프로덕션을 진행할까요? 프로덕션을 열거나 채팅 위의 대상을 골라 주세요." });
-        text = "제작 리스트(없으면 지금 브리프)를 바탕으로 필요한 장면을 순서대로 만들고, 그릴 준비가 되면 확인을 받아서 그려줘.";
+        text = "제작 리스트(없으면 지금 브리프)를 바탕으로 필요한 장면을 순서대로 만들고, 생성 준비가 되면 확인을 받아서 생성해줘.";
       }
       if (kind === "brief" || kind === "style" || kind === "img2vid") {
         let made = null;

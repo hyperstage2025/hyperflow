@@ -15,7 +15,7 @@ const CHARS = {
 const ROLES = [
   { id: "direction", name: "AI 디렉터", job: "방향·스타일·내 취향", station: "lab", tab: "setup" },
   { id: "planning", name: "기획 담당", job: "대본 읽기·컷·프롬프트", station: "plan", tab: "scenes" },
-  { id: "generate", name: "생성 담당", job: "Flow로 그리기", station: "gen", tab: "queue" },
+  { id: "generate", name: "생성 담당", job: "Flow로 이미지 생성", station: "gen", tab: "queue" },
   { id: "review", name: "검수·채택", job: "오류 점검·고르기·채택 컷 정리", station: "review", tab: "pick" },
 ];
 const DEFAULT_ROLES = { direction: "sora", planning: "yeojin", generate: "suho", review: "jihyun" };
@@ -54,8 +54,8 @@ function roleState() {
   o.generate = st.running ? { busy: true, kind: "work", say: "'" + ((items.find((x) => x.id === st.item) || {}).title || "컷") + "' 그리는 중!", act: ["진행 보기", "tab", { tab: "queue" }], count: (items.length - noRes.length) + "/" + items.length }
     : !items.length ? { kind: "idle", say: "컷만 생기면 바로 그릴 수 있어요." }
     : !flowReady ? { kind: "alert", say: "Flow 창부터 연결해 주세요. 생성할 창 지정 한 번이면 돼요.", act: ["Flow 연결하기", "tab", { tab: "queue" }] }
-    : noRes.length ? { kind: "idle", say: "아직 안 그린 컷이 " + noRes.length + "개예요. 그려도 될까요?", act: ["그리기 부탁", "teamDo", { role: "generate" }], count: (items.length - noRes.length) + "/" + items.length }
-    : { done: true, kind: "done", say: "전부 한 번씩 그렸어요. 더 그릴 건 컷에서 골라 주세요.", act: ["더 그리기", "tab", { tab: "scenes" }], count: items.length + "/" + items.length };
+    : noRes.length ? { kind: "idle", say: "아직 생성하지 않은 컷이 " + noRes.length + "개예요. 생성해도 될까요?", act: ["생성 부탁", "teamDo", { role: "generate" }], count: (items.length - noRes.length) + "/" + items.length }
+    : { done: true, kind: "done", say: "전부 한 번씩 그렸어요. 더 그릴 건 컷에서 골라 주세요.", act: ["더 생성하기", "tab", { tab: "scenes" }], count: items.length + "/" + items.length };
   o.review = errs.length ? { kind: "alert", say: "오류가 " + errs.length + "건이에요. 원인부터 볼게요.", act: ["원인 확인", "teamDo", { role: "review", err: errs[0].id }], count: "오류 " + errs.length }
     : res.length && noA.length ? { kind: "alert", say: "후보가 " + res.length + "장 왔어요. 마음에 드는 걸 골라 주세요.", act: ["고르러 가기", "tab", { tab: "pick" }], count: "후보 " + res.length }
     : items.length && !noA.length ? { done: true, kind: "done", say: "채택 컷 " + acuts + "장 다 모였어요. 영상으로 만들어 볼까요?", act: ["채택 컷 보기", "tab", { tab: "acuts" }], count: "채택 컷 " + acuts }

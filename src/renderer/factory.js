@@ -1,5 +1,5 @@
 /* 하이퍼 공장 — 진행 지도 (귀여운 아이소메트릭 일러스트 공장)
-   방향 연구소(룩 개발) → 컷 설계실(컷) → 그리기 스테이지(그리기·Flow) → 검수 라인(고르기) → 출하장(납품), 옆에 휴게실.
+   방향 연구소(룩 개발) → 컷 설계실(컷) → 생성 스테이지(그리기·Flow) → 검수 라인(고르기) → 출하장(납품), 옆에 휴게실.
    기계마다 진행률(%) 게이지, 공정 사이 하트 튜브 컨베이어는 진행률만큼 불이 켜지고 일하는 중이면 빨리 흐른다.
    방향키/WASD로 '나'를 움직여 기계 앞에서 Enter(들어가기)·Space(부탁/쓰다듬기), 1~8 이모티콘, C 응원하기.
    재미: 레벨·별조각·스티커북·친밀도·응원 부스트·피버 타임·이모티콘 반응·잡담·시간대·별조각 줍기·꾸미기 해금·효과음 */
@@ -66,7 +66,7 @@ const INK = "#2d2a5e", LW = 0.55;
 const ST = {
   lab: { fp: [2, 2, 6, 5], h: 18, name: "방향 연구소", sub: "방향 잡기", role: "direction", tab: "setup", spot: [4.2, 6.3], emo: "🎨" },
   plan: { fp: [9, 2, 13, 5], h: 16, name: "컷 설계실", sub: "01 스토리보드", role: "planning", tab: "scenes", spot: [11, 6.3], emo: "📖" },
-  gen: { fp: [16, 3, 20, 8], h: 16, name: "그리기 스테이지", sub: "02 생성 · Flow", role: "generate", tab: "queue", spot: [20.6, 9.6], emo: "⚡" },
+  gen: { fp: [16, 3, 20, 8], h: 16, name: "생성 스테이지", sub: "02 생성 · Flow", role: "generate", tab: "queue", spot: [20.6, 9.6], emo: "⚡" },
   review: { fp: [15, 13, 19, 17], h: 12, name: "검수 라인", sub: "03 고르기", role: "review", tab: "pick", spot: [17, 18.3], emo: "🔍" },
   dock: { fp: [4, 13, 8, 17], h: 12, name: "보관함", sub: "채택 컷 · 영상", role: "review", tab: "acuts", spot: [6, 18.3], emo: "📦" },
 };
@@ -319,7 +319,7 @@ function drawMachine(k, P, st) {
     });
     if (busy) for (let i = 0; i < 2; i++) { const ph = (t * 0.9 + i * 0.5) % 1; const [px2, py2] = iso(cx + 1, cy - 1, 24 + ph * 18); ctx.globalAlpha = 1 - ph; poly([[px2, py2], [px2 + 4, py2 - 1], [px2 + 5, py2 + 3], [px2 + 1, py2 + 4]], "#fff"); ctx.globalAlpha = 1; }
     gauge(x2, y1, y2, P, busy); lampOn(...iso(x2 - 0.5, y1 + 0.5, 13), st, P);
-  } else if (k === "gen") { // 그리기 스테이지: 계단 무대 + 번개 + 조명
+  } else if (k === "gen") { // 생성 스테이지: 계단 무대 + 번개 + 조명
     block(x1, y1, x2, y2, 0, 4, "#7d78f0");
     block(x1 + 0.2, y1 + 0.2, x2 - 0.2, y2 - 0.2, 4, 7, "#aaa6ff");
     block(x1 + 1, y1 + 0.4, x2 - 0.4, y1 + 2.4, 11, 8 + wob, "#9c97ff");

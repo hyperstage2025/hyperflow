@@ -36,7 +36,7 @@
         : o.gate === "video" ? A("wcGateVideo", "영상 승인", "primary", "play") + A("wcGateStop", "여기서 멈추기", "ghost")
         : o.gate === "pick" ? A("wcGatePickOpen", "고르기 화면 열기", "", "check") + A("wcGatePicked", "고른 컷으로 계속", "primary", "arrow") : "")
       : o.status === "승인 대기"
-      ? '<button class="btn small primary" data-act="wcDraw" data-pid="' + esc(pid) + '" data-order="' + esc(o.id) + '">' + ico("play") + "승인하고 생성</button>" + '<button class="btn small ghost" data-act="wcSkip" data-pid="' + esc(pid) + '" data-order="' + esc(o.id) + '">이번엔 생성 안 함</button>'
+      ? '<button class="btn small primary" data-act="wcDraw" data-pid="' + esc(pid) + '" data-order="' + esc(o.id) + '">' + ico("play") + "승인하고 생성</button>" + '<button class="btn small ghost" data-act="wcSkip" data-pid="' + esc(pid) + '" data-order="' + esc(o.id) + '">이번엔 생성하지 않기</button>'
       : o.status === "멈춤" ? '<button class="btn small" data-act="wcRetry" data-pid="' + esc(pid) + '" data-order="' + esc(o.id) + '">다시 이어서</button>' : "";
     return '<div class="wco ' + (ST[o.status] || "") + '"><div class="wcoh"><span class="pill ' + (ST[o.status] || "") + '">' + esc(o.status) + "</span>" +
       '<button class="wclink" data-act="wcOpen" data-pid="' + esc(pid) + '">' + esc(pname(pid)) + " 열기</button></div>" + steps + reps +
@@ -57,8 +57,8 @@
       ((c.avoid || []).length ? '<div class="wcli"><span>피할 것</span>' + c.avoid.map(esc).join(" · ") + "</div>" : "") + "</div>";
     if (c.type === "plan") return '<div class="wccard">' + (c.fields && c.fields.length ? '<div class="wck">' + esc(c.title || "기획 정리") + '</div><div class="wcgrid">' + c.fields.map(([k, v]) => '<div><span>' + esc(k) + "</span>" + (v === "확인 필요" ? '<em class="need">확인 필요</em>' : esc(v)) + "</div>").join("") + "</div>" + (c.note ? '<p class="wcnote">' + esc(c.note) + "</p>" : "") : "") +
       '<div class="wck' + (c.fields && c.fields.length ? " wck2" : "") + '">' + (c.fields && c.fields.length ? "이렇게 이어서 할게요" : esc(c.title || "이렇게 진행할게요")) + '</div><div class="wcplan">' +
-      (c.steps || []).map((x, k) => '<div class="wcpl' + (x.done ? " ok" : "") + '"><i>' + (x.done ? "✓" : k + 1) + "</i><span>" + esc(x.t) + "</span>" + (x.gate ? '<em class="gate">확인 필요</em>' : x.auto ? '<em class="auto">AI가 알아서</em>' : "") + "</div>").join("") + "</div>" +
-      (c.legend ? '<p class="wclegend"><em class="auto">AI가 알아서</em> 단계는 바로 진행하고, <em class="gate">확인 필요</em> 단계에서만 멈춰서 장면 설명·프롬프트·비용을 보여 드리고 승인을 받아요.</p>' : "") + "</div>";
+      (c.steps || []).map((x, k) => '<div class="wcpl' + (x.done ? " ok" : "") + '"><i>' + (x.done ? "✓" : k + 1) + "</i><span>" + esc(x.t) + "</span>" + (x.gate ? '<em class="gate">확인 필요</em>' : x.auto ? '<em class="auto">자동 진행</em>' : "") + "</div>").join("") + "</div>" +
+      (c.legend ? '<p class="wclegend"><em class="auto">자동 진행</em> 단계는 바로 진행하고, <em class="gate">확인 필요</em> 단계에서만 멈춰서 장면 설명·프롬프트·비용을 보여 드리고 승인을 받아요.</p>' : "") + "</div>";
     return "";
   }
   function msgHtml(m, i) {
@@ -73,7 +73,7 @@
   function targetSel() {
     const cp = curPid(), ps = (S.projects || []).slice(0, 40);
     const opt = (v, l) => '<option value="' + esc(v) + '"' + (CH.target === v ? " selected" : "") + ">" + esc(l) + "</option>";
-    return '<span class="wctgl">받는 곳</span><select id="wcTarget" title="지시를 받을 곳 — 프로젝트마다 대화가 따로 쌓여요">' + opt("auto", cp ? "→ " + pname(cp) : "→ 전체 (새 작업 · 파일 찾기)") + opt("new", "→ 새 프로젝트로") +
+    return '<span class="wctgl">보낼 곳</span><select id="wcTarget" title="지시를 받을 곳 — 프로젝트마다 대화가 따로 쌓여요">' + opt("auto", cp ? "→ " + pname(cp) : "→ 전체 (새 작업 · 파일 찾기)") + opt("new", "→ 새 프로젝트로") +
       ps.filter((p) => p.id !== cp).map((p) => opt(p.id, p.name)).join("") + "</select>";
   }
   // ---------- 오른쪽 패널: 작업 채팅 | 팀 메신저 ----------
@@ -84,7 +84,7 @@
   const tdock = (window.__tdock = Object.assign(document.createElement("div"), { id: "tdock", className: "tdock wcdock" }));
   let idleT = null, hover = false;
   const unread = () => { try { return Object.values(window.TM && TM.unread || {}).reduce((a, b) => a + b, 0); } catch { return 0; } };
-  // AI 남은 양(리소스)은 채팅이 오른쪽에 펼쳐져 있으면 채팅 아래에 둔다 (왼쪽 메뉴를 가리지 않게)
+  // AI 사용량(리소스)은 채팅이 오른쪽에 펼쳐져 있으면 채팅 아래에 둔다 (왼쪽 메뉴를 가리지 않게)
   const rsHere = () => visible() && CH.open && window.innerWidth > 760;
   window.rsInSide = () => !rsHere();
   let lastRs = null;

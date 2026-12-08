@@ -54,7 +54,7 @@
       const sub = (await r.pushManager.getSubscription()) || (await r.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: b64(k.key) }));
       const res = await fetch("/pc/push", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ sub }) });
       if (!res.ok) throw new Error("저장 실패");
-      toast("알림을 켰어요! 그리기가 끝나거나 승인이 필요하면 알려 드려요.");
+      toast("알림을 켰어요! 생성이 끝나거나 승인이 필요하면 알려 드려요.");
     } catch (e) { toast("알림을 켜지 못했어요: " + (e.message || e), true); }
     paint();
   };

@@ -9,7 +9,7 @@
     pin: '<path d="M9 4h6l-1 6 3 3H7l3-3zM12 13v7"/>', mini: '<path d="M5 19h14"/>', dock: '<rect x="4" y="4" width="16" height="16" rx="2"/><path d="M15 4v16"/>',
   };
   const ic = (k) => '<svg viewBox="0 0 24 24">' + I[k] + "</svg>";
-  const NM = ["방향", "컷", "그리기", "고르기", "보관"], KS = ["lab", "plan", "gen", "review", "dock"];
+  const NM = ["방향", "컷", "생성", "고르기", "보관"], KS = ["lab", "plan", "gen", "review", "dock"];
   fetch("/api/app%3Awin", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ cmd: "state" }) }).then((r) => r.json()).then((r) => { if (r.ok) { FX.onTop = !!r.data.onTop; FX.desk = true; FX.mode = r.data.fxMode === "big" ? "big" : "slim"; if (S.view === "factory") render(); } }).catch(() => {});
 
   function line(u, w) {

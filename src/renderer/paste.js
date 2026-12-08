@@ -126,6 +126,6 @@ document.addEventListener("paste", async (e) => {
       }
     }
     if (typeof reloadProject === "function" && S.tab === "brief") await reloadProject(); else render();
-    toast("붙여넣은 이미지 " + names.length + "장을 프로젝트 레퍼런스 폴더에 넣었습니다. 컷·바이블에서 고를 수 있습니다.");
+    toast("붙여넣은 이미지 " + names.length + "장을 프로젝트 레퍼런스 폴더에 넣었습니다. 컷·스타일 가이드에서 고를 수 있습니다.");
   } catch (err) { /* call/upload already showed the message */ }
 });

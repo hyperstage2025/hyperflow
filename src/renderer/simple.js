@@ -135,7 +135,7 @@ window.simpleActions = (tab) => {
 
 
 // ---------- ③ 무대 디자인 ----------
-// 무대 시안·렌더·사진(무대디자인 폴더)과 무대 3D의 LED 크기가 컷 기획·스타일 바이블에 함께 들어간다.
+// 무대 시안·렌더·사진(무대디자인 폴더)과 무대 3D의 LED 크기가 컷 기획·스타일 가이드에 함께 들어간다.
 async function stageLoad(force) {
   if (!S.cur) return;
   if (!force && GEN.stage && GEN.stage.pid === S.cur.id) return;
@@ -151,7 +151,7 @@ function stageBody() {
   const t = (r) => '<div class="t"><img src="' + esc(r.url) + '" alt="">' + (r.group === "무대디자인" ? '<button data-act="stageRemove" data-path="' + esc(r.path) + '" title="삭제">×</button>' : '<span class="cap">무대 3D</span>') + "</div>";
   const led = st.led ? '<div class="stinfo"><b>무대 3D에서 읽은 LED</b> 가로 ' + st.led.w + "m × 높이 " + st.led.h + "m · 비율 약 " + st.led.ratio + ":1 · 바닥에서 " + st.led.bottom + "m</div>"
     : '<div class="stinfo muted">무대 3D에서 도면을 세우면 LED 크기·비율도 자동으로 반영돼요. ' + btn("무대 3D 열기", "tab", { cls: "small ghost", data: { tab: "stage3d", nk: "stage3d" } }) + "</div>";
-  return '<p class="muted">우리는 무대에 걸리는 영상을 만들어요. 무대 시안·렌더·현장 사진을 넣으면 스타일 바이블과 컷 기획이 무대의 색·재질·구조와 LED 비율에 맞춰 나와요.</p>' +
+  return '<p class="muted">우리는 무대에 걸리는 영상을 만들어요. 무대 시안·렌더·현장 사진을 넣으면 스타일 가이드과 컷 기획이 무대의 색·재질·구조와 LED 비율에 맞춰 나와요.</p>' +
     '<div class="drop" data-drop="stageDesign"><div class="row spread"><span class="hint">무대 디자인 이미지를 끌어다 놓거나 복사해서 붙여넣기(' + PASTE_KEY + ")</span>" + btn("파일 선택", "stagePick", { cls: "small" }) + "</div>" +
     '<div class="thumbs">' + st.images.map(t).join("") + "</div></div>" + led;
 }
@@ -160,7 +160,7 @@ function setupGoBar() {
   const st = secStatus(), ok = (k) => st[k][1] === "ok";
   const ready = ok("info") || ok("refs");
   const g = G(), b = (g && g.bible) || {}, items = (g && g.items) || [];
-  const what = [b.locked ? "고정된 스타일로" : b.promptCore ? "스타일을 고정하고" : "스타일 바이블을 만들어 고정하고", items.length ? "컷 " + items.length + "개를" : "컷을 만든 뒤", "그릴 준비까지 (그리기는 승인 후)"].join(" ");
+  const what = [b.locked ? "고정된 스타일로" : b.promptCore ? "스타일을 고정하고" : "스타일 가이드을 만들어 고정하고", items.length ? "컷 " + items.length + "개를" : "컷을 만든 뒤", "생성 준비까지 (생성은 승인 후)"].join(" ");
   const chk = ["info", "refs", "style"].map((k) => '<span class="sgk ' + (ok(k) ? "ok" : "") + '">' + (ok(k) ? "✓ " : "· ") + { info: "기본 정보", refs: "참고 이미지", style: "스타일" }[k] + "</span>").join("");
   return '<div class="setupgo"><div class="grow"><div class="sgt">이 방향으로 작업 시작</div><div class="sgd">' + esc(what) + '</div><div class="sgks">' + chk + "</div></div>" +
     (items.length ? '<label class="sgn">컷 <b>' + items.length + "개</b> 있음</label>" : '<label class="sgn">컷 수 <input id="sgCount" type="text" inputmode="numeric" maxlength="2" value="6" placeholder="6" title="1~12 사이 숫자를 입력하세요"></label>') +
@@ -178,7 +178,7 @@ Object.assign(ACT, {
     try { if (window.HM) HM.orders = await call("ad:start", { id: S.cur.id, count: n }); else await call("ad:start", { id: S.cur.id, count: n }); }
     catch (e) { return toast(e.message || String(e), true); }
     S.tab = "scenes"; S.navKey = "image"; render(); main.scrollTop = 0;
-    toast("시작했어요. 스타일 → 컷까지 팀이 이어서 하고, 그리기 전에 승인을 받을게요. 진행 상황은 홈의 팀 보고에 올라와요.");
+    toast("시작했어요. 스타일 → 컷까지 팀이 이어서 하고, 생성 전에 승인을 받을게요. 진행 상황은 홈의 팀 보고에 올라와요.");
   },
 });
 // 컷 수: 숫자만 입력 (1~12)

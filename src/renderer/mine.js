@@ -54,7 +54,7 @@ function usageHtml() {
     : row({ name: "Claude", dot: "", warn: !!lim, left: lim ? "한도 도달" : cw && cw.login ? "로그인 필요" : "연결 안 됨", pct: null, order: '<a class="rs-link" data-act="claudeConnect">사용량 연결</a>', time: "" });
   // 줄이기: 직접 고른 적이 있으면 그대로, 없으면 화면 세로가 짧을 때(1000px 미만) 줄여서 시작
   let fold = innerHeight < 1000; try { const v = localStorage.getItem("hfRsFold"); if (v != null) fold = v === "1"; } catch {}
-  return '<div class="usage rs' + (fold ? " fold" : "") + '" role="group" aria-label="프로그램별 사용량과 순번"><div class="rs-h"><span class="rs-t">AI 남은 양</span><button class="rs-more" data-act="usageOpen">자세히</button><button class="rs-fold" data-act="usageFold" title="' + (fold ? "펼치기" : "줄이기") + '">' + (fold ? "▴" : "▾") + "</button></div>" +
+  return '<div class="usage rs' + (fold ? " fold" : "") + '" role="group" aria-label="프로그램별 사용량과 순번"><div class="rs-h"><span class="rs-t">AI 사용량</span><button class="rs-more" data-act="usageOpen">자세히</button><button class="rs-fold" data-act="usageFold" title="' + (fold ? "펼치기" : "줄이기") + '">' + (fold ? "▴" : "▾") + "</button></div>" +
     fl + vrow("flow", "Flow 영상 · Veo") + vrow("runway", "Runway UNLIMITED", true) + hfRow + gpt + gem + cl + "</div>";
 }
 window.usageHtml = usageHtml;
@@ -68,7 +68,7 @@ function vqHtml() {
     (rows.length ? '<ol class="vql">' + rows.map((r) => '<li class="' + (r.status === "생성 중" ? "on" : "") + '"><b>' + r.order + ". " + esc(r.scene) + "</b><small>" + esc(r.project) + " · " + esc(TL[r.tool] || r.tool) + "</small><em>" +
       (r.status === "생성 중" ? "만드는 중 · " + mins(r.elapsed) + " 지남 · 약 " + mins(r.left) + " 남음" : "약 " + mins(r.startIn) + " 뒤 시작 · " + mins(r.doneIn) + " 뒤 끝") + "</em></li>").join("") + "</ol>"
       : '<div class="muted">지금 만드는 영상이 없어요.</div>') +
-    (waitImg ? '<div class="ul">그리기(이미지) 순서 기다리는 중' + (q.imageNow ? " — 지금: " + esc(q.imageNow) : "") + '</div><ul class="vqw">' + waitImg + "</ul>" : "") +
+    (waitImg ? '<div class="ul">이미지 생성 순서 기다리는 중' + (q.imageNow ? " — 지금: " + esc(q.imageNow) : "") + '</div><ul class="vqw">' + waitImg + "</ul>" : "") +
     ((q.done || []).length ? '<div class="muted small">최근: ' + q.done.slice(0, 4).map((d) => esc(d.scene) + " " + (d.status === "완료" ? "✓ " + mins(d.took) : d.status)).join(" · ") + "</div>" : "") +
     '<div class="muted small">남은 시간은 이 PC에서 최근 만든 영상 시간(Runway 약 ' + mins(q.avg && q.avg.runway) + ", Flow 약 " + mins(q.avg && q.avg.flow) + ")으로 어림한 값이에요. Runway Unlimited는 서버 대기열에 따라 더 걸릴 수 있어요.</div></div>";
 }

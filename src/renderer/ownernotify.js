@@ -18,7 +18,7 @@
       const p = await proj(pid);
       if (!p.owner || p.notifyOwner === false || p.owner === TM.me.id) continue;
       const head = "[hyperflow] " + (p.name || pid);
-      const text = o.status === "승인 대기" ? head + " — 확인이 필요해요 ✋\n" + (last(o) || "그리기 전에 장면 설명과 프롬프트를 확인해 주세요.") + "\nhyperflow에서 승인하면 바로 만들기 시작해요."
+      const text = o.status === "승인 대기" ? head + " — 확인이 필요해요 ✋\n" + (last(o) || "생성 전에 장면 설명과 프롬프트를 확인해 주세요.") + "\nhyperflow에서 승인하면 바로 만들기 시작해요."
         : o.status === "완료" ? head + " — 단계 완료 ✓\n" + (last(o) || String(o.text || "").slice(0, 120))
         : head + " — 작업이 멈췄어요\n" + (last(o) || "확인해 주세요.");
       send(p.owner, text);

@@ -32,7 +32,7 @@ const RULES = [
 ].join("\n");
 
 const TASKS = {
-  bible: (c) => `프로젝트 폴더의 브리프와 아래 스타일 레퍼런스 이미지들을 직접 열어 보고(Read), 이 공연의 모든 이미지가 하나의 아트워크로 보이도록 '스타일 바이블'을 만들어라.
+  bible: (c) => `프로젝트 폴더의 브리프와 아래 스타일 레퍼런스 이미지들을 직접 열어 보고(Read), 이 공연의 모든 이미지가 하나의 아트워크로 보이도록 '스타일 가이드'을 만들어라.
 브리프:
 ${c.brief}
 ${c.bibleNote ? "사용자 메모: " + c.bibleNote + "\n" : ""}스타일 레퍼런스 파일(프로젝트 폴더 기준): ${c.refs.join(", ") || "(없음 — 브리프만으로)"}
@@ -43,15 +43,15 @@ palette는 4~6색.`,
   scenes: (c) => `프로젝트 폴더의 브리프·제작 리스트·자료(00_자료)를 읽고, 이 공연에 필요한 이미지 장면 리스트를 만들어라. ${c.count ? "장면 수: " + c.count + "개." : "필요한 만큼(보통 4~8개)."}
 브리프:
 ${c.brief}
-${c.bible ? "스타일 바이블(모든 장면이 따름, promptCore는 프로그램이 자동으로 붙이므로 prompt에 반복하지 말 것):\n" + c.bible + "\n" : ""}${c.note ? "사용자 요청: " + c.note + "\n" : ""}
+${c.bible ? "스타일 가이드(모든 장면이 따름, promptCore는 프로그램이 자동으로 붙이므로 prompt에 반복하지 말 것):\n" + c.bible + "\n" : ""}${c.note ? "사용자 요청: " + c.note + "\n" : ""}
 출력 JSON 형식:
 {"items":[{"title":"장면 제목(한글)","desc":"어떤 장면인지와 무대에서 쓰이는 방식(한글 1~2문장)","prompt":"영어 프롬프트(주제·구도 중심)"}]}`,
 
-  variants: (c) => `아래 장면을 '탐색' 단계로 서로 확실히 다른 방향 ${c.count || 4}가지로 변주하라. 같은 스타일 바이블 안에서 구도·시점·주제 해석·빛만 바꾼다.
+  variants: (c) => `아래 장면을 '탐색' 단계로 서로 확실히 다른 방향 ${c.count || 4}가지로 변주하라. 같은 스타일 가이드 안에서 구도·시점·주제 해석·빛만 바꾼다.
 장면: ${c.title}
 설명: ${c.desc}
 현재 프롬프트: ${c.prompt}
-${c.bible ? "스타일 바이블:\n" + c.bible + "\n" : ""}${c.note ? "사용자 요청: " + c.note + "\n" : ""}
+${c.bible ? "스타일 가이드:\n" + c.bible + "\n" : ""}${c.note ? "사용자 요청: " + c.note + "\n" : ""}
 출력 JSON 형식:
 {"variants":[{"label":"방향 이름(한글 2~6자)","desc":"무엇이 다른지(한글 한 문장)","prompt":"영어 프롬프트"}]}`,
 
@@ -60,7 +60,7 @@ ${c.bible ? "스타일 바이블:\n" + c.bible + "\n" : ""}${c.note ? "사용자
 설명: ${c.desc}
 좋음으로 고른 결과(파일 — 그때 쓴 프롬프트):
 ${c.liked.map((l) => "- " + l.file + " — " + l.prompt).join("\n")}
-${c.others.length ? "고르지 않은 결과(피할 방향 참고):\n" + c.others.map((l) => "- " + l.file + " — " + l.prompt).join("\n") + "\n" : ""}${c.bible ? "스타일 바이블:\n" + c.bible + "\n" : ""}${c.note ? "사용자 메모: " + c.note + "\n" : ""}
+${c.others.length ? "고르지 않은 결과(피할 방향 참고):\n" + c.others.map((l) => "- " + l.file + " — " + l.prompt).join("\n") + "\n" : ""}${c.bible ? "스타일 가이드:\n" + c.bible + "\n" : ""}${c.note ? "사용자 메모: " + c.note + "\n" : ""}
 출력 JSON 형식:
 {"why":"고른 이미지에서 살린 점(한글 1~2문장)","prompt":"영어 프롬프트"}`,
 
@@ -72,16 +72,16 @@ ${c.others.length ? "고르지 않은 결과(피할 방향 참고):\n" + c.other
 사용자 피드백: ${c.feedback}
 피드백 대상 결과(파일 — 그때 쓴 프롬프트):
 ${c.targets.map((l) => "- " + l.file + " — " + l.prompt).join("\n") || "(이미지 없음 — 프롬프트만 보고 반영)"}
-${c.bible ? "스타일 바이블(promptCore는 프로그램이 자동으로 붙이므로 반복하지 말 것):\n" + c.bible + "\n" : ""}
+${c.bible ? "스타일 가이드(promptCore는 프로그램이 자동으로 붙이므로 반복하지 말 것):\n" + c.bible + "\n" : ""}
 출력 JSON 형식:
 {"read":"이미지에서 본 현재 상태(한글 1문장)","change":"무엇을 어떻게 바꿨는지(한글 1~2문장)","prompt":"영어 프롬프트"}`,
 
-  direct: (c) => `사용자(디자이너, 이 프로젝트의 디렉터)가 프로젝트 진행 중에 방향을 바꾸는 디렉션을 줬다. 이 디렉션을 스타일 바이블과 장면 프롬프트에 반영하는 수정안을 만들어라.
+  direct: (c) => `사용자(디자이너, 이 프로젝트의 디렉터)가 프로젝트 진행 중에 방향을 바꾸는 디렉션을 줬다. 이 디렉션을 스타일 가이드과 장면 프롬프트에 반영하는 수정안을 만들어라.
 바꿀 필요가 없는 항목은 그대로 두고, 디렉션과 관련된 부분만 고친다.
 새 디렉션: ${c.text}
 ${c.others ? "이미 적용 중인 다른 디렉션(함께 지킬 것):\n" + c.others + "\n" : ""}브리프:
 ${c.brief}
-현재 스타일 바이블${c.bibleLocked ? "(고정됨)" : "(초안)"}:
+현재 스타일 가이드${c.bibleLocked ? "(고정됨)" : "(초안)"}:
 ${c.bible || "(아직 없음)"}
 장면 목록(id — 제목 — 현재 프롬프트):
 ${c.scenes.map((x) => "- " + x.id + " — " + x.title + " — " + x.prompt).join("\n") || "(장면 없음)"}
@@ -166,7 +166,7 @@ function taskText(task, ctx) {
   let t = TASKS[task](ctx);
   if (ctx.stage) t += "\n\n무대 디자인 (우리는 영상 디자인 파트다. 영상은 이 무대 위 LED에 걸린다 — 무대의 색·재질·조명·구조와 어울리고, LED 크기·비율에 맞는 구도로 만든다. 무대 이미지가 있으면 직접 열어 본다):\n" + ctx.stage;
   if (ctx.direction && task !== "direct") t += "\n\n프로젝트 디렉션(사용자가 진행 중에 정한 방향 — 다른 무엇보다 우선해서 반영):\n" + ctx.direction;
-  if (ctx.taste && task !== "taste") t += "\n\n이 디자이너의 평소 취향(참고 — 브리프·스타일 바이블·디렉션과 부딪히면 그쪽이 우선):\n" + ctx.taste;
+  if (ctx.taste && task !== "taste") t += "\n\n이 디자이너의 평소 취향(참고 — 브리프·스타일 가이드·디렉션과 부딪히면 그쪽이 우선):\n" + ctx.taste;
   return t;
 }
 async function run(task, ctx, opts) {

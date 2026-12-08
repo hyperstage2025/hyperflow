@@ -381,7 +381,7 @@ async function pcRoute(req, res, u) {
     save(true);
     return json(res, 200, { ok: true });
   }
-  if (u.pathname === "/pc/push-test" && req.method === "POST") { await pcPush({ title: "하이퍼 플로우", body: "알림이 잘 와요! 그리기가 끝나거나 승인이 필요하면 여기로 알려 드려요.", tag: "test" }); return json(res, 200, { ok: true }); }
+  if (u.pathname === "/pc/push-test" && req.method === "POST") { await pcPush({ title: "하이퍼 플로우", body: "알림이 잘 와요! 생성이 끝나거나 승인이 필요하면 여기로 알려 드려요.", tag: "test" }); return json(res, 200, { ok: true }); }
   return pcProxy(req, res, u.pathname.startsWith("/pc/") ? u.pathname.slice(3) : u.pathname);
 }
 // 홈 화면 앱(웹앱): 매니페스트·서비스 워커·아이콘은 로그인 없이 내려준다 (내용 없음)
@@ -398,7 +398,7 @@ const PC_PWA = {
     "  e.waitUntil(self.clients.matchAll({ type: 'window', includeUncontrolled: true }).then((list) => { for (const c of list) if (c.url.includes('/pc/') && 'focus' in c) return c.focus(); return self.clients.openWindow(url); })); });",
   ].join("\n") }),
 };
-// 이 PC의 작업 알림(그리기 끝·승인 요청·팀 보고)을 로그인한 휴대폰들로
+// 이 PC의 작업 알림(생성 완료·승인 요청·팀 보고)을 로그인한 휴대폰들로
 async function pcPush(n) {
   if (!webpush || !S || !S.vapid || !S.pcSubs) return;
   webpush.setVapidDetails(pushContact(), S.vapid.publicKey, S.vapid.privateKey);

@@ -29,8 +29,8 @@ function tabDirect() {
     '<div class="row end">' + btn("반영안 만들기", "dirPropose", { cls: "small accent", ic: "wand", data: { id: n.id } }) + btn("삭제", "dirDel", { cls: "small ghost danger", ic: "trash", data: { id: n.id } }) + "</div></div>").join("")
     : '<div class="card muted">아직 디렉션이 없습니다. 진행 중에 방향을 바꾸고 싶을 때 위에 적어 주세요.</div>';
   const summary = '<div class="card dirsum"><div class="dh">지금 이 프로젝트가 따르는 방향</div>' +
-    (on.length ? "<ol>" + on.map((n) => "<li>" + esc(n.text) + "</li>").join("") + "</ol>" : '<p class="muted">켜진 디렉션이 없습니다. 브리프와 스타일 바이블만 따릅니다.</p>') +
-    '<div class="row">' + btn("스타일 바이블 보기", "tab", { cls: "small ghost", data: { tab: "bible" } }) + btn("컷 보기", "tab", { cls: "small ghost", data: { tab: "scenes" } }) + "</div></div>";
+    (on.length ? "<ol>" + on.map((n) => "<li>" + esc(n.text) + "</li>").join("") + "</ol>" : '<p class="muted">켜진 디렉션이 없습니다. 브리프와 스타일 가이드만 따릅니다.</p>') +
+    '<div class="row">' + btn("스타일 가이드 보기", "tab", { cls: "small ghost", data: { tab: "bible" } }) + btn("컷 보기", "tab", { cls: "small ghost", data: { tab: "scenes" } }) + "</div></div>";
   return '<div class="split dirsplit"><div>' + compose + '<div class="sect"><h2>디렉션 기록</h2>' + list + "</div></div>" + summary + "</div>";
 }
 
@@ -40,7 +40,7 @@ function dirProposalDialog(noteId, prop) {
   const sRows = prop.scenes.map((x, i) => '<div class="prow"><input type="checkbox" class="dpS" data-i="' + i + '" checked><div class="grow"><b>' + esc(x.title) + "</b>" + (x.why ? ' <span class="muted">' + esc(x.why) + "</span>" : "") +
     '<div class="before mono">' + esc(x.before) + '</div><textarea class="mono dpP" data-i="' + i + '" rows="2">' + esc(x.prompt) + "</textarea></div></div>").join("");
   const m = dialogBox("<h2>디렉션 반영안</h2>" + (prop.summary ? '<div class="note">' + ico("compass") + "<div>" + esc(prop.summary) + "</div></div>" : "") +
-    '<div class="dh">스타일 바이블 ' + prop.bible.length + "항목</div>" + (bRows || '<p class="muted">바이블은 바꿀 것이 없습니다.</p>') +
+    '<div class="dh">스타일 가이드 ' + prop.bible.length + "항목</div>" + (bRows || '<p class="muted">바이블은 바꿀 것이 없습니다.</p>') +
     '<div class="dh">컷 프롬프트 ' + prop.scenes.length + "개</div>" + (sRows || '<p class="muted">바뀌는 컷이 없습니다.</p>') +
     '<p class="muted">체크한 것만 적용됩니다. 이전 프롬프트는 컷의 "이전 라운드"에 남습니다. 생성은 따로 승인한 뒤에만 합니다.</p>' +
     '<div class="row end"><button class="btn" id="dpNo">닫기</button><button class="btn" id="dpYes">선택한 것 적용</button><button class="btn primary" id="dpRun">' + ico("play") + "적용하고 다시 생성</button></div>", "wide");
@@ -53,7 +53,7 @@ function dirProposalDialog(noteId, prop) {
     if (!c.bible.length && !c.scenes.length) return toast("적용할 항목을 체크하세요.", true);
     closeDialog();
     S.gen = await call("dir:apply", { id: S.cur.id, noteId, bible: c.bible, scenes: c.scenes });
-    toast("반영했습니다 — 바이블 " + c.bible.length + "항목, 컷 " + c.scenes.length + "개");
+    toast("반영했습니다 — 스타일 가이드 " + c.bible.length + "항목, 컷 " + c.scenes.length + "개");
     if (andRun && c.scenes.length) { GEN.sel = new Set(c.scenes.map((x) => x.id)); S.tab = "scenes"; render(); return ACT.genRun(); }
     render();
   };
