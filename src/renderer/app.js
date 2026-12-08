@@ -274,8 +274,13 @@ const NAVH = { back: [], fwd: [], last: null, moving: false };
 const navKey = () => JSON.stringify([S.view, S.view === "project" && S.cur ? S.cur.id : "", S.view === "project" ? S.tab : "", S.view === "settings" ? S.setTab || "" : ""]);
 function navRecord() {
   const k = navKey();
-  if (NAVH.moving) { NAVH.last = k; return; }
-  if (NAVH.last && NAVH.last !== k) { NAVH.back.push(NAVH.last); if (NAVH.back.length > 50) NAVH.back.shift(); NAVH.fwd = []; }
+  if (NAVH.moving) { NAVH.last = k; NAVH.at = Date.now(); return; }
+  if (NAVH.last && NAVH.last !== k) {
+    // 잠깐 거쳐 간 화면(0.6초 안에 다른 화면으로 넘어감)은 기록하지 않는다 → 실제로 보던 페이지로만 돌아간다
+    if (Date.now() - (NAVH.at || 0) >= 600) { NAVH.back.push(NAVH.last); if (NAVH.back.length > 50) NAVH.back.shift(); }
+    NAVH.fwd = []; NAVH.at = Date.now();
+  }
+  if (NAVH.last !== k && !NAVH.at) NAVH.at = Date.now();
   NAVH.last = k;
 }
 async function navGo(dir) {
@@ -288,7 +293,7 @@ async function navGo(dir) {
     if (view === "project" && pid) { if (!S.cur || S.cur.id !== pid) await openProject(pid); S.view = "project"; S.tab = tab || "home"; }
     else { S.view = view; if (view === "settings") S.setTab = stab || "ai"; }
     render(); main.scrollTop = 0;
-  } finally { NAVH.moving = false; NAVH.last = navKey(); }
+  } finally { NAVH.moving = false; NAVH.last = navKey(); NAVH.at = Date.now(); }
 }
 window.navGo = navGo;
 // 마우스 4번(뒤로)·5번(앞으로) 버튼
