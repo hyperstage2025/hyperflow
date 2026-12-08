@@ -269,8 +269,36 @@ function sideHtml() {
     (S.settings && S.settings.setupDone ? (window.teamSideHtml ? teamSideHtml() : "") + (window.usageHtml && (!window.rsInSide || rsInSide()) ? usageHtml() : "") + '<button class="navguide" data-act="tourOpen">' + ico("help") + "사용 가이드</button>" : "") + ws;
 }
 
+// ---------- 앞/뒤 페이지 (마우스 옆 버튼 · Alt+←/→) ----------
+const NAVH = { back: [], fwd: [], last: null, moving: false };
+const navKey = () => JSON.stringify([S.view, S.view === "project" && S.cur ? S.cur.id : "", S.view === "project" ? S.tab : "", S.view === "settings" ? S.setTab || "" : ""]);
+function navRecord() {
+  const k = navKey();
+  if (NAVH.moving) { NAVH.last = k; return; }
+  if (NAVH.last && NAVH.last !== k) { NAVH.back.push(NAVH.last); if (NAVH.back.length > 50) NAVH.back.shift(); NAVH.fwd = []; }
+  NAVH.last = k;
+}
+async function navGo(dir) {
+  const from = dir < 0 ? NAVH.back : NAVH.fwd, to = dir < 0 ? NAVH.fwd : NAVH.back;
+  const k = from.pop(); if (!k) return;
+  to.push(NAVH.last);
+  const [view, pid, tab, stab] = JSON.parse(k);
+  NAVH.moving = true;
+  try {
+    if (view === "project" && pid) { if (!S.cur || S.cur.id !== pid) await openProject(pid); S.view = "project"; S.tab = tab || "home"; }
+    else { S.view = view; if (view === "settings") S.setTab = stab || "ai"; }
+    render(); main.scrollTop = 0;
+  } finally { NAVH.moving = false; NAVH.last = navKey(); }
+}
+window.navGo = navGo;
+// 마우스 4번(뒤로)·5번(앞으로) 버튼
+window.addEventListener("mouseup", (e) => { if (e.button === 3 || e.button === 4) { e.preventDefault(); navGo(e.button === 3 ? -1 : 1); } });
+window.addEventListener("mousedown", (e) => { if (e.button === 3 || e.button === 4) e.preventDefault(); });
+window.addEventListener("keydown", (e) => { if (e.altKey && (e.key === "ArrowLeft" || e.key === "ArrowRight") && !/^(INPUT|TEXTAREA)$/.test((document.activeElement || {}).tagName || "")) { e.preventDefault(); navGo(e.key === "ArrowLeft" ? -1 : 1); } });
+
 function render() {
   if (S.view === "project" && window.normTab) normTab();
+  navRecord();
   $("#side").innerHTML = sideHtml();
   if (window.HF_APP === "factory") S.view = "factory";
   else if (!S.settings.workspace || !S.settings.setupDone || S.view === "start") { main.innerHTML = viewStart(); main.classList.remove("wide"); return startTick(); }
