@@ -652,7 +652,8 @@ const ACT = {
   open: (d) => { S.tab = "home"; S.navKey = null; S.sec = 0; return openProject(d.id); },
   async back() { S.projects = await call("projects:list"); S.view = "projects"; render(); },
   tab: (d) => { S.setupStay = false; S.tab = d.tab; S.navKey = d.nk || null; if (d.sec) GEN.sec = d.sec; render(); main.scrollTop = 0; },
-  openFolder: () => call("shell:open", { target: S.cur.dir }),
+  // 프로젝트에 작업 폴더를 연결해 뒀으면 그 폴더를, 아니면 프로젝트 저장 폴더를 연다
+  openFolder: () => (S.cur.project && S.cur.project.folder ? call("project:openFolder", { id: S.cur.id }).catch(() => call("shell:open", { target: S.cur.dir })) : call("shell:open", { target: S.cur.dir })),
   openImage: (d) => { if (d.path) call("shell:open", { target: d.path }); },
   async toggleStyle(d) {
     const st = S.cur.project.styles || (S.cur.project.styles = []);
