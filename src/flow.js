@@ -65,14 +65,31 @@ const __vsrc = (v) => v.currentSrc || v.src || ((v.querySelector('source') || {}
 const __vkey = (v) => { const box = v.closest('flow-video-tile, flow-grid-tile-container'); const h = v.closest('[data-media-id]') || (box && box.querySelector('[data-media-id]')); const id = h && h.getAttribute('data-media-id'); if (id) return id; const s = __vsrc(v); return s ? 'src:' + s.split('?')[0].slice(-80) : ''; };
 `;
 
+// 분홍 버튼: Flow의 대화상자·팝업(브라우저 최상단 층)이 버튼을 덮거나 화면을 '누를 수 없게' 만들어도 눌리도록
+//  - 버튼을 팝오버(최상단 층)로 띄우고 1초마다 다시 맨 위로 올린다
+//  - 클릭은 버튼 자체가 아니라 창 전체에서 가장 먼저 받아, 누른 위치가 버튼 안인지로 판단한다
+const PICK_HOOK = `(() => {
+  if (window.__hsPickHook) return true; window.__hsPickHook = 1;
+  const hit = (e) => { const d = document.getElementById('__hsPick'); if (!d) return false; const r = d.getBoundingClientRect(); const x = e.clientX, y = e.clientY; return r.width > 0 && x >= r.left && x <= r.right && y >= r.top && y <= r.bottom; };
+  const mark = (e) => { if (!hit(e)) return; e.preventDefault(); e.stopImmediatePropagation(); window.__hsPicked = Date.now(); try { sessionStorage.setItem('__hsPicked', '1'); } catch (x) {} const d = document.getElementById('__hsPick'); if (d) { d.textContent = '✓ 지정됨 — 하이퍼 플로우로 돌아가세요'; d.style.background = '#22a565'; } };
+  for (const t of ['pointerdown', 'mousedown', 'click', 'touchstart']) window.addEventListener(t, mark, true);
+  return true;
+})()`;
 const PICK_JS = `(() => {
-  if (document.getElementById('__hsPick')) return true;
-  const d = document.createElement('div'); d.id = '__hsPick';
-  d.textContent = '하이퍼 플로우 · 이 창에서 생성하기';
-  Object.assign(d.style, { position: 'fixed', top: '14px', left: '50%', transform: 'translateX(-50%)', zIndex: '2147483647', background: '#ff4d8d', color: '#fff',
-    font: '600 15px/1.2 system-ui, sans-serif', padding: '13px 20px', borderRadius: '999px', boxShadow: '0 8px 28px rgba(0,0,0,.4)', cursor: 'pointer', userSelect: 'none' });
-  d.addEventListener('click', (e) => { e.stopPropagation(); window.__hsPicked = Date.now(); try { sessionStorage.setItem('__hsPicked', '1'); } catch (x) {} d.textContent = '✓ 지정됨 — 하이퍼 플로우로 돌아가세요'; d.style.background = '#22a565'; }, true);
-  document.documentElement.appendChild(d); return true;
+  ${PICK_HOOK};
+  let d = document.getElementById('__hsPick');
+  if (!d) {
+    d = document.createElement('div'); d.id = '__hsPick';
+    d.textContent = '하이퍼 플로우 · 이 창에서 생성하기';
+    Object.assign(d.style, { position: 'fixed', top: '14px', left: '50%', right: 'auto', bottom: 'auto', margin: '0', border: '0', transform: 'translateX(-50%)', zIndex: '2147483647', background: '#ff4d8d', color: '#fff',
+      font: '600 15px/1.2 system-ui, sans-serif', padding: '13px 20px', borderRadius: '999px', boxShadow: '0 8px 28px rgba(0,0,0,.4)', cursor: 'pointer', userSelect: 'none', pointerEvents: 'auto', inset: '14px auto auto 50%' });
+    try { d.setAttribute('popover', 'manual'); } catch (e) {}
+    (document.body || document.documentElement).appendChild(d);
+  }
+  const top = () => { try { if (d.hidePopover && d.matches(':popover-open')) d.hidePopover(); if (d.showPopover) d.showPopover(); } catch (e) {} };
+  top();
+  if (!window.__hsPickTop) window.__hsPickTop = setInterval(() => { const x = document.getElementById('__hsPick'); if (!x) { clearInterval(window.__hsPickTop); window.__hsPickTop = 0; return; } try { if (x.hidePopover && x.matches(':popover-open')) x.hidePopover(); if (x.showPopover) x.showPopover(); } catch (e) {} }, 1000);
+  return true;
 })()`;
 const PIN_JS = `(() => {
   if (document.getElementById('__hsPin')) return true;
@@ -667,7 +684,7 @@ class Flow {
   async armTab(tid) {
     try {
       await this.evalIn(tid, PICK_JS);
-      await this.cdp.send("Page.addScriptToEvaluateOnNewDocument", { source: "window.addEventListener('DOMContentLoaded',()=>{ try { if (sessionStorage.getItem('__hsArm')) {" + PICK_JS + "} } catch (e) {} });" }, this.pickSessions[tid]).catch(() => {});
+      await this.cdp.send("Page.addScriptToEvaluateOnNewDocument", { source: "try { if (sessionStorage.getItem('__hsArm')) {" + PICK_HOOK + "} } catch (e) {} window.addEventListener('DOMContentLoaded',()=>{ try { if (sessionStorage.getItem('__hsArm')) {" + PICK_JS + "} } catch (e) {} });" }, this.pickSessions[tid]).catch(() => {});
       await this.evalIn(tid, "try { sessionStorage.setItem('__hsArm', '1') } catch (e) {} ; true");
     } catch {}
   }
@@ -686,7 +703,7 @@ class Flow {
   }
   async disarmPick() {
     for (const [tid, sid] of Object.entries(this.pickSessions)) {
-      try { await this.cdp.send("Runtime.evaluate", { expression: "window.__hsPicked = 0; try { sessionStorage.removeItem('__hsArm'); sessionStorage.removeItem('__hsPicked'); } catch (e) {} var e = document.getElementById('__hsPick'); if (e) e.remove();" }, sid, 4000); } catch {}
+      try { await this.cdp.send("Runtime.evaluate", { expression: "window.__hsPicked = 0; try { sessionStorage.removeItem('__hsArm'); sessionStorage.removeItem('__hsPicked'); } catch (e) {} var e = document.getElementById('__hsPick'); if (e) { try { e.hidePopover && e.hidePopover(); } catch (x) {} e.remove(); }" }, sid, 4000); } catch {}
       try { await this.cdp.send("Target.detachFromTarget", { sessionId: sid }); } catch {}
     }
     this.pickSessions = {};

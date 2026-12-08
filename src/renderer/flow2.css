@@ -433,3 +433,13 @@ body.ob-on #sideGrip, html.app-factory #sideGrip { display: none; }
 .wcdrop b { display: block; font-size: 12.5px; }
 .wcdrop em { display: block; font-style: normal; font-size: 11px; color: #7d818c; }
 .wcdrop:hover { border-color: #8f9bff; }
+/* 여러 개 고르기: 고른 카드에 체크 표시 */
+.npc { position: relative; }
+.npc.on::after { content: "✓"; position: absolute; top: 10px; right: 12px; width: 20px; height: 20px; border-radius: 50%; background: #8f9bff; color: #0b0d14; font: 700 12px/20px system-ui, sans-serif; text-align: center; }
+/* AI 연결 맨 아래 저장 */
+.setsave { display: flex; align-items: center; justify-content: flex-end; gap: 14px; margin: 22px 0 8px; padding-top: 16px; border-top: 1px solid var(--line2, #262933); }
+/* Runway 세션(영상·이미지) */
+.rwsec { padding: 12px 0; border-top: 1px solid var(--line2, #262933); }
+.rwsec:first-child { border-top: 0; padding-top: 0; }
+.rwsh { display: flex; align-items: center; gap: 10px; margin-bottom: 8px; flex-wrap: wrap; }
+.rwsh code { max-width: 260px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

@@ -4,7 +4,7 @@ const MODEL_CACHE = {};
 async function siteModels(site, kind, refresh) {
   const key = site + ":" + kind;
   if (!refresh && MODEL_CACHE[key] && MODEL_CACHE[key].list.length) return MODEL_CACHE[key];
-  const r = site === "hf" ? await call("hf:models", { kind, refresh: !!refresh }) : await call("runway:models", { refresh: !!refresh });
+  const r = site === "hf" ? await call("hf:models", { kind, refresh: !!refresh }) : await call("runway:models", { kind, refresh: !!refresh });
   MODEL_CACHE[key] = r || { list: [], at: 0 };
   return MODEL_CACHE[key];
 }

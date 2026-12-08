@@ -207,12 +207,21 @@ const PFIELDS = [
 window.HF_FIELDS = PFIELDS;
 function newProduction(preset) {
   return new Promise((resolve) => {
-    let pick = (CATS.find((c) => c.k === preset || c.mode === preset) || CATS[0]).k;
+    // 여러 개 고를 수 있다 (예: 기획안 + 영상 + 3D). '아직 모르겠어요'는 혼자만
+    const picks = new Set([(CATS.find((c) => c.k === preset || c.mode === preset) || CATS[0]).k]);
+    const ORDER = ["video", "img2vid", "image", "stage3d", "plan", "unsure"];
+    const toggle = (k) => {
+      if (k === "unsure") { picks.clear(); picks.add(k); return; }
+      picks.delete("unsure");
+      if (picks.has(k)) { if (picks.size > 1) picks.delete(k); } else picks.add(k);
+      // 영상 콘텐츠는 이미지 → 영상을 다 포함하므로 '이미지로 영상만'과 같이 고르지 않는다
+      if (k === "video") picks.delete("img2vid"); if (k === "img2vid") picks.delete("video");
+    };
     let field = "", sub = "";
     const fields = () => PFIELDS.map((f) => '<button type="button" class="npfc' + (field === f.k ? " on" : "") + '" data-f="' + esc(f.k) + '">' + esc(f.ko) + "</button>").join("") +
       ((PFIELDS.find((f) => f.k === field) || {}).sub ? '<div class="npsub">' + PFIELDS.find((f) => f.k === field).sub.map((x) => '<button type="button" class="npfc sm' + (sub === x ? " on" : "") + '" data-s="' + esc(x) + '">' + esc(x) + "</button>").join("") + "</div>" : "");
-    const cards = () => CATS.map((c) => '<button class="npc' + (pick === c.k ? " on" : "") + '" data-k="' + c.k + '"><span class="npic">' + c.ic + "</span><span><b>" + esc(c.ko) + "</b><em>" + esc(c.desc) + "</em></span></button>").join("");
-    const m = dialogBox('<div class="npq"><h2>무엇을 만들까요?</h2><p class="sub">종류만 고르세요. 나머지는 채팅에서 자료를 넣으며 정해요.</p>' +
+    const cards = () => CATS.map((c) => '<button class="npc' + (picks.has(c.k) ? " on" : "") + '" data-k="' + c.k + '" aria-pressed="' + picks.has(c.k) + '"><span class="npic">' + c.ic + "</span><span><b>" + esc(c.ko) + "</b><em>" + esc(c.desc) + "</em></span></button>").join("");
+    const m = dialogBox('<div class="npq"><h2>무엇을 만들까요?</h2><p class="sub">만들 것을 고르세요. 여러 개 함께 골라도 돼요 (예: 기획안 + 영상 + 3D). 나머지는 채팅에서 자료를 넣으며 정해요.</p>' +
       '<div class="npcs" id="npCats">' + cards() + "</div>" +
       '<div class="npf"><span class="npfh">분야</span><div class="npfs" id="npFields">' + fields() + "</div></div>" +
       '<div class="npqrow"><input id="npName" placeholder="이름 (비워 두면 종류와 날짜로 지어요)"><button class="btn primary big" id="npYes">시작하기 →</button></div>' +
@@ -220,16 +229,16 @@ function newProduction(preset) {
     const bindF = () => m.querySelectorAll("#npFields .npfc").forEach((b) => (b.onclick = () => { if (b.dataset.s != null) sub = sub === b.dataset.s ? "" : b.dataset.s; else { field = b.dataset.f; sub = ""; } $("#npFields", m).innerHTML = fields(); bindF(); }));
     bindF();
     const bind = () => m.querySelectorAll(".npc").forEach((b) => {
-      b.onclick = () => { pick = b.dataset.k; $("#npCats", m).innerHTML = cards(); bind(); };
-      b.ondblclick = () => { pick = b.dataset.k; go(); };
+      b.onclick = () => { toggle(b.dataset.k); $("#npCats", m).innerHTML = cards(); bind(); };
     });
     const go = () => {
-      const c = CATS.find((x) => x.k === pick) || CATS[0];
+      const list = ORDER.filter((k) => picks.has(k)), c = CATS.find((x) => x.k === list[0]) || CATS[0];
       const d = new Date(), t = (n) => String(n).padStart(2, "0");
-      const name = ($("#npName", m).value || "").trim() || c.ko.replace(/\s*·\s*/g, "_").replace(/\s+/g, "") + "_" + t(d.getHours()) + t(d.getMinutes());
+      const short = (k) => (CATS.find((x) => x.k === k) || c).ko.split("·")[0].replace(/\s+/g, "");
+      const name = ($("#npName", m).value || "").trim() || list.map(short).join("+") + "_" + t(d.getHours()) + t(d.getMinutes());
       closeDialog();
       const F = PFIELDS.find((x) => x.k === field) || {};
-      resolve({ name, mode: c.mode, cat: c.k, field: sub ? field + "·" + sub : field, ratio: F.ratio || "", screen: "", seconds: 0, due: "", folder: "", visibility: "private", intent: "", files: [], method: c.mode === "plan" ? "" : "ai" });
+      resolve({ name, mode: c.mode, cat: c.k, cats: list, field: sub ? field + "·" + sub : field, ratio: F.ratio || "", screen: "", seconds: 0, due: "", folder: "", visibility: "private", intent: "", files: [], method: c.mode === "plan" ? "" : "ai" });
     };
     bind();
     $("#npYes", m).onclick = go;
@@ -260,14 +269,14 @@ Object.assign(ACT, {
   async modeNew(d) {
     const w = await newProduction(d && d.m); if (!w) return;
     let id;
-    try { id = await call("project:create", { data: { name: w.name, mode: w.mode, cat: w.cat, kickoff: w.cat, field: w.field, method: w.method, ratio: w.ratio, screen: w.screen, intent: w.intent, seconds: w.seconds || undefined, due: w.due, genre: "", styles: [] } }); }
+    try { id = await call("project:create", { data: { name: w.name, mode: w.mode, cat: w.cat, cats: w.cats || [w.cat], kickoff: w.cat, field: w.field, method: w.method, ratio: w.ratio, screen: w.screen, intent: w.intent, seconds: w.seconds || undefined, due: w.due, genre: "", styles: [] } }); }
     catch (e) { toast(e.message || String(e), true); return; }
     S.projects = await call("projects:list");
     S.tab = "home"; S.sec = 0;
     await _open({ id });
     S.tab = "home"; render();
     // 바로 채팅으로: AD가 자료를 달라고 먼저 말을 건다
-    await call("work:greet", { pid: id, cat: w.cat }).catch(() => {});
+    await call("work:greet", { pid: id, cat: w.cat, cats: w.cats }).catch(() => {});
     if (window.CH) { CH.target = "auto"; CH.open = true; CH.tab = "work"; CH.pin = true; try { localStorage.setItem("hfWcPin", "1"); } catch {} }
     if (window.onWchatEvent) window.onWchatEvent();
     setTimeout(() => { const t = document.querySelector("#wcText"); if (t) t.focus(); }, 120);

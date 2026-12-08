@@ -1283,7 +1283,7 @@ module.exports = function register({ handle, workspace, progress, settings }) {
     const [rw, gm, hs] = await Promise.all([runway.status().catch((e) => ({ error: e.message })), gemini.status().catch((e) => ({ error: e.message })), hf.status().catch((e) => ({ error: e.message }))]);
     gemLast = Object.assign({ checked: true }, gm);
     if (hs && hs.balance != null) usage.setHf({ balance: hs.balance });
-    return { runway: rw, gemini: gm, higgsfield: Object.assign({ floor: HF_FLOOR }, hs), runwayModel: RUNWAY_MODEL(), video: { running: vstate.running } };
+    return { runway: rw, gemini: gm, higgsfield: Object.assign({ floor: HF_FLOOR }, hs), runwayModel: RUNWAY_MODEL(), runwayImageModel: (settings.publicView().runwayImageModel || ""), runwaySession: (settings.publicView().runwaySession || {}), video: { running: vstate.running } };
   });
   handle("runway:open", () => runway.queue(async () => runway.open()));
   handle("gemini:open", () => gemini.queue(async () => { const s = await gemini.open(); gemLast = Object.assign({ checked: true }, s); return s; }));
@@ -1341,15 +1341,37 @@ module.exports = function register({ handle, workspace, progress, settings }) {
     } finally { hf.busy = false; }
   });
   // Runway 모델 목록 (Unlimited 확인과 별개)
-  handle("runway:models", async ({ refresh } = {}) => {
-    const saved = usage.getModels("runway", "video");
+  try { runway.setSessions((settings && settings.publicView().runwaySession) || {}); } catch {}
+  handle("runway:models", async ({ refresh, kind } = {}) => {
+    const k = kind === "image" ? "image" : "video";
+    const LLM = /(sonnet|opus|haiku|fable|gpt-?\d|claude|gemini \d|astra|reasoning|responses)/i; // 예전에 채팅 모델을 잘못 읽어 둔 것은 버린다
+    const saved = usage.getModels("runway", k); saved.list = saved.list.filter((m) => !LLM.test(m.name + " " + (m.desc || "")));
     if (!refresh && saved.list.length) return saved;
-    const list = await runway.listModels();
-    if (!list.length) throw new Error("Runway 모델 목록을 읽지 못했습니다.");
-    usage.setModels("runway", "video", list);
-    event({ log: "Runway 모델 " + list.length + "개를 읽었어요." });
-    return usage.getModels("runway", "video");
+    const list = await runway.listModels(k);
+    usage.setModels("runway", k, list);
+    event({ log: "Runway " + (k === "image" ? "이미지" : "영상") + " 모델 " + list.length + "개를 읽었어요." });
+    return usage.getModels("runway", k);
   });
+  // 만들 세션(탭) 지정 — Flow와 같은 분홍 버튼 방식, 영상·이미지 따로
+  handle("runway:arm", async () => {
+    if (!(await flow.alive())) await flow.launch();
+    await runway.page(true).catch(() => {});
+    await flow.armPick();
+    return { tabs: (await flow.listTabs()).tabs.filter((t) => /runwayml\.com/.test(t.url)) };
+  });
+  handle("runway:picked", async () => ({ targetId: await flow.pollPick() }));
+  handle("runway:pin", async ({ kind, targetId }) => {
+    const k = kind === "image" ? "image" : "video";
+    await flow.disarmPick().catch(() => {});
+    const { tabs } = await flow.listTabs(); const t = tabs.find((x) => x.targetId === targetId);
+    if (!t || !/runwayml\.com/.test(t.url)) throw new Error("Runway 탭을 골라 주세요. (고른 탭이 Runway가 아니에요)");
+    const cur = Object.assign({}, (settings.publicView().runwaySession) || {}); cur[k] = { url: t.url.split("#")[0], title: t.title, targetId };
+    settings.update({ runwaySession: cur }); runway.setSessions(cur);
+    event({ log: "Runway " + (k === "image" ? "이미지" : "영상") + " 세션 지정: " + (t.title || t.url), changed: true });
+    return cur[k];
+  });
+  handle("runway:unpin", ({ kind }) => { const cur = Object.assign({}, (settings.publicView().runwaySession) || {}); delete cur[kind === "image" ? "image" : "video"]; settings.update({ runwaySession: cur }); runway.setSessions(cur); return true; });
+  handle("runway:setImageModel", ({ model }) => { settings.update({ runwayImageModel: String(model || "").trim() }); return settings.publicView().runwayImageModel; });
   handle("runway:setModel", ({ model }) => { settings.update({ runwayModel: String(model || "").trim() }); return RUNWAY_MODEL(); });
 
   // 스토리보드 '영상' 탭과 설정의 도구 목록에서도 같은 창·같은 줄로 쓰도록 연결

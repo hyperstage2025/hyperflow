@@ -215,7 +215,21 @@ const R = {
 };
 
 class Runway extends Site {
-  constructor(flow) { super(flow, { name: "Runway", match: /runwayml\.com/, home: "https://app.runwayml.com/" }); this.models = { list: [], at: 0 }; }
+  constructor(flow) { super(flow, { name: "Runway", match: /runwayml\.com/, home: "https://app.runwayml.com/" }); this.models = { list: [], at: 0 }; this.sessions = {}; this.kind = "video"; }
+  // 만들 세션(탭) 지정: 영상용·이미지용 따로. 탭 번호는 창을 다시 열면 바뀌므로 주소도 같이 기억한다
+  setSessions(s) { this.sessions = Object.assign({}, s || {}); }
+  async page(open = true, kind) {
+    const k = kind || this.kind || "video", ses = this.sessions[k];
+    if (ses && (ses.targetId || ses.url)) {
+      await this.flow.launch(); await this.flow.connect();
+      const { targetInfos } = await this.cdp.send("Target.getTargets");
+      const pages = targetInfos.filter((t) => t.type === "page" && this.match.test(t.url));
+      let t = pages.find((x) => x.targetId === ses.targetId) || pages.find((x) => ses.url && x.url.split("?")[0] === ses.url.split("?")[0]);
+      if (!t && open && ses.url) { const r = await this.cdp.send("Target.createTarget", { url: ses.url, background: true }); t = { targetId: r.targetId, url: ses.url }; await sleep(4000); }
+      if (t) { if (t.targetId !== this.targetId) { this.session = null; this.targetId = t.targetId; } ses.targetId = t.targetId; }
+    }
+    return super.page(open);
+  }
 
   async status() {
     if (!(await this.flow.alive())) return { running: false };
@@ -264,23 +278,27 @@ class Runway extends Site {
   // ---- 모델 목록 전체 읽기 / 이름으로 고르기 (Unlimited 확인은 생성 때 따로 한다) ----
   async openModelPicker() {
     await this.run(pickerLib);
-    const opener = (H) => H.qa("button, [role=combobox]").filter((b) => H.vis(b) && !b.closest("[role=dialog], [role=listbox], [role=menu]")).find((b) => { const t = H.txt(b); return t.length < 60 && /(gen-?\d|seedance|veo|kling|aleph|wan\b|hailuo|act-?two|frames|model)/i.test(t); }) || null;
+    // 생성 도구의 모델 버튼만 (런웨이 채팅창의 Sonnet·GPT 같은 대화 모델 버튼은 제외)
+    const opener = (H) => H.qa("button, [role=combobox]").filter((b) => H.vis(b) && !b.closest("[role=dialog], [role=listbox], [role=menu]")).find((b) => { const t = H.txt(b); return t.length < 60 && !/(sonnet|opus|haiku|fable|gpt|claude|gemini \d|reasoning|responses)/i.test(t) && /(gen-?\d|seedance|veo|kling|aleph|wan\b|hailuo|act-?two|frames|nano ?banana|imagen|flux|seedream|ideogram|gpt-?image|model)/i.test(t); }) || null;
     for (let k = 0; k < 3; k++) { if (!(await this.run((H) => H.layers().length).catch(() => 0))) break; await this.key("Escape", "Escape", 27); await sleep(250); }
     await this.click(opener, [], "모델 고르기");
     let ok = await this.waitUntil((H) => H.layers().some((l) => H.optsIn(l).length > 1), [], 6000, 300);
     if (!ok) { await this.front(); await sleep(600); await this.click(opener, [], "모델 고르기"); ok = await this.waitUntil((H) => H.layers().some((l) => H.optsIn(l).length > 1), [], 6000, 300); }
     if (!ok) throw new Error("Runway 모델 목록 창이 열리지 않았습니다. Runway 창에서 영상 생성 화면을 열어 주세요.");
   }
-  async listModels() {
+  async listModels(kind) {
     return this.queue(async () => {
-      await this.page(true);
+      this.kind = kind === "image" ? "image" : "video";
+      await this.page(true, this.kind);
       const i = await this.run(R.inspect);
       if (i.signIn) throw new Error("Runway 창에서 로그인이 필요합니다.");
       await this.openModelPicker();
       const opts = await this.run((H) => { const seen = new Set(), out = []; for (const l of H.layers()) for (const b of H.optsIn(l)) { const o = H.optInfo(b); const k = o.name.toLowerCase(); if (!o.name || seen.has(k) || o.name.length > 50) continue; seen.add(k); out.push(o); } return out; });
       await this.key("Escape", "Escape", 27);
-      const list = opts.map((o) => ({ id: o.name, name: o.name, desc: o.desc || o.spec || "", tag: o.tag }));
-      if (list.length) this.models = { list, at: Date.now() };
+      const LLM = /(sonnet|opus|haiku|fable|gpt-?\d|claude|gemini \d|astra|reasoning|responses)/i;
+      const list = opts.filter((o) => !LLM.test(o.name + " " + (o.desc || ""))).map((o) => ({ id: o.name, name: o.name, desc: o.desc || o.spec || "", tag: o.tag }));
+      if (!list.length) throw new Error("이 탭은 Runway " + (this.kind === "image" ? "이미지" : "영상") + " 생성 화면이 아니에요 (채팅 화면의 대화 모델만 보여요). Runway에서 " + (this.kind === "image" ? "이미지(Generate Image)" : "영상(Generate Video)") + " 화면을 연 뒤 [세션 지정]을 해 주세요.");
+      this.models = { list, at: Date.now() };
       return list;
     });
   }
@@ -296,7 +314,7 @@ class Runway extends Site {
   }
   // 이미지(시작 프레임) + 프롬프트로 영상 한 개 → 영상 주소
   async generateVideo({ prompt, image, model, timeoutMs }) {
-    await this.page(true); await this.front();
+    this.kind = "video"; await this.page(true, "video"); await this.front();
     this.step = "Runway 화면 확인";
     const ok = await this.waitUntil((H) => !!document.querySelector("textarea, [contenteditable=true]"), [], 30000);
     let i = await this.run(R.inspect);

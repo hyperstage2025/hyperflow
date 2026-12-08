@@ -115,7 +115,12 @@ module.exports = function ({ handle, invoke, progress, workspace }) {
     stage3d: "무대나 공간 도면(DWG·DXF·PDF)·스케치·현장 사진을 넣어 주세요. 크기를 읽어 3D로 세울게요.",
     unsure: "아직 정하지 않아도 괜찮아요. 가지고 있는 자료를 넣거나 하고 싶은 일을 한 줄로 적어 주세요. 보고 무엇을 만들지 제안할게요.",
   };
-  handle("work:greet", ({ pid, cat }) => push({ role: "assistant", pid, text: GREET[cat] || GREET.video, kickoff: cat || "video" }));
+  const CAT_KO = { video: "영상", image: "이미지 · 키비주얼", img2vid: "이미지로 영상", plan: "기획안 · 문서", stage3d: "무대 · 공간 3D" };
+  handle("work:greet", ({ pid, cat, cats }) => {
+    const more = (Array.isArray(cats) ? cats : []).filter((k) => k !== cat && CAT_KO[k]);
+    const text = (GREET[cat] || GREET.video) + (more.length ? "\n\n함께 진행할 것: " + more.map((k) => CAT_KO[k]).join(", ") + " — 자료를 받으면 같이 정리해 드릴게요." : "");
+    return push({ role: "assistant", pid, text, kickoff: cat || "video" });
+  });
   const IMG_RE = /\.(png|jpe?g|webp|gif|bmp|tiff?)$/i;
   const sceneCount = (sec) => { const n = Math.round((Number(sec) || 30) / 5); return Math.max(3, Math.min(12, n || 6)); };
   async function kickoff(pid, cat, text, files) {
@@ -130,9 +135,13 @@ module.exports = function ({ handle, invoke, progress, workspace }) {
         text: "이미지 생성은 건너뛰었어요. 영상 만들기 화면에서 장면별 움직임을 확인하고, 승인하면 만들기 시작해요.", actions: [{ type: "open", tab: "acuts", label: "영상 만들기로", primary: true }] };
     }
     const note = await (async () => { const a = files.length ? await attachNote(pid, files) : ""; return a; })();
+    const cats = Array.isArray(proj.cats) && proj.cats.length ? proj.cats : [cat];
     if (cat === "plan") { await clear(); return { text: await analyze(pid) }; }
     const b = await brief(pid, text + note);
     await clear();
+    // 기획안·문서도 함께 골랐으면 작업 목록(제작 리스트)과 확인 질문도 같이 만든다
+    if (cats.includes("plan")) { try { const a = await analyze(pid); if (a) b.text = (b.text ? b.text + "\n\n" : "") + "기획안 · 작업 목록도 정리했어요.\n" + a; } catch {} }
+    if (cats.includes("stage3d") && cat !== "stage3d") b.actionsExtra = [{ type: "open", tab: "stage3d", label: "3D도 세우기" }];
     if (cat === "stage3d") return Object.assign(b, { actions: [{ type: "open", tab: "stage3d", label: "3D로 세우기", primary: true }, { type: "open", tab: "brief", label: "고칠래요" }] });
     const p2 = await invoke("project:read", { id: pid }).then((d) => d.project || {}).catch(() => proj);
     const n = sceneCount(p2.seconds), img = cat === "image";
@@ -146,7 +155,7 @@ module.exports = function ({ handle, invoke, progress, workspace }) {
     if (!img) steps.push({ t: "채택 이미지로 영상 " + n + "개 · " + vt, gate: true });
     steps.push({ t: "완성 방식: " + (M[p2.method] || M.ai) + " — 개요에서 바꿀 수 있어요", gate: true });
     return { card: Object.assign(b.card, { type: "plan", title: "기획 정리", steps, legend: true }), text: b.text,
-      actions: [{ type: "say", text: "이대로 이어서 진행해줘", label: "이대로 이어서 진행", primary: true }, { type: "say", text: "기획만 하고 멈춰줘", label: "기획만 하고 멈추기" }, { type: "open", tab: "brief", label: "고칠래요" }] };
+      actions: [{ type: "say", text: "이대로 이어서 진행해줘", label: "이대로 이어서 진행", primary: true }, { type: "say", text: "기획만 하고 멈춰줘", label: "기획만 하고 멈추기" }, { type: "open", tab: "brief", label: "고칠래요" }].concat(b.actionsExtra || []) };
   }
   async function attachNote(p, files) {
     try {

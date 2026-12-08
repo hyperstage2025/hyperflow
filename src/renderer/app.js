@@ -443,7 +443,7 @@ function viewSettings() {
     '<label class="f"><span>ChatGPT 모델 (기획·글·GPT 이미지)</span><select data-set="gptModel">' + [["", "계정 기본 모델"], ["gpt-6-astra", "GPT-6 Astra"], ["gpt-5.6-sol", "GPT-5.6 Sol"], ["gpt-5.5", "GPT-5.5"]].concat(s.gptModel && !["", "gpt-6-astra", "gpt-5.6-sol", "gpt-5.5"].includes(s.gptModel) ? [[s.gptModel, s.gptModel]] : []).map(([v, l]) => '<option value="' + v + '"' + ((s.gptModel || "") === v ? " selected" : "") + ">" + l + "</option>").join("") + "</select></label></div>" +
     '<p class="muted small">Astra는 ChatGPT 요금제에 따라 쓸 수 없을 수 있어요. 쓸 수 없으면 자동으로 기본 모델로 다시 합니다.</p>' +
     '<p class="muted">어떤 값을 골라도 생성 직전에 도구와 개수를 확인하는 창이 항상 뜹니다.</p>' +
-    "";
+    '<div class="setsave"><span class="muted">고른 값은 바로 저장되지만, 확실히 하려면 눌러 주세요.</span><button class="btn primary" data-act="saveAiSettings">' + ico("check") + "저장</button></div>";
 }
 
 // ---------- actions ----------
@@ -669,6 +669,11 @@ const ACT = {
   },
   newProject: newProjectDialog,
   setTab: (d) => { S.setTab = d.t; render(); main.scrollTop = 0; },
+  // AI 연결 화면 맨 아래 [저장]: 화면에 있는 선택값을 한 번에 저장
+  async saveAiSettings() {
+    const patch = {}; document.querySelectorAll("#main [data-set]").forEach((el) => { patch[el.dataset.set] = el.value; });
+    try { S.settings = await call("settings:update", patch); toast("AI 설정을 저장했어요."); } catch (e) { toast(e.message || "저장하지 못했어요.", true); }
+  },
   open: (d) => { S.tab = "home"; S.navKey = null; S.sec = 0; return openProject(d.id); },
   async back() { S.projects = await call("projects:list"); S.view = "projects"; render(); },
   tab: (d) => { S.setupStay = false; S.tab = d.tab; S.navKey = d.nk || null; if (d.sec) GEN.sec = d.sec; render(); main.scrollTop = 0; },

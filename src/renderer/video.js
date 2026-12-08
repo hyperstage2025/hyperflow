@@ -23,16 +23,22 @@ function sitesCards() {
     (eng === "gemini" ? pill("기획 담당", "run") : btn("기획 담당으로 쓰기", "genEngine", { cls: "small", data: { e: "gemini" } })) + "</div></div>";
   const rState = !rw ? ["확인 중", ""] : rw.signIn ? ["로그인 필요", "warn"] : rw.open && rw.running && !rw.error ? (rw.unlimited ? ["Unlimited 켜짐", "ok"] : ["Unlimited 확인 필요", "warn"]) : st(rw);
   const want = (s && s.runwayModel) || "";
-  const rwCard = '<div class="card svc"><div class="svh"><span class="dot ' + rState[1] + '"></span><div class="grow"><div class="cn">Runway</div><div class="muted">영상 · Unlimited(Explore) 모드 전용</div></div>' + pill(rState[0], rState[1]) + "</div>" +
+  const rwCard = '<div class="card svc"><div class="svh"><span class="dot ' + rState[1] + '"></span><div class="grow"><div class="cn">Runway</div><div class="muted">영상 · 이미지 · Unlimited(Explore) 모드 전용</div></div>' + pill(rState[0], rState[1]) + "</div>" +
     '<div class="svb">' + (rw && rw.model ? '<div class="kvl"><span>화면의 모델</span><code>' + esc(rw.model) + "</code></div>" : "") +
-    (() => { const ml = (MODEL_CACHE["runway:video"] && MODEL_CACHE["runway:video"].list) || [];
-      if (!MODEL_CACHE["runway:video"] && !GEN.rwLoading) { GEN.rwLoading = true; siteModels("runway", "video", false).then(() => render()).catch(() => {}).finally(() => { GEN.rwLoading = false; }); }
-      return '<div class="mdlpick"><span class="mdlh">기본 모델 (고르면 Runway 창에서 이 모델로 바꿔서 만들어요)</span>' +
-        '<button class="mdl' + (!want ? " on" : "") + '" data-act="genRunwayPick" data-m=""><b>화면 설정 그대로</b><span>Runway 창에 골라 둔 모델</span></button>' +
-        ml.map((m) => '<button class="mdl' + (m.name === want ? " on" : "") + '" data-act="genRunwayPick" data-m="' + esc(m.name) + '"><b>' + esc(m.name) + "</b><span>" + esc(m.desc || " ") + "</span></button>").join("") +
-        (!ml.length ? '<span class="mdlnote">모델 목록을 아직 읽지 않았어요. [모델 목록 읽기]를 누르세요 (생성하지 않아요).</span>' : "") + "</div>"; })() +
+    ["video", "image"].map((k) => {
+      const ses = ((s && s.runwaySession) || {})[k], key = "runway:" + k, ml = (MODEL_CACHE[key] && MODEL_CACHE[key].list) || [];
+      const cur = k === "image" ? (s && s.runwayImageModel) || "" : want, lab = k === "image" ? "이미지" : "영상";
+      if (!MODEL_CACHE[key] && !GEN["rwLoading" + k]) { GEN["rwLoading" + k] = true; call("runway:models", { kind: k }).then((r) => { MODEL_CACHE[key] = r; render(); }).catch(() => { MODEL_CACHE[key] = { list: [], at: 0 }; }).finally(() => { GEN["rwLoading" + k] = false; }); }
+      return '<div class="rwsec"><div class="rwsh"><b>' + lab + ' 만들 세션</b>' + (ses ? '<code title="' + esc(ses.url || "") + '">' + esc((ses.title || ses.url || "").slice(0, 40)) + "</code>" : '<span class="muted">지정 안 됨</span>') +
+        btn(ses ? "바꾸기" : "세션 지정", "genRunwaySession", { cls: "small" + (ses ? " ghost" : " primary"), data: { k } }) + (ses ? btn("풀기", "genRunwayUnpin", { cls: "small ghost", data: { k } }) : "") + "</div>" +
+        '<div class="mdlpick"><span class="mdlh">' + lab + " 모델 (고르면 그 세션에서 이 모델로 바꿔서 만들어요)</span>" +
+        '<button class="mdl' + (!cur ? " on" : "") + '" data-act="genRunwayPick" data-k="' + k + '" data-m=""><b>화면 설정 그대로</b><span>Runway 창에 골라 둔 모델</span></button>' +
+        ml.map((m) => '<button class="mdl' + (m.name === cur ? " on" : "") + '" data-act="genRunwayPick" data-k="' + k + '" data-m="' + esc(m.name) + '"><b>' + esc(m.name) + "</b><span>" + esc(m.desc || " ") + "</span></button>").join("") +
+        (!ml.length ? '<span class="mdlnote">' + lab + " 세션을 지정한 뒤 [모델 목록 읽기]를 누르세요 (생성하지 않아요).</span>" : "") + "</div>" +
+        btn(lab + " 모델 목록 읽기", "genRunwayModels", { cls: "small ghost", data: { k } }) + "</div>";
+    }).join("") +
     '<p class="muted">크레딧 모드로는 절대 생성하지 않습니다. Unlimited 스위치가 꺼져 있으면 켜 보고, 그래도 확인이 안 되거나 생성 버튼에 크레딧 숫자가 보이면 멈춥니다.</p></div>' +
-    '<div class="svf">' + btn("Runway 열기", "genRunwayOpen", { ic: "arrow" }) + btn("점검", "genRunwayCheck", { cls: "small", title: "생성 없이 로그인·Unlimited·모델·버튼을 확인합니다" }) + btn("모델 목록 읽기", "genRunwayModels", { cls: "small ghost", title: "Runway 창에서 모델 목록만 읽어요" }) + "</div></div>";
+    '<div class="svf">' + btn("Runway 열기", "genRunwayOpen", { ic: "arrow" }) + btn("점검", "genRunwayCheck", { cls: "small", title: "생성 없이 로그인·Unlimited·모델·버튼을 확인합니다" }) + "</div></div>";
   const hs = (s && s.higgsfield) || null;
   const hState = !hs ? ["확인 중", ""] : hs.signIn ? ["로그인 필요", "warn"] : hs.open && hs.running && !hs.error ? (hs.balance != null ? [hs.balance.toLocaleString() + " 크레딧", hs.balance < 2500 ? "warn" : "ok"] : ["열림", "ok"]) : st(hs);
   const hfCard = '<div class="card svc"><div class="svh"><span class="dot ' + hState[1] + '"></span><div class="grow"><div class="cn">Higgsfield</div><div class="muted">이미지 · 영상 · 웹 구독 크레딧 · 모든 모델</div></div>' + pill(hState[0], hState[1]) + "</div>" +
@@ -182,16 +188,37 @@ Object.assign(ACT, {
     catch (e) { toast(e.message, true); }
   },
   async genRunwayPick(d) {
-    const v = d.m || "";
-    await call("runway:setModel", { model: v });
-    if (GEN.sites) GEN.sites.runwayModel = v;
+    const v = d.m || "", img = d.k === "image";
+    await call(img ? "runway:setImageModel" : "runway:setModel", { model: v });
+    if (GEN.sites) GEN.sites[img ? "runwayImageModel" : "runwayModel"] = v;
     render();
-    toast(v ? "Runway 기본 모델: " + v : "Runway 창에 골라 둔 모델을 그대로 씁니다.");
+    toast((img ? "Runway 이미지" : "Runway 영상") + (v ? " 기본 모델: " + v : ": 창에 골라 둔 모델을 그대로 씁니다."));
   },
-  async genRunwayModels() {
-    try { const r = await busy("Runway 모델 목록을 읽는 중입니다. 생성하지 않아요.", () => call("runway:models", { refresh: true })); MODEL_CACHE["runway:video"] = r; render(); toast("Runway 모델 " + r.list.length + "개를 읽었어요."); }
+  async genRunwayModels(d) {
+    const k = d && d.k === "image" ? "image" : "video", lab = k === "image" ? "이미지" : "영상";
+    try { const r = await busy("Runway " + lab + " 모델 목록을 읽는 중입니다. 생성하지 않아요.", () => call("runway:models", { kind: k, refresh: true })); MODEL_CACHE["runway:" + k] = r; render(); toast("Runway " + lab + " 모델 " + r.list.length + "개를 읽었어요."); }
     catch (e) { toast(e.message, true); }
   },
+  // 만들 세션 지정: Runway 창에서 영상(또는 이미지) 생성 화면을 열고 분홍 버튼을 누르면 지정
+  async genRunwaySession(d) {
+    const k = d.k === "image" ? "image" : "video", lab = k === "image" ? "이미지" : "영상";
+    let r; try { r = await busy("Runway 탭을 준비하는 중입니다.", () => call("runway:arm")); } catch (e) { return toast(e.message, true); }
+    const rows = (tabs) => (tabs || []).map((t) => '<div class="row spread tprow"><span class="grow">' + esc(t.title || t.url) + '<br><small class="muted">' + esc((t.url || "").slice(0, 80)) + '</small></span><button class="btn small" data-rwpin="' + esc(t.targetId) + '">이 탭으로 지정</button></div>').join("") || '<p class="muted">Runway 탭이 없어요. [Runway 열기]를 먼저 누르세요.</p>';
+    const m = dialogBox("<h2>Runway " + lab + " 만들 세션 지정</h2>" +
+      '<div class="note">' + ico("target") + "<div>Runway 창에서 <b>" + (k === "image" ? "이미지 생성(Generate Image)" : "영상 생성(Generate Video)") + "</b> 화면을 연 뒤, 화면 위 분홍색 <b>[하이퍼 플로우 · 이 창에서 생성하기]</b>를 누르세요. 또는 아래 목록에서 탭을 고르세요.</div></div>" +
+      '<div id="rwTabs">' + rows(r.tabs) + '</div><div class="row end"><button class="btn" id="rwRe">' + ico("refresh") + '새로고침</button><button class="btn" id="rwNo">닫기</button></div>', "wide");
+    let timer = null;
+    const done = async (tid) => { clearInterval(timer); try { const x = await call("runway:pin", { kind: k, targetId: tid }); closeDialog(); MODEL_CACHE["runway:" + k] = null; await ACT.genSitesCheck(true); toast("Runway " + lab + " 세션: " + (x.title || x.url) + " — 이제 [" + lab + " 모델 목록 읽기]를 누르세요."); } catch (e) { toast(e.message, true); } };
+    const bind = () => m.querySelectorAll("[data-rwpin]").forEach((b) => (b.onclick = () => done(b.dataset.rwpin)));
+    bind();
+    $("#rwRe", m).onclick = async () => { const r2 = await call("runway:arm"); $("#rwTabs", m).innerHTML = rows(r2.tabs); bind(); };
+    $("#rwNo", m).onclick = () => { clearInterval(timer); call("flow:disarm").catch(() => {}); closeDialog(); };
+    timer = setInterval(async () => {
+      if ($("#modal").classList.contains("hidden")) { clearInterval(timer); call("flow:disarm").catch(() => {}); return; }
+      const p = await call("runway:picked").catch(() => null); if (p && p.targetId) done(p.targetId);
+    }, 1200);
+  },
+  async genRunwayUnpin(d) { await call("runway:unpin", { kind: d.k }); await ACT.genSitesCheck(true); toast("세션 지정을 풀었어요."); },
   async genRunwayOpen() {
     await busy("Runway 탭을 여는 중입니다.", () => call("runway:open"));
     await ACT.genSitesCheck(true);
