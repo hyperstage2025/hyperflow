@@ -98,7 +98,16 @@
       "extendInfo": {
         "CFBundleDisplayName": "HyperFlow",
         "NSHumanReadableCopyright": "HYPERSTAGE"
-      }
+      },
+      "extraResources": [
+        {
+          "from": "resources-ff/${arch}",
+          "to": "resources",
+          "filter": [
+            "**/*"
+          ]
+        }
+      ]
     },
     "executableName": "HyperFlow",
     "dmg": {
