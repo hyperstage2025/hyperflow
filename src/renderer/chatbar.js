@@ -9,7 +9,9 @@
   const curPid = () => (S.view === "project" && S.cur ? S.cur.id : null);
   const targetPid = () => (CH.target === "auto" ? curPid() : CH.target === "new" ? null : CH.target);
   const pname = (id) => { const p = (S.projects || []).find((x) => x.id === id); return p ? p.name : id || ""; };
-  const visible = () => window.HF_APP !== "factory" && S.view !== "factory" && S.settings && S.settings.workspace && S.settings.setupDone && S.view !== "start" && !document.body.classList.contains("phone");
+  // 하이퍼 팩토리에서는 'AD 지시' 탭 안에 같은 명령창을 넣는다 (하이퍼 플로우와 같은 대화·같은 보고)
+  const inFactory = () => window.HF_APP === "factory" && !!document.getElementById("fxAd");
+  const visible = () => inFactory() || window.HF_APP !== "factory" && S.view !== "factory" && S.settings && S.settings.workspace && S.settings.setupDone && S.view !== "start" && !document.body.classList.contains("phone");
 
   async function load() {
     try { CH.msgs = await call("work:history"); } catch { CH.msgs = []; }
@@ -160,6 +162,13 @@
   }
   window.addEventListener("resize", () => placeBottom());
   function paint() {
+    if (window.HF_APP === "factory") {
+      const host = document.getElementById("fxAd");
+      if (!host) { el.className = "hidden"; return; }
+      if (el.parentNode !== host) host.appendChild(el);
+      CH.open = true; CH.dock = "side"; CH.tab = "work";
+      if (!CH.loaded) { CH.loaded = true; load().then(() => paint()); }
+    }
     syncSide();
     if (!visible()) { el.className = "hidden"; document.body.classList.remove("wc-open", "wc-rail"); return; }
     const sm = summary(), un = unread();
@@ -286,6 +295,8 @@
   // 소식이 오면 다시 그린다
   const oAd = window.onAdEvent;
   window.onAdEvent = (d) => { if (oAd) oAd(d); if (d && d.project && (CH.orders[d.project] || CH.msgs.some((m) => m.pid === d.project))) call("ad:list", { id: d.project }).then((os) => { const before = summary().wait; CH.orders[d.project] = os; paintMsgs(summary().wait > before); }).catch(() => {}); };
+  // 하이퍼 팩토리: 하이퍼 플로우 쪽 진행 소식을 몇 초마다 받아 온다
+  if (window.HF_APP === "factory") setInterval(() => { if (document.getElementById("fxAd") && !CH.busy) { window.onWchatEvent(); const pids = Object.keys(CH.orders); pids.forEach((p) => call("ad:list", { id: p }).then((os) => { CH.orders[p] = os; }).catch(() => {})); } }, 3000);
   window.onWchatEvent = () => { if (CH.busy) return; call("work:history").then((a) => { const more = a.length > CH.msgs.length; CH.msgs = a; paintMsgs(more); }).catch(() => {}); };
   // 메신저: 대화 열기는 오른쪽 패널의 메신저 칸에서
   if (typeof window.teamOpen === "function") { const _to = window.teamOpen; window.teamOpen = function (k) { if (visible()) { CH.open = true; CH.tab = "msg"; paint(); } return _to.apply(this, arguments); }; }

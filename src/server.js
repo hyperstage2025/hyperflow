@@ -485,6 +485,18 @@ const server = http.createServer(async (req, res) => {
     if (!sameOrigin(req)) return json(res, 403, { ok: false, error: "forbidden" });
     const u = new URL(req.url, "http://localhost");
 
+    // 하이퍼 팩토리: AD 지시·보고는 같은 PC의 하이퍼 플로우(4170)와 같은 대화를 쓴다
+    if (process.env.HF_APP === "factory" && req.method === "POST" && (/^\/api\/(work|ad):/.test(u.pathname) || ["/api/projects:list", "/upload"].includes(u.pathname))) {
+      const FLOW_PORT = Number(process.env.HS_FLOW_PORT) || 4170;
+      const body = await readBody(req, 512 * 1024 * 1024);
+      return new Promise((done) => {
+        const pr = http.request({ host: "127.0.0.1", port: FLOW_PORT, path: u.pathname + u.search, method: "POST", headers: { "content-type": req.headers["content-type"] || "application/json", "content-length": body.length, origin: "http://localhost:" + FLOW_PORT, host: "localhost:" + FLOW_PORT } }, (r) => {
+          res.writeHead(r.statusCode, { "content-type": r.headers["content-type"] || "application/json" }); r.pipe(res); r.on("end", done);
+        });
+        pr.on("error", () => { json(res, 200, { ok: false, error: "하이퍼 플로우가 꺼져 있어요. 하이퍼 플로우를 켜면 여기서도 같은 대화로 지시할 수 있어요." }); done(); });
+        pr.end(body);
+      });
+    }
     if (req.method === "POST" && u.pathname.startsWith("/api/")) {
       const channel = decodeURIComponent(u.pathname.slice(5));
       const fn = handlers.get(channel);
