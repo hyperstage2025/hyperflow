@@ -1234,7 +1234,23 @@ module.exports = function register({ handle, workspace, progress, settings, invo
     fs.writeFileSync(lf, JSON.stringify(log, null, 2), "utf8");
     usage.inc(tool === "runway" ? "runwayVideos" : tool === "higgsfield" ? "hfVideos" : "flowVideos", recs.length);
     event({ log: (it.title || "장면") + ": 영상 " + (recs.length > 1 ? recs.length + "개 " : "") + "저장 — " + VID_DIR + "/" + recs.map((r) => r.file).join(", "), changed: true });
+    Object.defineProperty(recs[0], "_all", { value: recs, enumerable: false });
     return recs[0];
+  }
+  // 나온 영상을 AI가 검수(채택 컷·디렉션·AI 티) → 하나라도 맞으면 통과. 결과는 영상 기록에 남긴다
+  async function checkVideos(id, itemId, recs, prompt) {
+    const it = read(id).items.find((x) => x.id === itemId) || {};
+    let pass = null, last = null;
+    for (const v of recs) {
+      let rv;
+      try { rv = await invoke("edit:reviewClip", { id, file: path.join(vidDir(id), v.file), start: v.source ? path.join(projDir(id), v.source) : "", scene: (it.title || "") + " — " + (it.desc || ""), rules: directionRules(id), prompt }); }
+      catch (e) { rv = { ok: true, skipped: true, issues: [], note: "검수하지 못했어요: " + (e.message || e) }; }
+      const j = read(id), t = j.items.find((x) => x.id === itemId), r = t && (t.videos || []).find((x) => x.id === v.id);
+      if (r) { r.check = { ok: !!rv.ok, skipped: !!rv.skipped, issues: rv.issues || [], note: rv.note || "", at: now() }; write(id, j); }
+      if (rv.ok) { pass = v; break; }
+      last = rv;
+    }
+    return { pass, last };
   }
   // 여러 개를 차례로 (중지 가능)
   handle("vid:run", ({ id, jobs, approved }) => {
@@ -1254,10 +1270,29 @@ module.exports = function register({ handle, workspace, progress, settings, invo
     event({ log: "영상 " + jobs.length + "개를 바로 시작합니다 — " + Math.min(LIMIT, jobs.length) + "개씩 동시에. (" + (tool0 === "runway" ? "Runway · Unlimited" + (jobs[0].model ? " · " + jobs[0].model : "") : tool0 === "higgsfield" ? "Higgsfield · " + jobs[0].model + " · 한 개에 " + jobs[0].hfCost + " 크레딧 이하" : "Flow · " + (jobs[0].model || DEFAULT_VIDEO_MODEL)) + ")", project: id, changed: true });
     vtell();
     let ok = 0, fatal = "";
+    const VRETRY = () => { const n = Number(settings && settings.publicView().videoRetry); return Number.isFinite(n) && n >= 0 ? Math.min(6, n) : 3; };
     const one = async (j, tk) => {
       tk.status = "생성 중"; tk.startAt = Date.now(); vtell();
       event({ log: (tk.scene || "장면") + " — 영상 생성 중", project: id, changed: true });
-      try { await makeVideo(id, j.itemId, j, (w) => (tk.w = w)); ok++; tk.status = "완료"; tk.endAt = Date.now(); usage.addDur(tk.tool, tk.endAt - tk.startAt); }
+      try {
+        let rec = await makeVideo(id, j.itemId, j, (w) => (tk.w = w));
+        // 디렉션에 맞는 결과가 나올 때까지 알아서 다시 만든다 (승인할 때 정한 최대 횟수 안에서)
+        const maxRetry = j.autoRetry === false ? -1 : j.retry != null ? Math.max(0, Math.min(6, Number(j.retry) || 0)) : VRETRY();
+        let prompt = j.prompt, tries = 0, okNow = maxRetry < 0;
+        while (!okNow && !B.stop) {
+          tk.w = { step: "AI 검수 중" + (tries ? " · 다시 만든 " + tries + "번째" : "") }; vtell();
+          const { pass, last } = await checkVideos(id, j.itemId, rec._all || [rec], prompt);
+          if (pass) { okNow = true; event({ log: (tk.scene || "장면") + ": AI 검수 통과" + (tries ? " (" + tries + "번 다시 만든 끝에)" : ""), project: id, changed: true }); break; }
+          const why = ((last && last.issues) || []).slice(0, 2).join(" / ") || "디렉션과 맞지 않음";
+          if (tries >= maxRetry) { tk.checkFail = why; event({ log: (tk.scene || "장면") + ": " + (tries + 1) + "번 만들었지만 AI 검수를 통과하지 못했어요 — " + why + ". 영상은 저장돼 있어요.", error: true, project: id, changed: true }); break; }
+          tries++;
+          if (last && last.fix) prompt = last.fix;
+          event({ log: (tk.scene || "장면") + ": 디렉션에 안 맞아 다시 만들어요 (" + tries + "/" + maxRetry + ") — " + why, project: id, changed: true });
+          tk.w = { step: "다시 만드는 중 " + tries + "/" + maxRetry };
+          rec = await makeVideo(id, j.itemId, Object.assign({}, j, { prompt }), (w) => (tk.w = w));
+        }
+        ok++; tk.status = tk.checkFail ? "확인 필요" : "완료"; tk.endAt = Date.now(); usage.addDur(tk.tool, tk.endAt - tk.startAt);
+      }
       catch (e) {
         tk.status = "실패"; tk.endAt = Date.now(); tk.error = String(e.message || e).slice(0, 160);
         event({ log: (tk.scene || "장면") + " 영상 실패: " + e.message, error: true, project: id, changed: true });

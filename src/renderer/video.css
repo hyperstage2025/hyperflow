@@ -64,3 +64,8 @@
 .vpalist video { width: 100%; height: 78px; object-fit: cover; display: block; pointer-events: none; }
 .vpalist span { display: block; padding: 4px 6px; font-size: 11px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 @media (max-width: 900px) { .vpmain { grid-template-columns: 1fr; } }
+
+/* AI 검수 결과 표시 */
+.vchk { font-size: 11.5px; padding: 3px 8px; border-radius: 99px; align-self: flex-start; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.vchk.ok { background: rgba(80,200,140,.14); color: #8be0b4; }
+.vchk.no { background: rgba(255,120,90,.14); color: #ffb39c; }

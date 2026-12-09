@@ -49,7 +49,8 @@ module.exports = function ({ handle, invoke, workspace, settings, read, write, u
   const projDir = (id) => workspace().projDir(id);
   const pj = (id) => { try { return JSON.parse(fs.readFileSync(path.join(projDir(id), "project.json"), "utf8")); } catch { return {}; } };
   const vidPreset = () => { let s = {}; try { s = settings.publicView() || {}; } catch {} return { model: /^(Veo|Omni)/i.test(s.videoModel || "") ? s.videoModel : VID_MODEL, count: [1, 2, 4].includes(Number(s.videoCount)) ? Number(s.videoCount) : 1 }; };
-  const vidLabel = () => { const v = vidPreset(); return v.model + (v.count > 1 ? " · 장면당 " + v.count + "개" : ""); };
+  const retryMax = () => { try { const n = Number(settings.publicView().videoRetry); return Number.isFinite(n) ? Math.max(0, Math.min(6, n)) : 3; } catch { return 3; } };
+  const vidLabel = () => { const v = vidPreset(); let r = 3; try { const n = Number(settings.publicView().videoRetry); if (Number.isFinite(n)) r = n; } catch {} return v.model + (v.count > 1 ? " · 장면당 " + v.count + "개" : "") + (r ? " · 디렉션에 안 맞으면 AI가 장면당 최대 " + r + "번 다시" : ""); };
   const learned = () => { try { return settings.publicView().autopilot || {}; } catch { return {}; } };
   const learn = (o) => { try { settings.update({ autopilot: Object.assign({}, learned(), o) }); } catch {} };
 
@@ -288,7 +289,7 @@ module.exports = function ({ handle, invoke, workspace, settings, read, write, u
       if (o.approved && o.approved.images) return;
       const g = await invoke("gen:read", { id });
       const imgs = g.items.reduce((n, it) => n + (it.stage === "탐색" && (it.variants || []).some((v) => v.on) ? it.variants.filter((v) => v.on).length : 1), 0);
-      waitGate(id, o.id, "plan", "계획이 준비됐어요. 장면 " + g.items.length + "개 · 이미지 " + imgs + "장(Flow · " + IMG_MODEL + ")" + (o.want.video ? " · 영상 " + g.items.length * vidPreset().count + "개(Flow · " + vidLabel() + ")" : "") +
+      waitGate(id, o.id, "plan", "계획이 준비됐어요. 장면 " + g.items.length + "개 · 이미지 " + imgs + "장(Flow · " + IMG_MODEL + ")" + (o.want.video ? " · 영상 " + g.items.length * vidPreset().count + "개(Flow · " + vidLabel() + ")" : "") + (retryMax() ? " · 디렉션에 안 맞는 이미지는 AI가 장면당 최대 " + retryMax() + "번 다시 그림" : "") +
         ". '계획 보고 승인'을 눌러 장면 설명·프롬프트와 진행 방식을 확인해 주세요." + (g.flowUrl ? "" : "\n※ 이 프로덕션에 연결된 Flow 창이 아직 없어요. 승인 전에 생성 탭에서 'Flow 열기 → 생성할 창 지정'을 해 주세요."), "계획을 확인하고 승인해 주세요.");
       return "wait";
     },
@@ -320,8 +321,27 @@ module.exports = function ({ handle, invoke, workspace, settings, read, write, u
       const why = [];
       for (const it of need) {
         // 최신 라운드만 · 디렉션을 어긴 결과는 빼고 고른다 (공용 검수)
-        const rv = await invoke("gen:reviewPick", { id, itemId: it.id }).catch((e) => ({ mediaId: null, why: "검수 실패: " + (e.message || e) }));
-        if (!rv.mediaId) { why.push("· " + it.title + ": " + rv.why); continue; }
+        let rv = await invoke("gen:reviewPick", { id, itemId: it.id }).catch((e) => ({ mediaId: null, why: "검수 실패: " + (e.message || e) }));
+        // 모두 디렉션에 안 맞으면 사람에게 넘기지 않고, 어긴 점을 피하도록 프롬프트를 고쳐 알아서 다시 그린다 (승인한 계획 안에서 최대 횟수)
+        let tries = 0; const maxTry = retryMax();
+        while (!rv.mediaId && (rv.rejected || []).length && tries < maxTry) {
+          tries++;
+          const reasons = rv.rejected.map((x) => x.reason).slice(0, 4).join(" / ");
+          update(id, o.id, (x) => report(x, "generate", it.title + ": 디렉션에 안 맞아 다시 그려요 (" + tries + "/" + maxTry + ") — " + reasons));
+          const g1 = await invoke("gen:read", { id }), t1 = g1.items.find((x) => x.id === it.id); if (!t1) break;
+          const fix = await invoke("planner:ask", { id, rules: "너는 Nano Banana 이미지 프롬프트를 고치는 아트디렉터다. 영어 프롬프트만 한 줄로 답한다(설명·따옴표 없이, 40단어 이내, 중요한 것 위주).",
+            prompt: "장면: " + t1.title + " — " + (t1.desc || "") + "\n지금 프롬프트: " + (t1.prompt || "") + "\n결과가 디렉션을 어긴 이유: " + reasons + "\n이 문제가 다시 생기지 않도록 고친 프롬프트를 써라." }).then((r) => String(r.text || "").replace(/```[a-z]*|```/g, "").trim().split("\n").filter(Boolean).pop() || "").catch(() => "");
+          if (fix && fix.length > 8) { t1.prompt = fix.slice(0, 600); await invoke("gen:save", { id, job: g1 }).catch(() => {}); }
+          const before = t1.results.length;
+          await invoke("gen:run", { id, itemIds: [it.id], approved: true, tool: "flow", model: IMG_MODEL });
+          await sleep(3000);
+          await until(async () => { const g2 = await invoke("gen:read", { id }); return !(g2.state && ((g2.state.running && g2.state.project === id) || g2.state.queued)); }, 3600000, 5000);
+          const g3 = await invoke("gen:read", { id }), t3 = g3.items.find((x) => x.id === it.id);
+          if (!t3 || t3.results.length <= before) break;
+          rv = await invoke("gen:reviewPick", { id, itemId: it.id }).catch((e) => ({ mediaId: null, why: "검수 실패: " + (e.message || e) }));
+        }
+        if (!rv.mediaId) { why.push("· " + it.title + ": " + rv.why + (tries ? " (" + tries + "번 다시 그렸지만 안 맞음)" : "")); continue; }
+        if (tries) rv.why = (rv.why || "") + " (" + tries + "번 다시 그린 끝에)";
         const best = { mediaId: rv.mediaId }, reason = rv.why + ((rv.rejected || []).length ? " (디렉션 위반 " + rv.rejected.length + "장 제외)" : "");
         await invoke("gen:choose", { id, itemId: it.id, mediaId: best.mediaId, on: true }); // 채택 컷에 모으기 (원본은 영상 전에 받음)
         why.push("· " + it.title + ": " + reason);

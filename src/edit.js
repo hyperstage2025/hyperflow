@@ -451,6 +451,29 @@ module.exports = function ({ handle, workspace, invoke, progress }) {
     await run(ff, ["-y", "-i", file, "-vf", "fps=1/3,scale=640:-2", "-frames:v", String(n || 8), path.join(dir, "f%02d.jpg")]).catch(() => {});
     return fs.readdirSync(dir).filter((f) => /\.jpg$/.test(f)).map((f) => path.join(dir, f));
   }
+  // 장면 영상 한 개 검수: 시작 이미지(채택 컷)와 디렉션에 맞는지 + AI 티 → 안 맞으면 고친 프롬프트까지 돌려준다
+  handle("edit:reviewClip", async ({ id, file, start, scene, rules, prompt }) => {
+    if (!file || !fs.existsSync(file)) throw new Error("검수할 영상이 없어요.");
+    const ff = await ensureFfmpeg().catch(() => ""); if (!ff) return { ok: true, skipped: true, issues: [], note: "ffmpeg가 없어 검수를 건너뛰었어요" };
+    // 프레임은 프로젝트 폴더 안에 둔다 (기획 AI가 프로젝트 폴더의 파일만 열 수 있음)
+    const rel = path.join("04_생성", "_검수", path.basename(file).replace(/\.[^.]+$/, ""));
+    const dir = path.join(projDir(id), rel); fs.mkdirSync(dir, { recursive: true });
+    await run(ff, ["-y", "-i", file, "-vf", "select=eq(n\\,0)+not(mod(n\\,36)),scale=640:-2", "-vsync", "vfr", "-frames:v", "6", path.join(dir, "f%02d.jpg")]).catch(() => {});
+    let frames = fs.readdirSync(dir).filter((f) => /\.jpg$/.test(f)).sort();
+    if (!frames.length) { await run(ff, ["-y", "-i", file, "-vf", "fps=1,scale=640:-2", "-frames:v", "6", path.join(dir, "f%02d.jpg")]).catch(() => {}); frames = fs.readdirSync(dir).filter((f) => /\.jpg$/.test(f)).sort(); }
+    if (!frames.length) return { ok: true, skipped: true, issues: [], note: "프레임을 뽑지 못해 검수를 건너뛰었어요" };
+    let st = "";
+    if (start && fs.existsSync(start)) { st = path.join(rel, "start" + path.extname(start)); try { fs.copyFileSync(start, path.join(projDir(id), st)); } catch { st = ""; } }
+    const R = "너는 공연 영상팀 검수 담당이다. AI로 만든 장면 영상의 프레임(시간 순서)을 하나씩 직접 열어 보고, 바로 쓸 수 있는지 판정한다.\n" +
+      "탈락 기준: (1) 첫 프레임이 시작 이미지(채택 컷)와 다른 그림 (2) 프로젝트 디렉션에서 금지한 것이 보이거나 반드시 할 것을 어김 (3) 물체가 갑자기 생기거나 사라지거나 합쳐짐, 일그러짐·녹아내림·뭉개짐 (4) 글자·워터마크·로고·사람 얼굴이 새로 생김(디렉션에서 허용하지 않았으면) (5) 장면 설명과 전혀 다른 움직임.\n" +
+      "작은 흠은 통과시킨다. 탈락이면 fix에 같은 시작 이미지로 다시 만들 때 쓸 영어 움직임 프롬프트를 짧게(카메라·움직임 위주, 25단어 이내) 새로 쓴다 — 문제를 피하도록.\n" +
+      "JSON만: {\"ok\":true|false,\"issues\":[\"한국어 한 줄\"],\"fix\":\"영어 프롬프트 또는 빈 문자열\",\"summary\":\"한국어 한 문장\"}";
+    const r = await invoke("planner:ask", { id, images: (st ? [path.join(projDir(id), st)] : []).concat(frames.map((f) => path.join(dir, f))), rules: R,
+      prompt: "## 프로젝트 디렉션\n" + (rules || "(따로 없음)") + "\n\n## 장면: " + (scene || "") + "\n보낸 움직임 프롬프트: " + (prompt || "") + "\n\n" + (st ? "시작 이미지(채택 컷): " + st.replace(/\\/g, "/") + "\n" : "") + "영상 프레임(시간 순, 프로젝트 폴더 기준):\n" + frames.map((f, i) => (i + 1) + ". " + path.join(rel, f).replace(/\\/g, "/")).join("\n") });
+    const t = String(r.text || ""); const m = /```(?:json)?\s*([\s\S]*?)```/.exec(t);
+    try { const j = JSON.parse(m ? m[1] : t.slice(t.indexOf("{"), t.lastIndexOf("}") + 1)); return { ok: j.ok !== false, issues: (j.issues || []).slice(0, 5).map(String), fix: String(j.fix || "").trim().slice(0, 400), note: String(j.summary || "") }; }
+    catch { return { ok: true, skipped: true, issues: [], note: "검수 결과를 읽지 못해 통과로 뒀어요" }; }
+  });
   handle("edit:reviewVideo", async ({ id, file }) => {
     const f = file || (listOut(id).find((x) => /\.mp4$/i.test(x.name)) || {}).path;
     if (!f || !fs.existsSync(f)) throw new Error("검수할 영상이 없어요.");
