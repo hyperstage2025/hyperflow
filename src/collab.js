@@ -117,7 +117,7 @@ module.exports = function collab({ handle, progress, workspace, settings, platfo
 
   // ---------- 파일 보내기 ----------
   const OUT = new Map(), IN = new Map();
-  const view = (m) => [...m.values()].map((x) => ({ id: x.id, peer: x.peer, peerName: x.peerName || "", files: x.files.map((f) => ({ name: f.name, size: f.size })), total: x.total, done: x.done || 0, state: x.state, note: x.note || "", at: x.at, dir: x.dir || "", error: x.error || "" }));
+  const view = (m) => [...m.values()].map((x) => ({ id: x.id, peer: x.peer, peerName: x.peerName || "", files: x.files.map((f) => ({ name: f.name, size: f.size })), total: x.total, done: x.done || 0, state: x.state, note: x.note || "", at: x.at, dir: x.dir || "", error: x.error || "", quiet: !!x.quiet }));
   const tell = () => progress({ type: "drop", out: view(OUT), in: view(IN) });
   let tellT = 0; const tellSoon = () => { if (tellT) return; tellT = setTimeout(() => { tellT = 0; tell(); }, 250); };
   function canSend(p) {
@@ -133,22 +133,34 @@ module.exports = function collab({ handle, progress, workspace, settings, platfo
     const total = files.reduce((a, f) => a + f.size, 0);
     return { files, total };
   }
-  const inboxRoot = () => path.join(os.homedir(), "Downloads", "하이퍼플로우 받은 파일");
+  // 받은 파일은 한 폴더로 (설치할 때·설정에서 고른 폴더, 없으면 다운로드\하이퍼플로우 받은 파일) — 받을 때마다 새 폴더를 만들지 않는다
+  const inboxRoot = () => { let d = ""; try { d = String((settings.publicView() || {}).downloadDir || ""); } catch {} return d || path.join(os.homedir(), "Downloads", "하이퍼플로우 받은 파일"); };
   function freeName(dir, name) {
     let n = name, i = 2; const ext = path.extname(name), b = name.slice(0, name.length - ext.length);
     while (fs.existsSync(path.join(dir, n))) n = b + " (" + i++ + ")" + ext;
     return n;
   }
 
-  handle("drop:send", async ({ to, paths, note }) => {
+  handle("drop:inboxDir", () => inboxRoot());
+  handle("drop:setInboxDir", ({ dir }) => {
+    const d = String(dir || "").trim();
+    if (d && !path.isAbsolute(d)) throw new Error("폴더 전체 경로를 적어 주세요.");
+    if (d) fs.mkdirSync(d, { recursive: true });
+    settings.update({ downloadDir: d });
+    return inboxRoot();
+  });
+  handle("drop:openInbox", () => { const d = inboxRoot(); fs.mkdirSync(d, { recursive: true }); return platform.openPath(d); });
+  handle("drop:send", async ({ to, paths, note, notify }) => {
     const { me, users } = await team(); if (!me) throw new Error("팀 메신저에 들어가야 파일을 보낼 수 있어요.");
     const { files, total } = fileList(paths);
     const peerName = (users.find((y) => y.id === String(to)) || {}).name || "";
     const id = crypto.randomBytes(6).toString("hex");
-    const x = { id, peer: String(to), peerName, files, total, done: 0, acked: 0, state: "ask", note: String(note || "").slice(0, 300), at: Date.now() };
+    const quiet = notify === false;
+    const x = { id, peer: String(to), peerName, files, total, done: 0, acked: 0, state: "ask", note: String(note || "").slice(0, 300), at: Date.now(), quiet };
     OUT.set(id, x);
-    if (!(await send({ t: "drop", to: x.peer, k: "offer", id, files: files.map((f) => ({ name: f.name, size: f.size })), total, note: x.note }))) { OUT.delete(id); throw new Error("팀 서버에 연결되어 있지 않아요."); }
-    setTimeout(() => { if (x.state === "ask") { x.state = "noanswer"; tell(); } }, 120000);
+    if (!(await send({ t: "drop", to: x.peer, k: "offer", id, files: files.map((f) => ({ name: f.name, size: f.size })), total, note: x.note, quiet }))) { OUT.delete(id); throw new Error("팀 서버에 연결되어 있지 않아요."); }
+    // 바로 알린 상자는 2분, 알리지 않은 상자는 상대가 채팅을 볼 때까지 12시간 기다린다
+    setTimeout(() => { if (x.state === "ask") { x.state = "noanswer"; tell(); } }, quiet ? 12 * 3600e3 : 120000);
     tell();
     return { id };
   });
@@ -159,7 +171,7 @@ module.exports = function collab({ handle, progress, workspace, settings, platfo
     const prev = id && OUT.get(id);
     const { files } = prev ? prev : fileList(paths);
     const u = users.find((y) => y.id === (prev ? prev.peer : to)) || { name: "팀원" };
-    const dir = path.join(w.teamRoot, "_보낸파일", safe(u.name), stamp() + "_" + safe(me.name));
+    const dir = path.join(w.teamRoot, "_보낸파일", safe(u.name)); // 받는 사람마다 한 폴더 (보낼 때마다 새 폴더를 만들지 않음)
     fs.mkdirSync(dir, { recursive: true });
     progress("공유 폴더에 파일을 두는 중…");
     for (const f of files) await fs.promises.copyFile(f.path, path.join(dir, freeName(dir, f.name)));
@@ -172,7 +184,7 @@ module.exports = function collab({ handle, progress, workspace, settings, platfo
   handle("drop:answer", async ({ id, ok }) => {
     const x = IN.get(id); if (!x || x.state !== "ask") throw new Error("이미 끝났거나 취소된 파일이에요.");
     if (!ok) { x.state = "rejected"; await send({ t: "drop", to: x.peer, k: "reject", id }); tell(); return true; }
-    x.dir = path.join(inboxRoot(), stamp() + "_" + safe(x.peerName || x.peer));
+    x.dir = inboxRoot();
     fs.mkdirSync(x.dir, { recursive: true });
     x.state = "recv"; x.done = 0; x.lastAck = 0; x.fi = -1;
     await send({ t: "drop", to: x.peer, k: "accept", id });
@@ -232,8 +244,8 @@ module.exports = function collab({ handle, progress, workspace, settings, platfo
       const { users } = await team();
       const u = users.find((y) => y.id === d.from) || {};
       const files = (Array.isArray(d.files) ? d.files : []).slice(0, 200).map((f) => ({ name: safe(f.name), size: Number(f.size) || 0 }));
-      IN.set(id, { id, peer: d.from, peerName: u.name || "팀원", files, total: files.reduce((a, f) => a + f.size, 0), done: 0, state: "ask", note: String(d.note || "").slice(0, 300), at: Date.now() });
-      try { process.emit("hs-notify", { kind: "chat", title: "📦 " + (u.name || "팀원") + "님이 파일 " + files.length + "개를 보내려고 해요", body: files.slice(0, 3).map((f) => f.name).join(", ") + " — 하이퍼 플로우에서 받기를 눌러 주세요", tag: "drop-" + id }); } catch {}
+      IN.set(id, { id, peer: d.from, peerName: u.name || "팀원", files, total: files.reduce((a, f) => a + f.size, 0), done: 0, state: "ask", note: String(d.note || "").slice(0, 300), at: Date.now(), quiet: !!d.quiet });
+      if (!d.quiet) try { process.emit("hs-notify", { kind: "chat", title: "📦 " + (u.name || "팀원") + "님이 파일 " + files.length + "개를 보내려고 해요", body: files.slice(0, 3).map((f) => f.name).join(", ") + " — 하이퍼 플로우에서 받기를 눌러 주세요", tag: "drop-" + id }); } catch {}
       return tell();
     }
     const o = OUT.get(id);

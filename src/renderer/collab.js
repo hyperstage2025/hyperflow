@@ -176,7 +176,7 @@
     if (seenGift.has(x.id)) return; seenGift.add(x.id);
     try { if (window.knockSound) knockSound(); } catch {}
     setTimeout(() => { try { if (window.chimeT) chimeT([784, 988, 1175, 1568]); } catch {} }, 900);
-    try { if (window.notifyOs) notifyOs("🎁 상자가 도착했어요", (x.peerName || uname(x.peer)) + "님이 보낸 상자 · " + x.files.length + "개"); } catch {}
+    if (!x.quiet) try { if (window.notifyOs) notifyOs("🎁 상자가 도착했어요", (x.peerName || uname(x.peer)) + "님이 보낸 상자 · " + x.files.length + "개"); } catch {}
     const old = document.getElementById("giftfx"); if (old) old.remove();
     const el = document.createElement("div"); el.id = "giftfx";
     const names = x.files.slice(0, 3).map((f) => f.name).join(" · ") + (x.files.length > 3 ? " 외 " + (x.files.length - 3) + "개" : "");
@@ -189,7 +189,7 @@
     el.querySelector('[data-g="no"]').onclick = async () => { close(); try { await call("drop:answer", { id: x.id, ok: false }); } catch {} };
     el.querySelector('[data-g="later"]').onclick = close;
   }
-  window.onDropEvent = (d) => { const was = JSON.stringify((DR.in || []).concat(DR.out || []).map((x) => x.id + x.state)); DR.in = d.in || []; DR.out = d.out || []; if (JSON.stringify(DR.in.concat(DR.out).map((x) => x.id + x.state)) !== was) DR.hide = false; paintBox(); for (const x of DR.in) if (x.state === "ask") giftFx(x); };
+  window.onDropEvent = (d) => { const was = JSON.stringify((DR.in || []).concat(DR.out || []).map((x) => x.id + x.state)); DR.in = d.in || []; DR.out = d.out || []; if (JSON.stringify(DR.in.concat(DR.out).map((x) => x.id + x.state)) !== was) DR.hide = false; paintBox(); for (const x of DR.in) if (x.state === "ask" && !x.quiet) giftFx(x); };
   call("drop:list").then((d) => { DR.in = d.in; DR.out = d.out; paintBox(); }).catch(() => {});
 
   function dropDialog(to) {
@@ -201,15 +201,27 @@
       '<label class="f"><span>받는 사람</span><select id="dropTo">' + us.map((u) => '<option value="' + esc(u.id) + '"' + (u.id === DR.to ? " selected" : "") + ">" + esc(u.name) + (pcOn(u.id) ? " · PC 켜짐" : " · 꺼져 있음") + "</option>").join("") + "</select></label>" +
       '<div id="dropFiles" class="dfl">' + fl + '</div><div class="row"><button class="btn ghost" data-act="dropPick">상자에 담을 파일 고르기</button><span class="sp"></span></div>' +
       '<label class="f"><span>한마디 (선택)</span><input id="dropNote" placeholder="예) 오프닝 최종본이에요 · 상자에 붙일 쪽지"></label>' +
+      '<div class="f"><span>받는 사람에게</span><div class="dnoti">' +
+        '<label><input type="radio" name="dropNoti" value="1"' + (DR.quiet ? "" : " checked") + '><b>알림 주기</b><small>지금 바로 노크·알림이 가고, 상대가 바로 받을 수 있어요</small></label>' +
+        '<label><input type="radio" name="dropNoti" value="0"' + (DR.quiet ? " checked" : "") + '><b>알림 주지 않기</b><small>조용히 상자함에만 넣어 두고, 상대가 채팅을 확인할 때 받아요</small></label>' +
+      "</div></div>" +
       '<div class="row end"><button class="btn ghost" data-act="dropClose">닫기</button><button class="btn primary" data-act="dropGo">🎁 상자 보내기</button></div>');
   }
   window.dropDialog = dropDialog;
+  window.dropShowQuiet = (k) => { for (const x of DR.in || []) if (x.state === "ask" && x.quiet && (k === "all" || x.peer === k)) { giftFx(x); break; } };
   async function addFiles(list) {
     const arr = [...list]; if (!arr.length) return;
     await busy("파일 준비 중…", async () => { for (const f of arr) DR.pick.push({ name: f.name, size: f.size, path: await upload(f, f.name) }); });
     dropDialog();
   }
   Object.assign(ACT, {
+    async inboxPick() {
+      let f = await call("dialog:pickFolder").catch(() => null);
+      if (f === null) f = prompt("받은 파일을 둘 폴더의 전체 경로를 붙여 넣어 주세요.", (typeof START !== "undefined" && START.inbox) || S.inboxDir || "");
+      if (!f) return;
+      try { const d = await call("drop:setInboxDir", { dir: f }); S.inboxDir = d; if (typeof START !== "undefined") START.inbox = d; toast("받은 파일 폴더를 바꿨어요: " + d); render(); } catch (e) { toast(e.message, true); }
+    },
+    async inboxOpen() { try { await call("drop:openInbox"); } catch (e) { toast(e.message, true); } },
     dropOpen() { DR.pick = []; dropDialog(); },
     dropClose() { DR.pick = []; closeDialog(); },
     dropRm(d) { DR.pick.splice(Number(d.i), 1); dropDialog(); },
@@ -224,8 +236,9 @@
         const r = await busy("공유 폴더에 두는 중…", () => call("drop:park", { to, paths, note })); DR.pick = []; closeDialog();
         return toast("공유 폴더에 두고 " + uname(to) + "님께 알렸어요: " + r.dir);
       }
-      await call("drop:send", { to, paths, note }); DR.pick = []; closeDialog();
-      toast(uname(to) + "님께 보냈어요. 상대가 받기를 누르면 전송이 시작돼요.");
+      const nr = document.querySelector('input[name="dropNoti"]:checked'); const notify = !nr || nr.value === "1"; DR.quiet = !notify;
+      await call("drop:send", { to, paths, note, notify }); DR.pick = []; closeDialog();
+      toast(notify ? uname(to) + "님께 알림과 함께 보냈어요. 상대가 상자를 열면 전송이 시작돼요." : uname(to) + "님 상자함에 조용히 넣었어요. 상대가 채팅을 확인하고 열면 받아져요.");
     },
     async dropAns(d) { await call("drop:answer", { id: d.id, ok: !!d.ok }); },
     async dropCancel(d) { await call("drop:cancel", { id: d.id }); },

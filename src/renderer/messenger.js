@@ -252,6 +252,7 @@ async function teamOpen(k) {
   try { await loadChat(k); } catch {}
   TM.unread[k] = 0; call("team:send", { t: "read", with: k }).catch(() => {});
   renderChat(); renderSideTeam();
+  try { if (window.dropShowQuiet) dropShowQuiet(k); } catch {} // 알림 없이 온 상자는 채팅을 볼 때 연다
 }
 window.teamOpen = teamOpen;
 // 대화방에서 바로 파일 보내기 — 붙여넣기 · 끌어다 놓기 · 📎. 받는 사람이 받기를 누르면 팀 서버를 거쳐 바로 전송(서버에 남지 않음)
@@ -260,11 +261,24 @@ async function chatFiles(list) {
   const k = TM.open, to = k === "all" ? tmOthers().map((u) => u.id) : [k];
   if (!to.length) return toast("보낼 팀원이 없어요.", true);
   const tot = files.reduce((a, f) => a + (f.size || 0), 0), mb = (n) => (n >= 1073741824 ? (n / 1073741824).toFixed(1) + "GB" : n >= 1048576 ? Math.round(n / 1048576) + "MB" : Math.max(1, Math.round(n / 1024)) + "KB");
+  const notify = await askDropNotify(k === "all" ? "팀원 " + to.length + "명" : tmUser(k).name + "님", files.length, mb(tot)); if (notify == null) return;
   let paths = [];
   try { paths = await busy("파일 " + files.length + "개 (" + mb(tot) + ")를 보낼 준비 중…", () => Promise.all(files.map((f) => upload(f, f.name)))); } catch { return; }
-  for (const id of to) { try { await call("drop:send", { to: id, paths, note: "" }); } catch (e) { toast((tmUser(id).name || "") + "님에게 보내지 못했어요: " + e.message, true); } }
-  call("team:send", { t: "msg", to: k, text: "📦 파일 " + files.length + "개 보냄 · " + mb(tot) + "\n" + files.slice(0, 5).map((f) => "· " + f.name).join("\n") + (files.length > 5 ? "\n외 " + (files.length - 5) + "개" : "") }).catch(() => {});
-  toast(k === "all" ? "팀원 " + to.length + "명에게 파일을 보냈어요. 받기를 누르면 전송돼요." : tmUser(k).name + "님에게 파일을 보냈어요. 받기를 누르면 전송돼요.");
+  for (const id of to) { try { await call("drop:send", { to: id, paths, note: "", notify }); } catch (e) { toast((tmUser(id).name || "") + "님에게 보내지 못했어요: " + e.message, true); } }
+  call("team:send", { t: "msg", to: k, text: "📦 파일 " + files.length + "개 보냄 · " + mb(tot) + (notify ? "" : " (채팅 확인할 때 받기)") + "\n" + files.slice(0, 5).map((f) => "· " + f.name).join("\n") + (files.length > 5 ? "\n외 " + (files.length - 5) + "개" : "") }).catch(() => {});
+  toast((k === "all" ? "팀원 " + to.length + "명에게" : tmUser(k).name + "님에게") + (notify ? " 알림과 함께 보냈어요. 상자를 열면 전송돼요." : " 조용히 보냈어요. 채팅을 확인할 때 받게 돼요."));
+}
+// 채팅에서 파일을 보낼 때 — 받는 사람에게 바로 알릴지, 채팅을 확인할 때 받게 할지 보내는 사람이 고른다
+function askDropNotify(who, n, sz) {
+  return new Promise((res) => {
+    let done = false; const fin = (v) => { if (done) return; done = true; closeDialog(); res(v); };
+    const m = dialogBox('<h3>📦 파일 ' + n + '개 보내기 · ' + esc(sz) + '</h3><p class="muted">' + esc(who) + '에게 어떻게 보낼까요?</p>' +
+      '<div class="dnoti big"><button class="dnb" data-v="1"><b>🔔 알림 주기</b><small>지금 바로 노크와 알림이 가요. 상대가 바로 받을 수 있어요.</small></button>' +
+      '<button class="dnb" data-v="0"><b>🔕 알림 주지 않기</b><small>조용히 상자함에 넣어 둬요. 상대가 이 채팅을 열어 볼 때 받게 돼요.</small></button></div>' +
+      '<div class="row end"><button class="btn ghost" data-v="x">취소</button></div>');
+    m.querySelectorAll("[data-v]").forEach((b) => (b.onclick = (e) => { e.preventDefault(); e.stopPropagation(); const v = b.dataset.v; fin(v === "x" ? null : v === "1"); }));
+    const obs = setInterval(() => { if (done) return clearInterval(obs); if (m.classList.contains("hidden") || !m.querySelector(".dnb")) { clearInterval(obs); fin(null); } }, 300);
+  });
 }
 window.chatFiles = chatFiles;
 function sendInput() {

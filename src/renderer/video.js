@@ -299,7 +299,7 @@ function vpLive() {
       '<div class="vpb"><b>' + esc(r.scene || "장면") + '</b><div class="muted">' + esc(TOOL_KO[r.tool] || r.tool) + (r.model ? " · " + esc(r.model) : "") + "</div>" +
       (on ? '<div class="vpbar"><i style="width:' + pct + '%"></i></div><div class="vpt"><span>' + fmtMin(r.elapsed) + ' 지남</span><span>약 ' + fmtMin(r.left) + " 남음</span></div>" + (r.step ? '<div class="vpstep">' + esc(r.step) + "</div>" : "")
         : '<div class="vpt"><span>앞 영상이 탭을 비우면 바로 시작해요</span></div>') +
-      (r.prompt ? '<code class="zp vpr">' + esc(r.prompt) + "</code>" : "") + "</div></div>";
+      (r.prompt ? '<code class="zp vpr" title="' + esc(r.prompt) + '"><span>' + esc(r.prompt) + "</span></code>" : "") + "</div></div>";
   };
   return '<div class="sect vplive"><div class="sh"><h2><span class="spin"></span> 지금 만드는 영상 <span class="muted">' + rows.length + "개" + (q.totalLeft ? " · 모두 끝나기까지 약 " + fmtMin(q.totalLeft) : "") + "</span></h2>" +
     (rows.some((r) => r.status === "생성 중") ? btn("영상 중지", "genVidStop", { ic: "stop", cls: "small danger" }) : "") + "</div>" +

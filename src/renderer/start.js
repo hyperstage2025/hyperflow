@@ -59,8 +59,11 @@ function viewStart() {
     ws ? '<div class="row"><code class="grow">' + esc(ws) + "</code>" + btn("바꾸기", "chooseWorkspace", { cls: "small ghost" }) + "</div>"
       : '<div class="row">' + (START.defWs ? btn("기본 폴더 사용", "startDefaultWs", { cls: "primary" }) + '<code class="grow">' + esc(START.defWs) + "</code>" : "") + btn("다른 폴더 고르기", "chooseWorkspace", {}) + "</div>");
 
+  if (START.inbox == null) { START.inbox = ""; call("drop:inboxDir").then((d) => { START.inbox = d || ""; if (isStart()) render(); }).catch(() => {}); }
+  const inboxCard = stepCard(2, !!START.inbox, "받은 파일 폴더", "팀원이 상자·채팅으로 보낸 파일이 모두 이 폴더 한 곳에 저장돼요. 받을 때마다 새 폴더를 만들지 않아요.",
+    '<div class="row"><code class="grow">' + esc(START.inbox || "…") + "</code>" + btn("다른 폴더 고르기", "inboxPick", { cls: "small ghost" }) + "</div>");
   const chromeOk = st && st.chrome;
-  const flowCard = stepCard(2, !!(st && st.flowSignedIn), "Google 로그인 — Flow 이미지 생성", "이미지는 Google Flow(나노바나나 2.1)에서 만듭니다. 하이퍼 플로우 전용 Flow 창이 열리면 구글 계정으로 로그인하세요.",
+  const flowCard = stepCard(3, !!(st && st.flowSignedIn), "Google 로그인 — Flow 이미지 생성", "이미지는 Google Flow(나노바나나 2.1)에서 만듭니다. 하이퍼 플로우 전용 Flow 창이 열리면 구글 계정으로 로그인하세요.",
     loading ? "" : !chromeOk ? '<div class="note err">Google Chrome이 필요합니다.</div><div class="row">' + btn("Chrome 받기", "startChrome", { cls: "primary", ic: "arrow" }) + btn("설치했어요", "startRecheck", { cls: "ghost" }) + "</div>"
       : '<div class="row">' + btn(st.flowSignedIn ? "Flow 창 다시 열기" : "Google 로그인", "startFlow", { cls: st.flowSignedIn ? "ghost" : "primary", ic: "arrow" }) +
         (st.flowSignedIn ? "" : '<span class="muted">로그인한 뒤 Flow 첫 화면이 보이면 자동으로 완료됩니다.</span>') + "</div>");
@@ -70,19 +73,19 @@ function viewStart() {
     : c.loggedIn ? '<div class="muted">' + (c.email ? esc(c.email) + " 계정으로 " : "") + "로그인됨</div>"
     : '<div class="row">' + btn(START.claudeBusy ? "브라우저에서 로그인 중…" : "Claude 로그인", "startClaude", { cls: "primary", ic: "arrow" }) + (START.claudeBusy ? btn("취소", "startClaudeCancel", { cls: "small ghost" }) : "") + "</div>" +
       (START.needCode ? '<div class="codebox"><p class="muted">브라우저에 나온 인증 코드를 복사해서 붙여 넣으세요.</p><div class="row"><input id="stCode" class="grow" placeholder="코드 붙여넣기" autocomplete="off">' + btn("확인", "startClaudeCode", { cls: "primary" }) + "</div></div>" : "");
-  const claudeCard = stepCard(3, !!(c.found && c.loggedIn), "Claude 로그인 — 기획 담당", "쓰고 계신 Claude 구독(Pro/Max)으로 기획·프롬프트·피드백·AI 도우미가 돌아갑니다. API 요금은 따로 들지 않습니다.", claudeBody);
+  const claudeCard = stepCard(4, !!(c.found && c.loggedIn), "Claude 로그인 — 기획 담당", "쓰고 계신 Claude 구독(Pro/Max)으로 기획·프롬프트·피드백·AI 도우미가 돌아갑니다. API 요금은 따로 들지 않습니다.", claudeBody);
 
   const codexBody = loading ? "" : !x.found
     ? (installing ? '<div class="row"><span class="spin"></span><span class="muted">ChatGPT 연결 도구를 자동으로 설치하고 있습니다…</span></div>' : '<div class="row">' + btn("자동 설치", "startInstall", {}) + "</div>")
     : x.loggedIn ? '<div class="muted">' + (x.account ? esc(x.account) + " 계정으로 " : "") + "로그인됨</div>"
     : '<div class="row">' + btn(START.codexBusy ? "브라우저에서 로그인 중…" : "ChatGPT 로그인", "startCodex", { ic: "arrow" }) + "</div>";
-  const codexCard = stepCard(4, !!(x.found && x.loggedIn), "ChatGPT 로그인", "ChatGPT 구독이 있으면 기획 담당이나 이미지(GPT Image) 도구로도 쓸 수 있습니다. 없으면 건너뛰세요.", codexBody, true);
+  const codexCard = stepCard(5, !!(x.found && x.loggedIn), "ChatGPT 로그인", "ChatGPT 구독이 있으면 기획 담당이나 이미지(GPT Image) 도구로도 쓸 수 있습니다. 없으면 건너뛰세요.", codexBody, true);
 
   const ready = ws && st && st.flowSignedIn && c.loggedIn;
   return '<div class="start">' + (S.settings.setupDone ? '<button class="btn ghost small" data-nav="settings">' + ico("back") + "설정으로</button>" : "") + '<h1>시작 준비</h1><p class="sub">필요한 프로그램은 하이퍼 플로우가 알아서 설치합니다. 아래 로그인만 해 주세요.</p>' +
     '<div class="stmsg" id="stMsg">' + esc(START.msg || "") + "</div>" +
     (loading ? '<div class="card row"><span class="spin"></span><span class="muted">이 컴퓨터의 상태를 확인하는 중…</span></div>' : "") +
-    wsCard + flowCard + claudeCard + codexCard +
+    wsCard + inboxCard + flowCard + claudeCard + codexCard +
     '<div class="row spread stfoot"><span class="muted">' + (ready ? "준비가 끝났습니다." : "나중에 해도 됩니다. 왼쪽 메뉴 [시작 준비]에서 언제든 다시 열 수 있습니다.") + "</span>" +
     '<div class="row">' + btn("상태 새로고침", "startRecheck", { cls: "ghost", ic: "refresh" }) + btn(ready ? "시작하기" : "이대로 시작하기", "startDone", { cls: "primary", title: ready ? "" : "남은 로그인은 나중에 설정 › AI 연결에서 해도 돼요" }) + "</div></div></div>";
 }

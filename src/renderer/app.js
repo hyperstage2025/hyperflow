@@ -547,7 +547,12 @@ function viewSettings() {
   if (T === "team") return head + (window.teamSettingsHtml ? teamSettingsHtml() : "") + (window.collabSettingsHtml ? collabSettingsHtml() : "") + (window.shareSettingsHtml ? shareSettingsHtml() : "");
   if (T === "plug") return head + "<!--plugins-->";
   if (T === "storage") return head + (window.storageSettingsHtml ? storageSettingsHtml() : "");
-  if (T === "folder") return head + '<h2>작업 폴더</h2><div class="card row spread"><span>' + esc(s.workspace) + '</span><button class="btn" data-act="chooseWorkspace">변경</button></div>';
+  if (T === "folder") {
+    if (S.inboxDir == null) { S.inboxDir = ""; call("drop:inboxDir").then((d) => { S.inboxDir = d || ""; render(); }).catch(() => {}); }
+    return head + '<h2>작업 폴더</h2><div class="card row spread"><span>' + esc(s.workspace) + '</span><button class="btn" data-act="chooseWorkspace">변경</button></div>' +
+      '<h2>받은 파일 폴더</h2><p class="muted">팀원이 상자·채팅으로 보낸 파일이 모두 이 폴더 한 곳에 저장돼요. 같은 이름이 있으면 뒤에 번호를 붙여요.</p>' +
+      '<div class="card row spread"><span>' + esc(S.inboxDir || "…") + '</span><div class="row"><button class="btn ghost" data-act="inboxOpen">열기</button><button class="btn" data-act="inboxPick">변경</button></div></div>';
+  }
   return head +
     (typeof aiDefaultsHtml === "function" ? aiDefaultsHtml() : "") +
     '<h2>기획 · 글 AI</h2><div class="card cols">' +
