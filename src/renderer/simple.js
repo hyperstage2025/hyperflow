@@ -39,7 +39,7 @@ function infoBody() {
   const genres = '<select data-bind="project.genre"><option value="">선택 안 함</option>' + S.presets.genres.map((g) => "<option" + (p.genre === g.name ? " selected" : "") + ">" + esc(g.name) + "</option>").join("") + "</select>";
   const ratios = ["16:9", "21:9", "9:16", "1:1", "4:3"].map((r) => "<option" + (p.ratio === r ? " selected" : "") + ">" + r + "</option>").join("");
   const styles = S.presets.styles.map((s) => '<button class="chip' + ((p.styles || []).includes(s.name) ? " on" : "") + '" data-act="toggleStyle" data-name="' + esc(s.name) + '">' + esc(s.name) + "</button>").join("");
-  return '<div class="cols">' + field("프로젝트 이름", "project.name") + '<label class="f"><span>화면 비율</span><select data-bind="project.ratio">' + ratios + "</select></label></div>" +
+  return '<div class="cols">' + field("프로젝트 이름", "project.name") + '<label class="f"><span>화면 비율</span><select data-bind="project.ratio">' + ratios + "</select></label></div>" + resRow(p) +
     field("무엇을 만들고, 어떤 느낌이면 좋을지", "project.intent", "area", 'rows="2" placeholder="예) 오페라 카르멘 막별 무대 배경. 붉은 천과 하프톤 질감, 인물 얼굴은 나오지 않게."') +
     '<details class="more"><summary>더 자세히 (장르·꼭 들어갈 것·피할 것·길이·도구)</summary>' +
     '<div class="cols"><label class="f"><span>장르</span>' + genres + "</label>" + field("길이 (초)", "project.seconds", "number", 'min="1"') + field("용도", "project.purpose") + "</div>" +

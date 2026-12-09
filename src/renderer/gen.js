@@ -414,6 +414,7 @@ function emptyState(t, d, actions) { return '<div class="empty"><div class="et">
 
 // ---------- live updates ----------
 window.onGenEvent = (d) => {
+  if (d.notice) toast(d.notice, true);
   if (d.log) {
     const nw = new Date(), two = (x) => String(x).padStart(2, "0");
     GEN.log.push({ t: two(nw.getHours()) + ":" + two(nw.getMinutes()) + ":" + two(nw.getSeconds()), msg: d.log, error: d.error });
@@ -458,6 +459,7 @@ async function refreshGen() {
 // ---------- dialogs ----------
 const FLOW_MODELS = [
   { id: "Nano Banana 2.1", desc: "기본 · 빠르고 안정적", def: true },
+  { id: "Nano Banana 3", desc: "최신 모델 · Flow 메뉴에 있을 때만 (없으면 알려 줌)" },
   { id: "Nano Banana Pro", desc: "디테일이 더 정교함 · 조금 느림" },
   { id: "Nano Banana 2 Lite", desc: "가장 빠름 · 가볍게 탐색할 때" },
 ];
@@ -780,7 +782,7 @@ Object.assign(ACT, {
     if (it && it.results.some((r) => r.aFile) && !confirm("이 컷에는 이미 채택 컷이 있습니다. 한 장 더 채택 컷으로 받을까요?")) return;
     const rr = it && it.results.find((x) => x.mediaId === d.media);
     const isGpt = rr && /^(ChatGPT|Gemini|Higgsfield|가져온)/.test(String(rr.model || ""));
-    S.gen = await busy(isGpt ? "채택 컷으로 저장하는 중입니다." : "Flow에서 하트를 누르고 2K로 받는 중입니다. 1~2분 걸릴 수 있습니다.", () => call("gen:pick", { id: S.cur.id, itemId: d.item, mediaId: d.media }));
+    S.gen = await busy(isGpt ? "채택 컷으로 저장하는 중입니다." : "Flow에서 하트를 누르고 " + ((S.cur.project.resolution === "2K" || !S.cur.project.resolution) ? "2K" : "4K") + "로 받는 중입니다. 1~2분 걸릴 수 있습니다.", () => call("gen:pick", { id: S.cur.id, itemId: d.item, mediaId: d.media }));
     const r = G().items.find((x) => x.id === d.item).results.find((x) => x.mediaId === d.media);
     if (r && r.aUrl && !r.fitFile) {
       const [w, h] = FIT[S.cur.project.ratio || "16:9"] || FIT["16:9"];

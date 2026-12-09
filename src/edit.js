@@ -466,6 +466,13 @@ app.endSuppressDialogs(false);`);
   });
 
   // 결과 파일을 그 프로그램으로 열기 (프리미어는 XML을 '가져오기')
+  // 이미지 단순 확대 (8K 납품용): 가로 w 픽셀로 lanczos 확대 — 디테일이 새로 생기지는 않는다
+  handle("edit:upscaleImage", async ({ src, dst, w }) => {
+    const ff = await ensureFfmpeg();
+    const r = spawnSync(ff, ["-y", "-loglevel", "error", "-i", src, "-vf", "scale=" + (Number(w) || 7680) + ":-2:flags=lanczos", dst], { encoding: "utf8" });
+    if (r.status !== 0 || !fs.existsSync(dst)) throw new Error("확대하지 못했어요: " + String(r.stderr || "").slice(0, 200));
+    return { file: dst };
+  });
   handle("edit:open", ({ file }) => {
     const f = path.resolve(String(file || "")); if (!fs.existsSync(f)) throw new Error("파일을 찾을 수 없습니다.");
     if (/\.mp4$/i.test(f)) { require("./platform").openUrl(f); return true; }

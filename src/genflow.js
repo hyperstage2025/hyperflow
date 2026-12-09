@@ -28,7 +28,7 @@ const now = () => new Date().toLocaleString("ko-KR", { hour12: false });
 const readJson = (f, d) => { try { return JSON.parse(fs.readFileSync(f, "utf8").replace(/^﻿/, "")); } catch { return d; } };
 const unique = (dir, base, ext) => { let name = base + ext, n = 1; while (fs.existsSync(path.join(dir, name))) name = base + "_v" + ++n + ext; return name; };
 
-module.exports = function register({ handle, workspace, progress, settings }) {
+module.exports = function register({ handle, workspace, progress, settings, invoke }) {
   const flowModel = () => { const m = settings && settings.publicView().flowModel; return FLOW_MODELS.includes(m) ? m : DEFAULT_MODEL; };
   const engine = () => { const e = settings && settings.publicView().plannerEngine; return e === "codex" || e === "gemini" ? e : "claude"; };
   const engName = (e) => (e === "codex" ? "ChatGPT" : e === "gemini" ? "Gemini" : "Claude");
@@ -824,7 +824,7 @@ module.exports = function register({ handle, workspace, progress, settings }) {
     "항상 한국어로, 짧고 구체적으로 답한다. 영어를 섞지 않는다. 사용자를 '사장님' 같은 호칭으로 부르지 않는다.",
     "아래 '앱 상태'를 근거로 답한다. 진단 기록(스크린샷 .png, 화면 정보 .json)이 있으면 직접 열어 보고(Read) 무엇이 문제인지 판단한다.",
     "앱의 프로그램 코드는 고칠 수 없다. 대신 원인, 사용자가 할 일, 앱에서 누를 버튼을 알려 준다. 프로그램 자체 문제로 보이면 '개발 요청이 필요한 문제'라고 분명히 말하고, 개발자에게 전달할 내용을 한두 줄로 요약한다.",
-    "이미지 생성 기본은 Google Flow · Nano Banana 2.1이다(생성 확인창에서 Nano Banana Pro / 2 Lite도 고를 수 있다). 생성·다운로드는 사용자가 확인창에서 승인해야만 실행된다.",
+    "이미지 생성 기본은 Google Flow · Nano Banana 2.1이다(생성 확인창에서 Nano Banana 3 / Pro / 2 Lite도 고를 수 있다). 생성·다운로드는 사용자가 확인창에서 승인해야만 실행된다.",
     "필요할 때만 답 맨 끝에 다음 형식의 블록을 붙여 앱이 버튼으로 보여 주게 한다:",
     "```actions",
     "[{\"type\":\"open\",\"tab\":\"queue|scenes|cands|acuts|bible|dash|deliver\",\"label\":\"버튼 이름\"},",
@@ -1418,14 +1418,36 @@ module.exports = function register({ handle, workspace, progress, settings }) {
     event({ log: "Flow에서 하트를 누르는 중…" });
     await flow.heart(mediaId);
     r.hearted = true; write(id, job);
-    event({ log: "2K로 받는 중… (한 번에 한 장씩)", changed: true });
+    // 프로젝트 해상도대로 받는다: 2K / 4K(유료 요금제) / 8K(Flow는 4K까지 → 설정에 따라 4K 그대로 또는 8K로 단순 확대)
+    const pr = readJson(path.join(projDir(id), "project.json"), {});
+    const want = ["2K", "4K", "8K"].includes(pr.resolution) ? pr.resolution : "2K";
+    const fb = pr.resFallback || (want === "8K" ? "4K" : "2K");
+    if (want === "8K" && fb === "stop") throw new Error("이 프로젝트 해상도는 8K인데 Flow는 4K까지만 받을 수 있어요. 프로젝트 설정 → 해상도에서 '4K로 받기' 또는 '8K로 확대'를 골라 주세요.");
+    let size = want === "2K" ? "2K" : "4K";
+    event({ log: size + "로 받는 중… (한 번에 한 장씩)", changed: true });
     let dl;
-    try { dl = await flow.download(mediaId, "2K"); } catch (e) { await snap(id, "다운로드실패", e); throw e; }
+    try { dl = await flow.download(mediaId, size); }
+    catch (e) {
+      if (size === "4K" && fb !== "stop") {
+        event({ log: "4K로 받지 못했어요 (Flow 유료 요금제 필요). 대신 2K로 받아요.", notice: "4K 다운로드가 안 돼서 2K로 받았어요. 4K가 꼭 필요하면 Flow 요금제를 확인하거나, 프로젝트 설정에서 '멈추고 물어보기'로 바꿔 주세요.", changed: true });
+        size = "2K";
+        try { dl = await flow.download(mediaId, "2K"); } catch (e2) { await snap(id, "다운로드실패", e2); throw e2; }
+      } else {
+        await snap(id, "다운로드실패", e);
+        throw size === "4K" ? new Error("4K로 받지 못했어요 (Flow 유료 요금제가 필요해요). 프로젝트 설정 → 해상도에서 '2K로 받고 알려 주기'로 바꾸거나 요금제를 확인해 주세요.") : e;
+      }
+    }
     const cdir = path.join(projDir(id), "01_시안");
     fs.mkdirSync(cdir, { recursive: true });
-    const name = unique(cdir, "A컷_" + safe(it.title) + "_" + mediaId.slice(0, 8) + "_2K", path.extname(dl.name) || ".png"); // never overwrite
+    const ext = path.extname(dl.name) || ".png";
+    const name = unique(cdir, "A컷_" + safe(it.title) + "_" + mediaId.slice(0, 8) + "_" + size, ext); // never overwrite
     fs.copyFileSync(dl.file, path.join(cdir, name));
     try { fs.unlinkSync(dl.file); } catch {}
+    if (want === "8K" && fb === "up" && size === "4K") {
+      const up = unique(cdir, "A컷_" + safe(it.title) + "_" + mediaId.slice(0, 8) + "_8K확대", ext);
+      try { await invoke("edit:upscaleImage", { src: path.join(cdir, name), dst: path.join(cdir, up), w: 7680 }); event({ log: "8K로 확대한 파일도 저장: 01_시안/" + up + " (단순 확대)" }); }
+      catch (e) { event({ log: "8K 확대는 하지 못했어요: " + (e.message || e) + " — 4K 파일은 저장됐어요." }); }
+    }
     const j2 = read(id); const t2 = j2.items.find((x) => x.id === itemId); const r2 = t2.results.find((x) => x.mediaId === mediaId);
     r2.hearted = true; r2.liked = true; r2.aFile = name; t2.stage = "확정"; write(id, j2);
     signal({ type: "acut", media: mediaId, project: id, title: t2.title, prompt: r2.prompt || t2.prompt, image: path.join(cdir, name) });

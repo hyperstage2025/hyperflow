@@ -2,7 +2,7 @@
 // The window uses its own profile under %APPDATA%\HyperStudio\flow-browser, so the user signs in to Google once there.
 // Everything runs one step at a time (never two generations or two upscales at once).
 const fs = require("fs");
-const FLOW_MODELS = ["Nano Banana 2.1", "Nano Banana Pro", "Nano Banana 2 Lite"];
+const FLOW_MODELS = ["Nano Banana 2.1", "Nano Banana 3", "Nano Banana Pro", "Nano Banana 2 Lite"];
 // 영상 모델: 기본은 Veo 3.1 Lite (Flow 메뉴 이름이 'Veo 3.1 - Lite'처럼 조금씩 달라서 패턴으로 찾는다)
 const VIDEO_MODELS = [
   { id: "Veo 3.1 Lite", re: /Veo\s*3\.1\W*Lite/i },
@@ -12,7 +12,8 @@ const VIDEO_MODELS = [
 const DEFAULT_VIDEO_MODEL = "Veo 3.1 Lite";
 function videoModelOf(t) { t = String(t || ""); const m = VIDEO_MODELS.find((x) => x.re.test(t)); return m ? m.id : ""; }
 const DEFAULT_MODEL = "Nano Banana 2.1";
-function modelOf(t) { t = String(t || ""); return /Nano Banana 2\.1/i.test(t) ? "Nano Banana 2.1" : /Nano Banana 2 Lite/i.test(t) ? "Nano Banana 2 Lite" : /Nano Banana Pro/i.test(t) ? "Nano Banana Pro" : ""; }
+// Nano Banana 3: Flow 메뉴 이름이 "Nano Banana 3" / "Nano Banana 3 Pro" 등으로 나올 수 있어 3이 들어가면 모두 같은 선택지로 본다
+function modelOf(t) { t = String(t || ""); return /Nano Banana 3(?![0-9.])/i.test(t) ? "Nano Banana 3" : /Nano Banana 2\.1/i.test(t) ? "Nano Banana 2.1" : /Nano Banana 2 Lite/i.test(t) ? "Nano Banana 2 Lite" : /Nano Banana Pro/i.test(t) ? "Nano Banana Pro" : ""; }
 const path = require("path");
 const os = require("os");
 const https = require("https");
@@ -286,7 +287,7 @@ class Flow {
       modelBtn = findBtn((b) => b.getAttribute('aria-label') === '모델 제품군 선택');
       if (!modelBtn) return '모델 선택 버튼을 찾지 못했습니다';
       const norm = (t) => (t || '').replace(/\s+/g, ' ').trim();
-      const label = (t) => { t = norm(t); return /Nano Banana 2\.1/i.test(t) ? 'Nano Banana 2.1' : /Nano Banana 2 Lite/i.test(t) ? 'Nano Banana 2 Lite' : /Nano Banana Pro/i.test(t) ? 'Nano Banana Pro' : t; };
+      const label = (t) => { t = norm(t); return /Nano Banana 3(?![0-9.])/i.test(t) ? 'Nano Banana 3' : /Nano Banana 2\.1/i.test(t) ? 'Nano Banana 2.1' : /Nano Banana 2 Lite/i.test(t) ? 'Nano Banana 2 Lite' : /Nano Banana Pro/i.test(t) ? 'Nano Banana Pro' : t; };
       if (label(modelBtn.innerText) !== want) {
         modelBtn.click(); await S(700);
         const it = [...document.querySelectorAll('[role=menuitem], [role=menuitemradio], .mat-mdc-menu-item')].find((e) => label(e.innerText) === want);

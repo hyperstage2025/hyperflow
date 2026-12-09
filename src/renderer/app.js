@@ -351,8 +351,22 @@ function render() {
   if (S.view === "settings" && window.fillHubCard) setTimeout(fillHubCard, 0);
   if (S.view === "settings" && typeof mountAiDefaults === "function") setTimeout(mountAiDefaults, 0);
   placeNav();
+  growAll();
   if (window.maybeTour) window.maybeTour();
 }
+// 설명·프롬프트 칸은 글자 양에 맞게 자동으로 늘어난다 (스크롤 없이 바로 보이게, 너무 길면 화면 절반까지)
+function grow(t) {
+  if (!t || t.offsetParent === null) return;
+  const max = Math.round(window.innerHeight * 0.5);
+  t.style.height = "auto";
+  const h = Math.min(max, t.scrollHeight + 2);
+  t.style.height = h + "px";
+  t.style.overflowY = t.scrollHeight + 2 > max ? "auto" : "hidden";
+}
+function growAll() { document.querySelectorAll("#main textarea[data-bind], textarea.autogrow").forEach(grow); }
+document.addEventListener("input", (e) => { const t = e.target; if (t && t.tagName === "TEXTAREA" && (t.matches("[data-bind]") || t.classList.contains("autogrow"))) grow(t); });
+window.addEventListener("resize", () => growAll());
+document.addEventListener("toggle", () => growAll(), true);
 
 
 function viewProjects() {
@@ -405,6 +419,15 @@ function toolSelect(path, kind) {
   return '<select data-bind="' + path + '"><option value="">매번 묻기</option>' + S.tools.filter((t) => t.supports[kind]).map((t) => '<option value="' + t.id + '"' + (cur === t.id ? " selected" : "") + ">" + esc(t.label) + "</option>").join("") + "</select>";
 }
 
+// 해상도: A컷을 Flow에서 받을 크기. Flow는 2K(무료)·4K(유료)까지 — 못 받을 때 어떻게 할지 고른다
+function resRow(p) {
+  const r = p.resolution || "2K";
+  const sel = (path, opts, val) => '<select data-bind="' + path + '">' + opts.map(([v, l]) => '<option value="' + v + '"' + (val === v ? " selected" : "") + ">" + esc(l) + "</option>").join("") + "</select>";
+  const fb = r === "4K" ? '<label class="f"><span>4K로 못 받을 때 (유료 요금제 필요)</span>' + sel("project.resFallback", [["2K", "2K로 받고 알려 주기"], ["stop", "멈추고 물어보기"]], p.resFallback || "2K") + "</label>"
+    : r === "8K" ? '<label class="f"><span>8K (Flow는 4K까지만 받아요)</span>' + sel("project.resFallback", [["4K", "4K로 받기"], ["up", "4K로 받고 8K로 확대 (단순 확대 · 디테일은 늘지 않음)"], ["stop", "멈추고 물어보기"]], p.resFallback || "4K") + "</label>"
+    : '<p class="muted small resnote">Flow에서 바로 2K로 받아요.</p>';
+  return '<div class="cols"><label class="f"><span>해상도 (A컷 받는 크기)</span>' + sel("project.resolution", [["2K", "2K"], ["4K", "4K"], ["8K", "8K"]], r).replace("<select ", '<select data-rerender="1" ') + "</label>" + fb + "</div>";
+}
 function tabBrief() {
   const p = S.cur.project;
   const genres = '<select data-bind="project.genre"><option value="">선택 안 함</option>' + S.presets.genres.map((g) => '<option' + (p.genre === g.name ? " selected" : "") + ">" + esc(g.name) + "</option>").join("") + "</select>";

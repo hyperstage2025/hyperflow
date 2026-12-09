@@ -212,7 +212,7 @@ class Workspace {
 
   readProjectMeta(id) {
     const dir = this.projDir(id);
-    const def = { name: id, genre: "", styles: [], purpose: "", seconds: 30, ratio: "16:9", intent: "", must: "", avoid: "", status: "작업 설명 작성됨", imageTool: "", videoTool: "" };
+    const def = { name: id, genre: "", styles: [], purpose: "", seconds: 30, ratio: "16:9", resolution: "2K", intent: "", must: "", avoid: "", status: "작업 설명 작성됨", imageTool: "", videoTool: "" };
     const j = readJson(path.join(dir, "project.json"), null);
     if (j) return Object.assign(def, j);
     // Projects created through the Claude workflow only have brief.md: read what we can from it

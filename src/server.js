@@ -429,7 +429,7 @@ handle("ppt:export", async ({ id, template }) => {
 
 
 // ---------- 생성 탭: Google Flow 자동 생성 ----------
-require("./genflow")({ handle, workspace, progress, settings });
+require("./genflow")({ handle, workspace, progress, settings, invoke: (ch, a) => invoke(ch, a) });
 require("./teamclient")({ handle, progress });
 const invoke = async (ch, a) => { const f = handlers.get(ch); if (!f) throw new Error("없는 기능: " + ch); return f(a || {}); };
 require("./stage3d")({ handle, workspace, progress, invoke });

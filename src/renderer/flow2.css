@@ -580,3 +580,6 @@ html.shell-win.app-factory .fxtop { padding-right: 132px !important; }
 .arc-stage { padding: 14px 18px 6px; }
 .arc-k { padding: 8px 18px 14px; font-size: 12px; color: rgba(230, 232, 255, .7); display: flex; gap: 4px; align-items: center; flex-wrap: wrap; }
 .arc-k kbd { display: inline-block; min-width: 20px; padding: 1px 6px; border-radius: 5px; border: 1px solid rgba(255, 255, 255, .22); background: rgba(255, 255, 255, .08); font: 700 11px/1.5 Pretendard, sans-serif; text-align: center; }
+/* 새 프로젝트: 해상도 */
+#npRes { flex: none; flex-wrap: nowrap; }
+.npresnote { flex: 1; min-width: 0; font-style: normal; font-size: 12px; line-height: 1.5; color: var(--dim); align-self: center; }
