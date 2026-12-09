@@ -14,10 +14,21 @@ function load() {
 function save(u) { try { fs.mkdirSync(require("path").dirname(file()), { recursive: true }); fs.writeFileSync(file(), JSON.stringify(u, null, 2), "utf8"); } catch {} }
 
 // kind: flowImages, gptImages, claude, codex
-function inc(kind, n) { const u = load(); u.counts[kind] = (u.counts[kind] || 0) + (n || 1); save(u); }
+function inc(kind, n) {
+  const u = load(); n = n || 1; u.counts[kind] = (u.counts[kind] || 0) + n;
+  // Flow 이미지: 다음 실제 읽기 전까지 장당 크레딧(지난 읽기들에서 배운 값)만큼 바로 줄여 보여 준다
+  if (kind === "flowImages") { u.flowSince = (u.flowSince || 0) + n; if (u.flow && u.flow.credits != null && u.flowPer > 0) { u.flow.credits = Math.max(0, Math.round(u.flow.credits - n * u.flowPer)); u.flow.est = true; } }
+  save(u);
+}
 function setFlow(c) {
   const u = load();
-  if (c && c.credits != null) { if (u.flowStart == null) u.flowStart = c.credits; u.flow = Object.assign({}, c, { at: Date.now() }); save(u); }
+  if (c && c.credits != null) {
+    if (u.flowStart == null) u.flowStart = c.credits;
+    // 장당 크레딧 배우기: 지난 '실제' 값과 지금 값의 차이 ÷ 그 사이 만든 장수
+    if (u.flowReal != null && u.flowSince > 0 && u.flowReal - c.credits > 0) { const per = (u.flowReal - c.credits) / u.flowSince; u.flowPer = u.flowPer ? u.flowPer * 0.5 + per * 0.5 : per; }
+    u.flowReal = c.credits; u.flowSince = 0;
+    u.flow = Object.assign({}, c, { at: Date.now(), est: false }); save(u);
+  }
   return view();
 }
 // Claude Code 한 번 돌 때 실제로 쓴 토큰·시간을 쌓는다 (오늘 합계)

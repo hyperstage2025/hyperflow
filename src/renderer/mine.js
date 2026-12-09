@@ -33,7 +33,7 @@ function usageHtml() {
   // Flow 이미지: 지금 진행 + 기다리는 프로덕션
   const ip = q.imageProg, wi = q.waitImages || [];
   const imgLeftN = (ip ? Math.max(0, ip.total - ip.n + 1) : 0) + wi.reduce((a, w) => a + (w.total || w.scenes || 0), 0);
-  const fl = row({ ico: ICO_FLOW, name: "Flow 이미지", dot: q.imageNow ? "on" : "", left: f && f.credits != null ? f.credits.toLocaleString() + " 남음" : "오늘 " + (c.flowImages || 0) + "장",
+  const fl = row({ ico: ICO_FLOW, name: "Flow 이미지", dot: q.imageNow ? "on" : "", left: f && f.credits != null ? (f.est ? "약 " : "") + f.credits.toLocaleString() + " 남음" : "오늘 " + (c.flowImages || 0) + "장",
     pct: ip ? (ip.n / ip.total) * 100 : null, order: q.imageNow ? "진행 " + (ip ? ip.n + "/" + ip.total : "") + " · 대기 " + wi.length : wi.length ? "대기 " + wi.length : "쉬는 중",
     time: imgLeftN ? "약 " + mins(imgLeftN * 45000) : "" });
   const vrow = (tool, name, amber, ico) => {
@@ -200,3 +200,14 @@ window.onCapsEvent = (c) => {
   const fresh = (c.news || []).filter((n) => !n.seen);
   if (fresh.length) { toast("AI 도구 업데이트 " + fresh.length + "건: " + fresh.slice(0, 2).map((n) => n.title).join(" · ") + " — AI 사용량 › 자세히에서 볼 수 있어요"); call("caps:seen").catch(() => {}); }
 };
+
+// 생성 중에도 사용량을 바로 갱신: 장이 만들어질 때마다(장당 크레딧 추정) · 1분마다 실제 값으로 맞춤
+{
+  let t = 0;
+  const og = window.onGenEvent;
+  window.onGenEvent = (d) => {
+    if (og) og(d);
+    if (!d || !(d.usage || d.done)) return;
+    clearTimeout(t); t = setTimeout(() => call("usage:get").then((v) => { USG.v = v; const el = $(".usage"); if (el) el.outerHTML = usageHtml(); }).catch(() => {}), 400);
+  };
+}

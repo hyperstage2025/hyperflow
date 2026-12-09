@@ -1068,6 +1068,9 @@ module.exports = function register({ handle, workspace, progress, settings, invo
             if (!useGpt && !cur.flowUrl && flow.pinnedUrl) cur.flowUrl = flow.pinnedUrl;
             it.results = it.results.concat(saved.filter((x) => !it.results.some((y) => y.mediaId === x.mediaId))); write(id, cur);
             if (!useGem) usage.inc(useHf ? "hfImages" : useGpt ? "gptImages" : "flowImages", saved.length);
+            // 생성 중에도 실제 크레딧을 다시 읽는다 (장면 사이, 1분에 한 번) — 생성 대기열에 넣어 생성과 겹치지 않게
+            if (!useGem && !useHf && !useGpt && Date.now() - (state.creditAt || 0) > 60e3) { state.creditAt = Date.now(); queue(() => flow.credits()).then((c) => { if (c) { usage.setFlow(c); ev({ usage: true }); } }).catch(() => {}); }
+            ev({ usage: true });
             funAward("image", saved.length);
             made += saved.length;
             ev({ log: (it.title || "장면") + (g.variant ? " · " + g.variant : "") + ": " + saved.length + "장 완료", changed: true });
