@@ -423,6 +423,42 @@ function toolSelect(path, kind) {
 }
 
 // 해상도: A컷을 Flow에서 받을 크기. Flow는 2K(무료)·4K(유료)까지 — 못 받을 때 어떻게 할지 고른다
+// 가로 × 세로 숫자만 받는 입력 (텍스트로 "13680x540"을 치지 않게) — 숫자 외 글자는 바로 지운다
+function sizeInput(id, val, opts) {
+  const m = /^(\d+)\s*[x×]\s*(\d+)$/.exec(String(val || "")) || [];
+  const n = (k, v, ph) => '<input class="whn" type="text" inputmode="numeric" pattern="[0-9]*" maxlength="5" id="' + id + k + '" value="' + (v || "") + '" placeholder="' + ph + '" aria-label="' + (k === "W" ? "가로" : "세로") + ' 픽셀">';
+  return '<span class="whin" data-wh="' + id + '"' + (opts && opts.bind ? ' data-whbind="' + opts.bind + '"' : "") + ">" + n("W", m[1], "0000") + '<i>×</i>' + n("H", m[2], "0000") + '<em>px</em></span>';
+}
+window.sizeInput = sizeInput;
+const whVal = (id) => { const w = ($("#" + id + "W") || {}).value, h = ($("#" + id + "H") || {}).value; return Number(w) > 0 && Number(h) > 0 ? Math.round(Number(w)) + "x" + Math.round(Number(h)) : ""; };
+window.whVal = whVal;
+document.addEventListener("input", (e) => {
+  const t = e.target; if (!t || !t.classList || !t.classList.contains("whn")) return;
+  const clean = t.value.replace(/[^0-9]/g, "").slice(0, 5); if (clean !== t.value) t.value = clean;
+  // x·× 를 치면 세로 칸으로 넘어가게 (붙여넣은 "13680x540"도 나눠 넣기)
+});
+document.addEventListener("paste", (e) => {
+  const t = e.target; if (!t || !t.classList || !t.classList.contains("whn")) return;
+  const txt = (e.clipboardData && e.clipboardData.getData("text")) || "", m = /(\d{2,5})\s*[x×*,\s]\s*(\d{2,5})/.exec(txt);
+  if (m) { e.preventDefault(); const box = t.closest(".whin"), ws = box.querySelectorAll(".whn"); ws[0].value = m[1]; ws[1].value = m[2]; ws[1].dispatchEvent(new Event("change", { bubbles: true })); }
+});
+document.addEventListener("keydown", (e) => {
+  const t = e.target; if (!t || !t.classList || !t.classList.contains("whn")) return;
+  if (/^[xX×*]$/.test(e.key) || (e.key === "Tab" && !e.shiftKey && t.id.endsWith("W"))) { const h = t.closest(".whin").querySelectorAll(".whn")[1]; if (h && h !== t) { e.preventDefault(); h.focus(); h.select(); } }
+});
+// 프로젝트 화면 규격(출력 해상도) 저장
+document.addEventListener("change", async (e) => {
+  const t = e.target; if (!t || !t.classList || !t.classList.contains("whn")) return;
+  const box = t.closest(".whin"); if (!box || box.dataset.whbind !== "project.screen" || !S.cur) return;
+  const v = whVal(box.dataset.wh); if (!v) return;
+  S.cur.project.screen = v; try { await saveProject(); toast("화면 규격 " + v.replace("x", " × ") + "로 저장했어요."); } catch {}
+});
+const SCREEN_PRESETS = [["1920x1080", "FHD"], ["3840x2160", "4K"], ["1080x1920", "세로"], ["13680x540", "LED 와이드"], ["7680x1080", "LED 7680"]];
+function screenRow(p) {
+  return '<label class="f"><span>화면 규격 (출력 해상도)</span><div class="whrow">' + sizeInput("prjScr", p.screen, { bind: "project.screen" }) +
+    SCREEN_PRESETS.map(([v, l]) => '<button class="chip' + (p.screen === v ? " on" : "") + '" data-act="setScreen" data-v="' + v + '">' + l + "</button>").join("") + "</div></label>";
+}
+window.screenRow = screenRow;
 function resRow(p) {
   const r = p.resolution || "2K";
   const sel = (path, opts, val) => '<select data-bind="' + path + '">' + opts.map(([v, l]) => '<option value="' + v + '"' + (val === v ? " selected" : "") + ">" + esc(l) + "</option>").join("") + "</select>";

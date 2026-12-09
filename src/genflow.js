@@ -422,7 +422,9 @@ module.exports = function register({ handle, workspace, progress, settings, invo
         writeBible(id, b);
         event({ log: "스타일 가이드 초안이 나왔습니다. 확인 후 '고정'을 누르세요.", changed: true });
       } else if (task === "scenes") {
-        const add = (out.items || []).map((x) => normItem({ title: x.title, desc: x.desc, prompt: x.prompt, refs: [], stage: "탐색" }));
+        // 합성 장면: 기획 담당이 고른 참고 이미지(역할 순서)를 그대로 붙인다 — 실제로 있는 파일만, 최대 4개
+        const okRef = (r) => typeof r === "string" && (/^(flow:|하트$|좋음$)/.test(r) || fs.existsSync(path.join(projDir(id), r)));
+        const add = (out.items || []).map((x) => normItem({ title: x.title, desc: x.desc, prompt: x.prompt, refs: (Array.isArray(x.refs) ? x.refs : []).filter(okRef).slice(0, 4), stage: "탐색" }));
         j2.items = j2.items.concat(add); write(id, j2);
         event({ log: "장면 " + add.length + "개를 추가했습니다.", changed: true });
       } else if (task === "variants") {

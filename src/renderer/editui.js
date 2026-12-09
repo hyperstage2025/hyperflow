@@ -35,7 +35,7 @@ function ofPanel() {
   const list = [...new Set([].concat(k === "size" ? [d.size] : k === "still" || k === "aeSec" ? [d.still] : k === "video" ? [d.video] : [d.fps], OF_PRESET[k]).filter((x) => x != null).map(String))];
   const chip = (x) => '<button class="ofc' + (String(o[k]) === x ? " on" : "") + '" data-act="ofPick" data-k="' + k + '" data-v="' + esc(x) + '"><b>' + esc(k === "size" ? x.replace("x", " × ") : x + " " + OF_UNIT[k]) + "</b>" + (k === "size" && sizeName(x) ? "<span>" + sizeName(x) + "</span>" : "") + ((k === "size" ? x === String(d.size) : (k === "fps" ? x === String(d.fps) : x === String(k === "video" ? d.video : d.still))) ? "<span>처음 설정</span>" : "") + "</button>";
   return '<div class="ofpanel">' + list.map(chip).join("") +
-    (ED.ofCustom ? '<span class="ofcus"><input id="ofIn" value="' + esc(o[k]) + '" placeholder="' + (k === "size" ? "예) 13680x540" : "숫자") + '">' + btn("적용", "ofCustomOk", { cls: "small primary", data: { k } }) + "</span>" : '<button class="ofc ghost" data-act="ofCustom">Custom</button>') + "</div>";
+    (ED.ofCustom ? '<span class="ofcus">' + (k === "size" ? sizeInput("ofSz", o[k]) : '<input id="ofIn" type="text" inputmode="numeric" value="' + esc(o[k]) + '" placeholder="숫자">') + btn("적용", "ofCustomOk", { cls: "small primary", data: { k } }) + "</span>" : '<button class="ofc ghost" data-act="ofCustom">Custom</button>') + "</div>";
 }
 
 window.tabEdit = function () {
@@ -83,10 +83,10 @@ async function ofSave() { const o = edOpts(); S.cur.project.editOpts = { size: o
 Object.assign(ACT, {
   ofOpen(d) { ED.ofOpen = ED.ofOpen === d.k ? null : d.k; ED.ofCustom = false; render(); },
   async ofPick(d) { const o = edOpts(); o[d.k] = d.k === "size" ? d.v : Number(d.v); ED.ofOpen = null; render(); await ofSave(); },
-  ofCustom() { ED.ofCustom = true; render(); setTimeout(() => { const i = $("#ofIn"); if (i) { i.focus(); i.select(); } }, 30); },
+  ofCustom() { ED.ofCustom = true; render(); setTimeout(() => { const i = $("#ofIn") || $("#ofSzW"); if (i) { i.focus(); i.select(); } }, 30); },
   async ofCustomOk(d) {
     const raw = String(($("#ofIn") || {}).value || "").trim(), o = edOpts();
-    if (d.k === "size") { const m = /^(\d{2,5})\s*[x×*]\s*(\d{2,5})$/.exec(raw); if (!m) return toast("가로x세로로 입력해 주세요 (예: 13680x540)", true); o.size = m[1] + "x" + m[2]; }
+    if (d.k === "size") { const v = whVal("ofSz"); if (!v) return toast("가로·세로 숫자를 넣어 주세요", true); o.size = v; }
     else { const n = Number(raw.replace(/[^0-9.]/g, "")); if (!(n > 0)) return toast("숫자를 입력해 주세요", true); o[d.k] = n; }
     ED.ofOpen = null; ED.ofCustom = false; render(); await ofSave();
   },
