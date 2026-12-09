@@ -213,7 +213,7 @@
     const t = el.querySelector("#wcText");
     t.oninput = () => { CH.draft = t.value; t.style.height = "auto"; t.style.height = Math.min(160, t.scrollHeight) + "px"; };
     t.onfocus = () => clearTimeout(idleT);
-    t.onblur = () => armIdle();
+    t.onblur = () => { armIdle(); if (CH.pending) { CH.pending = false; setTimeout(() => { if (!typing()) paint(); }, 0); } };
     t.onkeydown = (e) => { if (e.key === "Enter" && !e.shiftKey && !e.isComposing) { e.preventDefault(); ACT.wcSend(); } if (e.key === "Escape") { t.blur(); if (!CH.pin) { CH.open = false; paint(); } } };
     t.style.height = "auto"; t.style.height = Math.min(160, t.scrollHeight) + "px";
     const sel = el.querySelector("#wcTarget"); if (sel) sel.onchange = () => { CH.target = sel.value; paint(); };
@@ -258,7 +258,7 @@
         const last = msgs[msgs.length - 1];
         if (last && last.pid && last.order) { try { CH.orders[last.pid] = await call("ad:list", { id: last.pid }); } catch {} }
         if (S.cur && last && last.pid === S.cur.id && S.cur.project && S.cur.project.kickoff) { try { const d = await call("project:read", { id: S.cur.id }); if (d && d.project) { S.cur.project = d.project; render(); } } catch {} }
-        if (last && last.opened) { S.projects = await call("projects:list").catch(() => S.projects); if (!S.cur || S.cur.id !== last.opened || S.view !== "project") await openProject(last.opened).catch(() => {}); }
+        if (last && last.opened) { S.projects = await call("projects:list").catch(() => S.projects); if (!S.cur || S.cur.id !== last.opened || S.view !== "project") { if (typing() && (CH.draft || "").trim()) toast("프로젝트가 준비됐어요. 입력을 마치면 채팅의 '열기'로 들어가요."); else await openProject(last.opened).catch(() => {}); } }
       } catch (e) { CH.msgs.push({ role: "assistant", text: "처리하지 못했어요: " + (e.message || e) }); }
       CH.busy = false; CH.open = true; paint(); armIdle();
       const n = el.querySelector("#wcText"); if (n) n.focus();
@@ -303,7 +303,10 @@
   const _te = window.onTeamEvent;
   window.onTeamEvent = (d) => { const r = _te ? _te(d) : undefined; if (visible() && !CH.open) paint(); else if (visible() && CH.open && CH.tab === "work") { const b = el.querySelector('.wctabs [data-t="msg"]'), un = unread(); if (b) b.innerHTML = "팀 메신저" + (un ? " <i>" + un + "</i>" : ""); } if (d && d.ev === "welcome" && CH.tab === "msg") paint(); return r; };
   const oRender = window.render;
-  window.render = function () { const r = oRender.apply(this, arguments); paint(); return r; };
+  // 채팅을 입력하는 중에는 다른 화면이 바뀌어도 입력칸을 다시 그리지 않는다 (글자 · 한글 조합 · 커서 그대로) — 말 목록만 새로
+  const typing = () => { const t = document.activeElement; return !!(t && t.id === "wcText" && el.contains(t)); };
+  window.chatTyping = typing;
+  window.render = function () { const r = oRender.apply(this, arguments); if (typing()) { CH.pending = true; if (CH.open && CH.tab === "work") { const box = el.querySelector("#wcMsgs"); if (box) { const atEnd = box.scrollHeight - box.scrollTop - box.clientHeight < 40; box.innerHTML = threadHtml() + (CH.busy ? '<div class="wcm ai"><div class="wcb typing"><span></span><span></span><span></span></div></div>' : ""); if (atEnd) box.scrollTop = box.scrollHeight; } } } else paint(); return r; };
   document.addEventListener("keydown", (e) => {
     if (e.key === "/" && !e.ctrlKey && !e.metaKey && visible()) { const a = document.activeElement; if (a && (a.tagName === "INPUT" || a.tagName === "TEXTAREA" || a.tagName === "SELECT" || a.isContentEditable)) return; e.preventDefault(); openPanel("work"); el.querySelector("#wcText").focus(); }
   });

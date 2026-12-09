@@ -568,3 +568,4 @@ html.shell-win.app-factory .fxtop { padding-right: 132px !important; }
 #wchat .wcmsgs { padding-bottom: 22px !important; scroll-padding-bottom: 22px; }
 #wchat .wccomp, #wchat .wcbar2 { margin-top: 6px; }
 #wchat textarea#wcText { padding-left: 4px; }
+.tin .tsend { width: 38px; height: 38px; padding: 0; display: grid; place-items: center; border-radius: 11px; } .tin .tsend .ico { width: 17px; height: 17px; }

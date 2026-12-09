@@ -200,7 +200,7 @@ function renderDrawer() {
       (n ? '<i class="tbadge">' + n + "</i>" : "") + '<button class="tknock" data-t="knock" data-id="' + u.id + '" title="노크하기">🚪<span>노크</span></button></div>';
   };
   const others = tmOthers().sort((a, b) => (TM.presence[b.id] && TM.presence[b.id].online ? 1 : 0) - (TM.presence[a.id] && TM.presence[a.id].online ? 1 : 0) || a.name.localeCompare(b.name));
-  d.innerHTML = '<div class="tdh">' + av(me.avatar, "happy", "me") + '<div class="tdh-t"><b>' + esc(me.name) + '</b><select id="tstatus">' + ["online", "away", "field", "busy"].map((k) => '<option value="' + k + '"' + ((me.status || "online") === k ? " selected" : "") + ">" + STATUS_LABEL[k] + "</option>").join("") + "</select></div>" +
+  d.dataset.chat = ""; d.innerHTML = '<div class="tdh">' + av(me.avatar, "happy", "me") + '<div class="tdh-t"><b>' + esc(me.name) + '</b><select id="tstatus">' + ["online", "away", "field", "busy"].map((k) => '<option value="' + k + '"' + ((me.status || "online") === k ? " selected" : "") + ">" + STATUS_LABEL[k] + "</option>").join("") + "</select></div>" +
     '<button class="tx" data-t="pick" title="다른 사용자로">⇄</button>' + (dock ? "" : '<button class="tx" data-t="close">✕</button>') + "</div>" +
     '<div class="tlist"><div class="trow all" data-t="open" data-id="all"><span class="tav-w"><span class="tav allv">🏭</span></span><div class="tr-t"><b>전체방</b><span>팀 모두에게 · 접속 ' + (tmOnline().length + 1) + "명</span></div>" + (TM.unread.all ? '<i class="tbadge">' + TM.unread.all + "</i>" : "") + "</div>" +
     '<div class="tsec">팀원 ' + others.length + "명</div>" + (others.length ? others.map(row).join("") : '<div class="tempty small">아직 다른 팀원이 없어요. 팀원 PC나 휴대폰에서 같은 팀 서버로 들어오면 여기 보여요.</div>') + "</div>";
@@ -220,12 +220,20 @@ function renderChat() {
     const read = mine && !all && TM.peerRead[k] >= m.ts;
     return sep + '<div class="tm ' + (mine ? "mine" : "") + (m.kind === "emo" ? " emo" : "") + '">' + (!mine ? av(from.avatar, "idle", "s") : "") + '<div class="tm-b">' + (!mine && all ? "<em>" + esc(from.name) + "</em>" : "") + '<div class="tm-x">' + esc(m.text) + '</div></div><span class="tm-time">' + (read ? "<i>읽음</i>" : "") + timeOf(m.ts) + "</span></div>";
   }).join("");
+  // 같은 대화를 다시 그릴 때는 입력칸을 건드리지 않는다 (쓰던 글 · 한글 조합 그대로) — 말 목록만 새로
+  const keepIn = d.querySelector("#tinput");
+  if (keepIn && d.dataset.chat === k) {
+    const box0 = $(".tmsgs", d), atEnd = box0.scrollHeight - box0.scrollTop - box0.clientHeight < 40;
+    box0.innerHTML = (body || '<div class="tempty small">' + (all ? "전체방에 첫 인사를 남겨 보세요 👋" : esc(u.name) + "님과의 첫 대화예요. 노크로 먼저 불러도 좋아요!") + "</div>") + '<div class="ttyping"></div>';
+    if (atEnd) box0.scrollTop = box0.scrollHeight; renderTyping(); return;
+  }
+  d.dataset.chat = k;
   d.innerHTML = '<div class="tdh"><button class="tx" data-t="back">‹</button>' + (all ? '<span class="tav allv">🏭</span>' : '<span class="tav-w">' + av(u.avatar, "happy") + dot(u.id) + "</span>") +
     '<div class="tdh-t"><b>' + (all ? "전체방" : esc(u.name)) + "</b><span>" + (all ? "팀 모두에게" : presenceOf(p) === "offline" ? "⚪ " + (agoText(p.lastSeen) || "오프라인") : STATUS_LABEL[presenceOf(p)]) + '</span></div>' +
     (all ? "" : '<button class="tknock" data-t="knock" data-id="' + u.id + '">🚪<span>노크</span></button>') + (dockEl() ? "" : '<button class="tx" data-t="close">✕</button>') + "</div>" +
     '<div class="tmsgs">' + (body || '<div class="tempty small">' + (all ? "전체방에 첫 인사를 남겨 보세요 👋" : esc(u.name) + "님과의 첫 대화예요. 노크로 먼저 불러도 좋아요!") + "</div>") + '<div class="ttyping"></div></div>' +
     '<div class="tquick">' + ["👍", "❤️", "🎉", "😂", "🙏", "👀", "☕", "🔥"].map((e) => '<button data-t="emo" data-e="' + e + '">' + e + "</button>").join("") + "</div>" +
-    '<div class="tin"><button class="tclip" data-t="attach" title="파일 보내기 (여러 개 · 용량 제한 없음)" aria-label="파일 보내기">📎</button><textarea id="tinput" rows="1" placeholder="메시지 입력 · 파일은 Ctrl+V 붙여넣기나 끌어다 놓기 (용량 제한 없음)"></textarea><button class="btn primary" data-t="send">보내기</button></div>';
+    '<div class="tin"><button class="tclip" data-t="attach" title="파일 보내기 (여러 개 · 용량 제한 없음)" aria-label="파일 보내기">📎</button><textarea id="tinput" rows="1" placeholder="메시지 입력 · 파일은 Ctrl+V 붙여넣기나 끌어다 놓기 (용량 제한 없음)"></textarea><button class="btn primary tsend" data-t="send" title="전송 (Enter)" aria-label="전송">' + ico("send") + "</button></div>";
   const box = $(".tmsgs", d); box.scrollTop = box.scrollHeight;
   renderTyping();
   if (!dockEl() || TM.focusChat) setTimeout(() => { const i = $("#tinput"); if (i) i.focus(); TM.focusChat = false; }, 30);
