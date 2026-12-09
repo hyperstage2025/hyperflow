@@ -328,7 +328,7 @@ function tabVideosPage() {
   vpPoll();
   const body = tabQueue(true);
   const empty = !allVideos().length && !liveIds.size;
-  return vpLive() + vpPreview() + (empty ? '<div class="card muted">아직 만든 영상이 없어요. 채택 컷의 ' + ico("film") + " 버튼이나 '채택 컷 모두 영상으로'를 누르면 여기서 만드는 과정과 완성 영상을 볼 수 있어요.</div>" : "") + body;
+  return vpLive() + vpPreview() + (empty ? '<div class="card muted vempty">아직 만든 영상이 없어요. 채택 컷의 ' + ico("film") + " 버튼이나 '채택 컷 모두 영상으로'를 누르면 여기서 만드는 과정과 완성 영상을 볼 수 있어요.</div>" : "") + body;
 }
 // 영상 페이지를 보는 동안: 만드는 중이면 3초마다 진행 상태, 끝나면 목록을 다시 읽는다
 function vpPoll() {

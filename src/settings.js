@@ -49,6 +49,7 @@ function publicView() {
     textTool: s.textTool || "auto",
     plannerEngine: s.plannerEngine || "claude",
     adEngine: s.adEngine || "",
+    adModel: s.adModel || {},
     setupDone: !!s.setupDone,
     flowSignedIn: !!s.flowSignedIn,
     tourApp2: !!s.tourApp2,
@@ -82,7 +83,7 @@ function publicView() {
 
 function update(patch) {
   const s = load();
-  for (const k of ["workspace", "imageTool", "videoTool", "textTool", "plannerEngine", "adEngine", "setupDone", "flowSignedIn", "tourApp2", "tourProject5", "teamRoles", "flowModel", "videoModel", "runwayModel", "runwayImageModel", "runwaySession", "gptModel", "imgTool", "vidTool", "hfImageModel", "hfVideoModel", "hfVideoDur", "roles", "plugins", "rolesDone", "company", "suggestLevel", "shareRoots", "teamRoot", "autopilot", "workWindow"]) if (patch[k] !== undefined) s[k] = patch[k];
+  for (const k of ["workspace", "imageTool", "videoTool", "textTool", "plannerEngine", "adEngine", "adModel", "setupDone", "flowSignedIn", "tourApp2", "tourProject5", "teamRoles", "flowModel", "videoModel", "runwayModel", "runwayImageModel", "runwaySession", "gptModel", "imgTool", "vidTool", "hfImageModel", "hfVideoModel", "hfVideoDur", "roles", "plugins", "rolesDone", "company", "suggestLevel", "shareRoots", "teamRoot", "autopilot", "workWindow"]) if (patch[k] !== undefined) s[k] = patch[k];
   save(s);
   return publicView();
 }

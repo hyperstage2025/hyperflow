@@ -638,3 +638,6 @@ html.shell-win.app-factory .fxtop { padding-right: 132px !important; }
 .engrow { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
 .engrow > div:first-child { flex: 1; min-width: 180px; display: flex; flex-direction: column; gap: 2px; }
 .engrow .muted { font-size: 12px; }
+/* 안내 카드와 아래 필터 줄이 붙어 겹쳐 보이던 문제 */
+.vempty { margin: 0 0 16px; }
+.card + .qtabs, .card + .filters, .card + .seg { margin-top: 14px; }

@@ -116,15 +116,15 @@ let active = 0;
 const MAX_PARALLEL = 24; // 여러 프로젝트·여러 사람 지시를 동시에 — 넘치면 거절하지 않고 잠깐 기다렸다 시작
 
 // runs Claude Code once with a finished prompt; resolves with its text answer
-function runPrompt(prompt, { cwd, onLog, timeoutMs, rules } = {}) {
+function runPrompt(prompt, { cwd, onLog, timeoutMs, rules, model } = {}) {
   try { require("./usage").inc("claude"); } catch {}
-  if (active >= MAX_PARALLEL) return new Promise((r) => setTimeout(r, 1500)).then(() => runPrompt(prompt, { cwd, onLog, timeoutMs, rules }));
+  if (active >= MAX_PARALLEL) return new Promise((r) => setTimeout(r, 1500)).then(() => runPrompt(prompt, { cwd, onLog, timeoutMs, rules, model }));
   const exe = findClaude();
   if (!exe) return Promise.reject(Object.assign(new Error("이 PC에서 Claude Code를 찾지 못했습니다. AI 생성 → 진행 단계에서 설치 방법을 확인하세요."), { code: "NO_CLAUDE" }));
   const rulesFile = path.join(os.tmpdir(), "hyperstudio-planner-rules-" + process.pid + "-" + Date.now().toString(36) + Math.random().toString(36).slice(2, 6) + ".txt");
   fs.writeFileSync(rulesFile, (rules || RULES) + "\n\n" + require("./house").HOUSE, "utf8");
   const args = ["-p", "--output-format", "json", "--allowedTools", "Read,Glob,Grep,WebSearch", "--append-system-prompt-file", rulesFile];
-  if (process.env.HS_CLAUDE_MODEL) args.push("--model", process.env.HS_CLAUDE_MODEL);
+  if (model || process.env.HS_CLAUDE_MODEL) args.push("--model", model || process.env.HS_CLAUDE_MODEL); // AD 채팅에서 고른 Claude 모델
   const isCmd = /\.cmd$/i.test(exe);
   active++;
   const p = new Promise((ok, bad) => {

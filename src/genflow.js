@@ -360,7 +360,7 @@ module.exports = function register({ handle, workspace, progress, settings, invo
   });
 
   // ---------- planner (Claude Code on this PC) ----------
-  handle("planner:status", ({ force } = {}) => Object.assign(planner.status(!!force), { engine: engine(), adEngine: adEngine(), codex: codex.status(!!force), gemini: geminiState() }));
+  handle("planner:status", ({ force } = {}) => Object.assign(planner.status(!!force), { engine: engine(), adEngine: adEngine(), adModel: (settings && settings.publicView().adModel) || {}, codex: codex.status(!!force), gemini: geminiState() }));
   handle("codex:login", async () => {
     let opened = false, timer = null;
     const st = await codex.login({
@@ -966,15 +966,19 @@ module.exports = function register({ handle, workspace, progress, settings, invo
   const askPlanner = async ({ id, prompt, rules, images }) => {
     const eng = engine(), cwd = id ? projDir(id) : os.tmpdir(), imgs = Array.isArray(images) ? images : [];
     const R = (rules ? rules + "\n\n" : "") + require("./house").HOUSE + "\n\n";
-    if (eng === "codex") return { engine: eng, text: await codex.exec(R + prompt, { cwd, images: imgs }) };
-    if (eng === "gemini") return { engine: eng, text: await gemini.ask(R + prompt, { images: imgs }) };
-    return { engine: eng, text: await planner.runPrompt(prompt, { cwd, rules: rules || "", timeoutMs: 300000 }) };
+    if (eng === "codex") return { engine: eng, model: mdl, text: await codex.exec(R + prompt, mdl ? { cwd, images: imgs, model: mdl } : { cwd, images: imgs }) };
+    if (eng === "gemini") return { engine: eng, model: mdl, text: await gemini.ask(R + prompt, { images: imgs, mode: mdl }) };
+    return { engine: eng, model: mdl, text: await planner.runPrompt(prompt, { cwd, rules: rules || "", timeoutMs: 300000, model: mdl }) };
   };
   // AD 채팅 담당: 따로 고를 수 있다 (비워 두면 기획 담당과 같음)
   const adEngine = () => { const e = settings && settings.publicView().adEngine; return e === "codex" || e === "gemini" || e === "claude" ? e : engine(); };
-  handle("planner:setAdEngine", ({ engine: e }) => { settings.update({ adEngine: e === "codex" || e === "gemini" || e === "claude" ? e : "" }); return adEngine(); });
+  handle("planner:setAdEngine", ({ engine: e, model }) => {
+    const patch = { adEngine: e === "codex" || e === "gemini" || e === "claude" ? e : "" };
+    if (model !== undefined && patch.adEngine) patch.adModel = Object.assign({}, settings.publicView().adModel || {}, { [patch.adEngine]: String(model || "").slice(0, 60) });
+    settings.update(patch); return adEngine();
+  });
   handle("planner:ask", async ({ id, prompt, rules, images, role }) => {
-    const eng = role === "ad" ? adEngine() : engine(), cwd = id ? projDir(id) : os.tmpdir(), imgs = Array.isArray(images) ? images : [];
+    const eng = role === "ad" ? adEngine() : engine(), mdl = role === "ad" ? String(((settings && settings.publicView().adModel) || {})[eng] || "") : "", cwd = id ? projDir(id) : os.tmpdir(), imgs = Array.isArray(images) ? images : [];
     const R = (rules ? rules + "\n\n" : "") + require("./house").HOUSE + "\n\n";
     if (eng === "codex") return { engine: eng, text: await codex.exec(R + prompt, { cwd, images: imgs }) };
     if (eng === "gemini") return { engine: eng, text: await gemini.ask(R + prompt, { images: imgs }) };

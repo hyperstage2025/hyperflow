@@ -1,10 +1,18 @@
 /* 명령창 — 오른쪽 패널에서 말로 지시·질문·파일 찾기 (첨부: 붙여넣기·끌어다 놓기·여러 파일). 진행·보고·승인 요청이 대화로 돌아온다. */
 /* global S, HM, GEN, ACT, esc, ico, call, toast, render, openProject, mdLite, runAction */
 (function () {
-  // AD 채팅 담당 AI (Claude · ChatGPT · Gemini) — 설정에서 처음 정하고, 채팅창에서 바로 바꿀 수 있다
+  // AD 채팅 담당 AI (Claude · ChatGPT · Gemini)와 모델 — 설정에서 처음 정하고, 채팅창에서 바로 바꿀 수 있다
 const AD_ENG = { claude: "Claude", codex: "ChatGPT", gemini: "Gemini" };
+const AD_MODELS = {
+  claude: [["", "기본"], ["claude-opus-5-5", "Opus 5.5"], ["claude-sonnet-5-5", "Sonnet 5.5"], ["claude-haiku-5-5", "Haiku 5.5 · 빠름"], ["claude-fable-5-2", "Fable 5.2 · 요금제에 따라"]],
+  codex: [["", "기본 (추천)"], ["gpt-6-astra", "GPT-6 Astra"], ["gpt-5.6-sol", "GPT-5.6 Sol"], ["gpt-5.6-terra", "GPT-5.6 Terra"], ["gpt-5.6-luna", "GPT-5.6 Luna · 빠름"]],
+  gemini: [["", "기본"], ["flash", "빠른 모드"], ["thinking", "사고 모드"], ["pro", "Pro"]],
+};
 const adEngNow = () => { const s = typeof S !== "undefined" && S.settings; const e = (s && s.adEngine) || (s && s.plannerEngine) || "claude"; return AD_ENG[e] ? e : "claude"; };
-const adEngSel = () => '<span class="wceng" role="group" aria-label="AD 채팅 AI">' + Object.entries(AD_ENG).map(([k, l]) => '<button class="' + (adEngNow() === k ? "on" : "") + '" data-act="wcEngine" data-e="' + k + '" title="AD 채팅을 ' + l + '로 진행">' + l + "</button>").join("") + "</span>";
+const adModelNow = (e) => { const s = typeof S !== "undefined" && S.settings; return String(((s && s.adModel) || {})[e || adEngNow()] || ""); };
+const adModelLabel = (e, m) => { const f = (AD_MODELS[e] || []).find((x) => x[0] === m); return m ? (f ? f[1].split(" · ")[0] : m) : "기본"; };
+const adEngLabel = () => { const e = adEngNow(), m = adModelNow(e); return AD_ENG[e] + (m ? " · " + adModelLabel(e, m) : ""); };
+const adEngSel = () => '<button class="wceng" data-act="wcEngMenu" title="AD 채팅 AI · 모델 바꾸기">' + esc(adEngLabel()) + ' <span aria-hidden="true">▾</span></button>';
 const CH = (window.CH = { open: false, msgs: [], busy: false, orders: {}, target: "auto", loaded: false, att: [] });
   const ST = { "완료": "ok", "순서 대기": "run", "진행 중": "run", "정리 중": "run", "그리는 중": "run", "승인 대기": "warn", "멈춤": "err", "오류": "err" };
   const ROLE = { direction: "AI 디렉터", planning: "기획", generate: "생성", review: "검수" };
@@ -199,7 +207,7 @@ const CH = (window.CH = { open: false, msgs: [], busy: false, orders: {}, target
       }
       return;
     }
-    const tabs = '<div class="wch"><div class="wctabs"><button class="' + (CH.tab === "work" ? "on" : "") + '" data-act="wcTab" data-t="work"><span class="wcav">AD</span><span class="wcti"><b>AD · 채팅</b><small>● ' + AD_ENG[adEngNow()] + '</small></span>' + (sm.wait ? ' <i class="warn">' + sm.wait + "</i>" : "") + "</button>" +
+    const tabs = '<div class="wch"><div class="wctabs"><button class="' + (CH.tab === "work" ? "on" : "") + '" data-act="wcTab" data-t="work"><span class="wcav">AD</span><span class="wcti"><b>AD · 채팅</b><small>● ' + esc(adEngLabel()) + '</small></span>' + (sm.wait ? ' <i class="warn">' + sm.wait + "</i>" : "") + "</button>" +
       '<button class="' + (CH.tab === "msg" ? "on" : "") + '" data-act="wcTab" data-t="msg">팀 메신저' + (un ? " <i>" + un + "</i>" : "") + "</button></div>" +
       '<button class="ib wcdock" data-act="wcDock" title="' + (CH.dock === "bottom" ? "오른쪽 옆으로 보기" : "화면 아래에 크게 보기") + '">' + (CH.dock === "bottom" ? '<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M15 4v16"/></svg>' : '<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M3 12h18"/></svg>') + "</button>" +
       '<button class="ib" data-act="dropOpen" title="상자 보내기 (팀원에게 파일을 선물 상자로)">' + ico("drop") + "</button>" + '<button class="ib' + (CH.pin ? " on" : "") + '" data-act="wcPin" title="' + (CH.pin ? "고정 풀기 (쓰지 않으면 저절로 접혀요)" : "펼친 채로 고정") + '">' + ico("pin") + "</button>" +
@@ -230,7 +238,7 @@ const CH = (window.CH = { open: false, msgs: [], busy: false, orders: {}, target
     const box = el.querySelector("#wcMsgs"); if (!box) return paint();
     box.innerHTML = threadMsgs().length || CH.busy ? threadHtml() + (CH.busy ? '<div class="wcm ai"><div class="wcb typing"><span></span><span></span><span></span></div></div>' : "") : box.innerHTML;
     box.scrollTop = box.scrollHeight;
-    const w = el.querySelector('.wctabs [data-t="work"]'), sm = summary(); if (w) w.innerHTML = '<span class="wcav">AD</span><span class="wcti"><b>AD · 채팅</b><small>● ' + AD_ENG[adEngNow()] + '</small></span>' + (sm.wait ? ' <i class="warn">' + sm.wait + "</i>" : "");
+    const w = el.querySelector('.wctabs [data-t="work"]'), sm = summary(); if (w) w.innerHTML = '<span class="wcav">AD</span><span class="wcti"><b>AD · 채팅</b><small>● ' + esc(adEngLabel()) + '</small></span>' + (sm.wait ? ' <i class="warn">' + sm.wait + "</i>" : "");
   }
   window.wchatPaint = paint;
 
@@ -253,10 +261,26 @@ const CH = (window.CH = { open: false, msgs: [], busy: false, orders: {}, target
     async wcClear() { if (!confirm("명령 기록을 모두 지울까요? (팀 작업 기록은 프로덕션에 그대로 남아요)")) return; CH.msgs = await call("work:clear"); paint(); },
     async wcEngine(d) {
       const e = d && d.e; if (!e) return;
-      const r = await call("planner:setAdEngine", { engine: e }).catch((x) => { toast("바꾸지 못했어요: " + (x.message || x), true); return null; });
-      if (!r) return; S.settings = Object.assign(S.settings || {}, { adEngine: e }); paint();
+      const model = d.m !== undefined ? d.m : undefined;
+      const r = await call("planner:setAdEngine", model !== undefined ? { engine: e, model } : { engine: e }).catch((x) => { toast("바꾸지 못했어요: " + (x.message || x), true); return null; });
+      if (!r) return;
+      S.settings = Object.assign(S.settings || {}, { adEngine: e }); if (model !== undefined) S.settings.adModel = Object.assign({}, S.settings.adModel || {}, { [e]: model });
+      paint();
+      toast("AD 채팅: " + adEngLabel() + (r === "codex" ? " (ChatGPT Codex 로그인이 필요해요)" : r === "gemini" ? " (Gemini 창 로그인이 필요해요)" : ""));
       if (typeof GEN !== "undefined") { GEN.planner = await call("planner:status").catch(() => GEN.planner); if (typeof render === "function") render(); }
-      toast("AD 채팅을 " + AD_ENG[r] + "로 진행해요." + (r === "codex" ? " (ChatGPT Codex 로그인이 필요해요)" : r === "gemini" ? " (Gemini 로그인이 필요해요)" : ""));
+    },
+    // 채팅창에서 AI · 모델 고르기
+    wcEngMenu() {
+      const cur = adEngNow(), curM = adModelNow(cur);
+      const col = (e) => '<div class="engcol' + (e === cur ? " on" : "") + '"><b>' + AD_ENG[e] + "</b>" + AD_MODELS[e].map(([m, l]) => '<button class="engm' + (e === cur && m === curM ? " on" : "") + '" data-e="' + e + '" data-m="' + esc(m) + '">' + esc(l) + "</button>").join("") +
+        (e !== "gemini" ? '<button class="engm ghost" data-e="' + e + '" data-custom="1">직접 입력…</button>' : "") + "</div>";
+      const m = dialogBox('<h3>AD 채팅 AI · 모델</h3><p class="muted">고른 AI와 모델로 채팅 지시를 이해하고 진행해요. 기획 담당(기획안·장면)은 설정 › AI 연결에서 따로 정해요.</p><div class="engcols">' + Object.keys(AD_ENG).map(col).join("") + '</div><div class="row end"><button class="btn" id="emNo">닫기</button></div>');
+      $("#emNo", m).onclick = closeDialog;
+      m.querySelectorAll(".engm").forEach((b) => (b.onclick = async () => {
+        let mm = b.dataset.m || "";
+        if (b.dataset.custom) { const t = await askText(AD_ENG[b.dataset.e] + " 모델 이름", adModelNow(b.dataset.e), "예: " + (b.dataset.e === "codex" ? "gpt-5.6-sol" : "claude-opus-5-5")); if (t == null) return; mm = t; }
+        closeDialog(); ACT.wcEngine({ e: b.dataset.e, m: mm });
+      }));
     },
     async wcSend() {
       const t = el.querySelector("#wcText"); const text = (t ? t.value : "").trim(); if ((!text && !CH.att.length) || CH.busy) return;

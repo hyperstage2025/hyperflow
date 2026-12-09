@@ -308,7 +308,8 @@ function aiConnHtml() {
   // 담당 AI 정하기: 기획 담당(기획안·장면·프롬프트) · AD 채팅 담당(채팅 지시 해석·진행) — 각각 Claude · ChatGPT · Gemini
   const adE = (p && p.adEngine) || eng, names = { claude: "Claude", codex: "ChatGPT", gemini: "Gemini" };
   const segRow = (label, cur, act, hint) => '<div class="engrow"><div><b>' + label + '</b><span class="muted">' + hint + '</span></div><div class="seg">' + Object.entries(names).map(([k, l]) => '<button class="' + (cur === k ? "on" : "") + '" data-act="' + act + '" data-e="' + k + '">' + l + "</button>").join("") + "</div></div>";
-  const engCard = '<div class="card engcard"><div class="ch">담당 AI</div>' + segRow("기획 담당", eng, "genEngine", "기획안 · 장면 · 프롬프트") + segRow("AD 채팅", adE, "wcEngine", "채팅 지시를 이해하고 진행 · 채팅창에서도 바꿀 수 있어요") + "</div>";
+  const engCard = '<div class="card engcard"><div class="ch">담당 AI</div>' + segRow("기획 담당", eng, "genEngine", "기획안 · 장면 · 프롬프트") + segRow("AD 채팅", adE, "wcEngine", "채팅 지시를 이해하고 진행 · 채팅창에서도 바꿀 수 있어요") +
+    '<div class="engrow"><div><b>AD 채팅 모델</b><span class="muted">고른 AI 안에서 쓸 모델</span></div>' + btn((typeof adEngLabel === "function" ? adEngLabel() : names[adE]) + " — 바꾸기", "wcEngMenu", { cls: "small" }) + "</div></div>";
   return engCard + '<div class="three">' + flowCard + plCard + cxCard + "</div>" + (typeof sitesCards === "function" ? sitesCards() : "") + checkCard + (S.cur ? diagSec : "");
 }
 // ---------- 02 생성: 장면별로 만든 영상·이미지 목록 ----------

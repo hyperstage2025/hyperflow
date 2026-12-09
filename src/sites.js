@@ -435,6 +435,14 @@ class Gemini extends Site {
     } catch (e) { return { running: true, open: true, error: e.message }; }
   }
 
+  // Gemini 앱의 모드(빠른 · 사고 · Pro) 고르기 — 화면의 모드 버튼을 열고 이름이 맞는 항목을 누른다
+  async setMode(mode) {
+    const want = { flash: /빠른|fast|flash/i, thinking: /사고|thinking|think/i, pro: /\bpro\b|프로/i }[mode];
+    if (!want) return;
+    const r = await this.run({ toString: () => "async (H, w) => { const re = new RegExp(w.s, w.f); const S = (ms) => new Promise((q) => setTimeout(q, ms)); const btn = H.qa('button, [role=button]').filter(H.vis).find((b) => /모드|mode|model|bard-mode|gemini.*(flash|pro)/i.test(H.txt(b) + ' ' + (b.className || '')) && H.txt(b).length < 40); if (!btn) return 'nobtn'; if (re.test(H.txt(btn))) return 'same'; btn.click(); await S(700); const it = H.qa('[role=menuitem], [role=menuitemradio], [role=option], mat-option, button').filter(H.vis).find((e) => re.test(H.txt(e)) && e !== btn); if (!it) { document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })); return 'noitem'; } it.click(); await S(600); return 'ok'; }" }, [{ s: want.source, f: want.flags }], 20000);
+    if (r === "nobtn" || r === "noitem") throw new Error(r === "nobtn" ? "모드 버튼을 찾지 못함" : "모드 항목을 찾지 못함");
+    this.log("· Gemini 모드: " + mode);
+  }
   async newChat() {
     // 기획·글은 뒤에서: 창을 앞으로 띄우지 않는다 (로그인이 필요할 때만 [Gemini 열기]에서 앞으로)
     await this.page(true);
@@ -503,10 +511,11 @@ class Gemini extends Site {
   }
 
   // 글 답변 (기획 담당)
-  ask(prompt, { images, timeoutMs } = {}) {
+  ask(prompt, { images, timeoutMs, mode } = {}) {
     return this.queue(async () => {
       try { require("./usage").inc("gemini"); } catch {}
       await this.newChat();
+      if (mode) await this.setMode(mode).catch((e) => this.log("· Gemini 모드를 바꾸지 못해 기본으로 진행해요 (" + e.message + ")"));
       await this.upload((images || []).filter((f) => fs.existsSync(f)).slice(0, 10));
       const st = await this.sendAndWait(prompt, timeoutMs || 420000, false);
       if (!st.text) throw new Error("Gemini 답변을 읽지 못했습니다.");
