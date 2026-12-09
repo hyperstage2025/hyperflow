@@ -1513,19 +1513,20 @@ module.exports = function register({ handle, workspace, progress, settings, invo
     const fb = pr.resFallback || (want === "8K" ? "4K" : "2K");
     if (want === "8K" && fb === "stop") throw new Error("이 프로젝트 해상도는 8K인데 Flow는 4K까지만 받을 수 있어요. 프로젝트 설정 → 해상도에서 '4K로 받기' 또는 '8K로 확대'를 골라 주세요.");
     let size = want === "2K" ? "2K" : "4K";
-    event({ log: size + "로 받는 중… (한 번에 한 장씩)", changed: true });
-    let dl;
-    try { dl = await flow.download(mediaId, size); }
-    catch (e) {
-      if (size === "4K" && fb !== "stop") {
-        event({ log: "4K로 받지 못했어요 (Flow 유료 요금제 필요). 대신 2K로 받아요.", notice: "4K 다운로드가 안 돼서 2K로 받았어요. 4K가 꼭 필요하면 Flow 요금제를 확인하거나, 프로젝트 설정에서 '멈추고 물어보기'로 바꿔 주세요.", changed: true });
-        size = "2K";
-        try { dl = await flow.download(mediaId, "2K"); } catch (e2) { await snap(id, "다운로드실패", e2); throw e2; }
-      } else {
-        await snap(id, "다운로드실패", e);
-        throw size === "4K" ? new Error("4K로 받지 못했어요 (Flow 유료 요금제가 필요해요). 프로젝트 설정 → 해상도에서 '2K로 받고 알려 주기'로 바꾸거나 요금제를 확인해 주세요.") : e;
-      }
+    // 업스케일이 안 되면 받을 수 있는 가장 큰 크기로: 4K → 2K → 1K → 화면 미리보기 원본 (4K에서 '멈추고 물어보기'를 고른 경우만 멈춤)
+    const chain = (size === "4K" ? ["4K", "2K", "1K"] : ["2K", "1K"]);
+    let dl = null, lastErr = null;
+    for (const sz of chain) {
+      if (sz !== chain[0] && chain[0] === "4K" && fb === "stop") break;
+      event({ log: sz + "로 받는 중… (한 번에 한 장씩)", changed: true });
+      try { dl = await flow.download(mediaId, sz); size = sz; break; } catch (e) { lastErr = e; event({ log: sz + "로 받지 못했어요: " + String(e.message || e).slice(0, 80) }); }
     }
+    if (!dl && !(chain[0] === "4K" && fb === "stop")) {
+      // 다운로드 메뉴가 안 되면 Flow 화면에 보이는 이미지 그대로 저장
+      try { const img = await flow.fetchPreview(mediaId); const tmp = path.join(require("os").tmpdir(), "hf_prev_" + mediaId.slice(0, 8) + img.ext); fs.writeFileSync(tmp, img.buffer); dl = { file: tmp, name: mediaId + img.ext }; size = "미리보기"; } catch (e) { lastErr = e; }
+    }
+    if (!dl) { await snap(id, "다운로드실패", lastErr || new Error("다운로드 실패")); throw chain[0] === "4K" && fb === "stop" ? new Error("4K로 받지 못했어요 (Flow 유료 요금제가 필요해요). 프로젝트 설정 → 해상도에서 '2K로 받고 알려 주기'로 바꾸거나 요금제를 확인해 주세요.") : (lastErr || new Error("이미지를 받지 못했어요.")); }
+    if (size !== chain[0]) event({ log: chain[0] + " 업스케일이 안 돼서 " + size + (size === "미리보기" ? " 이미지" : "") + "로 받았어요.", notice: chain[0] + "로 받지 못해 " + (size === "미리보기" ? "Flow 화면의 이미지 그대로" : size + "로") + " 받았어요. 채택 컷 파일 이름에 크기가 적혀 있어요.", changed: true });
     const cdir = path.join(projDir(id), "01_시안");
     fs.mkdirSync(cdir, { recursive: true });
     const ext = path.extname(dl.name) || ".png";
