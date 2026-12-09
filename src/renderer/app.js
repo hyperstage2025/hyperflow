@@ -305,9 +305,11 @@ function placeNav() {
   const off = window.HF_APP === "factory" || !S.settings || !S.settings.setupDone || S.view === "start" || S.view === "factory";
   const side = document.getElementById("side");
   if (off || !side) { navBtns.remove(); return; }
-  let holder = side.querySelector(":scope > .sidenav");
-  if (!holder) { holder = document.createElement("div"); holder.className = "sidenav"; side.prepend(holder); }
-  if (navBtns.parentNode !== holder) holder.appendChild(navBtns);
+  // 로고 줄 안, 다른 앱 버튼 바로 앞에 가로로 ‹ › (위쪽에 띠를 만들지 않는다)
+  const row = side.querySelector(".brandrow"); if (!row) { navBtns.remove(); return; }
+  const other = row.querySelector(".otherapp");
+  if (navBtns.parentNode !== row) row.insertBefore(navBtns, other || null);
+  const old = side.querySelector(":scope > .sidenav"); if (old) old.remove();
   navBtns.children[0].disabled = !NAVH.back.length; navBtns.children[1].disabled = !NAVH.fwd.length;
 }
 window.addEventListener("resize", placeNav);

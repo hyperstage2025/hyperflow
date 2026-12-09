@@ -111,10 +111,10 @@
       (kickoffPending() ? '<button class="wcdrop" data-act="wcAttach">' + ico("clip") + "<span><b>파일을 여기로 끌어다 놓기</b><em>Ctrl+V 붙여넣기 · PDF · 한글 · 워드 · PPT · 이미지 · 영상 · 도면</em></span></button>" : "") +
       '<div class="wcex">' + ex.map((t) => '<button data-act="wcEx" data-t="' + esc(t) + '">' + esc(t) + "</button>").join("") + "</div>" +
       '<div class="wccomp" id="wcComp">' + attHtml() +
-      '<textarea id="wcText" rows="2" placeholder="' + (curPid() ? esc(pname(curPid())) + "에 지시하거나 물어보세요" : "지시를 입력하세요 — 예: 오늘 마감 리스트 정리해서 팀에 공유") + '">' + esc(CH.draft || "") + "</textarea>" +
+      '<textarea id="wcText" rows="2" placeholder="' + (curPid() ? esc(pname(curPid())) + "에 보낼 말을 적어 주세요" : "보낼 말을 적어 주세요 — 예: 오늘 마감 리스트 정리해서 팀에 공유") + '">' + esc(CH.draft || "") + "</textarea>" +
       '<div class="wccr"><button class="ib wcattb" data-act="wcAttach" title="파일 첨부 (여러 개 선택 가능)" aria-label="파일 첨부">' + ico("clip") + "</button>" +
       '<span class="wchint">Ctrl+V 붙여넣기 · 끌어다 놓기<br>여러 파일 한 번에 · 최대 20개</span>' +
-      '<button class="btn primary small wcsend" data-act="wcSend" title="보내기 (Enter)"' + (CH.busy ? " disabled" : "") + ">지시</button></div></div>";
+      '<button class="btn primary small wcsend" data-act="wcSend" title="전송 (Enter)" aria-label="전송"' + (CH.busy ? " disabled" : "") + ">" + ico("send") + "</button></div></div>";
   }
   function attHtml() {
     if (!CH.att.length) return "";
@@ -184,8 +184,8 @@
       el.innerHTML = '<div class="wcbtabs"><button class="wcr" data-act="wcRail" data-t="work" title="명령창 펼치기">' + ico("chat") + "<span>명령</span>" + (sm.wait ? '<i class="warn">' + sm.wait + "</i>" : sm.run ? '<i class="run">' + sm.run + "</i>" : "") + "</button>" +
         '<button class="wcr" data-act="wcRail" data-t="msg" title="팀 메신저">' + ico("team") + "<span>메신저</span>" + (un ? "<i>" + un + "</i>" : "") + "</button></div>" +
         '<div class="wcbar2">' + attHtml() + '<div class="wcbrow"><button class="ib wcattb" data-act="wcAttach" title="파일 첨부 (여러 개)" aria-label="파일 첨부">' + ico("clip") + "</button>" +
-        '<textarea id="wcText" rows="1" placeholder="' + (curPid() ? esc(pname(curPid())) + "에 지시하거나 물어보세요 · 파일은 Ctrl+V · 끌어다 놓기" : "AI 디렉터에게 지시하세요 · 파일은 Ctrl+V · 끌어다 놓기") + '">' + esc(CH.draft || "") + "</textarea>" +
-        '<button class="btn primary small wcsend" data-act="wcSend" title="보내기 (Enter)"' + (CH.busy ? " disabled" : "") + ">지시</button></div>" +
+        '<textarea id="wcText" rows="1" placeholder="' + (curPid() ? esc(pname(curPid())) + "에 보낼 말 · 파일은 Ctrl+V · 끌어다 놓기" : "AI 디렉터에게 보낼 말 · 파일은 Ctrl+V · 끌어다 놓기") + '">' + esc(CH.draft || "") + "</textarea>" +
+        '<button class="btn primary small wcsend" data-act="wcSend" title="전송 (Enter)" aria-label="전송"' + (CH.busy ? " disabled" : "") + ">" + ico("send") + "</button></div>" +
         (last ? '<button class="wclast" data-act="wcRail" data-t="work" title="펼쳐서 보기">' + esc(String(last.text || "").replace(/\s+/g, " ").slice(0, 120)) + "</button>" : "") + "</div>" +
         '<button class="wcr" data-act="wcRail" data-t="" title="펼치기">' + ico("back") + "</button>";
       const t = el.querySelector("#wcText");

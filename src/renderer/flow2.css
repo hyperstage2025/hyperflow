@@ -457,13 +457,10 @@ input[type=number] { -moz-appearance: textfield; appearance: textfield; }
 .fbre { margin-left: auto; flex: none; }
 /* 모든 페이지: 뒤로 · 앞으로 */
 /* 뒤로·앞으로: 왼쪽 막대 맨 위 창 버튼 줄 (띠 없이 유리 UI 그대로) */
-#side > .sidenav { position: sticky; top: 0; height: 0; z-index: 6; -webkit-app-region: no-drag; }
-#side > .sidenav #navBtns { position: absolute; top: 12px; left: 14px; display: flex; gap: 2px; -webkit-app-region: no-drag; }
-html.shell-mac #side > .sidenav #navBtns { left: auto; right: 12px; top: 13px; }
+#side .brandrow #navBtns { position: static; display: flex; flex-direction: row; gap: 0; flex: none; -webkit-app-region: no-drag; }
 #side #navBtns button { width: 28px; height: 26px; border-radius: 8px; border: 0; background: transparent; color: var(--dim, #aab); display: grid; place-items: center; cursor: pointer; transition: background .12s, color .12s; }
 #side #navBtns button:hover:not(:disabled) { background: rgba(255, 255, 255, .09); color: var(--text, #fff); }
 #side #navBtns button:disabled { opacity: .25; cursor: default; }
-html:not(.shell-mac):not(.app-factory) #side .brandrow { padding-top: 46px; }
 /* 편집 설정: 누르면 아래로 펼쳐지는 선택 버튼 */
 .ofrow { display: flex; flex-wrap: wrap; gap: 12px; margin: 14px 0 4px; }
 .of { display: flex; flex-direction: column; gap: 6px; }
@@ -526,7 +523,7 @@ html.theme-black #side > .usage.rs { background: rgba(14, 14, 17, .95) !importan
 html, body { overflow: hidden; }
 html.shell-win body, html.shell-mac body { overscroll-behavior: none; }
 /* 창 버튼(오른쪽 위)과 겹치지 않게: 윈도우 앱에서는 본문 위쪽을 띄운다 */
-html.shell-win:not(.app-factory) #main { padding-top: 46px !important; }
+html.shell-win:not(.app-factory) #main { padding-top: 52px !important; }
 html.shell-win.app-factory .fxtop { padding-right: 132px !important; }
 /* 하이퍼 팩토리 현황판: 어떤 창 크기에서도 공장 화면이 빈틈 없이 채워 보이게 */
 .hx-kan { grid-template-columns: repeat(5, minmax(0, 1fr)); }
@@ -541,7 +538,9 @@ html.shell-win.app-factory .fxtop { padding-right: 132px !important; }
 @media (max-height: 700px) { .hx-stage .fbanner { display: none; } .hx-col { min-height: 78px; max-height: 96px; } .hx-col .hx-pc:nth-of-type(n+2) { display: none; } }
 .usage.rs .rs-c b { display: inline !important; font-size: inherit !important; line-height: inherit !important; margin: 0 !important; } .usage.rs .rs-c { align-items: baseline; }
 /* 카드 줄: 세로로 쌓지 않고 한 줄(가로) 안에서 끝낸다 — 좁아지면 글을 줄이고, 그래도 넘치면 옆으로 넘김 */
-.hcards, .hcards[class] { display: grid !important; grid-auto-flow: column; grid-template-columns: none !important; grid-auto-columns: minmax(150px, 1fr); gap: 10px !important; overflow-x: auto; scrollbar-width: thin; padding-bottom: 2px; }
+.hcards, .hcards[class] { display: grid !important; grid-auto-flow: column; grid-template-columns: none !important; grid-auto-columns: minmax(0, 1fr); gap: 8px !important; overflow: hidden; }
+.hcards .hcard .hck, .hcards .hcard em { font-size: 10px; letter-spacing: .06em; }
+@media (max-width: 1300px) { .hcards .hcard { padding: 11px !important; } .hcards .hcard h3, .hcards .hcard b { font-size: 13px; letter-spacing: -.02em; } }
 .hcards .hcard { min-width: 0; padding: 14px !important; }
 .hcards .hcard p, .hcards .hcard .hcd, .hcards .hcard small { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; font-size: 12px; line-height: 1.5; }
 .hcards .hcard h3, .hcards .hcard b { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
@@ -561,3 +560,11 @@ html.shell-win.app-factory .fxtop { padding-right: 132px !important; }
 .fb-b { display: flex; flex-direction: column; gap: 6px; }
 .lic-lock { position: fixed; inset: 0; z-index: 2147483600; background: rgba(8, 9, 12, .92); display: grid; place-items: center; }
 .lic-box { width: min(420px, 90vw); background: #15161b; border: 1px solid var(--line); border-radius: 16px; padding: 24px; display: flex; flex-direction: column; gap: 10px; }
+/* 전송 버튼: 글자 대신 아이콘 (정사각) */
+#wchat .wcsend, #wchat .wccr .wcsend, #wchat .wcbrow .wcsend, #wchat.wcd.open .wcsend { width: 36px !important; height: 36px !important; padding: 0 !important; border-radius: 11px !important; display: grid; place-items: center; }
+#wchat .wcsend .ico { width: 17px; height: 17px; }
+
+/* 채팅: 마지막 말과 입력창 사이를 띄운다 */
+#wchat .wcmsgs { padding-bottom: 22px !important; scroll-padding-bottom: 22px; }
+#wchat .wccomp, #wchat .wcbar2 { margin-top: 6px; }
+#wchat textarea#wcText { padding-left: 4px; }

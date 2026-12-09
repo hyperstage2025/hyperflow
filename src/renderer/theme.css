@@ -589,8 +589,8 @@ html.app-factory button.btn.primary, html.app-factory .btn.primary { background:
 
 /* 윈도우: 창 버튼은 무채색 (맥은 신호등 그대로 — 맥은 기본 버튼을 씀) */
 html.shell-win #winctl { gap: 2px; }
-html.shell-win #winctl button { width: 34px; height: 26px; border-radius: 8px; background: transparent !important; box-shadow: none; color: rgba(230, 232, 240, .72); }
-html.shell-win #winctl button svg { width: 11px; height: 11px; opacity: 1; color: currentColor; }
+html.shell-win #winctl button { width: 42px; height: 32px; border-radius: 9px; background: transparent !important; box-shadow: none; color: rgba(230, 232, 240, .72); }
+html.shell-win #winctl button svg { width: 14px; height: 14px; opacity: 1; color: currentColor; }
 html.shell-win #winctl button:hover { background: rgba(255, 255, 255, .1) !important; color: #fff; }
 html.shell-win #winctl button.c:hover { background: rgba(255, 255, 255, .18) !important; }
 html.shell-win #winctl button:active { background: rgba(255, 255, 255, .06) !important; }

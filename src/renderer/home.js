@@ -120,10 +120,10 @@ window.adPanel = function () {
   const busyNow = HM.orders.some((o) => o.status === "정리 중" || o.status === "진행 중");
   const ex = ["전체적으로 더 어둡고 차갑게 바꿔서 다시 그려줘", "대본 보고 컷 6개 만들어서 그려줘", "2막 컷만 붉은 포인트로 고쳐줘"];
   const box = '<div class="adbox">' + face("direction", busyNow ? "work" : "idle") +
-    '<div class="grow"><div class="adtitle">' + esc(whoName("direction")) + "에게 지시하기</div>" +
+    '<div class="grow"><div class="adtitle">' + esc(whoName("direction")) + "에게 맡기기</div>" +
     '<p class="muted">한 번만 말하면 AI 디렉터가 일을 나눠 기획·생성·검수 담당에게 넘기고, 끝나면 여기로 보고해요. 그림 생성은 항상 승인을 받은 뒤에만 시작해요.</p>' +
     '<div class="adin"><textarea id="adText" rows="2" placeholder="예) 오프닝은 우주 느낌으로, 파란 톤에 별이 흐르는 컷 4개 만들어서 그려줘">' + esc(HM.draft) + "</textarea>" +
-    '<button class="btn primary" data-act="adSend"' + (HM.sending || busyNow ? " disabled" : "") + ">" + ico("arrow") + (busyNow ? "팀이 일하는 중" : "지시하기") + "</button></div>" +
+    '<button class="btn primary" data-act="adSend"' + (HM.sending || busyNow ? " disabled" : "") + ">" + ico("send") + (busyNow ? "팀이 일하는 중" : "보내기") + "</button></div>" +
     '<div class="adex">' + ex.map((t) => '<button data-act="adEx" data-t="' + esc(t) + '">' + esc(t) + "</button>").join("") + "</div></div></div>";
   const list = HM.orders.slice(0, 6).map((o, i) => orderCard(o, i === 0 || o.status === "승인 대기" || o.status === "멈춤")).join("");
   const errN = HM.orders.filter((o) => o.status === "멈춤" || o.reports.some((r) => r.kind === "error")).filter((o) => !["정리 중", "진행 중", "승인 대기", "그리는 중"].includes(o.status)).length;
