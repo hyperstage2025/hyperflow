@@ -103,3 +103,11 @@ body.phone #dropbox { left: 10px; right: 10px; width: auto; bottom: calc(80px + 
 .rest:has(.rest-card.on) .rest-card small, .rest:has(.rest-card.on) .rest-card em { display: none; }
 .rest:has(.rest-card.on) .rest-h p { display: none; }
 @media (max-width: 900px) { .rest:has(.rest-card.on) .rest-cards { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
+.vpick { display: flex; flex-direction: column; align-items: center; gap: 12px; padding: 18px; border-radius: 16px; background: linear-gradient(180deg, #6ec8ff, #c7ecff); color: #22264a; }
+.vpick b { font-size: 17px; }
+.vpk { display: flex; gap: 12px; flex-wrap: wrap; justify-content: center; }
+.vpk button { display: flex; flex-direction: column; align-items: center; gap: 4px; width: 112px; padding: 10px 8px 8px; border-radius: 16px; border: 2.5px solid #2d2a5e; background: #fff; box-shadow: 0 4px 0 #2d2a5e; cursor: pointer; font: inherit; color: #22264a; transition: transform .1s; }
+.vpk button:hover { transform: translateY(-3px); }
+.vpk button svg { width: 72px; height: 82px; }
+.vpk button span { font-weight: 800; }
+.vpick small { color: #3b4270; }
