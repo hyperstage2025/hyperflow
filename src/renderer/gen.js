@@ -2,7 +2,7 @@
 // 대시보드 · 스타일 가이드 · 컷 · 진행 단계 · 후보 · 채택 컷 · 납품
 // Planning: Claude Code on this PC (your Claude subscription). Drawing: Google Flow · Nano Banana 2.1 in a separate Chrome window.
 // Nothing is generated until the user confirms the list in a dialog. 채택 컷 = heart in Flow + 2K download (one at a time).
-const GEN = { log: [], flow: null, planner: null, sel: new Set(), reloadTimer: null, cur: null, progress: null, candScene: "", candOnly: "" };
+const GEN = { log: [], flow: null, planner: null, sel: new Set(), reloadTimer: null, cur: null, progress: null, candScene: "", candOnly: "final" };
 const FIT = { "16:9": [1920, 1080], "21:9": [2520, 1080], "9:16": [1080, 1920], "1:1": [1080, 1080], "4:3": [1440, 1080] };
 const SPEC_PRESETS = [{ name: "FHD 1920×1080", w: 1920, h: 1080 }, { name: "4K 3840×2160", w: 3840, h: 2160 }, { name: "LED 와이드 13680×540", w: 13680, h: 540 }, { name: "세로 1080×1920", w: 1080, h: 1920 }];
 const STAGES = ["탐색", "수렴", "확정"];
@@ -209,13 +209,24 @@ function tabScenes0() {
         '<div class="grow"><div class="st1">' + esc(it.title || "제목 없음") + "</div>" + '<div class="st2">' + stageTrack(it) + '<span class="muted">R' + it.round + (it.variants.length && it.stage === "탐색" ? " · 방향 " + it.variants.filter((v) => v.on).length : "") + "</span></div></div>" +
         sceneThumbs(it, 3) + pill(st, st === "실패" ? "err" : st === "완료" ? "ok" : busy ? "run" : "") + "</div>";
     }).join("") + "</div>";
-  return '<div class="split">' + list + sceneDetail(g.items.findIndex((x) => x.id === GEN.cur)) + "</div>";
+  const arc = (g.archive || []);
+  const arcHtml = arc.length ? '<details class="card arcbox"><summary>이전 기획 보관함 · 장면 ' + arc.length + '개 <span class="muted">다시 기획하면 이전 장면은 여기로 옮겨져요 (파일은 그대로)</span></summary><div class="arclist">' +
+    arc.slice().reverse().map((x) => { const a = (x.results || []).slice().reverse().find((r) => r.aUrl) || (x.results || []).slice().reverse().find((r) => r.url); return '<div class="arcit">' + (a ? '<img src="' + esc(a.aUrl || a.url) + '" alt="">' : "<i></i>") + "<div><b>" + esc(x.title || "장면") + '</b><span class="muted">' + esc(x.archivedAt || "") + " · 결과 " + (x.results || []).length + "장</span></div>" + btn("되살리기", "genRestore", { cls: "ghost small", data: { id: x.id } }) + "</div>"; }).join("") + "</div></details>" : "";
+  return '<div class="split">' + list + sceneDetail(g.items.findIndex((x) => x.id === GEN.cur)) + "</div>" + arcHtml;
+}
+// '최종만': 채택 컷이 있으면 채택 컷만, 없으면 좋음 + 가장 최근 라운드 결과 (예전 라운드는 '전체'에서)
+function finalOf(it) {
+  const rs = it.results.slice().reverse(), a = rs.filter((r) => r.aFile);
+  if (a.length) return a;
+  const lastR = Math.max(0, ...rs.map((r) => Number(r.round) || 0));
+  return rs.filter((r) => r.liked || (Number(r.round) || 0) === lastR);
 }
 // 스토리보드 오른쪽: 이 컷에서 만든 결과를 바로 보고 좋음·채택·영상까지
 function sceneResults(it) {
-  const all = it.results.slice().reverse();
+  const everything = it.results.slice().reverse(), fin = finalOf(it);
+  const all = GEN.sceneAll === it.id ? everything : fin.concat(everything.filter((r) => !fin.includes(r)));
   if (!all.length) return "";
-  const lim = GEN.sceneAll === it.id ? all.length : 6;
+  const lim = GEN.sceneAll === it.id ? all.length : Math.max(6, Math.min(fin.length, 12));
   const vids = (it.videos || []).slice().reverse();
   return '<div class="dsec sres"><div class="dh">만든 결과 <em>' + all.length + "장 · 좋음 " + all.filter((r) => r.liked).length + " · 채택 " + all.filter((r) => r.aFile).length + "</em>" +
     (all.length > 6 ? btn(GEN.sceneAll === it.id ? "접기" : "모두 보기", "genSceneAll", { cls: "ghost small", data: { id: it.id } }) : "") + "</div>" +
@@ -359,13 +370,14 @@ function tabCands() {
   const res = allResults();
   if (!res.length) return emptyState("아직 후보가 없습니다", "컷에서 생성하면 결과가 여기에 모입니다.", btn("컷으로", "tab", { cls: "primary", data: { tab: "scenes" } }));
   const filt = '<div class="filters"><select id="candScene"><option value="">모든 컷</option>' + g.items.filter((x) => x.results.length).map((x) => '<option value="' + x.id + '"' + (GEN.candScene === x.id ? " selected" : "") + ">" + esc(x.title) + "</option>").join("") + "</select>" +
-    '<div class="seg">' + [["", "전체"], ["ai", "AI 추천"], ["liked", "좋음"], ["acut", "채택 컷"]].map(([k, l]) => '<button data-act="genCandOnly" data-k="' + k + '" class="' + (GEN.candOnly === k ? "on" : "") + '">' + l + "</button>").join("") + "</div>" +
+    '<div class="seg">' + [["final", "최종만"], ["", "전체"], ["ai", "AI 추천"], ["liked", "좋음"], ["acut", "채택 컷"]].map(([k, l]) => '<button data-act="genCandOnly" data-k="' + k + '" class="' + (GEN.candOnly === k ? "on" : "") + '">' + l + "</button>").join("") + "</div>" +
     (res.some((x) => x.r.aiPick && !x.r.aFile) ? btn("AI 추천 " + res.filter((x) => x.r.aiPick && !x.r.aFile).length + "장 모두 A컷으로", "genAiConfirm", { ic: "heart", cls: "small accent", title: "Flow 하트 + 2K로 한 장씩 받아요" }) : "") +
     '<span class="muted">좋음 ' + res.filter((x) => x.r.liked).length + " · 채택 컷 " + res.filter((x) => x.r.aFile).length + " · 전체 " + res.length + "</span>" +
     '<span class="grow"></span>' + (GEN.candSel ? '<span class="muted">' + GEN.candSel.size + "장 선택</span>" + btn("선택 삭제", "genTrashSel", { ic: "trash", cls: "small danger" }) + btn("선택 끝", "genSelMode", { cls: "small ghost" })
       : btn("여러 장 선택", "genSelMode", { ic: "check", cls: "small ghost" })) + "</div>";
   const groups = g.items.filter((it) => it.results.length && (!GEN.candScene || GEN.candScene === it.id)).map((it) => {
     let rs = it.results.slice().reverse();
+    if (GEN.candOnly === "final") rs = finalOf(it);
     if (GEN.candOnly === "liked") rs = rs.filter((r) => r.liked || r.aFile);
     if (GEN.candOnly === "acut") rs = rs.filter((r) => r.aFile);
     if (GEN.candOnly === "ai") rs = rs.filter((r) => r.aiPick);
@@ -698,6 +710,7 @@ Object.assign(ACT, {
   },
   genCandsOf(d) { GEN.candScene = d.id; S.tab = "cands"; render(); },
   genCandOnly(d) { GEN.candOnly = d.k; render(); },
+  async genRestore(d) { S.gen = await call("gen:unarchive", { id: S.cur.id, ids: [d.id] }); toast("장면을 되살렸어요."); render(); },
   genShow: (d) => call("shell:show", { target: d.path }).catch(() => call("shell:open", { target: d.path })),
   async genFlowCheck() {
     const r = await busy("Flow를 점검하는 중입니다. 생성하지 않습니다.", () => call("flow:check", { id: S.cur.id }));

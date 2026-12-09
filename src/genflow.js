@@ -120,6 +120,7 @@ module.exports = function register({ handle, workspace, progress, settings, invo
   }
   function write(id, job) {
     const clean = JSON.parse(JSON.stringify(job));
+    for (const it of (clean.archive || [])) for (const r of it.results || []) { delete r.url; delete r.aUrl; }
     for (const it of clean.items) { for (const r of it.results) { delete r.url; delete r.aUrl; delete r.fitUrl; } for (const v of it.videos || []) { delete v.url; delete v.aUrl; delete v.srcUrl; } }
     delete clean.video; delete clean.refChoices; delete clean.direction; delete clean.trashCount; delete clean.useTaste_; delete clean.state; delete clean.bible; delete clean.planner; delete clean.outputs;
     fs.writeFileSync(path.join(genDir(id, true), LIST), JSON.stringify(clean, null, 2), "utf8");
@@ -164,6 +165,7 @@ module.exports = function register({ handle, workspace, progress, settings, invo
       const a = r.aFile && path.join(cdir, r.aFile); r.aUrl = a && fs.existsSync(a) ? fileUrl(a) : "";
       const ft = r.fitFile && path.join(cdir, r.fitFile); r.fitUrl = ft && fs.existsSync(ft) ? fileUrl(ft) : "";
     }
+    for (const it of job.archive || []) for (const r of it.results || []) { const a = r.aFile && path.join(cdir, r.aFile), p = r.file && path.join(gdir, r.file); r.aUrl = a && fs.existsSync(a) ? fileUrl(a) : ""; r.url = p && fs.existsSync(p) ? fileUrl(p) : ""; }
     const vdir = path.join(dir, VID_DIR);
     for (const it of job.items) for (const v of it.videos) {
       const p = v.file && path.join(vdir, v.file); v.url = p && fs.existsSync(p) ? fileUrl(p) : "";
@@ -319,11 +321,27 @@ module.exports = function register({ handle, workspace, progress, settings, invo
     return Object.assign({ folder: f }, n);
   });
   handle("gen:read", ({ id }) => view(id));
+  // 다시 기획하면 이전 기획의 장면은 '이전 기획 보관함'으로 옮긴다 (지우지 않음 · 파일 그대로) → 화면에는 이번 기획 장면만
+  handle("gen:archive", ({ id, keepIds, reason }) => {
+    const cur = read(id), keep = new Set(keepIds || []), out = cur.items.filter((x) => !keep.has(x.id));
+    if (!out.length) return view(id);
+    cur.archive = (cur.archive || []).concat(out.map((x) => Object.assign(x, { archivedAt: now(), archivedWhy: reason || "다시 기획" })));
+    cur.items = cur.items.filter((x) => keep.has(x.id)); write(id, cur);
+    event({ log: "이전 기획 장면 " + out.length + "개를 보관함으로 옮겼어요 (결과 파일은 그대로).", changed: true, project: id });
+    return view(id);
+  });
+  handle("gen:unarchive", ({ id, ids }) => {
+    const cur = read(id), want = new Set(ids || []), back = (cur.archive || []).filter((x) => want.has(x.id));
+    cur.archive = (cur.archive || []).filter((x) => !want.has(x.id));
+    cur.items = cur.items.concat(back.map((x) => { delete x.archivedAt; delete x.archivedWhy; return normItem(x); })); write(id, cur);
+    return view(id);
+  });
   handle("gen:save", ({ id, job }) => {
     const cur = read(id);
     // results are only ever written by the program; keep them whatever the screen sent
     const byId = new Map(cur.items.map((x) => [x.id, x]));
-    job.items = (job.items || []).map((x) => normItem(Object.assign({}, x, { results: (byId.get(x.id) || {}).results || [], videos: (byId.get(x.id) || {}).videos || [] })));
+    const arch = new Set((cur.archive || []).map((x) => x.id)); // 보관함으로 옮긴 장면은 화면이 옛 목록을 보내도 되살리지 않는다
+    job.items = (job.items || []).filter((x) => !arch.has(x.id)).map((x) => normItem(Object.assign({}, x, { results: (byId.get(x.id) || {}).results || [], videos: (byId.get(x.id) || {}).videos || [] })));
     write(id, Object.assign(cur, { flowUrl: job.flowUrl || cur.flowUrl || "", note: job.note || "", specs: job.specs || cur.specs || [], items: job.items }));
     if (job.bible) writeBible(id, job.bible);
     return view(id);

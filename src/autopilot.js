@@ -230,7 +230,11 @@ module.exports = function ({ handle, invoke, workspace, settings, read, write, u
       if ((g.items || []).length && !o.count && !doc) return update(id, o.id, (x) => report(x, "planning", "이미 있는 장면 " + g.items.length + "개로 진행해요."));
       const p = pj(id);
       const n = doc ? doc.scenes.length : Math.max(2, Math.min(12, o.count || Math.round((Number(p.seconds) || 30) / 6) || 5));
-      const before = new Set((g.items || []).map((x) => x.id));
+      // 같은 기획안으로 이미 만든 장면이 있으면 다시 만들지 않는다 (다시 이어서 눌러도 중복 안 됨)
+      if (doc && (g.items || []).some((x) => x.plan === doc.file)) return update(id, o.id, (x) => report(x, "planning", "이 기획안의 장면은 이미 만들어져 있어요."));
+      // 새 기획안이면 이전 기획의 장면은 보관함으로 (화면엔 이번 기획 장면만 남게)
+      if (doc && (g.items || []).length) await invoke("gen:archive", { id, keepIds: [], reason: "새 기획안 " + doc.file });
+      const before = new Set(((await invoke("gen:read", { id })).items || []).map((x) => x.id));
       const note = doc ? "아래 확정된 기획안의 장면 구성을 순서·개수 그대로 장면으로 만든다. 제목은 기획안 제목 그대로, 설명은 '내용'과 '그릴 이미지'를 합쳐 쓰고, 프롬프트는 '그릴 이미지'를 영어로 짧게 옮긴다.\n" +
           doc.scenes.map((x, i) => (i + 1) + ". " + x.title + " — 내용: " + (x.content || "") + " / 그릴 이미지: " + (x.visual || "")).join("\n")
         : "이번 지시: " + o.text + "\n장면 수: " + n + "개" + (o.want.video ? "\n각 장면은 영상(약 5~8초)으로 움직일 것을 생각해 구성한다." : "");
@@ -238,7 +242,7 @@ module.exports = function ({ handle, invoke, workspace, settings, read, write, u
       // 기획안의 움직임(영어 프롬프트)을 새 장면에 붙인다 → 영상화할 때 그대로 쓴다
       if (doc) {
         const fresh = g2.items.filter((x) => !before.has(x.id));
-        fresh.forEach((it, i) => { const d = doc.scenes[i]; if (d) { if (d.motionPrompt) it.motion = d.motionPrompt; if (d.seconds) it.seconds = Number(d.seconds) || it.seconds; } });
+        fresh.forEach((it, i) => { it.plan = doc.file; const d = doc.scenes[i]; if (d) { if (d.motionPrompt) it.motion = d.motionPrompt; if (d.seconds) it.seconds = Number(d.seconds) || it.seconds; } });
         g2 = await invoke("gen:save", { id, job: g2 });
       }
       update(id, o.id, (x) => report(x, "planning", "기획안대로 그릴 이미지 " + g2.items.filter((y) => !before.has(y.id)).length + "장면을 정리했어요: " + g2.items.filter((y) => !before.has(y.id)).map((y) => y.title).slice(0, 8).join(", ")));
