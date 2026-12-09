@@ -177,3 +177,13 @@ html.cad-fs .cadw.fs { z-index: 2147483000; }
 .s3ch b { font-size: 15px; } .s3ch span { font-size: 12.5px; color: var(--dim, #9aa3c8); line-height: 1.5; } .s3ch em { font-style: normal; font-size: 11.5px; color: #7fe0aa; }
 .s3ov.s3proj { flex-direction: column; align-items: stretch; white-space: normal; left: 12px; bottom: 56px; display: flex; gap: 4px; padding: 10px 12px; min-width: 230px; }
 .s3proj b { font-size: 12px; } .s3proj label { display: grid; grid-template-columns: 76px 1fr; align-items: center; gap: 6px; font-size: 11.5px; } .s3proj input { width: 100%; }
+/* ③ 맵핑 도구 줄: 3D 화면 밖 아래에 (조작 설명과 겹치지 않게) */
+.s3maprow { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin: 10px 0 4px; padding: 6px 8px; border-radius: 12px; background: rgba(255,255,255,.04); border: 1px solid rgba(255,255,255,.07); }
+.s3maprow .s3lab { font-size: 11.5px; color: var(--dim, #9aa3c8); margin: 0 2px 0 4px; }
+.s3ov.s3proj { top: 56px !important; bottom: auto !important; }
+.s3maprow .s3mapr { margin-left: auto; display: inline-flex; gap: 6px; }
+.s3projrow { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 14px; margin: 0 0 6px; padding: 8px 12px; border-radius: 12px; background: rgba(255,255,255,.03); border: 1px solid rgba(255,255,255,.06); font-size: 12px; }
+.s3projrow b { font-size: 12px; } .s3projrow label { display: inline-flex; align-items: center; gap: 6px; } .s3projrow input { width: 110px; }
+/* 3D 화면 위 버튼 줄: 좁아지면 줄바꿈해서 서로 겹치지 않게 */
+.s3stage2 .s3ov.s3tl { max-width: calc(55% - 18px); flex-wrap: wrap; white-space: normal; }
+.s3stage2 .s3ov.s3tr { max-width: calc(45% - 18px); flex-wrap: wrap; white-space: normal; justify-content: flex-end; }

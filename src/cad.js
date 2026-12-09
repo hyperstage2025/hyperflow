@@ -301,6 +301,7 @@ module.exports = function register({ handle, workspace, progress, invoke }) {
     " person{h} 사람 · drape{w,h,kind:'leg'|'border'|'back',open} 막 · prism{pts:[[x,y]...],h} 바닥 다각형을 h만큼 올린 입체",
     " mesh{v:[[x,y,z]...],f:[[i,j,k(,l)]...]} 위로 안 되는 곡면·자유 형태 (점 300개 이하, 면은 점 번호)",
     "재질(mat): white, stage, wood, concrete, metal, black, glass, fabric, red, led, person, accent, 또는 '#rrggbb' 색.",
+    "LED 화면: 평평한 LED는 led 타입. 곡면·코너(L자)·건물을 감싸는 LED는 prism(pts=바깥 윤곽, h=높이) 또는 cyl로 만들고 mat:'led', screen:true 를 넣는다 — 그래야 맵핑에서 화면으로 인식된다. LED 뒤 구조물은 별도 부재(black)로.",
     "x,y,z는 부재의 바닥 가운데 위치. 무대 위 물건은 z를 무대 높이로.",
     "답 형식: {\"reply\":\"한국어 한두 문장(무엇을 만들었는지)\",\"ops\":[{\"op\":\"add\",\"type\":..,\"name\":\"한국어 이름\",\"x\":..,\"y\":..,\"z\":..,\"rz\":0,\"mat\":..,\"p\":{..}}, {\"op\":\"update\",\"id\":\"기존 id\",\"x\":..,\"p\":{..}}, {\"op\":\"remove\",\"id\":\"기존 id\"}]}",
     "사용자가 '고쳐', '바꿔', '옮겨'라고 하면 지금 장면의 id로 update/remove 한다. '새로'라고 하면 기존 것은 remove 후 add.",

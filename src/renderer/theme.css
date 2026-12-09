@@ -648,3 +648,7 @@ body.phone #toasts { left: 12px !important; right: 12px !important; top: auto; b
 html.app-factory #chatGrip, body.ob-on #chatGrip { display: none !important; }
 @media (min-width: 900px) { html:not(.app-factory) body.wc-open #main { margin-right: 14px !important; } }
 .pill.dirx { background: rgba(255, 110, 110, .2); color: #ff9c9c; border: 0; }
+/* 대화창은 불투명하게: 반투명이면 뒤 화면 글자와 겹쳐 읽기 어렵다 */
+.dialog { background: #151933; }
+html.theme-black .dialog { background: #141417; }
+#modal { background: rgba(4, 5, 10, 0.82); backdrop-filter: blur(6px); }

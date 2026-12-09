@@ -70,11 +70,13 @@ window.sideDock = window.sideDock || [];
 function placeBusyChips() {
   const side = document.getElementById("side");
   const ok = side && side.offsetWidth > 180 && getComputedStyle(side).display !== "none";
-  const at = ok ? side.querySelector(".navguide") || side.querySelector(".side-foot") : null;
+  // 메뉴 스크롤 칸(.sscroll) 안, '사용 가이드' 위에 — 맨 아래 AI 사용량 카드와 절대 겹치지 않게
+  const host = ok ? side.querySelector(":scope > .sscroll") || side : null;
+  const at = host ? host.querySelector(":scope > .navguide") || host.querySelector(":scope > .usage") || host.querySelector(":scope > .side-foot") || null : null;
   for (const box of [BUSY.box].concat(window.sideDock)) {
     if (!box) continue;
     box.classList.toggle("inside", !!ok);
-    if (ok) { if (box.parentNode !== side) side.insertBefore(box, at || null); }
+    if (ok) { if (box.parentNode !== host || (at && box.compareDocumentPosition(at) & Node.DOCUMENT_POSITION_PRECEDING)) host.insertBefore(box, at); }
     else if (box.parentNode !== document.body) document.body.appendChild(box);
   }
 }

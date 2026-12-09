@@ -318,6 +318,7 @@ function s3Media() {
 }
 Object.assign(ACT, {
   s3LedPick() {
+    if (window.S3D_VIEW && S3.host && S3D_VIEW.ledCount && !S3D_VIEW.ledCount()) return toast(s3CadN() ? "LED 화면을 찾지 못했어요. ② 모델 다듬기에서 LED로 쓸 부재를 고르고 'LED 화면으로 쓰기'를 켜 주세요." : "LED가 없어요. ① 무대 만들기에서 LED를 추가해 주세요.", true);
     const list = s3Media();
     const m = dialogBox("<h2>LED에 얹어 보기</h2><p class=\"sub\">무대 위 LED에 우리 영상·시안을 띄워서 무대와 어울리는지 봅니다. LED 전체를 한 화면으로 펼쳐요.</p>" +
       (list.length ? '<div class="s3pick">' + list.map((x, i) => '<button data-i="' + i + '">' + (x.video ? (x.thumb ? '<img src="' + esc(x.thumb) + '" alt="">' : '<div class="vph">▶</div>') : '<img src="' + esc(x.thumb) + '" alt="">') + "<span><b>" + esc(x.k) + "</b> " + esc(x.t) + "</span></button>").join("") + "</div>"
@@ -504,11 +505,10 @@ function s3Step3(v) {
   return '<div class="s3work' + (S3.panelOpen ? " panel" : "") + '"><div class="s3stage s3stage2"><div class="s3view" id="s3View"></div>' +
     '<div class="s3ov s3tl">' + views + '<i class="s3sep"></i>' + tb("s3Auto", S3.auto ? "자동 회전 중" : "자동 회전", S3.auto) + tb("s3Yaw", "방향 ↻", false, null, "객석 방향이 반대면 90°씩 돌리세요") + "</div>" +
     '<div class="s3ov s3tr">' + scenes + "</div>" +
-    '<div class="s3ov s3bl"><span class="s3lab">LED</span>' + leds + '<i class="s3sep"></i><span class="s3lab">프로젝션</span>' + tb("s3ProjPick", S3.proj && S3.proj.url ? "투사 바꾸기" : "투사하기", !!(S3.proj && S3.proj.url), null, "프로젝터 자리에서 채택 컷·영상을 무대에 비춰 봅니다") + (S3.proj && S3.proj.url ? tb("s3ProjOff", "투사 끄기", false) : "") + '<i class="s3sep"></i>' + tb("s3Walls", "벽", S3.wallsOn) + tb("s3Lines", "참고선", S3.linesOn) + "</div>" +
-    (S3.proj && S3.proj.url ? '<div class="s3ov s3proj"><b>프로젝터</b>' + [["dist", "거리 m", 2, 60, 0.5], ["height", "높이 m", 0, 30, 0.25], ["fov", "투사 각도 °", 8, 90, 1], ["dx", "좌우 m", -30, 30, 0.25], ["power", "밝기", 200, 8000, 100]].map(([k, l, a, b, st]) => '<label><span>' + l + '</span><input type="range" class="s3pj" data-k="' + k + '" min="' + a + '" max="' + b + '" step="' + st + '" value="' + (S3.proj[k] != null ? S3.proj[k] : "") + '"></label>').join("") + "</div>" : "") +
-    '<div class="s3ov s3br">' + tb("s3Shot", "고화질 저장 (4K)", false, null, "지금 시점을 3840×2160으로 저장합니다") + '<button class="s3tb primary" data-act="s3Render">AI 실사 렌더</button></div>' +
-    '<div class="s3help">드래그: 돌리기 · 휠: 확대 · 오른쪽 드래그: 이동 · <b>조명기를 클릭하면 고르고 화살표로 옮길 수 있어요</b></div></div>' +
+    "</div>" +
     '<aside class="s3panel" id="s3Panel">' + s3PanelHtml() + "</aside></div>" +
+        '<div class="s3maprow"><span class="s3lab">LED</span>' + leds + '<i class="s3sep"></i><span class="s3lab">프로젝션</span>' + tb("s3ProjPick", S3.proj && S3.proj.url ? "투사 바꾸기" : "투사하기", !!(S3.proj && S3.proj.url), null, "프로젝터 자리에서 채택 컷·영상을 무대에 비춰 봅니다") + (S3.proj && S3.proj.url ? tb("s3ProjOff", "투사 끄기", false) : "") + '<i class="s3sep"></i>' + tb("s3Walls", "벽", S3.wallsOn) + tb("s3Lines", "참고선", S3.linesOn) + '<span class="s3mapr">' + tb("s3Shot", "고화질 저장 (4K)", false, null, "지금 시점을 3840×2160으로 저장합니다") + '<button class="s3tb primary" data-act="s3Render">AI 실사 렌더</button></span>' + "</div>" +
+    (S3.proj && S3.proj.url ? '<div class="s3projrow"><b>프로젝터</b>' + [["dist", "거리 m", 2, 60, 0.5], ["height", "높이 m", 0, 30, 0.25], ["fov", "투사 각도 °", 8, 90, 1], ["dx", "좌우 m", -30, 30, 0.25], ["power", "밝기", 200, 8000, 100]].map(([k, l, a, b, st]) => '<label><span>' + l + '</span><input type="range" class="s3pj" data-k="' + k + '" min="' + a + '" max="' + b + '" step="' + st + '" value="' + (S3.proj[k] != null ? S3.proj[k] : "") + '"></label>').join("") + "</div>" : "") +
     '<div class="row spread s3under"><span class="muted">' + esc(s3Summary(sp)) + "</span><span>" +
     (seatN ? '<span class="s3seat">객석에서 보기 <input id="s3SeatI" type="range" min="1" max="' + seatN + '" value="' + Math.min(seatN, S3.seatI + 1) + '"> ' + btn("가운데", "s3Seat", { cls: "small ghost", data: { w: "mid" } }) + btn("맨 뒤", "s3Seat", { cls: "small ghost", data: { w: "back" } }) + "</span>" : "") +
     btn("사양 고치기", "s3Go", { cls: "small ghost", data: { n: 2 } }) + btn(S3.panelOpen ? "조명 패널 닫기" : "조명 패널 열기", "s3Panel", { cls: "small ghost" }) + "</span></div>" +
@@ -797,13 +797,6 @@ Object.assign(ACT, {
   s3FxDup() { const f = S3D_VIEW.addFixture(); if (f) { S3.sel = f.id; s3PanelPaint(); s3SaveSoon(); } },
   s3FxDel() { if (!S3.sel) return; S3D_VIEW.removeFixture(S3.sel); S3.sel = null; s3PanelPaint(); s3SaveSoon(); },
   s3FxNone() { S3D_VIEW.select(null); S3.sel = null; s3PanelPaint(); },
-  async s3OnLed(d) {
-    S3.ledSrc = d.url || null;
-    if (S.tab !== "stage3d") { S.tab = "stage3d"; S.navKey = "stage3d"; if (S3.pid !== S.cur.id || !S3.v) { render(); return; } }
-    if (!S3.spec) { S3.step = 1; render(); return toast("무대를 먼저 세워 주세요. 세우면 이 그림을 LED에 바로 얹어 드려요.", true); }
-    S3.step = 3; render();
-    setTimeout(() => { if (window.S3D_VIEW && S3.host) S3D_VIEW.setLedMedia(S3.ledSrc); }, 80);
-  },
   async s3Render() {
     const shot = await busy("화면을 캡처하는 중입니다.", () => s3Capture("shot", "AI용_" + S3.viewName, 1920, 1080));
     const last = (S3.v.shotsList || [])[0];

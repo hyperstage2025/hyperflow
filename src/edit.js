@@ -157,7 +157,9 @@ for (var i = 0; i < jobs.length; i++) {
       doc.selection.deselect();
       // 배경: 피사체가 빠진 자리를 채워서, 피사체가 움직여도 뒤가 비지 않게
       // 피사체가 화면 대부분이면 채울 '주변'이 없다 → 억지로 채우면 깨지므로 배경은 원본 그대로 두고 알려 준다
-      var hist = ch.histogram, tot = 0, on = 0; for (var hb = 0; hb < 256; hb++) { tot += hist[hb]; if (hb >= 128) on += hist[hb]; }
+      // 알파 채널은 숨겨져 있으면 히스토그램을 못 읽는다 → 잠깐 보이게 했다가 되돌린다
+      var hist = null, tot = 0, on = 0; try { var chv = ch.visible; ch.visible = true; hist = ch.histogram; ch.visible = chv; } catch (eh) { try { ch.visible = false; } catch (eh2) {} } doc.activeChannels = doc.componentChannels;
+      if (hist) for (var hb = 0; hb < 256; hb++) { tot += hist[hb]; if (hb >= 128) on += hist[hb]; }
       var cover = tot ? on / tot : 0;
       if (cover > 0.55) { fill = "건너뜀"; note = "피사체가 화면의 " + Math.round(cover * 100) + "%라 배경을 채울 수 없어요 — 이 장면은 통째로 한 레이어로 쓰는 게 좋아요"; }
       else { doc.activeLayer = plate; fill = fillHole(doc, ch); doc.selection.deselect(); }
@@ -306,8 +308,9 @@ module.exports = function ({ handle, workspace, invoke, progress }) {
     await runPs(psJsx(jobs, done, sz ? [+sz[1], +sz[2]] : null), ps);
     await waitFile(done, 15 * 60000).catch(() => {});
     const made = jobs.filter((j) => fs.existsSync(j.out));
-    if (!made.length) throw new Error("포토샵이 작업을 끝내지 못했어요. 포토샵 창에 확인 메시지(스크립트 실행 허용 등)가 떠 있으면 눌러 주시고 다시 시도해 주세요.");
     let notes = ""; try { notes = fs.readFileSync(done, "utf8"); } catch {}
+    // 실패 이유를 그대로 알린다 (확인창 탓으로 돌리지 않기)
+    if (!made.length) { const why = (notes.match(/note:"([^"]+)"/) || [])[1]; throw new Error(why ? "포토샵 스크립트가 실패했어요: " + why : notes ? "포토샵이 PSD를 저장하지 못했어요." : "포토샵이 작업을 끝내지 못했어요. 포토샵 창에 확인 메시지가 떠 있으면 눌러 주시고 다시 시도해 주세요."); }
     try { process.emit("hs-notify", { title: "하이퍼 플로우 · 포토샵 레이어", body: "PSD " + made.length + "개를 만들었어요. 05_편집 폴더", tag: "edit-ps", kind: "edit" }); } catch {}
     return { made: made.map((j) => j.out), notes: (notes.match(/note:"([^"]+)"/g) || []).map((x) => x.slice(6, -1)).filter(Boolean).join(" / "), outputs: listOut(id) };
   });

@@ -121,6 +121,89 @@ function ledSurface(w, h, curve, offset) {
   g.computeVertexNormals();
   return g;
 }
+// ---------- LED 면 찾기 · 펼치기 ----------
+// LED 타입이 아니어도 재질이 LED이거나(곡면·코너 LED를 상자·면으로 만든 경우), 'LED 화면으로 쓰기'를 켰거나,
+// 가져온 모델에서 이름이 LED·스크린인 부분이면 화면으로 쓴다.
+const LED_NAME = /(^|[^a-z])(led|screen|display|video ?wall|ledwall)([^a-z]|$)|스크린|엘이디|전광판|화면/i;
+function isLedEnt(e) { return !!e && (e.screen === true || (e.screen !== false && (e.mat === "led" || (e.type !== "led" && /^LED/i.test(e.layer || "") && e.type !== "truss" && e.type !== "tower")))); }
+function meshLedNamed(o) {
+  if (LED_NAME.test(o.name || "")) return true;
+  const ms = Array.isArray(o.material) ? o.material : [o.material];
+  return ms.some((m) => m && LED_NAME.test(m.name || ""));
+}
+// 화면으로 쓸 메쉬를 옆면(화면)과 위·아래(검은 마감)로 나눈다
+function splitScreenMesh(o, capMat) {
+  let g = o.geometry; if (g.index) g = g.toNonIndexed(); else g = g.clone();
+  if (!g.attributes.uv) g.setAttribute("uv", new THREE.BufferAttribute(new Float32Array(g.attributes.position.count * 2), 2));
+  o.updateMatrixWorld(true);
+  const pos = g.attributes.position, n = pos.count / 3, a = new THREE.Vector3(), b = new THREE.Vector3(), d = new THREE.Vector3(), nm = new THREE.Vector3();
+  const nmat = new THREE.Matrix3().getNormalMatrix(o.matrixWorld);
+  const side = [], cap = [];
+  for (let t = 0; t < n; t++) {
+    a.fromBufferAttribute(pos, t * 3); b.fromBufferAttribute(pos, t * 3 + 1); d.fromBufferAttribute(pos, t * 3 + 2);
+    nm.subVectors(b, a).cross(d.sub(a)).applyMatrix3(nmat).normalize();
+    (Math.abs(nm.z) < 0.6 ? side : cap).push(t);
+  }
+  if (!side.length) return false;
+  // 옆면을 앞쪽에 모아 그룹 두 개로
+  const order = side.concat(cap), ng = new THREE.BufferGeometry();
+  for (const key of Object.keys(g.attributes)) {
+    const src = g.attributes[key], it = src.itemSize, arr = new src.array.constructor(src.count * it);
+    order.forEach((t, k) => { for (let v = 0; v < 3; v++) for (let q = 0; q < it; q++) arr[(k * 3 + v) * it + q] = src.array[(t * 3 + v) * it + q]; });
+    ng.setAttribute(key, new THREE.BufferAttribute(arr, it));
+  }
+  ng.addGroup(0, side.length * 3, 0); if (cap.length) ng.addGroup(side.length * 3, cap.length * 3, 1);
+  o.geometry = ng; o.userData.capMat = capMat; o.userData.sideCount = side.length * 3;
+  return true;
+}
+// 화면 메쉬의 꼭짓점마다 '펼친 가로 위치(m)'와 세로(0~1)를 구한다. 곡면·꺾인 면도 이어서 펼친다.
+// 관객석(앞, -y)에서 봤을 때 왼쪽이 0.
+function unrollScreen(L, view) {
+  const o = L.scr, g = o.geometry, pos = g.attributes.position, N = o.userData.sideCount || pos.count, wp = new THREE.Vector3();
+  o.updateMatrixWorld(true);
+  const P = new Float32Array(N * 3); let zmin = Infinity, zmax = -Infinity, xmn = Infinity, xmx = -Infinity, ymn = Infinity, ymx = -Infinity;
+  for (let i = 0; i < N; i++) { wp.fromBufferAttribute(pos, i).applyMatrix4(o.matrixWorld); P[i * 3] = wp.x; P[i * 3 + 1] = wp.y; P[i * 3 + 2] = wp.z; zmin = Math.min(zmin, wp.z); zmax = Math.max(zmax, wp.z); xmn = Math.min(xmn, wp.x); xmx = Math.max(xmx, wp.x); ymn = Math.min(ymn, wp.y); ymx = Math.max(ymx, wp.y); }
+  const key = (i) => Math.round(P[i * 3] * 500) + "," + Math.round(P[i * 3 + 1] * 500);
+  const uniq = new Map(); for (let i = 0; i < N; i++) { const k = key(i); if (!uniq.has(k)) uniq.set(k, [P[i * 3], P[i * 3 + 1]]); }
+  const pts = [...uniq.entries()], sMap = new Map();
+  const ex = xmx - xmn, ey = ymx - ymn, thin = Math.min(ex, ey) < Math.max(ex, ey) * 0.06 || pts.length < 3;
+  let len = 0;
+  if (thin) {
+    const dx = ex >= ey ? 1 : 0, dy = 1 - dx;
+    let mn = Infinity, mx = -Infinity; for (const [, q] of pts) { const s = q[0] * dx + q[1] * dy; mn = Math.min(mn, s); mx = Math.max(mx, s); }
+    for (const [k, q] of pts) sMap.set(k, q[0] * dx + q[1] * dy - mn); len = mx - mn;
+  } else {
+    // 중심 둘레로 돌며 순서를 정하고, 가장 크게 빈 곳에서 끊어 이어 붙인다 (닫힌 띠면 가장 뒤쪽에서 끊음)
+    const cx = (xmn + xmx) / 2, cy = (ymn + ymx) / 2;
+    pts.sort((A, B) => Math.atan2(A[1][1] - cy, A[1][0] - cx) - Math.atan2(B[1][1] - cy, B[1][0] - cx));
+    const ang = pts.map(([, q]) => Math.atan2(q[1] - cy, q[0] - cx));
+    let gi = 0, gap = -1;
+    for (let i = 0; i < ang.length; i++) { const nx = i + 1 < ang.length ? ang[i + 1] : ang[0] + Math.PI * 2, gp = nx - ang[i]; if (gp > gap) { gap = gp; gi = i; } }
+    if (gap < 0.6) { let by = -Infinity; pts.forEach(([, q], i) => { if (q[1] > by) { by = q[1]; gi = i; } }); }
+    const seq = pts.slice(gi + 1).concat(pts.slice(0, gi + 1));
+    let prev = null; for (const [k, q] of seq) { if (prev) len += Math.hypot(q[0] - prev[0], q[1] - prev[1]); sMap.set(k, len); prev = q; }
+  }
+  // 왼쪽→오른쪽: 관객 자리에서 본 각도가 줄어드는 쪽
+  const s0 = [...sMap.entries()].reduce((A, B) => (B[1] < A[1] ? B : A)), s1 = [...sMap.entries()].reduce((A, B) => (B[1] > A[1] ? B : A));
+  const va = (k) => { const q = uniq.get(k); return Math.atan2(q[1] - view.y, q[0] - view.x); };
+  const flip = va(s0[0]) < va(s1[0]);
+  const arc = new Float32Array(N), vv = new Float32Array(N), hz = Math.max(1e-4, zmax - zmin);
+  for (let i = 0; i < N; i++) { const s = sMap.get(key(i)) || 0; arc[i] = flip ? len - s : s; vv[i] = (P[i * 3 + 2] - zmin) / hz; }
+  L.arc = arc; L.vv = vv; L.len = Math.max(1e-3, len); L.h = hz;
+  L.va = Math.max(va(s0[0]), va(s1[0])); // 정렬용: 왼쪽 끝 각도
+  // 꺼진 화면 무늬도 펼친 좌표로
+  const uv = g.attributes.uv; for (let i = 0; i < N; i++) { uv.setXY(i, arc[i] / L.len, vv[i]); } uv.needsUpdate = true;
+}
+// 모든 LED를 왼쪽부터 이어 붙인 한 장의 화면(픽셀 맵)으로 본다
+function layoutScreens(c) {
+  const core = new THREE.Box3(); for (const L of c.leds) core.union(new THREE.Box3().setFromObject(L.scr));
+  if (core.isEmpty()) return;
+  const view = { x: (core.min.x + core.max.x) / 2, y: core.min.y - Math.max(15, (core.max.x - core.min.x)) };
+  for (const L of c.leds) { try { unrollScreen(L, view); } catch (err) { L.arc = null; } }
+  const list = c.leds.filter((L) => L.arc).sort((A, B) => B.va - A.va);
+  let off = 0; for (const L of list) { L.off = off; off += L.len; }
+  c.ledTotal = Math.max(1e-3, off);
+}
 function ledOffTex(cols, rows) { // 꺼진 LED: 캐비닛 이음매가 보이는 검은 화면
   const cw = 24, w = Math.min(4096, cols * cw), h = Math.min(2048, rows * cw);
   return canvasTex(w, h, (g) => {
@@ -349,18 +432,31 @@ function buildStage(c, sp0) {
     }
     cg.updateMatrixWorld(true);
     for (const g of cg.children) {
-      g.traverse((o) => {
-        if (!o.isMesh || !o.userData.screen) return;
-        const e = sp0.cad.find((x) => x.id === g.userData.id) || {}, p = e.p || {};
-        const cols = Math.max(1, Math.round(p.cols || 10)), rows = Math.max(1, Math.round(p.rows || 6)), offTex = ledOffTex(cols, rows);
-        o.material = new THREE.MeshBasicMaterial({ map: offTex, toneMapped: false, side: THREE.DoubleSide });
-        c.leds.push({ l: { name: e.name || "LED" }, grp: o, scr: o, offTex, cols, rows });
-      });
+      const e = sp0.cad.find((x) => x.id === g.userData.id) || {}, p = e.p || {}, whole = e.type !== "led" && isLedEnt(e);
+      const ms = []; g.traverse((o) => { if (o.isMesh) ms.push(o); });
+      const hasScreen = ms.some((o) => o.userData.screen);
+      // LED 타입은 화면 판만, LED로 정한 부재는 옆면 전체, 가져온 모델은 이름이 LED·스크린인 부분 (없고 LED로 정했으면 전체)
+      const named = e.type === "ref" ? ms.filter(meshLedNamed) : [];
+      const pick = hasScreen ? ms.filter((o) => o.userData.screen) : named.length && e.screen !== true ? named : whole ? ms : [];
+      for (const o of pick) {
+        if (!o.userData.screen) { if (!splitScreenMesh(o, M.blackMetal)) continue; }
+        const L = { l: { name: e.name || "LED" }, grp: o, scr: o, cols: 0, rows: 0 };
+        // 캐비닛 수: LED 타입이면 그대로, 아니면 500mm 캐비닛으로 가정해 크기에서 계산
+        if (e.type === "led") { L.cols = Math.max(1, Math.round(p.cols || 10)); L.rows = Math.max(1, Math.round(p.rows || 6)); }
+        const offTex = ledOffTex(L.cols || 10, L.rows || 6);
+        const scrMat = new THREE.MeshBasicMaterial({ map: offTex, toneMapped: false, side: THREE.DoubleSide });
+        o.material = o.userData.capMat ? [scrMat, o.userData.capMat] : scrMat;
+        L.offTex = offTex; L.mat = scrMat; L.ent = e.id;
+        c.leds.push(L);
+      }
     }
     const bb = new THREE.Box3().setFromObject(cg); if (!bb.isEmpty()) { box.union(bb); cadCore.copy(bb); }
     let x0 = Infinity, x1 = -Infinity; for (const L of c.leds) { const b2 = new THREE.Box3().setFromObject(L.scr); x0 = Math.min(x0, b2.min.x); x1 = Math.max(x1, b2.max.x); }
     if (c.leds.length) c.ledSpan = [x0, x1];
   }
+  layoutScreens(c);
+  // 캐비닛 무늬: LED 타입이 아닌 화면은 펼친 크기를 500mm로 나눠 다시 그린다
+  for (const L of c.leds) if (!L.cols && L.arc) { L.cols = Math.max(1, Math.round(L.len / 0.5)); L.rows = Math.max(1, Math.round(L.h / 0.5)); L.offTex.dispose(); L.offTex = ledOffTex(L.cols, L.rows); L.mat.map = L.offTex; L.mat.needsUpdate = true; }
   if (box.isEmpty()) box.set(new THREE.Vector3(-10, -10, 0), new THREE.Vector3(10, 10, 6));
   // 카메라 기준: 무대·LED·트러스만 (벽·먼 객석 제외)
   const core = new THREE.Box3();
@@ -428,7 +524,7 @@ function mount(container, model) {
     frameAll: () => view("front"),
     frameSel: () => { const o = c.sel && c.sel.root; if (!o) return view("front"); const p = o.getWorldPosition(new THREE.Vector3()), d = camera.position.clone().sub(controls.target).normalize(); controls.target.copy(p); camera.position.copy(p.clone().add(d.multiplyScalar(Math.max(4, size * 0.12)))); controls.update(); },
   });
-  { const h = document.createElement("div"); h.className = "navhelp"; h.innerHTML = NAV_HELP.slice(0, 3).map(([a, b]) => "<div><b>" + a + "</b>" + b + "</div>").join(""); container.appendChild(h); setTimeout(() => { h.style.transition = "opacity .6s"; h.style.opacity = "0"; setTimeout(() => h.remove(), 700); }, 7000); }
+  { const h = document.createElement("div"); h.className = "navhelp"; h.innerHTML = NAV_HELP.slice(0, 3).map(([a, b]) => "<div><b>" + a + "</b>" + b + "</div>").join("") + "<div><b>조명기</b>클릭해서 고르고 화살표로 옮기기</div>"; container.appendChild(h); setTimeout(() => { h.style.transition = "opacity .6s"; h.style.opacity = "0"; setTimeout(() => h.remove(), 700); }, 7000); }
   // 후처리: 빛 번짐
   // 반짝거림 방지: 후처리에도 멀티샘플(MSAA) — 트러스·의자 가장자리가 움직일 때 지글거리지 않게
   const rt = new THREE.WebGLRenderTarget(W * renderer.getPixelRatio(), H * renderer.getPixelRatio(), { type: THREE.HalfFloatType, samples: LITE ? 0 : 4 });
@@ -551,7 +647,7 @@ function applyLook() {
   const t = TRUSS_FIN[L.truss] || TRUSS_FIN.silver; M.truss.color.setHex(t[0]); M.truss.roughness = t[1]; M.truss.metalness = t[2];
   M.seat.color.set(L.seat); M.wall.color.set(L.wall);
   M.hall.color.set(L.hall); if (c.light && c.light.work > 0.5) M.hall.color.lerp(new THREE.Color(0xb4b5ba), 0.45);
-  for (const Lx of c.leds || []) Lx.scr.material.color.setScalar(Math.max(0.2, Math.min(2, L.ledGlow)));
+  for (const Lx of c.leds || []) (Lx.mat || Lx.scr.material).color.setScalar(Math.max(0.2, Math.min(2, L.ledGlow)));
 }
 function setLook(patch) { if (!cur) return; Object.assign(cur.look, patch || {}); if (patch && patch.deck) { cur.look.deckColor = ""; cur.look.reflect = null; } cur.spec.look = Object.assign({}, cur.look); applyLook(); emit(cur, "change"); }
 function getLook() { if (!cur) return null; const L = Object.assign({}, cur.look), fin = DECK_FIN[L.deck] || DECK_FIN.gloss; return Object.assign(L, { deckColorNow: L.deckColor || fin.color, reflectNow: L.reflect == null ? fin.reflect : L.reflect, hasMirror: !!cur.reflector }); }
@@ -687,7 +783,7 @@ function setShow(name) {
   applyLight(); rebuildLights(c);
 }
 let ledMode = "demo";
-function ledMat(Lx, mode, tex) { Lx.scr.material.map = mode === "media" && tex ? tex : mode === "green" ? (Lx.green = Lx.green || greenTex()) : mode === "demo" ? (Lx.demo = Lx.demo || demoTex()) : Lx.offTex; Lx.scr.material.needsUpdate = true; }
+function ledMat(Lx, mode, tex) { const mt = Lx.mat || Lx.scr.material; mt.map = mode === "media" && tex ? tex : mode === "green" ? (Lx.green = Lx.green || greenTex()) : mode === "demo" ? (Lx.demo = Lx.demo || demoTex()) : Lx.offTex; mt.needsUpdate = true; }
 // true = 크로마 그린, false = 기본 화면, "off" = 꺼진 LED(캐비닛만)
 function setLed(mode) { if (!cur) return; ledMode = mode === true ? "green" : mode === "off" ? "off" : "demo"; if (cur.media) return; for (const L of cur.leds) ledMat(L, ledMode); }
 // LED 전체를 한 화면으로 보고 가로 위치대로 펼친다 (와이드 소스가 여러 LED에 이어진다)
@@ -701,12 +797,12 @@ function setLedMedia(url) {
     tex = new THREE.VideoTexture(video);
   } else tex = new THREE.TextureLoader().load(url);
   tex.colorSpace = THREE.SRGBColorSpace;
-  const [x0, x1] = c.ledSpan, span = Math.max(0.01, x1 - x0);
+  // 모든 LED를 왼쪽부터 이어 붙인 한 장으로: 각 LED는 전체 폭에서 자기 구간만 쓴다 (곡면·꺾인 면은 펼쳐서)
+  const [x0, x1] = c.ledSpan || [0, 1], span = Math.max(0.01, x1 - x0);
   for (const L of c.leds) {
-    // 이 LED가 전체 폭에서 차지하는 구간만 쓴다
     const g = L.scr.geometry, pos = g.attributes.position, uv = g.attributes.uv, wp = new THREE.Vector3();
-    L.grp.updateMatrixWorld(true);
-    for (let i = 0; i < pos.count; i++) { wp.fromBufferAttribute(pos, i).applyMatrix4(L.grp.matrixWorld); uv.setX(i, (wp.x - x0) / span); }
+    if (L.arc) { for (let i = 0; i < L.arc.length; i++) uv.setXY(i, (L.off + L.arc[i]) / c.ledTotal, L.vv[i]); }
+    else { L.scr.updateMatrixWorld(true); for (let i = 0; i < pos.count; i++) { wp.fromBufferAttribute(pos, i).applyMatrix4(L.scr.matrixWorld); uv.setX(i, (wp.x - x0) / span); } }
     uv.needsUpdate = true;
     ledMat(L, "media", tex);
   }
@@ -785,6 +881,6 @@ function dispose() {
   cur = null;
 }
 
-window.S3D_VIEW = { mount, view, setLed, setLedMedia, setProjector, setLines, setRole, setAutoRotate, setYaw, setShow, presets: Object.keys(PRESETS), capture, dispose,
+window.S3D_VIEW = { _cur: () => cur, ledCount: () => (cur && cur.leds ? cur.leds.length : 0), mount, view, setLed, setLedMedia, setProjector, setLines, setRole, setAutoRotate, setYaw, setShow, presets: Object.keys(PRESETS), capture, dispose,
   toggleSelect, selectMany, selected, updateFixtures, selectPart, setPartMove, setPickParts, getPart: () => partInfo(cur), getCam, setCam, on, setLight, getLight, setLook, getLook, resetLook, deckFinishes: () => Object.entries(DECK_FIN).map(([k, v]) => [k, v.label]), select, updateFixture, addFixture, removeFixture, setAll, setMoveMode, getSpec, seatView, seatCount, fixtures: () => (cur ? cur.fx.map((F) => F.f) : []), ready: true };
 window.dispatchEvent(new Event("s3d-ready"));

@@ -107,6 +107,7 @@
         (e.type === "drape" ? '<div class="cad-grid"><label class="cad-f"><span>막 종류</span><select data-cad="p.kind">' + Object.entries(CAD.DRAPE_KO).map(([k, l]) => '<option value="' + k + '"' + (p.kind === k ? " selected" : "") + ">" + l + "</option>").join("") + "</select></label>" + (p.kind === "main" ? '<label class="cad-f"><span>열림 %</span><input type="number" data-cad="p.open" min="0" max="1" step="0.1" value="' + (p.open == null ? 1 : p.open) + '"></label>' : "") + "</div>" : "") +
         (e.type === "person" ? '<label class="cad-f wide"><span>자세</span><select data-cad="p.pose"><option value="0"' + (p.pose ? "" : " selected") + '>서 있기</option><option value="1"' + (p.pose === 1 ? " selected" : "") + ">손 들기</option></select></label>" : "") +
         '<div class="cad-grid"><label class="cad-f"><span>레이어</span><select data-cad="layer">' + ed.m.layers.map((l) => '<option' + (l.name === e.layer ? " selected" : "") + ">" + esc(l.name) + "</option>").join("") + '</select></label><label class="cad-f"><span>재질</span><select data-cad="mat">' + Object.entries(CAD.MATS).map(([k, m]) => '<option value="' + k + '"' + (k === e.mat ? " selected" : "") + ">" + m.ko + "</option>").join("") + "</select></label></div>" +
+        (["led", "cam", "light", "person", "speaker", "seats", "line"].includes(e.type) ? "" : (() => { const on = e.screen === true || (e.screen !== false && e.mat === "led"); return '<div class="cad-row"><button class="btn' + (on ? " primary" : "") + '" data-act="cadScreen" title="③ 맵핑에서 이 부재의 옆면에 영상·이미지를 띄웁니다 (곡면·코너 LED는 펼쳐서 이어 붙여요)">' + (on ? "✓ LED 화면으로 쓰는 중" : "LED 화면으로 쓰기") + "</button></div>"; })()) +
         '<div class="cad-row"><button class="btn" data-act="cadDup">복제</button><button class="btn" data-act="cadDel">삭제</button></div></div>';
     } else if (sel.length > 1) props = '<div class="cad-sec"><div class="nen">SELECTION</div><p>' + sel.length + '개를 골랐어요.</p><div class="cad-row"><button class="btn" data-act="cadGroup">묶기 (Ctrl+G)</button><button class="btn" data-act="cadUngroup">풀기</button><button class="btn" data-act="cadDel">삭제</button></div></div>';
     else props = '<div class="cad-sec"><div class="nen">PROPERTIES</div><p class="cad-note">부재를 고르면 치수를 숫자로 바꿀 수 있어요. 도구를 쓰는 중에는 아래 VALUE 칸에 숫자를 치고 Enter.</p></div>';
@@ -398,6 +399,12 @@
     },
     cadDel() { CU.ed && CU.ed.del(); },
     cadDup() { if (!CU.ed) return; CU.ed.copySel(); CU.ed.paste(); },
+    cadScreen() {
+      const ed = CU.ed; if (!ed) return; const e = CU.sel.length === 1 ? ed.ent(CU.sel[0].id) : null; if (!e) return;
+      const on = e.screen === true || (e.screen !== false && e.mat === "led");
+      ed.push(); e.screen = !on; ed.changed(); paintSide();
+      toast(on ? "LED 화면에서 뺐어요." : "LED 화면으로 지정했어요. ③ 맵핑에서 영상을 얹을 수 있어요.");
+    },
     cadGroup() { CU.ed && CU.ed.group(); },
     cadUngroup() { CU.ed && CU.ed.ungroup(); },
     async cadLayerAdd() { const n = await askText("새 레이어 이름", ""); if (n && CU.ed) { CU.ed.m.layers.push({ name: n.trim(), vis: true }); CU.ed.changed(true); paintSide(); } },
@@ -546,13 +553,14 @@
         if (o.op === "update") {
           const e = ed.ent(o.id); if (!e) continue;
           for (const k of ["x", "y", "z", "rz"]) if (o[k] != null) e[k] = num(o[k], e[k]);
-          if (o.name) e.name = String(o.name); if (o.mat) e.mat = String(o.mat); if (o.p && typeof o.p === "object") Object.assign(e.p, o.p);
+          if (o.name) e.name = String(o.name); if (o.mat) e.mat = String(o.mat); if (o.screen != null) e.screen = !!o.screen; if (o.p && typeof o.p === "object") Object.assign(e.p, o.p);
           n++; continue;
         }
         if (o.op === "add" && T[o.type] && o.type !== "ref" && o.type !== "cam") {
           if (o.type === "mesh" && !(o.p && Array.isArray(o.p.v) && Array.isArray(o.p.f) && o.p.v.length <= 400)) continue;
           if (o.mat && /^#[0-9a-f]{6}$/i.test(o.mat)) { const k = "c_" + o.mat.slice(1).toLowerCase(); ed.m.mats = ed.m.mats || {}; if (!ed.m.mats[k]) ed.m.mats[k] = { ko: "색 " + o.mat, color: o.mat, rough: 0.55 }; o.mat = k; }
           const e = ed.add(o.type, { x: num(o.x, 0), y: num(o.y, 0), z: num(o.z, 0), rz: num(o.rz, 0) }, o.p || {}, Object.assign({ layer: (T[o.type] || {}).layer || "기본" }, o.name ? { name: String(o.name) } : {}, o.mat ? { mat: String(o.mat) } : {}));
+          if (o.screen === true || o.mat === "led") e.screen = true;
           added.push(e.id); n++;
         }
       } catch {}

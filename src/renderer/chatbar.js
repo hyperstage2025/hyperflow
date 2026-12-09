@@ -85,7 +85,7 @@
   let idleT = null, hover = false;
   const unread = () => { try { return Object.values(window.TM && TM.unread || {}).reduce((a, b) => a + b, 0); } catch { return 0; } };
   // AI 사용량(리소스)은 채팅이 오른쪽에 펼쳐져 있으면 채팅 아래에 둔다 (왼쪽 메뉴를 가리지 않게)
-  const rsHere = () => visible() && CH.open && window.innerWidth > 760;
+  const rsHere = () => false; // AI 사용량은 늘 왼쪽 메뉴 맨 아래 한 자리 (채팅을 열고 닫아도 옮겨 다니지 않게)
   window.rsInSide = () => !rsHere();
   let lastRs = null;
   function syncSide() { const r = rsHere(); if (lastRs !== null && r !== lastRs && window.render) { lastRs = r; return setTimeout(() => window.render(), 0); } lastRs = r; }
