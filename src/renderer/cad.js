@@ -723,7 +723,7 @@ class Editor {
     const key = (ev) => {
       if (/INPUT|TEXTAREA|SELECT/.test((ev.target && ev.target.tagName) || "")) return;
       if (!this.host.isConnected) return;
-      if ((this.keymap !== "sketchup" || this.modal) && (this.modal || document.activeElement === cv || this.hover) && this.blenderKey(ev)) { ev.preventDefault(); ev.stopPropagation(); return; }
+      if ((this.keymap !== "sketchup" || this.modal) && (this.modal || document.activeElement === cv || this.hover) && (this.keymap === "c4d" ? this.c4dKey(ev) : this.blenderKey(ev))) { ev.preventDefault(); ev.stopPropagation(); return; }
       const k = ev.key, ctrl = ev.ctrlKey || ev.metaKey;
       if (ctrl && k.toLowerCase() === "z") { ev.preventDefault(); ev.shiftKey ? this.redo() : this.undo(); return; }
       if (ctrl && k.toLowerCase() === "y") { ev.preventDefault(); this.redo(); return; }
@@ -1311,6 +1311,108 @@ Object.assign(Editor.prototype, {
     if (!ok) { this.applyDelta(new THREE.Matrix4(), m.orig); if (m.pushed && this.undoS.length) this.undoS.pop(); }
     this.changed(); if (this.em) this.emDraw(); this.gizmoSync();
   },
+  // ---------- 더 많은 편집 도구 (점·선·면) ----------
+  emCtx() { const em = this.em, e = em && this.ent(em.id); return e ? { em, e, p: e.p } : null; },
+  emFaces() { const c = this.emCtx(); if (!c) return []; if (c.em.mode === "face") return [...c.em.sel].map((k) => +k.split(":")[1]); const vs = new Set(this.emVerts()); return c.p.f.map((f, i) => (f.every((v) => vs.has(v)) ? i : -1)).filter((i) => i >= 0); },
+  emDone(c, msg) { this.emCompact(c.e); this.rebuildOne(c.e); this.emDraw(); this.gizmoSync(); this.opts.onChange && this.opts.onChange(this.m); if (msg) this.opts.onToast && this.opts.onToast(msg); },
+  // I: 면 안쪽으로 한 겹 (인셋) — 이어서 마우스로 두께 조절은 S(크기)로
+  emInset(t) {
+    const c = this.emCtx(); const fs = this.emFaces(); if (!c || !fs.length) return this.opts.onToast && this.opts.onToast("면을 고른 뒤 I를 누르세요.");
+    this.push(); t = t == null ? 0.25 : t; const p = c.p, newSel = [];
+    for (const fi of fs) {
+      const f = p.f[fi], cen = f.reduce((a, i) => a.add(new THREE.Vector3(...p.v[i])), new THREE.Vector3()).multiplyScalar(1 / f.length);
+      const inner = f.map((i) => { const v = new THREE.Vector3(...p.v[i]).lerp(cen, t); p.v.push([Math.round(v.x * 10) / 10, Math.round(v.y * 10) / 10, Math.round(v.z * 10) / 10]); return p.v.length - 1; });
+      for (let k = 0; k < f.length; k++) p.f.push([f[k], f[(k + 1) % f.length], inner[(k + 1) % f.length], inner[k]]);
+      p.f[fi] = inner; newSel.push(fi);
+    }
+    c.em.mode = "face"; c.em.sel = new Set(newSel.map((i) => "f:" + i)); this.emDone(c, "면 안쪽에 한 겹을 만들었어요 — S로 크기, E로 밀어내기");
+  },
+  // 고른 면을 4등분(사각형) · 3등분(삼각형) — 더 잘게 다듬을 수 있게
+  emSubdivide() {
+    const c = this.emCtx(); const fs = this.emFaces(); if (!c || !fs.length) return this.opts.onToast && this.opts.onToast("나눌 면을 고르세요.");
+    this.push(); const p = c.p, mid = new Map();
+    const M = (a, b) => { const k = Math.min(a, b) + "-" + Math.max(a, b); if (!mid.has(k)) { const A = p.v[a], B = p.v[b]; p.v.push([(A[0] + B[0]) / 2, (A[1] + B[1]) / 2, (A[2] + B[2]) / 2]); mid.set(k, p.v.length - 1); } return mid.get(k); };
+    const keep = [], add = [], set = new Set(fs);
+    p.f.forEach((f, i) => {
+      if (!set.has(i)) return keep.push(f);
+      if (f.length === 4) { const [a, b, cc, d] = f, ab = M(a, b), bc = M(b, cc), cd = M(cc, d), da = M(d, a); p.v.push(f.reduce((s0, j) => [s0[0] + p.v[j][0] / 4, s0[1] + p.v[j][1] / 4, s0[2] + p.v[j][2] / 4], [0, 0, 0])); const o = p.v.length - 1; add.push([a, ab, o, da], [ab, b, bc, o], [o, bc, cc, cd], [da, o, cd, d]); }
+      else if (f.length === 3) { const [a, b, cc] = f, ab = M(a, b), bc = M(b, cc), ca = M(cc, a); add.push([a, ab, ca], [ab, b, bc], [ca, bc, cc], [ab, bc, ca]); }
+      else { p.v.push(f.reduce((s0, j) => [s0[0] + p.v[j][0] / f.length, s0[1] + p.v[j][1] / f.length, s0[2] + p.v[j][2] / f.length], [0, 0, 0])); const o = p.v.length - 1; f.forEach((a, k) => { const b = f[(k + 1) % f.length]; add.push([a, M(a, b), o, M(f[(k - 1 + f.length) % f.length], a)]); }); }
+    });
+    p.f = keep.concat(add); c.em.sel = new Set(add.map((_, i) => "f:" + (keep.length + i))); c.em.mode = "face"; this.emDone(c, "면을 잘게 나눴어요");
+  },
+  // M: 고른 점을 가운데 한 점으로 합치기
+  emMerge() {
+    const c = this.emCtx(); const vs = this.emVerts(); if (!c || vs.length < 2) return this.opts.onToast && this.opts.onToast("합칠 점을 두 개 이상 고르세요.");
+    this.push(); const p = c.p, cen = vs.reduce((a, i) => [a[0] + p.v[i][0] / vs.length, a[1] + p.v[i][1] / vs.length, a[2] + p.v[i][2] / vs.length], [0, 0, 0]), keep = vs[0], set = new Set(vs);
+    p.v[keep] = cen.map((x) => Math.round(x * 10) / 10);
+    p.f = p.f.map((f) => { const g = []; for (const i of f) { const j = set.has(i) ? keep : i; if (g[g.length - 1] !== j) g.push(j); } if (g.length > 1 && g[0] === g[g.length - 1]) g.pop(); return g; }).filter((f) => f.length >= 3);
+    c.em.mode = "vert"; c.em.sel = new Set(["v:" + keep]); this.emDone(c, vs.length + "개 점을 하나로 합쳤어요");
+  },
+  // F: 고른 점들로 새 면 만들기 (둘레 순서대로)
+  emFill() {
+    const c = this.emCtx(); const vs = this.emVerts(); if (!c || vs.length < 3) return this.opts.onToast && this.opts.onToast("면을 만들 점을 세 개 이상 고르세요.");
+    this.push(); const p = c.p, P = vs.map((i) => new THREE.Vector3(...p.v[i])), cen = P.reduce((a, v) => a.add(v), new THREE.Vector3()).multiplyScalar(1 / P.length);
+    const n = new THREE.Vector3(); for (let i = 0; i < P.length; i++) n.add(P[i].clone().sub(cen).cross(P[(i + 1) % P.length].clone().sub(cen))); if (n.lengthSq() < 1e-6) n.set(0, 0, 1); n.normalize();
+    const u = P[0].clone().sub(cen).normalize(), w = n.clone().cross(u);
+    const ord = vs.map((i, k) => [i, Math.atan2(P[k].clone().sub(cen).dot(w), P[k].clone().sub(cen).dot(u))]).sort((a, b) => a[1] - b[1]).map((x) => x[0]);
+    p.f.push(ord); c.em.mode = "face"; c.em.sel = new Set(["f:" + (p.f.length - 1)]); this.emDone(c, "새 면을 만들었어요");
+  },
+  // 선 나누기: 고른 선 가운데에 점 넣기
+  emSplitEdges() {
+    const c = this.emCtx(); if (!c || c.em.mode !== "edge" || !c.em.sel.size) return this.opts.onToast && this.opts.onToast("선 모드(2)에서 선을 고르세요.");
+    this.push(); const p = c.p, add = [];
+    for (const k of c.em.sel) { const [a, b] = k.slice(2).split("-").map(Number), A = p.v[a], B = p.v[b]; p.v.push([(A[0] + B[0]) / 2, (A[1] + B[1]) / 2, (A[2] + B[2]) / 2]); const m = p.v.length - 1; add.push(m); p.f = p.f.map((f) => { const g = []; f.forEach((x, i) => { g.push(x); const y = f[(i + 1) % f.length]; if ((x === a && y === b) || (x === b && y === a)) g.push(m); }); return g; }); }
+    c.em.mode = "vert"; c.em.sel = new Set(add.map((i) => "v:" + i)); this.emDone(c, "선 가운데에 점을 넣었어요");
+  },
+  emFlip() { const c = this.emCtx(); const fs = this.emFaces(); if (!c) return; this.push(); const set = new Set(fs.length ? fs : c.p.f.map((_, i) => i)); c.p.f = c.p.f.map((f, i) => (set.has(i) ? f.slice().reverse() : f)); this.emDone(c, "면 방향을 뒤집었어요"); },
+  // L: 이어진 것 모두 고르기
+  emLinked() {
+    const c = this.emCtx(); if (!c) return; const p = c.p, start = new Set(this.emVerts()); if (!start.size) return;
+    const adj = new Map(); p.f.forEach((f) => f.forEach((a) => f.forEach((b) => { if (a !== b) (adj.get(a) || adj.set(a, new Set()).get(a)).add(b); })));
+    const seen = new Set(start), st = [...start]; while (st.length) { const a = st.pop(); for (const b of adj.get(a) || []) if (!seen.has(b)) { seen.add(b); st.push(b); } }
+    const m = c.em.mode; c.em.sel = new Set(m === "vert" ? [...seen].map((i) => "v:" + i) : m === "face" ? p.f.map((f, i) => (f.every((v) => seen.has(v)) ? "f:" + i : null)).filter(Boolean) : meshEdges(p).filter(([a, b]) => seen.has(a) && seen.has(b)).map(([a, b]) => "e:" + a + "-" + b));
+    this.emDraw(); this.gizmoSync();
+  },
+  // P: 고른 면을 따로 떼어 새 부재로
+  emSeparate() {
+    const c = this.emCtx(); const fs = this.emFaces(); if (!c || !fs.length) return this.opts.onToast && this.opts.onToast("떼어 낼 면을 고르세요.");
+    this.push(); const set = new Set(fs), p = c.p, nf = p.f.filter((_, i) => set.has(i)), map = new Map(), nv = [];
+    const f2 = nf.map((f) => f.map((i) => { if (!map.has(i)) { map.set(i, nv.length); nv.push(p.v[i].slice()); } return map.get(i); }));
+    p.f = p.f.filter((_, i) => !set.has(i)); c.em.sel.clear();
+    const ne = Object.assign(clone(c.e), { id: uid(), name: (c.e.name || "메쉬") + " 조각", p: { v: nv, f: f2 } }); this.m.ents.push(ne);
+    this.emDone(c, "고른 면을 새 부재로 떼어 냈어요"); this.rebuild();
+  },
+  // 오브젝트: 메쉬 합치기(Ctrl+J) · 좌우 대칭 복사
+  joinMeshes() {
+    const s = this.selected().filter((e) => e.type === "mesh"); if (s.length < 2) return this.opts.onToast && this.opts.onToast("합칠 메쉬를 두 개 이상 고르세요 (Tab으로 메쉬가 된 것).");
+    this.push(); const base = s[0], Mi = this.entMatrix(base).invert();
+    for (const o of s.slice(1)) { const M = this.entMatrix(o), off = base.p.v.length; for (const v of o.p.v) { const w = new THREE.Vector3(...v).multiplyScalar(MM).applyMatrix4(M).applyMatrix4(Mi).multiplyScalar(1 / MM); base.p.v.push([Math.round(w.x * 10) / 10, Math.round(w.y * 10) / 10, Math.round(w.z * 10) / 10]); } for (const f of o.p.f) base.p.f.push(f.map((i) => i + off)); this.m.ents = this.m.ents.filter((e) => e !== o); }
+    this.sel = new Set([base.id]); this.changed(); this.opts.onToast && this.opts.onToast(s.length + "개를 한 메쉬로 합쳤어요");
+  },
+  mirrorSel(axis) {
+    const s = this.selected(); if (!s.length) return; this.push(); const ids = [];
+    for (const e of s) { const c = clone(e); c.id = uid(); if (axis === "x") c.x = -c.x; else c.y = -c.y; if (c.type === "mesh") { c.p.v = c.p.v.map(([x, y, z]) => (axis === "x" ? [-x, y, z] : [x, -y, z])); c.p.f = c.p.f.map((f) => f.slice().reverse()); c.rz = -(c.rz || 0); } else c.rz = 180 - (c.rz || 0); this.m.ents.push(c); ids.push(c.id); }
+    this.sel = new Set(ids); this.changed(); this.opts.onToast && this.opts.onToast("반대편에 대칭으로 복사했어요 (" + axis.toUpperCase() + " 기준)");
+  },
+  // ---------- 시네마 4D 단축키 ----------
+  c4dKey(ev) {
+    const k = ev.key, low = k.toLowerCase(), ctrl = ev.ctrlKey || ev.metaKey;
+    if (this.modal) return this.blenderKey(ev);
+    if (ctrl && low === "a") { if (this.em) this.emSelectAll(true); else this.setSel(this.m.ents.filter((e) => this.layerVis(e.layer) && !e.hidden).map((e) => e.id)); return true; }
+    if (ctrl) return false;
+    if (k === "Tab" || k === "Enter") { this.editToggle(); return true; }
+    if (this.em && ["1", "2", "3"].includes(k)) { this.emSetMode({ 1: "vert", 2: "edge", 3: "face" }[k]); return true; }
+    if (low === "e") { this.gizmoSet("translate"); return true; }
+    if (low === "r") { this.gizmoSet("rotate"); return true; }
+    if (low === "t") { this.gizmoSet("scale"); return true; }
+    if (low === "d" && this.em) { this.emExtrude(); return true; }
+    if (low === "i" && this.em) { this.emInset(); return true; }
+    if (low === "m" && this.em) { this.emMerge(); return true; }
+    if (k === "Delete" || k === "Backspace") { if (this.em) this.emDelete(); else this.del(); return true; }
+    if (k === "Escape") { if (this.em) this.emSelectAll(false); else this.setSel([]); return true; }
+    return false;
+  },
   // ---------- 블렌더 단축키 ----------
   blenderKey(ev) {
     const k = ev.key, low = k.toLowerCase(), ctrl = ev.ctrlKey || ev.metaKey;
@@ -1323,6 +1425,7 @@ Object.assign(Editor.prototype, {
       if (k === "Backspace") { m.typed = m.typed.slice(0, -1); this.modalHint(); if (m.last) this.modalMove(m.last); return true; }
       return true;
     }
+    if (ctrl && (ev.key === "j" || ev.key === "J") && !this.em) { this.joinMeshes(); return true; }
     if (ctrl) return false;
     if (k === "Tab") { this.editToggle(); return true; }
     if (this.em && ["1", "2", "3"].includes(k)) { this.emSetMode({ 1: "vert", 2: "edge", 3: "face" }[k]); return true; }
@@ -1330,6 +1433,11 @@ Object.assign(Editor.prototype, {
     if (low === "r" && !ev.shiftKey) { this.modalStart("rotate"); return true; }
     if (low === "s" && !ev.shiftKey) { this.modalStart("scale"); return true; }
     if (low === "e" && this.em) { this.emExtrude(); return true; }
+    if (low === "i" && this.em) { this.emInset(); return true; }
+    if (low === "m" && this.em) { this.emMerge(); return true; }
+    if (low === "f" && this.em) { this.emFill(); return true; }
+    if (low === "l" && this.em) { this.emLinked(); return true; }
+    if (low === "p" && this.em) { this.emSeparate(); return true; }
     if (low === "d" && ev.shiftKey) { this.dupGrab(); return true; }
     if (low === "a" && ev.altKey) { if (this.em) this.emSelectAll(false); else this.setSel([]); return true; }
     if (low === "a" && ev.shiftKey && !this.em) { this.opts.onAddMenu && this.opts.onAddMenu(); return true; }

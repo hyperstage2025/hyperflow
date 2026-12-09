@@ -166,7 +166,8 @@
       ? '<div class="covg rend"><span class="spin"></span><b>경로 추적 렌더</b><span id="ptN">샘플 ' + (CU.ptN || 0) + '</span><em>오래 둘수록 깨끗해져요 · 화면을 움직이면 처음부터</em>' + b("ptSave", "", "", "PNG로 저장", false, "PNG 저장") + b("ptStop", "", "", "렌더 끝내기", false, "끝내기") + "</div>"
       : '<div class="covg">' + b("mode", "object", OVI.obj, "오브젝트 모드 (Tab)", !mi.edit) + b("mode", "vert", OVI.vert, "점 편집 (Tab → 1)", mi.edit && mi.mode === "vert") + b("mode", "edge", OVI.edge, "선 편집 (Tab → 2)", mi.edit && mi.mode === "edge") + b("mode", "face", OVI.face, "면 편집 (Tab → 3)", mi.edit && mi.mode === "face") + "</div>" +
         '<div class="covg">' + b("gz", "translate", OVI.translate, "이동 기즈모 (G · W로 바꾸기)", mi.gizmo === "translate") + b("gz", "rotate", OVI.rotate, "회전 기즈모 (R)", mi.gizmo === "rotate") + b("gz", "scale", OVI.scale, "크기 기즈모 (S)", mi.gizmo === "scale") + b("gz", "none", OVI.none, "기즈모 숨기기", mi.gizmo === "none") + "</div>" +
-        '<div class="covg">' + b("add", "", '<path d="M9 3v12M3 9h12"/>', "추가 (Shift+A)", false, "추가") + (mi.edit ? b("ext", "", '<path d="M4 12h10v3H4zM9 10V3M6.5 5.5L9 3l2.5 2.5"/>', "면 밀어내기 (E)", false, "밀어내기") : "") + "</div>" +
+        '<div class="covg">' + b("add", "", '<path d="M9 3v12M3 9h12"/>', "추가 (Shift+A)", false, "추가") + (mi.edit ? "" : b("more", "", '<circle cx="4" cy="9" r="1.4"/><circle cx="9" cy="9" r="1.4"/><circle cx="14" cy="9" r="1.4"/>', "합치기 · 대칭 복사 · 메쉬로 바꾸기", false, "도구")) + "</div>" +
+        (mi.edit ? '<div class="covg ed">' + [["ext", "밀어내기", "E (C4D: D)"], ["inset", "인셋", "I"], ["subd", "잘게 나누기", ""], ["split", "선 나누기", "선 모드"], ["merge", "점 합치기", "M"], ["fill", "면 채우기", "F"], ["linked", "이어진 것", "L"], ["flip", "면 뒤집기", ""], ["sep", "떼어 내기", "P"]].map(([k2, t, key]) => '<button class="cov" data-ov="' + k2 + '" title="' + t + (key ? " (" + key + ")" : "") + '">' + t + "</button>").join("") + "</div>" : "") +
         '<span class="covsp"></span>' +
         '<div class="covg">' + b("hq", "", '<path d="M9 2l2 5h5l-4 3 1.5 5L9 12l-4.5 3L6 10 2 7h5z"/>', "고품질 보기 — 환경광·부드러운 그림자·앰비언트 오클루전", mi.hq, "고품질") + b("render", "", '<circle cx="9" cy="9" r="6.5"/><path d="M9 2.5v13M2.5 9h13" opacity=".5"/>', "경로 추적 렌더 — 빛이 튕기는 것까지 계산한 사진 같은 렌더", false, "렌더") + "</div>" +
         (mi.meas ? '<div class="covg">' + b("measClear", "", '<path d="M2 12l10-10 4 4-10 10z"/>', "줄자로 잰 값 모두 지우기 (하나씩은 라벨의 ✕)", false, "측정 " + mi.meas + " 지우기") + "</div>" : "") +
@@ -180,6 +181,15 @@
       case "gz": ed.gizmoSet(k); break;
       case "add": addMenu(t); return;
       case "ext": ed.emExtrude(); break;
+      case "inset": ed.emInset(); break;
+      case "subd": ed.emSubdivide(); break;
+      case "split": ed.emSplitEdges(); break;
+      case "merge": ed.emMerge(); break;
+      case "fill": ed.emFill(); break;
+      case "linked": ed.emLinked(); break;
+      case "flip": ed.emFlip(); break;
+      case "sep": ed.emSeparate(); break;
+      case "more": moreMenu(t); return;
       case "hq": ed.setHq(!ed.hq); break;
       case "keys": keyPick(); return;
       case "measClear": ed.measDel("all"); break;
@@ -200,6 +210,22 @@
     else if (ed.lastMouse) { m.style.left = ed.lastMouse.x + "px"; m.style.top = ed.lastMouse.y + "px"; }
     m.onclick = (e) => { const b = e.target.closest("button"); if (!b) return; if (b.dataset.prim) ed.addPrim(b.dataset.prim); m.remove(); ed.canvas.focus(); };
     setTimeout(() => document.addEventListener("pointerdown", function off(ev) { if (!m.contains(ev.target)) { m.remove(); document.removeEventListener("pointerdown", off, true); } }, true), 0);
+  }
+  function moreMenu(anchor) {
+    const ed = CU.ed, host = CU.host; const old = host.querySelector(".cad-addm"); if (old) { old.remove(); return; }
+    const m = document.createElement("div"); m.className = "cad-addm";
+    m.innerHTML = '<div class="nen">오브젝트 도구</div><button data-x="join">메쉬 합치기 (Ctrl+J)</button><button data-x="mx">좌우 대칭 복사 (X)</button><button data-x="my">앞뒤 대칭 복사 (Y)</button><button data-x="mesh">메쉬로 바꾸기 (점·선·면 편집)</button>';
+    host.appendChild(m); const r = anchor.getBoundingClientRect(), h = host.getBoundingClientRect(); m.style.left = r.left - h.left + "px"; m.style.top = r.bottom - h.top + 6 + "px";
+    m.onclick = (e) => { const x = e.target.closest("button"); if (!x) return; const k = x.dataset.x; if (k === "join") ed.joinMeshes(); else if (k === "mx") ed.mirrorSel("x"); else if (k === "my") ed.mirrorSel("y"); else if (k === "mesh") { ed.editToggle(); } m.remove(); paintOv(); };
+    setTimeout(() => document.addEventListener("pointerdown", function off(ev) { if (!m.contains(ev.target)) { m.remove(); document.removeEventListener("pointerdown", off, true); } }, true), 0);
+  }
+  // 단축키 방식 고르기 — 블렌더 · 스케치업 · 시네마 4D
+  function keyPick() {
+    const ed = CU.ed; if (!ed) return;
+    const sets = [["blender", "블렌더", "G·R·S 이동·회전·크기 · Tab 편집 · 1·2·3 점·선·면 · E 밀어내기 · I 인셋 · Shift+A 추가"], ["sketchup", "스케치업", "Space 선택 · L 선 · R 사각형 · C 원 · P 밀고 당기기 · M 이동 · Q 회전 · S 크기 · T 줄자 · E 지우개"], ["c4d", "시네마 4D", "E·R·T 이동·회전·크기 · Enter/Tab 편집 · D 밀어내기 · I 인셋 · M 합치기 · Ctrl+A 모두"]];
+    const m = dialogBox('<h2>단축키 방식</h2><p class="muted">손에 익은 프로그램 방식으로 바꿔요. 화면 위 버튼과 마우스 조작은 어느 방식이든 같아요.</p><div class="kpk">' + sets.map(([k, n, d]) => '<button class="kpb' + (ed.keymap === k ? " on" : "") + '" data-k="' + k + '"><b>' + n + "</b><span>" + d + "</span></button>").join("") + '</div><div class="row end"><button class="btn" id="kpHelp">전체 단축키 보기</button><button class="btn primary" id="kpOk">닫기</button></div>');
+    m.querySelectorAll(".kpb").forEach((b) => (b.onclick = () => { ed.keymap = b.dataset.k; try { localStorage.setItem("hfCadKeys", ed.keymap); } catch {} m.querySelectorAll(".kpb").forEach((x) => x.classList.toggle("on", x === b)); paintOv(); toast(b.querySelector("b").textContent + " 단축키로 바꿨어요."); }));
+    $("#kpOk", m).onclick = closeDialog; $("#kpHelp", m).onclick = () => { closeDialog(); keyHelp(); };
   }
   function keyHelp() {
     const rows = [["마우스 가운데 끌기", "화면 돌리기"], ["오른쪽 끌기 · Shift+가운데", "화면 이동"], ["휠", "확대 · 축소"], ["Tab", "오브젝트 ↔ 편집 모드"], ["1 · 2 · 3 (편집 모드)", "점 · 선 · 면"], ["G · R · S", "이동 · 회전 · 크기 (마우스로 움직이고 클릭)"], ["G → X · Y · Z", "축 고정 · 숫자 입력 후 Enter"], ["Esc · 오른쪽 클릭", "취소"], ["E (면 모드)", "면 밀어내기"], ["Shift+D", "복제해서 옮기기"], ["Shift+A", "추가 (큐브 · 원기둥 · 구 · 평면)"], ["A · Alt+A", "모두 고르기 · 고르기 해제"], ["X · Delete", "지우기"], ["H · Alt+H", "숨기기 · 모두 보이기"], ["W", "기즈모 바꾸기 (이동 → 회전 → 크기 → 끄기)"], ["Ctrl+Z · Ctrl+Shift+Z", "실행 취소 · 다시 실행"], ["숫자패드 1 · 3 · 7 · 5", "정면 · 측면 · 위 · 평행 투영"], ["재질 칩 끌어다 놓기", "놓은 부재에 색 · 재질 입히기"]];
