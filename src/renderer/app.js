@@ -266,7 +266,7 @@ function sideHtml() {
   // 주 메뉴 — 설계안: 대시보드 · 프로덕션 · 렌더 큐 · 에셋 · 팀 허브 · 일정 · 설정
   const items = [["overview", "대시보드", "OVERVIEW", "grid"], ["projects", "프로덕션", "PRODUCTIONS", "film"], ["queue", "진행 중인 작업", "LIVE", "list"], ["library", "에셋 라이브러리", "ASSETS", "lib"], ["factory", "하이퍼 팩토리", "TEAM", "team"], ["board", "일정", "SCHEDULE", "calendar"], ["settings", "설정", "SETTINGS", "gear"]];
   return brand + '<nav class="pnav">' + items.map(([k, label, en, ic]) => '<button class="navi' + (S.view === k ? " on" : "") + '" data-nav="' + k + '">' + ico(ic) + "<span>" + label + '</span><em class="nen">' + en + "</em></button>").join("") + "</nav>" +
-    (S.settings && S.settings.setupDone ? (window.teamSideHtml ? teamSideHtml() : "") + '<button class="navguide" data-act="tourOpen">' + ico("help") + "사용 가이드</button>" + (window.usageHtml && (!window.rsInSide || rsInSide()) ? usageHtml() : "") : "") + ws;
+    (S.settings && S.settings.setupDone ? (window.teamSideHtml ? teamSideHtml() : "") + '<button class="navguide" data-act="tourOpen">' + ico("help") + "사용 가이드</button><button class=\"navguide\" data-act=\"fbOpen\" title=\"지금 화면과 함께 고칠 점 · 버그 · 아이디어 남기기\">" + ico("send") + "의견 보내기</button>" + (window.usageHtml && (!window.rsInSide || rsInSide()) ? usageHtml() : "") : "") + ws;
 }
 
 // ---------- 앞/뒤 페이지 (마우스 옆 버튼 · Alt+←/→) ----------
