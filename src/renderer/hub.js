@@ -70,7 +70,10 @@
     hubMsg() { if (window.wchatOpen) wchatOpen("msg"); },
     hubArcade() { if (ACT.arcadeToggle) ACT.arcadeToggle(); else render(); },
     async hubStandalone() {
-      try { const r = await call("factory:launch"); if (r && r.ok) return toast("HYPER FACTORY를 열었어요."); } catch {}
+      let err = "";
+      try { const r = await call("factory:launch"); if (r && r.ok) return toast("HYPER FACTORY 앱을 열었어요."); err = (r && r.error) || ""; } catch (e) { err = e.message || String(e); }
+      // 설치된 앱 안에서는 웹 페이지로 대신 열지 않는다
+      if (document.documentElement.classList.contains("app") || /[?&]shell=/.test(location.search) || navigator.userAgent.includes("Electron")) return toast("HYPER FACTORY 앱을 열지 못했어요. " + err, true);
       let via = "";
       try { const st = await call("team:status"); via = (st.cfg && st.cfg.cloud && st.cfg.cloud.url) || st.via || ""; } catch {}
       if (!via) return toast("팀 서버가 아직 정해지지 않았어요. 설정 → 팀에서 먼저 연결해 주세요.", true);

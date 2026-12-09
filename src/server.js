@@ -77,7 +77,11 @@ handle("settings:setWorkspace", ({ folder, create }) => {
 });
 handle("shell:open", ({ target }) => platform.openPath(workspace().inside(target)));
 // 하이퍼 플로우 → HYPER FACTORY 앱 열기 (같은 PC에 받아 둔 것을 찾는다)
-handle("factory:launch", () => {
+handle("factory:launch", async () => {
+  // 한 설치 파일로 두 앱: 앱 안이면 같은 실행 파일을 --factory 로 연다 (브라우저로 열지 않는다)
+  if (process.env.HS_EMBEDDED && process.listenerCount("hs-win")) {
+    return await new Promise((ok) => process.emit("hs-win", "other", (err, r) => ok(err ? { ok: false, error: String(err) } : Object.assign({ ok: true }, r))));
+  }
   const cand = [];
   const dirs = [process.env.PORTABLE_EXECUTABLE_DIR, path.dirname(process.execPath), process.env.ProgramFiles && path.join(process.env.ProgramFiles, "HyperFactory"), process.env.LOCALAPPDATA && path.join(process.env.LOCALAPPDATA, "Programs", "HyperFactory"), process.env.USERPROFILE && path.join(process.env.USERPROFILE, "Desktop")].filter(Boolean);
   for (const d of dirs) { try { for (const f of fs.readdirSync(d)) if (/^HyperFactory.*\.(exe|app)$/i.test(f)) cand.push(path.join(d, f)); } catch {} }
