@@ -306,7 +306,9 @@ class Flow {
     const count = Number((/x(\d)\b/.exec(text || "") || [])[1]) || 1;
     const model = modelOf(text);
     const vmodel = videoModelOf(text);
-    const crop = (/crop_(16_9|9_16|square|portrait|landscape|4_3|3_4|1_1)/.exec(text || "") || [])[1] || "";
+    // 비율: 숫자 표기(16:9)가 있으면 그걸 믿고, 없으면 아이콘 이름(crop_16_9 · crop_landscape …). Flow가 아이콘을 바꿔도 숫자로 맞춘다
+    const num = /\b(16:9|9:16|4:3|3:4|1:1)\b/.exec(text || ""), NUM = { "16:9": "16_9", "9:16": "9_16", "4:3": "landscape", "3:4": "portrait", "1:1": "square" };
+    const crop = num ? NUM[num[1]] : (/crop_(16_9|9_16|square|portrait|landscape|4_3|3_4|1_1)/.exec(text || "") || [])[1] || "";
     return { text, count, model, vmodel, crop, video: /^\s*(동영상|video)/i.test(text || "") || (!!vmodel && !model), nano21: model === "Nano Banana 2.1", pro: model === "Nano Banana Pro" };
   }
 
@@ -363,6 +365,23 @@ class Flow {
   }
   cropLabel(c) { return { "16_9": "16:9", landscape: "4:3", square: "1:1", portrait: "3:4", "9_16": "9:16", "4_3": "4:3", "3_4": "3:4", "1_1": "1:1" }[c] || c; }
 
+  // 설정 패널을 열어 지금 골라진 비율 항목을 읽는다 → "16_9" | "landscape" | … (못 읽으면 "")
+  async checkedRatio() {
+    const t = await this.run(`
+      const S = (ms) => new Promise((r) => setTimeout(r, ms));
+      const trig = __qa('button').find((b) => b.getAttribute('aria-label') === '설정 트리거'); if (!trig) return '';
+      const ov = () => document.querySelector('.cdk-overlay-container') || document.body;
+      const isR = (el) => /crop_|\\b\\d+:\\d+\\b/.test((el.innerText || '') + ' ' + (el.getAttribute('aria-label') || ''));
+      let opened = false; if (![...ov().querySelectorAll('[role=radio], [role=tab], [role=option]')].some(isR)) { trig.click(); opened = true; await S(700); }
+      const on = [...ov().querySelectorAll('[role=radio], [role=tab], [role=option], [role=menuitemradio]')].find((el) => isR(el) && (el.getAttribute('aria-checked') === 'true' || el.getAttribute('aria-selected') === 'true'));
+      const txt = on ? ((on.innerText || '') + ' ' + (on.getAttribute('aria-label') || '')).replace(/\\s+/g, ' ') : '';
+      if (opened) { document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })); await S(300); }
+      return txt;
+    `).catch(() => "");
+    if (!t) return "";
+    const m = /\b(16:9|9:16|4:3|3:4|1:1)\b/.exec(t); if (m) return { "16:9": "16_9", "9:16": "9_16", "4:3": "landscape", "3:4": "portrait", "1:1": "square" }[m[1]];
+    return (/crop_(16_9|9_16|square|portrait|landscape)/.exec(t) || [])[1] || "";
+  }
   // 설정 패널에서 화면 비율을 프로젝트 비율로 맞춘다 (이미지·영상 모드 공통)
   async ensureRatio(ratio) {
     if (!ratio) return;
@@ -370,6 +389,8 @@ class Flow {
     const same = (c) => c === want || (want === "landscape" && c === "4_3") || (want === "portrait" && c === "3_4") || (want === "square" && c === "1_1");
     let set = this.parseSettings((await this.status()).settings);
     if (same(set.crop)) return set;
+    // 아이콘만 보고 모를 때(crop_landscape 등): 설정 패널에서 실제로 골라진 비율을 읽어 확인한다
+    if (set.crop && !/\d+:\d+/.test(set.text || "")) { const real = await this.checkedRatio().catch(() => ""); if (real && same(real)) { set.crop = real; return set; } }
     this.step = "화면 비율을 " + this.cropLabel(want) + "로 맞추는 중";
     this.log("· " + this.step);
     const res = await this.run(`
@@ -398,6 +419,7 @@ class Flow {
     `);
     await this.closeDialogs().catch(() => {});
     set = this.parseSettings((await this.status()).settings);
+    if (!same(set.crop)) { const real = await this.checkedRatio().catch(() => ""); if (real && same(real)) set.crop = real; }
     if (!same(set.crop)) throw new Error("Flow 화면 비율을 " + this.cropLabel(want) + "로 바꾸지 못했습니다" + (res ? " (" + res + ")" : "") + ". 현재: " + (set.text || "확인 불가") + ". Flow 창 설정에서 직접 바꾼 뒤 다시 실행하세요.");
     this.log("· 화면 비율: " + this.cropLabel(want));
     return set;
@@ -489,7 +511,8 @@ class Flow {
   }
   async closeDialogs() {
     // Flow 안내 배너(동의함/나중에)가 화면을 막으면 '나중에'로 닫는다
-    await this.run("const b = __qa('button').find((x) => __label(x) === '나중에' && x.offsetParent !== null); if (b) b.click(); return !!b;").catch(() => false);
+    // (화면에 고정된 배너는 offsetParent가 비어 있어 예전 검사로는 못 찾았다 → 실제 크기로 본다)
+    await this.run("const vis = (x) => x.getClientRects().length > 0 && getComputedStyle(x).visibility !== 'hidden'; const b = __qa('button').find((x) => /^(나중에|Not now|Later|닫기|Dismiss)$/i.test(__label(x)) && vis(x) && !x.closest('[role=dialog][aria-label*=\"설정\"]') && __qa('button', x.parentElement || document).some((y) => /^(동의함|동의|Agree|I agree)$/i.test(__label(y)))); if (b) b.click(); return !!b;").catch(() => false);
     for (let i = 0; i < 2; i++) {
       if (!(await this.run("return !!__picker() || !!__q('.cdk-overlay-backdrop');").catch(() => false))) return;
       try {
@@ -619,6 +642,14 @@ class Flow {
     this.step = "프롬프트 입력";
     this.log("· 프롬프트 입력");
     await this.typePrompt(prompt);
+    // 앞 장면이 아직 그려지는 중이면(진행률 타일) 끝날 때까지 기다렸다가 보낸다 — Flow 동시 생성 한도에 걸리지 않게
+    for (let w = 0, t0 = Date.now(); Date.now() - t0 < 10 * 60e3; w++) {
+      const sg = await this.startSignals();
+      if (!sg.pct) break;
+      if (w === 0) { this.step = "앞 장면 생성이 끝나기를 기다리는 중"; this.log("· 앞 장면이 아직 그려지는 중이라 끝난 뒤에 보냅니다 (" + sg.pct + "개 진행 중)"); }
+      await sleep(4000);
+    }
+    await this.closeDialogs().catch(() => {});
     const before = new Set(await this.mediaIds());
     this.step = "생성 버튼 누르기";
     const enabled = await this.waitUntil("const b = __btn('생성 시작'); return !!b && !b.disabled && b.getAttribute('aria-disabled') !== 'true';", 6000);

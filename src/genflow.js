@@ -1016,8 +1016,9 @@ module.exports = function register({ handle, workspace, progress, settings, invo
     const R = { key: "g" + ++runSeq, id, stop: false, item: null, prog: { n: 0, total, label: "" } };
     runs.set(R.key, R);
     const ev = (e) => event(Object.assign({ project: id, runKey: R.key }, e));
-    const LIMIT = useHf ? 1 : useGpt && !useGem ? 3 : 4; // 한 요청 안에서 동시에 여는 탭 수 (Flow가 막지 않을 만큼)
-    ev({ log: items.length + "개 장면, 생성 " + total + "번을 바로 시작합니다 — 장면 " + Math.min(LIMIT, items.length) + "개씩 동시에. (" + (useHf ? "Higgsfield · " + model + " · 한 번에 " + hfCost + " 크레딧 이하" : useGem ? "Gemini 앱 · 내 구글 구독" : useGpt ? "ChatGPT · GPT Image 2" : "Flow · " + fModel) + ")", changed: true });
+    // 한 요청 안에서 동시에 여는 탭 수. Flow는 한 장면(x4)씩 — 앞 장면이 끝난 뒤 다음을 보낸다 (동시 생성 한도에 걸려 실패하던 문제)
+    const LIMIT = useHf ? 1 : useGem ? 4 : useGpt ? 3 : 1;
+    ev({ log: items.length + "개 장면, 생성 " + total + "번을 바로 시작합니다 — 장면 " + Math.min(LIMIT, items.length) + (LIMIT > 1 ? "개씩 동시에" : "개씩 차례로") + ". (" + (useHf ? "Higgsfield · " + model + " · 한 번에 " + hfCost + " 크레딧 이하" : useGem ? "Gemini 앱 · 내 구글 구독" : useGpt ? "ChatGPT · GPT Image 2" : "Flow · " + fModel) + ")", changed: true });
     let ok = 0, n = 0, fatal = "";
     const doScene = async (first) => {
       const itemId = first.id;
