@@ -977,7 +977,7 @@ function updateNear() {
     el.classList.add("on"); return;
   }
   if (best.type === "lounge") {
-    el.innerHTML = '<div class="fpn"><span class="fl-emo">☕</span><b>휴게실</b><span>맡은 일이 없는 친구들이 쉬는 곳</span></div><p>커피 한 잔 하고 가요. 별조각이 쌓이면 공장에 화분·뽑기 기계·하트 간판·파티 조명이 생겨요.</p><div class="fpk"><kbd>C</kbd> 다 같이 응원하기 · <kbd>1</kbd>~<kbd>8</kbd> 이모티콘</div>';
+    el.innerHTML = '<div class="fpn"><span class="fl-emo">☕</span><b>휴게실</b><span>맡은 일이 없는 친구들이 쉬는 곳</span></div><p>커피 한 잔 하고 가요. 별조각이 쌓이면 공장에 화분·뽑기 기계·하트 간판·파티 조명이 생겨요.</p><div class="fpk"><kbd>Enter</kbd> 쉼터 (미니게임 · 스트레칭) · <kbd>C</kbd> 다 같이 응원하기 · <kbd>1</kbd>~<kbd>8</kbd> 이모티콘</div>';
   } else if (best.type === "char") {
     const who = best.who, roles = rolesOf(who);
     el.innerHTML = '<div class="fpn"><span class="tag ' + who + '">' + CHARS[who].name + "</span><span>" + (roles.length ? roles.map((r) => ROLES.find((x) => x.id === r).name).join(" · ") : "쉬는 중") + "</span>" + hearts(who) + "</div><p>" + esc(CHARS[who].trait) + '</p><div class="fpk"><kbd>Space</kbd> 쓰다듬기 · <kbd>C</kbd> 응원하기 · <kbd>Enter</kbd> 자세히</div>';
@@ -1021,7 +1021,7 @@ if (!window.__fxKeys) {
 function interact(enter) {
   const n = FX.near;
   if (!n) { FX.me.jump = performance.now() + 500; talk("me", pick(["음… 어디부터 볼까?", "기계 앞에 가 볼까?", "오늘도 힘내자!"]), 2000); return; }
-  if (n.type === "lounge") { talk("me", "커피 한 잔… 좋다! ☕", 2000); emoPop("me", "☕"); return; }
+  if (n.type === "lounge") { talk("me", "커피 한 잔… 좋다! ☕", 2000); emoPop("me", "☕"); if (enter && window.openRest) { FX.keys = {}; openRest(); } return; }
   if (n.type === "char") { if (enter) openPop(n.who); else pet(n.who); return; }
   if (n.type === "mate") { if (enter) { FX.keys = {}; window.teamOpen && teamOpen(n.id); } else knockMate(n.id); return; }
   const s = ST[n.key], st = FX.info.st[n.key] || {};

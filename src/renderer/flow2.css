@@ -532,3 +532,18 @@ html.theme-black #side > .usage.rs { background: rgba(14, 14, 17, .95) !importan
 #side > .usage.rs { margin-bottom: -14px; }
 html, body { overflow: hidden; }
 html.shell-win body, html.shell-mac body { overscroll-behavior: none; }
+/* 창 버튼(오른쪽 위)과 겹치지 않게: 윈도우 앱에서는 본문 위쪽을 띄운다 */
+html.shell-win:not(.app-factory) #main { padding-top: 46px !important; }
+html.shell-win.app-factory .fxtop { padding-right: 132px !important; }
+/* 하이퍼 팩토리 현황판: 어떤 창 크기에서도 공장 화면이 빈틈 없이 채워 보이게 */
+.hx-kan { grid-template-columns: repeat(5, minmax(0, 1fr)); }
+.hx-col { height: auto; min-height: 96px; max-height: 128px; }
+.hx-col .hx-ch .en { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+.hx-col .hx-ch { display: flex; justify-content: space-between; gap: 6px; }
+.hx-stage .fscroll { border-radius: 18px; border: 2.5px solid #6ee7ff; background: #0b0a1c; box-shadow: 0 5px 0 #3a3680, 0 0 24px rgba(110, 231, 255, .14); }
+.hx-stage .factory:not(.night) .fscroll { border-color: #2d2a5e; background: #d6f59e; box-shadow: 0 5px 0 #2d2a5e; }
+.hx-stage .fscroll .fstage.cute { border: 0 !important; box-shadow: none !important; border-radius: 0; }
+.hx-stage .fscroll { min-height: 240px; }
+.hx-stage .fbanner { font-size: 12.5px; }
+@media (max-height: 700px) { .hx-stage .fbanner { display: none; } .hx-col { min-height: 78px; max-height: 96px; } .hx-col .hx-pc:nth-of-type(n+2) { display: none; } }
+.usage.rs .rs-c b { display: inline !important; font-size: inherit !important; line-height: inherit !important; margin: 0 !important; } .usage.rs .rs-c { align-items: baseline; }

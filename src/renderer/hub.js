@@ -1,5 +1,5 @@
 /* 팀 허브 — HYPER FLOW 안에서 HYPER FACTORY 기능을 구동하는 창 (설계안 2026-12)
-   스튜디오 현황 · 메신저 · 일정 · 예약 지시 · 요청 보드 · 파일 전송 — 한 화면에 꽉 차게 */
+   스튜디오 현황 · 메신저 · 일정 · 예약 지시 · 요청 보드 · 상자 보내기 — 한 화면에 꽉 차게 */
 /* global S, TM, BD, OV, esc, ico, call, render, toast, ACT */
 (function () {
   const HUB = (window.HUB = { tab: (function () { try { return localStorage.getItem("hfHubTab") || "floor"; } catch { return "floor"; } })(), show3: false });
@@ -56,8 +56,8 @@
     const tab = HUB.tab, app = window.HF_APP === "factory";
     const head = '<div class="hub-head">' + (app ? '<div class="hx-brand"><svg viewBox="0 0 26 26" width="26" height="26" aria-hidden="true"><rect x="1" y="1" width="24" height="24" rx="7" fill="none" stroke="#5FD6C2" stroke-width="2"/><path d="M9 19V7h8M9 13h6" stroke="#ECEEF3" stroke-width="2" stroke-linecap="round" fill="none"/></svg><div><b>HYPER FACTORY</b><span class="en">TEAM STUDIO</span></div></div>' : '<div><span class="en">TEAM · HYPER FACTORY</span><h1>하이퍼 팩토리</h1></div>') +
       '<div class="hub-tabs" role="tablist">' + TABS.map(([k, l]) => '<button role="tab" class="' + (tab === k ? "on" : "") + '" data-act="hubTab" data-t="' + k + '">' + l + "</button>").join("") +
-      '<button data-act="dropOpen">' + ico("drop") + "파일 전송</button></div>" +
-      (app ? (window.TM && TM.me ? '<span class="hx-me">' + esc(TM.me.name) + "</span>" : "") : '<button class="btn" data-act="hubStandalone">HYPER FACTORY 열기 ↗</button>') + "</div>";
+      '<button data-act="dropOpen">' + ico("drop") + "상자 보내기</button>" + '<button data-act="restOpen">☕ 쉼터</button></div>' +
+      (app ? (window.TM && TM.me ? '<span class="hx-me">' + esc(TM.me.name) + "</span>" : "") : '<button class="btn hx-open" data-act="hubStandalone">HYPER FACTORY 열기 ↗</button>') + "</div>";
     let body;
     if (tab === "floor") body = floor();
     else if (tab === "msg") body = '<div class="hx-full hx-msg"><div data-slot="hubdock"></div></div>';

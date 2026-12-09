@@ -65,7 +65,7 @@
       (FX.desk ? '<button class="fxib' + (FX.onTop ? " on" : "") + '" data-act="fxTop" title="항상 위에 두기">' + ic("pin") + "</button>" +
         '<button class="fxib" data-act="winCmd" data-cmd="dockRight" title="화면 오른쪽에 붙이기">' + ic("dock") + "</button>" +
         '<button class="fxib" data-act="winCmd" data-cmd="mini" title="작게 보기">' + ic("mini") + "</button>" : "") + "</header>" +
-      '<div class="fxbody"><nav class="fxrail">' + rb("home", "홈") + rb("fac", "공장 화면") + rb("ad", "AD 지시 · 보고 (하이퍼 플로우와 같은 대화)") + rb("chat", "대화", unread()) + rb("cal", "일정 · 예약 지시 · 요청") + '<button class="fxri" data-act="dropOpen" title="파일 전송">' + ic("drop") + "</button>" + '<span class="sp"></span>' + rb("set", "설정") +
+      '<div class="fxbody"><nav class="fxrail">' + rb("home", "홈") + rb("fac", "공장 화면") + rb("ad", "AD 지시 · 보고 (하이퍼 플로우와 같은 대화)") + rb("chat", "대화", unread()) + rb("cal", "일정 · 예약 지시 · 요청") + '<button class="fxri" data-act="dropOpen" title="상자 보내기 (파일을 선물 상자로)">' + ic("drop") + "</button>" + '<button class="fxri" data-act="restOpen" title="쉼터 — 미니게임 · 스트레칭">☕</button>' + '<span class="sp"></span>' + rb("set", "설정") +
       '<button class="fxri other" data-act="openOtherApp" title="hyperflow 열기">' + hfLogo(26, "flow") + "</button></nav>" +
       (big ? '<section class="fxstage">' + scene().replace('class="fxscene"', 'class="fxscene big"') + '</section><section class="fxpane side">' + sidePane + "</section>" : '<section class="fxpane">' + pane + "</section>") + "</div></div>";
   };

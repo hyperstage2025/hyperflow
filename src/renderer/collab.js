@@ -153,36 +153,55 @@
   const DR = (window.DROP = { out: [], in: [], pick: [], to: "" });
   let box = null;
   function ensureBox() { if (!box) { box = document.createElement("div"); box.id = "dropbox"; document.body.appendChild(box); } return box; }
-  const label = (x, out) => ({ ask: out ? "상대가 받기를 누르길 기다리는 중" : "받을까요?", send: "보내는 중", recv: "받는 중", sent: "보냈어요", got: "받았어요", rejected: out ? "상대가 거절했어요" : "거절했어요", canceled: "취소됐어요" + (x.error ? " · " + x.error : ""), error: "실패 · " + (x.error || ""), noanswer: "응답이 없어요", parked: "공유 폴더에 두고 메신저로 알렸어요" }[x.state] || x.state);
+  const label = (x, out) => ({ ask: out ? "상대가 상자를 열길 기다리는 중" : "상자가 도착했어요", send: "컨베이어로 보내는 중", recv: "상자 내리는 중", sent: "도착했어요", got: "상자를 열었어요", rejected: out ? "상대가 돌려보냈어요" : "돌려보냈어요", canceled: "취소됐어요" + (x.error ? " · " + x.error : ""), error: "실패 · " + (x.error || ""), noanswer: "응답이 없어요", parked: "공유 폴더에 두고 메신저로 알렸어요" }[x.state] || x.state);
   function paintBox() {
     const el = ensureBox();
     const live = (x) => ["ask", "send", "recv", "noanswer"].includes(x.state);
     const rows = DR.in.map((x) => [x, false]).concat(DR.out.map((x) => [x, true])).sort((a, b) => b[0].at - a[0].at).slice(0, 6);
     if (!rows.length) { el.innerHTML = ""; el.className = ""; return; }
     el.className = "on";
-    el.innerHTML = '<div class="dbh"><b>📦 파일 보내기</b><button class="ib" data-act="dropClear" title="끝난 것 지우기">✕</button></div>' + rows.map(([x, out]) => {
+    el.innerHTML = '<div class="dbh"><b>🎁 상자 · 컨베이어</b><button class="ib" data-act="dropClear" title="끝난 것 지우기">✕</button></div>' + rows.map(([x, out]) => {
       const names = x.files.slice(0, 2).map((f) => f.name).join(", ") + (x.files.length > 2 ? " 외 " + (x.files.length - 2) + "개" : "");
       return '<div class="dbr' + (live(x) ? " live" : "") + '"><small>' + (out ? "→ " : "← ") + esc(x.peerName || uname(x.peer)) + " · " + esc(size(x.total)) + "</small><p>" + esc(names) + "</p>" + (x.note ? '<p class="muted">' + esc(x.note) + "</p>" : "") +
         (x.state === "send" || x.state === "recv" ? '<progress max="' + Math.max(1, x.total) + '" value="' + x.done + '"></progress>' : "") + '<div class="row"><span class="dbs">' + esc(label(x, out)) + "</span><span class=\"sp\"></span>" +
-        (!out && x.state === "ask" ? '<button class="btn small ghost" data-act="dropAns" data-id="' + x.id + '" data-ok="">거절</button><button class="btn small primary" data-act="dropAns" data-id="' + x.id + '" data-ok="1">받기</button>' : "") +
+        (!out && x.state === "ask" ? '<button class="btn small ghost" data-act="dropAns" data-id="' + x.id + '" data-ok="">돌려보내기</button><button class="btn small primary" data-act="dropAns" data-id="' + x.id + '" data-ok="1">🎁 상자 열기</button>' : "") +
         (out && x.state === "noanswer" ? '<button class="btn small" data-act="dropPark" data-id="' + x.id + '">공유 폴더에 두기</button>' : "") +
         (["ask", "send", "recv"].includes(x.state) && !(x.state === "ask" && !out) ? '<button class="btn small ghost" data-act="dropCancel" data-id="' + x.id + '">취소</button>' : "") +
         (!out && x.state === "got" ? '<button class="btn small" data-act="dropReveal" data-id="' + x.id + '">폴더 열기</button>' : "") + "</div></div>";
     }).join("");
   }
-  window.onDropEvent = (d) => { const before = DR.in.filter((x) => x.state === "ask").length; DR.in = d.in || []; DR.out = d.out || []; paintBox(); if (DR.in.filter((x) => x.state === "ask").length > before) toast("📦 파일이 왔어요. 오른쪽 아래에서 받기를 눌러 주세요."); };
+  // 상자가 도착하면: 똑똑(노크) + 선물 상자가 컨베이어를 타고 떨어지는 연출 → 열기 / 돌려보내기
+  const seenGift = new Set();
+  function giftFx(x) {
+    if (seenGift.has(x.id)) return; seenGift.add(x.id);
+    try { if (window.knockSound) knockSound(); } catch {}
+    setTimeout(() => { try { if (window.chimeT) chimeT([784, 988, 1175, 1568]); } catch {} }, 900);
+    try { if (window.notifyOs) notifyOs("🎁 상자가 도착했어요", (x.peerName || uname(x.peer)) + "님이 보낸 상자 · " + x.files.length + "개"); } catch {}
+    const old = document.getElementById("giftfx"); if (old) old.remove();
+    const el = document.createElement("div"); el.id = "giftfx";
+    const names = x.files.slice(0, 3).map((f) => f.name).join(" · ") + (x.files.length > 3 ? " 외 " + (x.files.length - 3) + "개" : "");
+    el.innerHTML = '<div class="gf-belt"></div><div class="gf-box"><div class="gf-lid"><i></i></div><div class="gf-body"><i></i></div><span class="gf-knock">똑똑!</span></div>' +
+      '<div class="gf-card"><em>🎁 상자가 도착했어요</em><b>' + esc(x.peerName || uname(x.peer)) + '님이 보냈어요</b><p>' + esc(names) + " · " + esc(size(x.total)) + "</p>" + (x.note ? '<p class="gf-note">“' + esc(x.note) + "”</p>" : "") +
+      '<div class="gf-btns"><button class="btn ghost" data-g="no">돌려보내기</button><button class="btn" data-g="later">나중에</button><button class="btn primary" data-g="ok">🎁 상자 열기</button></div></div>';
+    document.body.appendChild(el); requestAnimationFrame(() => el.classList.add("on"));
+    const close = () => { el.classList.remove("on"); setTimeout(() => el.remove(), 350); };
+    el.querySelector('[data-g="ok"]').onclick = async () => { el.classList.add("open"); setTimeout(close, 1100); try { await call("drop:answer", { id: x.id, ok: true }); } catch (e) { toast(e.message, true); } };
+    el.querySelector('[data-g="no"]').onclick = async () => { close(); try { await call("drop:answer", { id: x.id, ok: false }); } catch {} };
+    el.querySelector('[data-g="later"]').onclick = close;
+  }
+  window.onDropEvent = (d) => { DR.in = d.in || []; DR.out = d.out || []; paintBox(); for (const x of DR.in) if (x.state === "ask") giftFx(x); };
   call("drop:list").then((d) => { DR.in = d.in; DR.out = d.out; paintBox(); }).catch(() => {});
 
   function dropDialog(to) {
-    if (!on()) return toast("팀 메신저에 들어가야 파일을 보낼 수 있어요.", true);
+    if (!on()) return toast("팀 메신저에 들어가야 상자를 보낼 수 있어요.", true);
     DR.to = to || DR.to || (others()[0] || {}).id || "";
     const us = others();
     const fl = DR.pick.length ? DR.pick.map((f, i) => '<div class="dfr"><span>' + esc(f.name) + "</span><small>" + esc(size(f.size)) + '</small><button class="ib" data-act="dropRm" data-i="' + i + '">✕</button></div>').join("") : '<p class="muted">아래 버튼으로 고르거나 이 창에 파일을 끌어다 놓으세요.</p>';
-    dialogBox('<h3>📦 파일 보내기</h3><p class="muted">받는 사람이 받기를 누르면 팀 서버를 거쳐 바로 보내요(서버에는 남지 않아요). 상대 PC가 꺼져 있으면 공유 폴더에 두고 메신저로 알려요.</p>' +
+    dialogBox('<h3>🎁 상자 보내기</h3><p class="muted">파일을 상자에 담아 컨베이어로 보내요. 받는 사람 화면에 똑똑 노크와 함께 선물 상자가 도착하고, 상자를 열면 바로 받아져요 (팀 서버에는 남지 않아요). 상대 PC가 꺼져 있으면 공유 폴더에 두고 메신저로 알려요.</p>' +
       '<label class="f"><span>받는 사람</span><select id="dropTo">' + us.map((u) => '<option value="' + esc(u.id) + '"' + (u.id === DR.to ? " selected" : "") + ">" + esc(u.name) + (pcOn(u.id) ? " · PC 켜짐" : " · 꺼져 있음") + "</option>").join("") + "</select></label>" +
-      '<div id="dropFiles" class="dfl">' + fl + '</div><div class="row"><button class="btn ghost" data-act="dropPick">파일 고르기</button><span class="sp"></span></div>' +
-      '<label class="f"><span>한마디 (선택)</span><input id="dropNote" placeholder="예) 오프닝 최종본이에요"></label>' +
-      '<div class="row end"><button class="btn ghost" data-act="dropClose">닫기</button><button class="btn primary" data-act="dropGo">보내기</button></div>');
+      '<div id="dropFiles" class="dfl">' + fl + '</div><div class="row"><button class="btn ghost" data-act="dropPick">상자에 담을 파일 고르기</button><span class="sp"></span></div>' +
+      '<label class="f"><span>한마디 (선택)</span><input id="dropNote" placeholder="예) 오프닝 최종본이에요 · 상자에 붙일 쪽지"></label>' +
+      '<div class="row end"><button class="btn ghost" data-act="dropClose">닫기</button><button class="btn primary" data-act="dropGo">🎁 상자 보내기</button></div>');
   }
   window.dropDialog = dropDialog;
   async function addFiles(list) {

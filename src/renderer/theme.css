@@ -600,3 +600,4 @@ html.shell-win #winctl button:active { background: rgba(255, 255, 255, .06) !imp
 #wchat .wcres .usage.rs:not(.fold) { position: absolute; left: 0; right: 0; bottom: 0; z-index: 30; max-height: min(72vh, 620px); overflow-y: auto; overscroll-behavior: contain; scrollbar-width: thin; border-radius: 20px !important; background: rgba(16, 20, 44, 0.96) !important; backdrop-filter: blur(22px) saturate(1.2); box-shadow: 0 -20px 60px rgba(0, 0, 0, 0.5); }
 html.theme-black #wchat .wcres .usage.rs:not(.fold) { background: rgba(14, 14, 18, 0.97) !important; }
 #wchat .wcres .usage.rs:not(.fold) .rs-row small, #wchat .wcres .usage.rs:not(.fold) .ur-sub { display: revert; }
+.fxscene { background: #0b0a1c; }

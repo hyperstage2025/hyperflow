@@ -6,7 +6,7 @@
     // [id, group, 이름, 설명, 필요한 플러그인]
     ["core.director", "core", "명령창 · AI 디렉터", "하단 명령창 하나로 지시하고, AI 디렉터가 담당을 나눠 진행 · 보고합니다."],
     ["core.queue", "core", "렌더 큐 · 사용량", "프로그램별 진행 · 대기 순번 · 남은 시간 · 한도를 왼쪽 바와 큐 화면에 표시합니다."],
-    ["core.team", "core", "하이퍼 팩토리", "메신저 · 일정 · 예약 지시 · 요청 보드 · 파일 전송. HYPER FACTORY와 연결됩니다."],
+    ["core.team", "core", "하이퍼 팩토리", "메신저 · 일정 · 예약 지시 · 요청 보드 · 상자 보내기. HYPER FACTORY와 연결됩니다."],
     ["video.image", "video", "AI 이미지 생성", "Flow(나노바나나 2.1) 기본, Gemini · ChatGPT 선택. 생성 전 컷 설명과 프롬프트 승인."],
     ["video.motion", "video", "AI 영상 생성", "Veo 3.1 Lite 기본, 다시 만들 컷만 Runway UNLIMITED. Higgsfield 모든 모델(크레딧, 승인 후)."],
     ["video.suggest", "video", "AI 장면 제안", "지시한 컷 외에 AI 디렉터가 더 나은 연출 · 구도 · 전환을 따로 제안합니다.", "video.image"],
