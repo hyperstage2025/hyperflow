@@ -111,3 +111,8 @@ body.phone #dropbox { left: 10px; right: 10px; width: auto; bottom: calc(80px + 
 .vpk button svg { width: 72px; height: 82px; }
 .vpk button span { font-weight: 800; }
 .vpick small { color: #3b4270; }
+/* 상자 칸이 오른쪽 채팅창 밑에 깔려 ✕·버튼이 안 눌리던 문제: 채팅창 왼쪽에 · 채팅창보다 위에 */
+#dropbox { z-index: 40; right: calc(var(--chatw, 380px) + 28px); bottom: 20px; }
+body.phone #dropbox { right: 10px; }
+#dropbox { background: #151933; box-shadow: 0 18px 50px rgba(0,0,0,.55); }
+html.theme-black #dropbox { background: #141417; }

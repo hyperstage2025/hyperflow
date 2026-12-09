@@ -184,7 +184,7 @@ module.exports = function collab({ handle, progress, workspace, settings, platfo
     tell(); return true;
   });
   handle("drop:list", () => ({ out: view(OUT), in: view(IN) }));
-  handle("drop:clear", () => { for (const m of [OUT, IN]) for (const [k, x] of m) if (!["ask", "recv", "send"].includes(x.state)) m.delete(k); tell(); return true; });
+  handle("drop:clear", () => { for (const m of [OUT, IN]) for (const [k, x] of m) if (!["ask", "recv", "send", "confirm"].includes(x.state)) m.delete(k); tell(); return true; });
   handle("drop:reveal", ({ id }) => { const x = IN.get(id) || OUT.get(id); if (!x || !x.dir) throw new Error("폴더를 찾지 못했어요."); return platform.openPath(x.dir); });
 
   function closeIn(x, remove) {
@@ -214,7 +214,10 @@ module.exports = function collab({ handle, progress, workspace, settings, platfo
         await send({ t: "drop", to: x.peer, k: "fend", id: x.id, i });
       }
       await send({ t: "drop", to: x.peer, k: "end", id: x.id });
-      x.state = "sent"; x.done = x.total;
+      // 받는 쪽이 다 받았다고 알려 줘야 '도착'으로 표시한다 (예전엔 보내기만 끝나도 도착으로 보였다)
+      x.state = "confirm"; x.done = x.total; tell();
+      const t0 = Date.now(); while (x.state === "confirm" && Date.now() - t0 < 90000) await sleep(500);
+      if (x.state === "confirm") { x.state = "error"; x.error = "받는 쪽에서 받았다는 확인이 오지 않았어요. 받는 사람 하이퍼 플로우가 켜져 있는지 확인하고 다시 보내 주세요."; }
     } catch (e) {
       x.state = "error"; x.error = e.message;
       send({ t: "drop", to: x.peer, k: "cancel", id: x.id, why: e.message });
@@ -240,7 +243,7 @@ module.exports = function collab({ handle, progress, workspace, settings, platfo
       else if (k === "reject") { o.state = "rejected"; tell(); }
       else if (k === "ack") { o.acked = Number(d.n) || o.acked; o.ackAt = Date.now(); }
       else if (k === "cancel") { o.state = "canceled"; o.error = d.why || ""; tell(); }
-      else if (k === "done") { o.state = "sent"; o.done = o.total; tell(); }
+      else if (k === "done") { o.state = "sent"; o.done = o.total; o.dir = d.dir || o.dir; tell(); }
       return;
     }
     const x = IN.get(id);
@@ -260,7 +263,7 @@ module.exports = function collab({ handle, progress, workspace, settings, platfo
       } else if (k === "fend") { closeIn(x); x.cur = null; }
       else if (k === "end") {
         closeIn(x); x.state = "got"; x.done = x.total;
-        send({ t: "drop", to: x.peer, k: "done", id });
+        send({ t: "drop", to: x.peer, k: "done", id, dir: x.dir });
         try { process.emit("hs-notify", { kind: "chat", title: "📦 파일을 받았어요", body: x.files.length + "개 · " + x.dir, tag: "drop-" + id }); } catch {}
         tell();
       }

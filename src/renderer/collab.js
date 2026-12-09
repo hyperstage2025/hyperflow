@@ -153,12 +153,12 @@
   const DR = (window.DROP = { out: [], in: [], pick: [], to: "" });
   let box = null;
   function ensureBox() { if (!box) { box = document.createElement("div"); box.id = "dropbox"; document.body.appendChild(box); } return box; }
-  const label = (x, out) => ({ ask: out ? "상대가 상자를 열길 기다리는 중" : "상자가 도착했어요", send: "컨베이어로 보내는 중", recv: "상자 내리는 중", sent: "도착했어요", got: "상자를 열었어요", rejected: out ? "상대가 돌려보냈어요" : "돌려보냈어요", canceled: "취소됐어요" + (x.error ? " · " + x.error : ""), error: "실패 · " + (x.error || ""), noanswer: "응답이 없어요", parked: "공유 폴더에 두고 메신저로 알렸어요" }[x.state] || x.state);
+  const label = (x, out) => ({ ask: out ? "상대가 상자를 열길 기다리는 중" : "상자가 도착했어요", send: "컨베이어로 보내는 중", confirm: "받는 쪽에서 확인하는 중", recv: "상자 내리는 중", sent: "도착했어요", got: "상자를 열었어요", rejected: out ? "상대가 돌려보냈어요" : "돌려보냈어요", canceled: "취소됐어요" + (x.error ? " · " + x.error : ""), error: "실패 · " + (x.error || ""), noanswer: "응답이 없어요", parked: "공유 폴더에 두고 메신저로 알렸어요" }[x.state] || x.state);
   function paintBox() {
     const el = ensureBox();
     const live = (x) => ["ask", "send", "recv", "noanswer"].includes(x.state);
     const rows = DR.in.map((x) => [x, false]).concat(DR.out.map((x) => [x, true])).sort((a, b) => b[0].at - a[0].at).slice(0, 6);
-    if (!rows.length) { el.innerHTML = ""; el.className = ""; return; }
+    if (!rows.length || (DR.hide && !rows.some(([x]) => live(x) || x.state === "confirm"))) { el.innerHTML = ""; el.className = ""; return; }
     el.className = "on";
     el.innerHTML = '<div class="dbh"><b>🎁 상자 · 컨베이어</b><button class="ib" data-act="dropClear" title="끝난 것 지우기">✕</button></div>' + rows.map(([x, out]) => {
       const names = x.files.slice(0, 2).map((f) => f.name).join(", ") + (x.files.length > 2 ? " 외 " + (x.files.length - 2) + "개" : "");
@@ -189,7 +189,7 @@
     el.querySelector('[data-g="no"]').onclick = async () => { close(); try { await call("drop:answer", { id: x.id, ok: false }); } catch {} };
     el.querySelector('[data-g="later"]').onclick = close;
   }
-  window.onDropEvent = (d) => { DR.in = d.in || []; DR.out = d.out || []; paintBox(); for (const x of DR.in) if (x.state === "ask") giftFx(x); };
+  window.onDropEvent = (d) => { const was = JSON.stringify((DR.in || []).concat(DR.out || []).map((x) => x.id + x.state)); DR.in = d.in || []; DR.out = d.out || []; if (JSON.stringify(DR.in.concat(DR.out).map((x) => x.id + x.state)) !== was) DR.hide = false; paintBox(); for (const x of DR.in) if (x.state === "ask") giftFx(x); };
   call("drop:list").then((d) => { DR.in = d.in; DR.out = d.out; paintBox(); }).catch(() => {});
 
   function dropDialog(to) {
@@ -231,7 +231,7 @@
     async dropCancel(d) { await call("drop:cancel", { id: d.id }); },
     async dropPark(d) { const r = await busy("공유 폴더에 두는 중…", () => call("drop:park", { id: d.id })); toast("공유 폴더에 두고 메신저로 알렸어요: " + r.dir); },
     async dropReveal(d) { await call("drop:reveal", { id: d.id }); },
-    async dropClear() { await call("drop:clear"); },
+    async dropClear() { DR.hide = true; paintBox(); await call("drop:clear").catch(() => {}); },
   });
   // 파일 보내기 창이나 팀 메신저 패널에 파일을 끌어다 놓으면 보낼 목록에 넣는다
   const target = (e) => e.target && e.target.closest && (e.target.closest(".dialog") && document.getElementById("dropFiles") ? "dlg" : e.target.closest("#wchat .wcmsg") ? "msg" : "");
