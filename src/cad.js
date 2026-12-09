@@ -122,6 +122,40 @@ module.exports = function register({ handle, workspace, progress, invoke }) {
     try { fs.unlinkSync(pyPath); } catch {}
     return { png, url: fileUrl(png), glb: glbPath };
   });
+  // 다른 3D 프로그램 파일 가져오기: 프로젝트 06_무대3D/가져온모델 에 복사 → 화면이 읽는다. 스케치업(.skp)은 이 PC의 스케치업으로 DAE로 바꿔서
+  const MODEL_EXT = [".glb", ".gltf", ".obj", ".fbx", ".stl", ".dae", ".ply", ".3mf", ".3ds", ".skp"];
+  async function skpToDae(skp) {
+    const exe = findApp("sketchup");
+    if (!exe) throw new Error("스케치업(.skp)은 이 PC에 스케치업이 있어야 바로 열 수 있어요. 스케치업에서 파일 › 내보내기 › 3D 모델(DAE·OBJ·FBX)로 저장해 끌어다 놓아 주세요.");
+    const dae = skp.replace(/\.skp$/i, ".dae"), flag = dae + ".done", rb = path.join(path.dirname(skp), ".conv.rb");
+    fs.writeFileSync(rb, "# encoding: UTF-8\nbegin\n  Sketchup.open_file(" + JSON.stringify(skp) + ")\n  Sketchup.active_model.export(" + JSON.stringify(dae) + ", { :triangulated_faces => true, :doublesided_faces => false, :edges => false, :texture_maps => true })\n  File.write(" + JSON.stringify(flag) + ", 'ok')\nrescue => e\n  File.write(" + JSON.stringify(flag) + ", 'err ' + e.message)\nend\nSketchup.quit\n", "utf8");
+    progress && progress({ type: "cad", log: "스케치업으로 .skp를 바꾸는 중이에요… (스케치업 창이 잠깐 떴다 닫혀요)" });
+    if (isMac) spawn("open", ["-a", exe, "--args", "-RubyStartup", rb], { detached: true, stdio: "ignore" }).unref();
+    else spawn(exe, ["-RubyStartup", rb], { detached: true, stdio: "ignore" }).unref();
+    const t0 = Date.now(); while (!fs.existsSync(flag) && Date.now() - t0 < 180000) await new Promise((r) => setTimeout(r, 1000));
+    const st = fs.existsSync(flag) ? fs.readFileSync(flag, "utf8") : "timeout"; try { fs.unlinkSync(flag); fs.unlinkSync(rb); } catch {}
+    if (!/^ok/.test(st) || !fs.existsSync(dae)) throw new Error("스케치업 변환이 안 됐어요 (" + st + "). 스케치업에서 DAE·OBJ로 내보낸 파일을 넣어 주세요.");
+    return dae;
+  }
+  // 다른 3D 프로그램 파일 가져오기: 같이 놓은 파일(재질 .mtl · 텍스처)은 이름 그대로 한 폴더에 — 모델 파일마다 주소를 돌려준다
+  handle("cad:importFiles", async ({ id, files }) => {
+    files = (files || []).filter((f) => f && f.src && fs.existsSync(f.src));
+    const main = files.find((f) => MODEL_EXT.includes(path.extname(f.name || "").toLowerCase()));
+    if (!main) throw new Error("3D 파일이 없어요. GLB·GLTF·OBJ·FBX·STL·DAE·PLY·3MF·3DS·SKP를 넣어 주세요.");
+    const base = path.basename(main.name, path.extname(main.name)).replace(/[\\/:*?"<>|]/g, "_");
+    const root = dir(id, "가져온모델"), d = path.join(root, unique(root, base, ""));
+    fs.mkdirSync(d, { recursive: true });
+    for (const f of files) fs.copyFileSync(f.src, path.join(d, path.basename(String(f.name || f.src)).replace(/[\\/:*?"<>|]/g, "_")));
+    const out = [];
+    for (const f of files) {
+      const ext = path.extname(f.name || "").toLowerCase(); if (!MODEL_EXT.includes(ext)) continue;
+      let p = path.join(d, path.basename(f.name).replace(/[\\/:*?"<>|]/g, "_")), e2 = ext;
+      if (ext === ".skp") { p = await skpToDae(p); e2 = ".dae"; }
+      out.push({ url: fileUrl(p), dir: path.dirname(p), path: p, rel: path.relative(projDir(id), p), ext: e2, name: path.basename(f.name) });
+    }
+    return { models: out };
+  });
+  handle("cad:fileUrl", ({ id, rel }) => { const p = path.join(projDir(id), String(rel || "")); if (!fs.existsSync(p)) throw new Error("가져온 모델 파일이 없어요: " + rel); return { url: fileUrl(p), dir: path.dirname(p) }; });
   // 스케치업: OBJ를 저장하고 스케치업을 열어 바로 가져오기 (루비 시작 스크립트)
   handle("cad:sketchup", async ({ id, obj }) => {
     const d = dir(id, "내보내기"), base = "스케치업_" + new Date().toISOString().slice(0, 16).replace(/[-:T]/g, "");

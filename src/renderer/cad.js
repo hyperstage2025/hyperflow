@@ -99,6 +99,7 @@ function entSize(e) {
     case "person": return [500, 300, p.h];
     case "speaker": return [p.w, 700, p.n * 300];
     case "mesh": { const b = meshBounds(p); return [b[3] - b[0], b[4] - b[1], b[5] - b[2]]; }
+    case "ref": { const z = p.size || [1000, 1000, 1000]; return [z[0], z[1], z[2]]; }
     default: return [400, 400, 400];
   }
 }
@@ -118,6 +119,7 @@ function build(e, sel) {
   switch (e.type) {
     case "box": meshBox(g, p.w, p.d, p.h, 0, 0, 0, mat, sel, "box"); break;
     case "mesh": buildMesh(g, e, sel); break;
+    case "ref": buildRef(g, e, sel); break;
     case "deck": {
       meshBox(g, p.w, p.d, p.h, 0, 0, 0, mat, sel, "box");
       // 덱 모듈 줄눈
@@ -248,6 +250,7 @@ function footprint(e) {
   let loc;
   if (e.type === "prism" || e.type === "line") loc = (e.p.pts || []).map((q) => [q[0], q[1]]);
   else if (e.type === "mesh") { const b = meshBounds(e.p); loc = [[b[0], b[1]], [b[3], b[1]], [b[3], b[4]], [b[0], b[4]]]; }
+  else if (e.type === "ref" && e.p.bb) { const b = e.p.bb; loc = [[b[0], b[1]], [b[3], b[1]], [b[3], b[4]], [b[0], b[4]]]; }
   else if (e.type === "cyl") loc = Array.from({ length: 24 }, (_, i) => [Math.cos((i / 24) * 6.283) * e.p.r, Math.sin((i / 24) * 6.283) * e.p.r]);
   else loc = [[-w / 2, -d / 2], [w / 2, -d / 2], [w / 2, d / 2], [-w / 2, d / 2]];
   return loc.map(([x, y]) => [e.x + x * c - y * s, e.y + x * s + y * c]);
@@ -258,6 +261,7 @@ function zRange(e) {
   if (e.type === "speaker") return [e.z - e.p.n * 300, e.z];
   if (e.type === "truss") return [e.z, e.z + e.p.size];
   if (e.type === "mesh") { const b = meshBounds(e.p); return [e.z + b[2], e.z + b[5]]; }
+  if (e.type === "ref" && e.p.bb) return [e.z + e.p.bb[2], e.z + e.p.bb[5]];
   return [e.z, e.z + h];
 }
 
@@ -744,8 +748,9 @@ class Editor {
     window.addEventListener("keydown", key, true);
     cv.addEventListener("contextmenu", (e) => e.preventDefault());
     // 재질 칩을 끌어다 놓으면 놓은 자리의 부재에 입힌다
-    cv.addEventListener("dragover", (e) => { if ([...(e.dataTransfer.types || [])].includes("text/hf-mat")) { e.preventDefault(); e.dataTransfer.dropEffect = "copy"; const h = this.pick(e); this.canvas.style.cursor = h ? "copy" : "no-drop"; } });
-    cv.addEventListener("drop", (e) => { const k = e.dataTransfer.getData("text/hf-mat"); if (!k) return; e.preventDefault(); this.canvas.style.cursor = "default"; if (!this.dropMat(e, k)) this.opts.onToast && this.opts.onToast("부재 위에 놓아 주세요."); });
+    cv.addEventListener("dragover", (e) => { if ([...(e.dataTransfer.types || [])].includes("Files")) { e.preventDefault(); e.stopPropagation(); e.dataTransfer.dropEffect = "copy"; this.host.classList.add("cad-dropping"); return; } if ([...(e.dataTransfer.types || [])].includes("text/hf-mat")) { e.preventDefault(); e.dataTransfer.dropEffect = "copy"; const h = this.pick(e); this.canvas.style.cursor = h ? "copy" : "no-drop"; } });
+    cv.addEventListener("dragleave", () => this.host.classList.remove("cad-dropping"));
+    cv.addEventListener("drop", (e) => { this.host.classList.remove("cad-dropping"); if (e.dataTransfer.files && e.dataTransfer.files.length) { e.preventDefault(); e.stopPropagation(); this.importDrop(e, e.dataTransfer.files); return; } const k = e.dataTransfer.getData("text/hf-mat"); if (!k) return; e.preventDefault(); this.canvas.style.cursor = "default"; if (!this.dropMat(e, k)) this.opts.onToast && this.opts.onToast("부재 위에 놓아 주세요."); });
     this.unbind = () => { window.removeEventListener("pointerup", up); window.removeEventListener("keydown", key, true); };
   }
   dragBox(a, b) {
@@ -1141,7 +1146,8 @@ Object.assign(Editor.prototype, {
       } else {
         e.rz = ((o.rz || 0) + eul.z / D2R) % 360;
         const p = e.p || {}, op = o.p || {};
-        if (Math.abs(sc.x - 1) > 1e-4 || Math.abs(sc.y - 1) > 1e-4 || Math.abs(sc.z - 1) > 1e-4) {
+        if (e.type === "ref" && (Math.abs(sc.x - 1) > 1e-4 || Math.abs(sc.y - 1) > 1e-4 || Math.abs(sc.z - 1) > 1e-4)) { p.scale = (op.scale || 1) * ((sc.x + sc.y + sc.z) / 3); }
+        else if (Math.abs(sc.x - 1) > 1e-4 || Math.abs(sc.y - 1) > 1e-4 || Math.abs(sc.z - 1) > 1e-4) {
           if (typeof op.w === "number") p.w = Math.max(1, Math.round(op.w * sc.x)); if (typeof op.d === "number") p.d = Math.max(1, Math.round(op.d * sc.y)); if (typeof op.h === "number") p.h = Math.max(1, Math.round(op.h * sc.z));
           if (typeof op.r === "number") p.r = Math.max(1, Math.round(op.r * (sc.x + sc.y) / 2)); if (typeof op.len === "number") p.len = Math.max(1, Math.round(op.len * sc.x));
         }
@@ -1341,5 +1347,89 @@ Object.assign(Editor.prototype, {
   },
 });
 
+// ---------- 다른 3D 프로그램 모델 (GLB·OBJ·FBX·STL·DAE·PLY·3MF·3DS · 스케치업은 DAE로 바꿔서) ----------
+TYPES.ref = TYPES.ref || { ko: "가져온 모델", mat: "", layer: "기본", def: {} };
+const REF = new Map(); // rel → { obj, bb, err, p }
+const YUP = { ".glb": 1, ".gltf": 1, ".obj": 1, ".fbx": 1, ".dae": 1 };
+function stdMat(m) {
+  if (!m || m.isMeshStandardMaterial || m.isMeshPhysicalMaterial) return m;
+  const n = new THREE.MeshStandardMaterial({ color: m.color ? m.color.clone() : 0xcccccc, map: m.map || null, transparent: !!m.transparent, opacity: m.opacity == null ? 1 : m.opacity, side: THREE.DoubleSide, roughness: 0.6, metalness: 0, vertexColors: !!m.vertexColors });
+  if (m.emissive) n.emissive = m.emissive.clone(); if (n.map) n.map.colorSpace = THREE.SRGBColorSpace; return n;
+}
+async function loadRef(rel, ext) {
+  const pid = window.CU && CU.pid; if (!pid) throw new Error("프로젝트가 열려 있지 않아요");
+  const { url, dir } = await call("cad:fileUrl", { id: pid, rel });
+  const L = await import("./vendor/loaders.bundle.js");
+  const mgr = new THREE.LoadingManager(); const sep = dir.includes("\\") ? "\\" : "/";
+  mgr.setURLModifier((u) => (/^(data:|blob:|\/file\?)/.test(u) || u === url ? u : "/file?p=" + encodeURIComponent(dir + sep + decodeURIComponent(u.split(/[\\/]/).pop().split("?")[0]))));
+  let obj;
+  if (ext === ".glb" || ext === ".gltf") obj = (await new L.GLTFLoader(mgr).loadAsync(url)).scene;
+  else if (ext === ".fbx") obj = await new L.FBXLoader(mgr).loadAsync(url);
+  else if (ext === ".dae") obj = (await new L.ColladaLoader(mgr).loadAsync(url)).scene;
+  else if (ext === ".3mf") obj = await new L.ThreeMFLoader(mgr).loadAsync(url);
+  else if (ext === ".3ds") obj = await new L.TDSLoader(mgr).loadAsync(url);
+  else if (ext === ".obj") {
+    const txt = await (await fetch(url)).text(), ml = /^mtllib\s+(.+)$/m.exec(txt), ol = new L.OBJLoader(mgr);
+    if (ml) { try { const mats = await new L.MTLLoader(mgr).loadAsync(ml[1].trim()); mats.preload(); ol.setMaterials(mats); } catch {} }
+    obj = ol.parse(txt);
+  } else if (ext === ".stl" || ext === ".ply") {
+    const geo = await (ext === ".stl" ? new L.STLLoader(mgr) : new L.PLYLoader(mgr)).loadAsync(url); geo.computeVertexNormals();
+    obj = new THREE.Mesh(geo, new THREE.MeshStandardMaterial({ color: 0xd9d9de, roughness: 0.55, vertexColors: !!geo.getAttribute("color") }));
+  } else throw new Error("이 형식은 아직 못 열어요: " + ext);
+  obj.traverse((o) => { if (o.isMesh) { o.material = Array.isArray(o.material) ? o.material.map(stdMat) : stdMat(o.material); o.castShadow = o.receiveShadow = true; } if (o.isLight || o.isCamera) o.visible = false; });
+  // Y가 위인 형식은 Z가 위인 무대 좌표로 세운다
+  const wrap = new THREE.Group(); if (YUP[ext]) wrap.rotation.x = Math.PI / 2; wrap.add(obj); wrap.updateMatrixWorld(true);
+  const box = new THREE.Box3().setFromObject(wrap);
+  return { obj: wrap, box };
+}
+function buildRef(g, e, sel) {
+  const p = e.p || {}, key = p.rel;
+  let R = REF.get(key);
+  if (!R) {
+    R = { pending: true }; REF.set(key, R);
+    loadRef(p.rel, p.ext).then((r) => { Object.assign(R, r, { pending: false }); window.CU && CU.ed && (CU.ed.rebuild(), CU.ed.rfDirty && CU.ed.rfDirty()); })
+      .catch((err) => { R.pending = false; R.err = err.message || String(err); window.toast && toast("모델을 열지 못했어요: " + R.err, true); });
+  }
+  const sc = (p.scale || 1) / MM; // 파일 1단위 = scale m → 장면(mm 기준 MM)
+  if (R.obj) {
+    // 처음 한 번: 단위 자동 추정(아주 크면 mm, 꽤 크면 cm) · 바닥 가운데로 맞추기
+    if (p.scale == null) { const s0 = R.box.getSize(new THREE.Vector3()), m = Math.max(s0.x, s0.y, s0.z); p.scale = m > 500 ? 0.001 : m > 50 ? 0.01 : 1; p.unit = p.scale === 0.001 ? "mm" : p.scale === 0.01 ? "cm" : "m"; }
+    const s = p.scale / MM * MM, c = R.box.getCenter(new THREE.Vector3());
+    const inner = R.obj.clone(true); inner.position.set(-c.x * s, -c.y * s, -R.box.min.z * s); inner.scale.setScalar(s);
+    // 사용자가 재질을 입혔으면 전체에
+    if (e.mat) { const mt = material(e.mat, sel, true); inner.traverse((o) => { if (o.isMesh) o.material = mt; }); }
+    else if (sel) inner.traverse((o) => { if (o.isMesh) { o.material = (Array.isArray(o.material) ? o.material : [o.material]).map((m) => { const k = m.clone(); k.emissive = new THREE.Color("#3b4bd6"); k.emissiveIntensity = 0.35; return k; }); if (o.material.length === 1) o.material = o.material[0]; } });
+    g.add(inner);
+    const sz = R.box.getSize(new THREE.Vector3()).multiplyScalar(p.scale * 1000);
+    p.size = [Math.round(sz.x), Math.round(sz.y), Math.round(sz.z)];
+    p.bb = [-p.size[0] / 2, -p.size[1] / 2, 0, p.size[0] / 2, p.size[1] / 2, p.size[2]];
+  } else {
+    const z = p.size || [1000, 1000, 1000];
+    const bx = new THREE.LineSegments(new THREE.EdgesGeometry(new THREE.BoxGeometry(z[0] * MM, z[1] * MM, z[2] * MM)), new THREE.LineBasicMaterial({ color: R.err ? "#ff6b6b" : "#8b9bff" })); bx.position.z = (z[2] * MM) / 2; g.add(bx);
+  }
+  const z = p.size || [1000, 1000, 1000];
+  const hit = new THREE.Mesh(new THREE.BoxGeometry(z[0] * MM, z[1] * MM, z[2] * MM), new THREE.MeshBasicMaterial({ visible: false })); hit.position.z = (z[2] * MM) / 2; hit.userData.hit = true; g.add(hit);
+}
+Object.assign(Editor.prototype, {
+  // 3D 파일을 화면에 끌어다 놓으면: 올리고 → 프로젝트 폴더에 복사 → 놓은 자리에 '가져온 모델'로
+  async importDrop(ev, files) {
+    const arr = [...files]; if (!arr.length) return;
+    const pid = window.CU && CU.pid; if (!pid) return;
+    const at0 = this.planePoint(ev), at = at0 ? at0.clone().multiplyScalar(1 / MM) : null;
+    try {
+      this.opts.onToast && this.opts.onToast("모델을 가져오는 중이에요…");
+      const up = []; for (const f of arr) up.push({ src: await upload(f, f.name), name: f.name });
+      const r = await call("cad:importFiles", { id: pid, files: up });
+      this.push();
+      let i = 0;
+      for (const m of r.models) {
+        const e = { id: uid(), type: "ref", name: m.name.replace(/\.[^.]+$/, ""), layer: (this.m.layers[0] || {}).name || "기본", x: Math.round(at ? at.x : 0) + i * 500, y: Math.round(at ? at.y : 0), z: 0, rz: 0, mat: "", p: { rel: m.rel, ext: m.ext } };
+        this.m.ents.push(e); i++;
+      }
+      this.sel = new Set(this.m.ents.slice(-r.models.length).map((e) => e.id)); this.changed();
+      this.opts.onToast && this.opts.onToast(r.models.length + "개 모델을 가져왔어요. 단위가 안 맞으면 오른쪽 '배율'을 바꿔 주세요. Tab을 누르면 점·선·면으로 고칠 수 있어요.");
+    } catch (err) { this.opts.onToast && this.opts.onToast("가져오지 못했어요: " + (err.message || err)); }
+  },
+});
 window.CAD = { QUICK_COLORS, PRIM, Editor, TYPES, MATS, matDef: (k) => matDef(k), LAYER_COLORS, newModel, ledInfo, entSize, toOBJ, toDXF, sheetSVG, fromSpec, fmt };
 window.dispatchEvent(new Event("cad-ready"));

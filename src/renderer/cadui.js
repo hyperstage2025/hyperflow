@@ -88,6 +88,7 @@
         '<div class="cad-grid">' + field("X", "x", e.x) + field("Y", "y", e.y) + field("Z (바닥)", "z", e.z) + field("회전°", "rz", e.rz || 0, 1) + "</div><div class=\"cad-grid\">" +
         ["w:가로", "d:깊이", "h:높이", "r:반지름", "len:길이", "size:단면", "cols:가로 장수", "rows:세로 장수", "pw:패널 가로", "ph:패널 세로", "pitch:피치", "steps:단 수", "rise:단 높이", "run:단 깊이", "sp:좌석 간격", "gap:열 간격", "rake:단차", "n:단 수", "tilt:기울기°"]
           .map((x) => x.split(":")).filter(([k]) => typeof p[k] === "number").map(([k, l]) => field(l, "p." + k, p[k], ["cols", "rows", "steps", "n"].includes(k) ? 1 : k === "pitch" ? 0.1 : 10)).join("") + "</div>" +
+        (e.type === "ref" ? '<div class="cad-grid"><label class="cad-f"><span>파일 단위</span><select data-cad="p.scale">' + [["0.001", "mm"], ["0.01", "cm"], ["0.0254", "inch"], ["1", "m"]].map(([v, l]) => '<option value="' + v + '"' + (Math.abs((p.scale || 0) - Number(v)) < 1e-9 ? " selected" : "") + ">" + l + "</option>").join("") + "</select></label>" + field("배율 (m/단위)", "p.scale", p.scale || 1, 0.001) + '</div><div class="cad-info">' + esc((p.ext || "").toUpperCase().slice(1)) + " 모델 · " + (p.size ? p.size.map((v) => Math.round(v).toLocaleString()).join(" × ") + " mm" : "불러오는 중…") + " · Tab을 누르면 점·선·면 편집 (메쉬로 바뀜)</div>" : "") +
         (e.type === "led" ? (() => { const L = CAD.ledInfo(p); return '<div class="cad-info"><b>' + L.W.toLocaleString() + " × " + L.H.toLocaleString() + " mm</b> · " + L.n + "장 · 해상도 <b>" + L.res[0] + " × " + L.res[1] + "</b></div>"; })() : "") +
         (e.type === "person" ? '<label class="cad-f wide"><span>자세</span><select data-cad="p.pose"><option value="0"' + (p.pose ? "" : " selected") + '>서 있기</option><option value="1"' + (p.pose === 1 ? " selected" : "") + ">손 들기</option></select></label>" : "") +
         '<div class="cad-grid"><label class="cad-f"><span>레이어</span><select data-cad="layer">' + ed.m.layers.map((l) => '<option' + (l.name === e.layer ? " selected" : "") + ">" + esc(l.name) + "</option>").join("") + '</select></label><label class="cad-f"><span>재질</span><select data-cad="mat">' + Object.entries(CAD.MATS).map(([k, m]) => '<option value="' + k + '"' + (k === e.mat ? " selected" : "") + ">" + m.ko + "</option>").join("") + "</select></label></div>" +
@@ -238,7 +239,7 @@
         if (t.dataset.cadm) { const mk = ed.matPick; ed.m.mats = ed.m.mats || {}; const cur = Object.assign({}, ed.m.mats[mk] || {}); cur[t.dataset.cadm] = t.type === "range" ? Number(t.value) : t.value; ed.push(); ed.m.mats[mk] = cur; ed.changed(); return; }
         const key = t.dataset.cad; if (!key || CU.sel.length !== 1) return;
         const ent = CU.sel[0]; ed.push();
-        const val = t.type === "number" ? Number(t.value) : t.tagName === "SELECT" && key === "p.pose" ? Number(t.value) : t.value;
+        const val = t.type === "number" ? Number(t.value) : t.tagName === "SELECT" && (key === "p.pose" || key === "p.scale") ? Number(t.value) : t.value;
         if (key.startsWith("p.")) ent.p[key.slice(2)] = val; else ent[key] = val;
         ed.changed();
       });

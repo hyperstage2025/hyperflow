@@ -117,3 +117,4 @@
 .s3st { white-space: nowrap; }
 .cad-lb.meas { pointer-events: auto; cursor: pointer; background: rgba(40, 26, 8, .9); border-color: #ffb347; color: #ffe2b8; }
 .cad-lb.meas:hover { background: #ffb347; color: #1a1205; }
+.cad-host.cad-dropping::after { content: "3D 파일을 놓으면 이 자리에 열려요 · GLB · OBJ · FBX · STL · DAE · PLY · 3MF · 3DS · SKP"; position: absolute; inset: 10px; border: 2px dashed var(--acc, #8fa2ff); border-radius: 14px; display: grid; place-items: center; background: rgba(20, 24, 60, .55); color: #e8ecff; font-weight: 700; font-size: 14px; pointer-events: none; z-index: 20; }
