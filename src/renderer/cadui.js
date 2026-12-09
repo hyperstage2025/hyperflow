@@ -242,7 +242,7 @@
   function cadFs(force) {
     const w = document.querySelector(".cadw"); if (!w) return;
     const on = force != null ? force : !w.classList.contains("fs");
-    w.classList.toggle("fs", on); CU.fs = on;
+    w.classList.toggle("fs", on); CU.fs = on; document.documentElement.classList.toggle("cad-fs", on);
     try { if (on && !document.fullscreenElement) document.documentElement.requestFullscreen().catch(() => {}); else if (!on && document.fullscreenElement) document.exitFullscreen().catch(() => {}); } catch {}
     setTimeout(() => { if (CU.ed) CU.ed.resize(); paintOv(); }, 60);
   }
@@ -319,7 +319,7 @@
       const slot = document.querySelector('.cadw [data-slot="cadvp"]');
       if (slot && CU.ed && CU.pid === pid() && CU.host) { slot.replaceWith(CU.host); paintSide(); paintTool(CU.ed.tool); paintSave(); bindBar(); }
       else setTimeout(mount, 0);
-    } else if (CU.fs) { CU.fs = false; try { if (document.fullscreenElement) document.exitFullscreen().catch(() => {}); } catch {} }
+    } else if (CU.fs) { CU.fs = false; document.documentElement.classList.remove("cad-fs"); try { if (document.fullscreenElement) document.exitFullscreen().catch(() => {}); } catch {} }
     return r;
   };
 

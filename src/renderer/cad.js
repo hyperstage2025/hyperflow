@@ -1189,7 +1189,7 @@ Object.assign(Editor.prototype, {
   pipRect() {
     const w = this.host.clientWidth, h = this.host.clientHeight, e = this.pipCam(); if (!e) return null;
     const a = e.p.aspect || 16 / 9, pw = Math.round(Math.min(360, w * 0.28)), ph = Math.round(pw / a);
-    return { x: w - pw - 14, y: h - ph - 14, w: pw, h: ph, e };
+    return { x: 14, y: h - ph - 14, w: pw, h: ph, e };
   },
   pipCam() { if (this.camView || this.pipOff) return null; const ids = [...this.sel]; const e = ids.length === 1 ? this.ent(ids[0]) : null; return e && e.type === "cam" ? e : null; },
   renderPip() {

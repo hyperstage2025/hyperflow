@@ -142,3 +142,7 @@
 .cad-ov .covg.camv { flex-wrap: wrap; max-width: 100%; gap: 8px; align-items: center; padding-left: 12px; }
 .cad-ov .covg.camv b { font-size: 12.5px; color: #ffd9a0; white-space: nowrap; }
 .cad-ov .covg.camv > span { font-size: 11px; color: var(--muted, #a3a9b8); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 300px; }
+html.cad-fs #wchat, html.cad-fs .usage.rs, html.cad-fs #side, html.cad-fs #navBtns, html.cad-fs #winctl, html.cad-fs #windrag { display: none !important; }
+html.cad-fs .cadw.fs .cad-body { grid-template-columns: 48px 190px minmax(0, 1fr) 270px !important; }
+html.cad-fs .cadw.fs .cad-body > .cad-lib { visibility: visible !important; padding: 12px 10px !important; border-right: 1px solid var(--line) !important; overflow: auto !important; }
+html.cad-fs .cadw.fs { z-index: 2147483000; }
