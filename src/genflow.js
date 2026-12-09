@@ -486,7 +486,7 @@ module.exports = function register({ handle, workspace, progress, settings, invo
     const job = read(id);
     for (const p of picks || []) {
       const it = job.items.find((x) => x.id === p.itemId); if (!it) continue;
-      for (const r of it.results) { if (r.mediaId === p.mediaId) r.aiPick = String(p.why || "AI 추천"); else delete r.aiPick; }
+      for (const r of it.results) { if (p.mediaId && r.mediaId === p.mediaId) r.aiPick = String(p.why || "AI 추천"); else delete r.aiPick; }
     }
     write(id, job); event({ log: "AI 검수: 장면 " + (picks || []).length + "개에 추천 컷을 표시했어요.", changed: true });
     return view(id);
@@ -667,6 +667,49 @@ module.exports = function register({ handle, workspace, progress, settings, invo
     event({ log: "새 디렉션: " + n.text, changed: true });
     signal({ type: "direction", project: id, text: n.text });
     return { note: n, view: view(id) };
+  });
+  // AI 검수용 '지켜야 할 것': 켜진 디렉션 + 스타일 가이드의 반드시·피할 것 + 작업 설명의 필수·피할 것
+  function directionRules(id) {
+    const d = readDir(id), b = readBible(id) || {}, pj = readJson(path.join(projDir(id), "project.json"), {});
+    const lines = [];
+    for (const n of d.notes.filter((x) => x.active !== false)) lines.push("- 디렉션: " + n.text);
+    if ((b.must || []).length) lines.push("- 반드시: " + b.must.join(" / "));
+    if ((b.avoid || []).length) lines.push("- 피할 것: " + b.avoid.join(" / "));
+    if (String(pj.must || "").trim()) lines.push("- 작업 설명 필수: " + String(pj.must).trim());
+    if (String(pj.avoid || "").trim()) lines.push("- 작업 설명 피할 것: " + String(pj.avoid).trim());
+    return lines.join("\n");
+  }
+  // AI 추천(검수): 최신 라운드 결과만, 디렉션을 어긴 결과는 빼고 고른다. 모두 어기면 고르지 않는다
+  handle("gen:reviewPick", async ({ id, itemId }) => {
+    const job = read(id), it = job.items.find((x) => x.id === itemId); if (!it) throw new Error("장면을 찾지 못했어요.");
+    const withFile = it.results.filter((r) => r.file && fs.existsSync(path.join(genDir(id), r.file)));
+    if (!withFile.length) return { mediaId: null, why: "검수할 결과가 없어요", rejected: [] };
+    const latest = Math.max(...withFile.map((r) => Number(r.round) || 1));
+    const rs = withFile.filter((r) => (Number(r.round) || 1) === latest).slice(-8);
+    const rules = directionRules(id);
+    const RULES = "너는 영상팀 아트디렉터다. 같은 장면의 후보 이미지들을 하나씩 직접 열어 보고 가장 좋은 한 장을 고른다.\n" +
+      "1순위: 프로젝트 디렉션을 지켰는지 — 디렉션에서 금지한 것(예: 목업, 건물, 사람, 글자)이 보이거나 반드시 할 것을 어긴 결과는 아무리 좋아도 고르지 않고 violations에 이유와 함께 적는다.\n" +
+      "2순위: 장면 설명·스타일 가이드와 맞는지, 구도·완성도, 일그러짐·뭉개짐·글자 같은 AI 티가 없는지, 영상으로 움직이기 좋은지.\n" +
+      "모든 후보가 디렉션을 어기면 n은 0. JSON만: {\"n\":번호(1부터, 없으면 0),\"why\":\"한국어 한 문장\",\"violations\":[{\"n\":번호,\"reason\":\"어긴 점 한국어 짧게\"}]}";
+    let pick = null, why = "", rejected = [];
+    try {
+      const a = await invoke("planner:ask", { id, images: rs.map((r) => path.join(genDir(id), r.file)), rules: RULES,
+        prompt: "## 프로젝트 디렉션 (반드시 지킬 것)\n" + (rules || "(따로 없음)") + "\n\n## 장면: " + it.title + " — " + (it.desc || "") + "\n최신 라운드(R" + latest + ") 후보 파일 (프로젝트 폴더 기준, 하나씩 열어서 볼 것):\n" + rs.map((r, k) => (k + 1) + ". 04_생성/" + r.file).join("\n") });
+      const t = String(a.text || ""); const m = /```(?:json)?\s*([\s\S]*?)```/.exec(t); const j = JSON.parse(m ? m[1] : t.slice(t.indexOf("{"), t.lastIndexOf("}") + 1));
+      rejected = (j.violations || []).map((v) => ({ r: rs[Number(v.n) - 1], reason: String(v.reason || "디렉션 위반").slice(0, 100) })).filter((v) => v.r);
+      const bad = new Set(rejected.map((v) => v.r.mediaId));
+      const k = Number(j.n) - 1;
+      if (rs[k] && !bad.has(rs[k].mediaId)) { pick = rs[k]; why = String(j.why || "").slice(0, 140); }
+      else if (!rejected.length || rejected.length < rs.length) { pick = rs.filter((r) => !bad.has(r.mediaId)).pop() || null; why = pick ? "디렉션에 맞는 최신 결과로 골랐어요" : ""; }
+    } catch (e) {
+      // 비교를 못 했을 때도 이전 라운드는 고르지 않는다
+      pick = rs[rs.length - 1]; why = "비교하지 못해 최신 라운드의 가장 최근 결과로 골랐어요 (디렉션 확인은 못 함)";
+    }
+    // 어긴 결과는 표시해 둔다 (고르기 화면에서 보이게)
+    const j2 = read(id), t2 = j2.items.find((x) => x.id === itemId);
+    if (t2) { for (const r of t2.results) { const v = rejected.find((x) => x.r.mediaId === r.mediaId); if (v) r.dirReject = v.reason; } write(id, j2); }
+    if (!pick) return { mediaId: null, why: "최신 라운드(R" + latest + ") 결과가 모두 디렉션에 맞지 않아요 — " + rejected.map((v) => v.reason).slice(0, 2).join(" / ") + ". 다시 생성이 필요해요", rejected: rejected.map((v) => ({ mediaId: v.r.mediaId, reason: v.reason })), round: latest };
+    return { mediaId: pick.mediaId, why, round: latest, rejected: rejected.map((v) => ({ mediaId: v.r.mediaId, reason: v.reason })) };
   });
   handle("dir:toggle", ({ id, noteId, on }) => { const d = readDir(id); const n = d.notes.find((x) => x.id === noteId); if (n) { n.active = !!on; writeDir(id, d); } return view(id); });
   handle("dir:del", ({ id, noteId }) => { const d = readDir(id); d.notes = d.notes.filter((x) => x.id !== noteId); writeDir(id, d); return view(id); });

@@ -647,3 +647,4 @@ body.phone #toasts { left: 12px !important; right: 12px !important; top: auto; b
 #chatGrip:hover, #chatGrip.on { background: linear-gradient(90deg, transparent 4px, rgba(160, 180, 255, 0.45) 4px, rgba(160, 180, 255, 0.45) 5px, transparent 5px); }
 html.app-factory #chatGrip, body.ob-on #chatGrip { display: none !important; }
 @media (min-width: 900px) { html:not(.app-factory) body.wc-open #main { margin-right: 14px !important; } }
+.pill.dirx { background: rgba(255, 110, 110, .2); color: #ff9c9c; border: 0; }

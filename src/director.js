@@ -153,26 +153,17 @@ module.exports = function ({ handle, invoke, workspace, progress, settings }) {
     if (!its.length) return [op.confirm ? "모든 장면에 이미 채택 컷이 있어요 — 고르기 화면의 채택 컷에서 볼 수 있어요" : "검수할 결과가 없어요"];
     const dir = workspace().projDir(id), picks = [], lines = [];
     const one = async (it) => {
-      const rs = it.results.filter((r) => r.file).slice(-8);
-      let best = rs[rs.length - 1], why = "결과가 한 장뿐이에요";
-      if (rs.length > 1) {
-        try {
-          const a = await invoke("planner:ask", { id, images: rs.map((r) => path.join(dir, "04_생성", r.file)),
-            rules: "너는 영상팀 아트디렉터다. 같은 장면의 후보 이미지들을 하나씩 직접 열어 보고 가장 좋은 한 장을 고른다. 기준: 장면 설명·스타일 가이드과 맞는지, 구도와 완성도, 일그러짐·뭉개짐·글자·워터마크 같은 AI 티가 없는지, 영상으로 움직이기 좋은지. JSON만: {\"n\":번호,\"why\":\"한국어 한 문장\"}",
-            prompt: "장면: " + it.title + " — " + (it.desc || "") + "\n후보 파일 (프로젝트 폴더 기준, 하나씩 열어서 볼 것):\n" + rs.map((r, k) => (k + 1) + ". 04_생성/" + r.file).join("\n") });
-          const j = parseJson(a.text), k = Number(j.n) - 1;
-          if (rs[k]) { best = rs[k]; why = String(j.why || "").slice(0, 140); }
-        } catch (e) { why = "비교하지 못해 가장 최근 결과로 골랐어요"; }
-      }
-      picks.push({ itemId: it.id, mediaId: best.mediaId, why });
-      lines.push(it.title + ": " + why);
+      // 최신 라운드만 · 디렉션을 어긴 결과는 빼고 (genflow의 공용 검수)
+      const r = await invoke("gen:reviewPick", { id, itemId: it.id }).catch((e) => ({ mediaId: null, why: "검수 실패: " + (e.message || e) }));
+      picks.push({ itemId: it.id, mediaId: r.mediaId || null, why: r.why }); // 고를 게 없으면 예전 'AI 추천' 표시도 지운다
+      lines.push(it.title + ": " + r.why + ((r.rejected || []).length ? " (디렉션 위반 " + r.rejected.length + "장 제외)" : ""));
     };
     // 세 장면씩 동시에 본다
     for (let i = 0; i < its.length; i += 3) await Promise.all(its.slice(i, i + 3).map(one));
     await invoke("gen:aiPick", { id, picks });
     if (op.confirm) {
-      for (const p of picks) { try { await invoke("gen:pick", { id, itemId: p.itemId, mediaId: p.mediaId }); } catch (e) { lines.push("A컷 확정 실패: " + (e.message || e)); } }
-      return ["장면 " + picks.length + "개의 A컷을 골라 확정했어요 (01_시안에 2K)"].concat(lines.map((l) => "  - " + l));
+      for (const p of picks.filter((x) => x.mediaId)) { try { await invoke("gen:pick", { id, itemId: p.itemId, mediaId: p.mediaId }); } catch (e) { lines.push("A컷 확정 실패: " + (e.message || e)); } }
+      return ["장면 " + picks.filter((x) => x.mediaId).length + "개의 A컷을 골라 확정했어요 (01_시안에 2K)" + (picks.some((x) => !x.mediaId) ? " · " + picks.filter((x) => !x.mediaId).length + "개 장면은 디렉션에 맞는 결과가 없어 고르지 않았어요" : "")].concat(lines.map((l) => "  - " + l));
     }
     return ["장면 " + picks.length + "개를 검수해서 'AI 추천' 컷을 골랐어요. 고르기 화면에서 확인하고 [AI 추천 모두 A컷으로]를 누르면 확정돼요"].concat(lines.map((l) => "  - " + l));
   }

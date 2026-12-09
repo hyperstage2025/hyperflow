@@ -278,16 +278,10 @@ module.exports = function ({ handle, invoke, workspace, settings, read, write, u
       }
       const why = [];
       for (const it of need) {
-        const rs = it.results.slice(-6);
-        let best = rs[rs.length - 1], reason = "가장 최근 결과";
-        if (rs.length > 1) {
-          try {
-            const files = rs.map((r, k) => (k + 1) + ". 04_생성/" + r.file);
-            const a = await invoke("planner:ask", { id, images: rs.map((r) => path.join(projDir(id), "04_생성", r.file)), rules: "너는 영상팀 아트디렉터다. 같은 장면의 후보 이미지들을 직접 열어 보고 가장 좋은 한 장을 고른다. 기준: 장면 설명·스타일 방향과 맞는지, 구도, 일그러짐·뭉개짐·글자 같은 AI 티가 없는지, 영상으로 움직이기 좋은지. JSON만: {\"n\":번호,\"why\":\"한국어 한 문장\"}", prompt: "장면: " + it.title + " — " + (it.desc || "") + "\n후보 파일 (프로젝트 폴더 기준, 하나씩 열어서 볼 것):\n" + files.join("\n") });
-            const j = parseJson(a.text); const k = Number(j.n) - 1;
-            if (rs[k]) { best = rs[k]; reason = String(j.why || "").slice(0, 120); }
-          } catch (e) { reason = "비교하지 못해 가장 최근 결과로 골랐어요"; }
-        }
+        // 최신 라운드만 · 디렉션을 어긴 결과는 빼고 고른다 (공용 검수)
+        const rv = await invoke("gen:reviewPick", { id, itemId: it.id }).catch((e) => ({ mediaId: null, why: "검수 실패: " + (e.message || e) }));
+        if (!rv.mediaId) { why.push("· " + it.title + ": " + rv.why); continue; }
+        const best = { mediaId: rv.mediaId }, reason = rv.why + ((rv.rejected || []).length ? " (디렉션 위반 " + rv.rejected.length + "장 제외)" : "");
         await invoke("gen:pick", { id, itemId: it.id, mediaId: best.mediaId }); // Flow 하트 + 2K, 한 번에 한 장씩
         why.push("· " + it.title + ": " + reason);
       }

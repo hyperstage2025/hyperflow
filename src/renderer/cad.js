@@ -1721,5 +1721,5 @@ Object.assign(Editor.prototype, {
     } catch (err) { this.opts.onToast && this.opts.onToast("가져오지 못했어요: " + (err.message || err)); }
   },
 });
-window.CAD = { QUICK_COLORS, PRIM, Editor, TYPES, MATS, matDef: (k) => matDef(k), LAYER_COLORS, newModel, ledInfo, entSize, toOBJ, toDXF, sheetSVG, fromSpec, fmt, camFov, DRAPE_KO };
+window.CAD = { buildEnt: (e) => { const g = build(e, false); g.userData.id = e.id; return g; }, useMats: (m) => { CUSTOM = m || {}; }, QUICK_COLORS, PRIM, Editor, TYPES, MATS, matDef: (k) => matDef(k), LAYER_COLORS, newModel, ledInfo, entSize, toOBJ, toDXF, sheetSVG, fromSpec, fmt, camFov, DRAPE_KO };
 window.dispatchEvent(new Event("cad-ready"));

@@ -345,7 +345,7 @@ function candCard(it, r) {
   return '<div class="cand' + (r.aFile ? " a" : r.liked ? " liked" : "") + (picked ? " picked" : "") + '">' +
     (GEN.candSel ? '<button class="csel' + (picked ? " on" : "") + '" data-act="genCandPick" data-k="' + esc(k) + '" title="선택">' + ico("check") + "</button>" : "") +
     '<div class="cimg" data-act="genZoom" data-item="' + it.id + '" data-media="' + esc(r.mediaId) + '">' + (r.url ? '<img src="' + esc(r.url) + '" alt="" loading="lazy">' : '<span class="muted">파일 없음</span>') +
-    '<div class="ctags">' + (r.aiPick && !r.aFile ? '<span class="pill aipick" title="' + esc(r.aiPick) + '">AI 추천</span>' : "") + (r.aFile ? pill("채택 컷", "pink") : r.liked ? pill("좋음", "ok") : "") + (r.variant ? pill(r.variant, "dark") : "") + "</div></div>" +
+    '<div class="ctags">' + (r.aiPick && !r.aFile ? '<span class="pill aipick" title="' + esc(r.aiPick) + '">AI 추천</span>' : "") + (r.dirReject && !r.aFile ? '<span class="pill dirx" title="' + esc(r.dirReject) + '">디렉션 위반</span>' : "") + (r.aFile ? pill("채택 컷", "pink") : r.liked ? pill("좋음", "ok") : "") + (r.variant ? pill(r.variant, "dark") : "") + "</div></div>" +
     '<div class="cbar"><span class="muted">R' + (r.round || 1) + " · " + esc(shortAt(r.at)) + "</span><span class=\"grow\"></span>" +
     '<button class="ib' + (r.liked ? " on" : "") + '" data-act="genLike" data-item="' + it.id + '" data-media="' + esc(r.mediaId) + '" title="' + (r.liked ? "좋음 취소" : "좋음 — 다음 라운드에 반영 (Flow에는 표시 안 함)") + '">' + ico("thumb") + "</button>" +
     (r.aFile ? '<button class="ib a on" data-act="openPath" data-path="' + esc(projPath("01_시안", r.fitFile || r.aFile)) + '" title="채택 파일 열기">' + ico("heart") + "</button>"

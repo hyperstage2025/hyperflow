@@ -221,7 +221,10 @@ function rebuildLights(c) {
 
 // ---------- 무대 세우기 ----------
 const tagPart = (o, kind, i) => { o.traverse((x) => { x.userData.part = { kind, i }; }); return o; };
-function buildStage(c, sp) {
+function buildStage(c, sp0) {
+  // 3D 모델링에서 만든 무대가 있으면 그 모델을 그대로 쓴다 (도면 사양의 무대·LED·트러스는 그리지 않음, 조명·룩은 그대로)
+  const useCad = Array.isArray(sp0.cad) && sp0.cad.length && window.CAD && CAD.buildEnt;
+  const sp = useCad ? Object.assign({}, sp0, { decks: [], leds: [], truss: [], towers: [], seats: [], seatPts: [], walls: [], drapes: [], battens: [], lines: null }) : sp0;
   const M = c.mats, G = c.group;
   const add = (o) => { G.add(o); return o; };
   const box = new THREE.Box3();
@@ -333,9 +336,35 @@ function buildStage(c, sp) {
     const lg = new THREE.BufferGeometry(); lg.setAttribute("position", new THREE.BufferAttribute(pos, 3));
     const lines = new THREE.LineSegments(lg, new THREE.LineBasicMaterial({ color: 0x5a5c66, transparent: true, opacity: 0.6 })); lines.name = "lines"; add(lines);
   }
+  // 3D 모델링 무대: 부재마다 모델러와 같은 모양으로. LED 화면은 이미지·영상을 띄울 수 있게 따로 모은다
+  const cadCore = new THREE.Box3();
+  if (useCad) {
+    const cg = new THREE.Group(); cg.name = "cad"; add(cg);
+    if (CAD.useMats) CAD.useMats(sp0.cadMats || {});
+    for (const e of sp0.cad) {
+      if (e.hidden || e.type === "cam") continue;
+      let g; try { g = CAD.buildEnt(e); } catch { continue; }
+      g.traverse((o) => { if (o.isMesh) { o.castShadow = true; o.receiveShadow = true; } if ((o.isLine || o.isLineSegments) && !o.userData.keep) o.visible = false; });
+      cg.add(g);
+    }
+    cg.updateMatrixWorld(true);
+    for (const g of cg.children) {
+      g.traverse((o) => {
+        if (!o.isMesh || !o.userData.screen) return;
+        const e = sp0.cad.find((x) => x.id === g.userData.id) || {}, p = e.p || {};
+        const cols = Math.max(1, Math.round(p.cols || 10)), rows = Math.max(1, Math.round(p.rows || 6)), offTex = ledOffTex(cols, rows);
+        o.material = new THREE.MeshBasicMaterial({ map: offTex, toneMapped: false, side: THREE.DoubleSide });
+        c.leds.push({ l: { name: e.name || "LED" }, grp: o, scr: o, offTex, cols, rows });
+      });
+    }
+    const bb = new THREE.Box3().setFromObject(cg); if (!bb.isEmpty()) { box.union(bb); cadCore.copy(bb); }
+    let x0 = Infinity, x1 = -Infinity; for (const L of c.leds) { const b2 = new THREE.Box3().setFromObject(L.scr); x0 = Math.min(x0, b2.min.x); x1 = Math.max(x1, b2.max.x); }
+    if (c.leds.length) c.ledSpan = [x0, x1];
+  }
   if (box.isEmpty()) box.set(new THREE.Vector3(-10, -10, 0), new THREE.Vector3(10, 10, 6));
   // 카메라 기준: 무대·LED·트러스만 (벽·먼 객석 제외)
   const core = new THREE.Box3();
+  if (!cadCore.isEmpty()) core.union(cadCore);
   for (const d of c.decks) for (const q of d.poly) core.expandByPoint(new THREE.Vector3(q[0], q[1], d.z));
   for (const L of c.leds) core.union(new THREE.Box3().setFromObject(L.scr));
   // 상부 바텐(조명 걸이 파이프)
@@ -684,6 +713,26 @@ function setLedMedia(url) {
   c.media = { tex, video, url };
   return true;
 }
+// ---------- 프로젝션 모드: 프로젝터 자리에서 이미지·영상을 무대에 비춘다 (그림자까지) ----------
+function setProjector(o) {
+  const c = cur; if (!c) return null;
+  if (c.proj) { c.scene.remove(c.proj.light); c.scene.remove(c.proj.light.target); if (c.proj.helper) c.scene.remove(c.proj.helper); if (c.proj.video) { c.proj.video.pause(); c.proj.video.src = ""; } if (c.proj.tex) c.proj.tex.dispose(); c.proj = null; }
+  if (!o || !o.url) return null;
+  const b = c.core || new THREE.Box3(new THREE.Vector3(-8, 0, 0), new THREE.Vector3(8, 6, 6)), ctr = b.getCenter(new THREE.Vector3()), size = b.getSize(new THREE.Vector3());
+  // 기본 자리: 객석 쪽(앞, -Y) 가운데에서 무대 가운데를 바라보게. dist·height·fov는 조절 값
+  const dist = o.dist != null ? o.dist : Math.max(8, size.x * 1.1), hgt = o.height != null ? o.height : Math.max(3, ctr.z + size.z * 0.3);
+  let tex, video = null;
+  if (/\.(mp4|mov|webm)(\?|&|$)/i.test(o.url) || /%2E(mp4|mov|webm)/i.test(o.url)) { video = document.createElement("video"); Object.assign(video, { src: o.url, loop: true, muted: true, playsInline: true, crossOrigin: "anonymous" }); video.play().catch(() => {}); tex = new THREE.VideoTexture(video); }
+  else tex = new THREE.TextureLoader().load(o.url);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  const L = new THREE.SpotLight(0xffffff, o.power != null ? o.power : 1800, 0, ((o.fov || 34) / 2) * D2R, 0.02, 1.2);
+  L.map = tex; L.castShadow = true; L.shadow.mapSize.set(2048, 2048); L.shadow.bias = -0.0004; L.shadow.camera.near = 0.5; L.shadow.camera.far = dist * 4;
+  L.position.set(ctr.x + (o.dx || 0), b.min.y - dist, hgt); L.target.position.set(ctr.x + (o.dx || 0), ctr.y, ctr.z + (o.aimZ || 0));
+  c.scene.add(L); c.scene.add(L.target);
+  const helper = new THREE.Mesh(new THREE.BoxGeometry(0.5, 0.4, 0.25), new THREE.MeshStandardMaterial({ color: 0x2a2c34, roughness: 0.5 })); helper.position.copy(L.position); helper.lookAt(L.target.position); c.scene.add(helper);
+  c.proj = { light: L, tex, video, helper, o };
+  return { dist, height: hgt, fov: o.fov || 34 };
+}
 function setRole(role, vis) { if (!cur) return; const o = cur.group.getObjectByName(role); if (o) o.visible = !!vis; }
 function setLines(vis) { setRole("lines", vis); }
 function setAutoRotate(v) { if (cur) { cur.controls.autoRotate = !!v; cur.controls.autoRotateSpeed = 1.2; } }
@@ -736,6 +785,6 @@ function dispose() {
   cur = null;
 }
 
-window.S3D_VIEW = { mount, view, setLed, setLedMedia, setLines, setRole, setAutoRotate, setYaw, setShow, presets: Object.keys(PRESETS), capture, dispose,
+window.S3D_VIEW = { mount, view, setLed, setLedMedia, setProjector, setLines, setRole, setAutoRotate, setYaw, setShow, presets: Object.keys(PRESETS), capture, dispose,
   toggleSelect, selectMany, selected, updateFixtures, selectPart, setPartMove, setPickParts, getPart: () => partInfo(cur), getCam, setCam, on, setLight, getLight, setLook, getLook, resetLook, deckFinishes: () => Object.entries(DECK_FIN).map(([k, v]) => [k, v.label]), select, updateFixture, addFixture, removeFixture, setAll, setMoveMode, getSpec, seatView, seatCount, fixtures: () => (cur ? cur.fx.map((F) => F.f) : []), ready: true };
 window.dispatchEvent(new Event("s3d-ready"));
