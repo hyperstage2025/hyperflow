@@ -497,16 +497,23 @@ class Flow {
       for (let i = 0; i < 12; i++) {
         const box = __box(); if (!box) break;
         let area = box; for (let k = 0; k < 6 && area.parentElement; k++) area = area.parentElement;
-        const chip = __qa('button', area).find((b) => b.getAttribute('aria-label') === '소재');
+        const chip = __qa('button', area).find((b) => /^(이미지 )?소재$/.test(b.getAttribute('aria-label') || ''));
         if (!chip) break; chip.click(); await new Promise(r=>setTimeout(r,300));
       }
       return true;`);
   }
   async chipCount() {
-    return this.run("const box = __box(); if (!box) return 0; let a = box; for (let k = 0; k < 6 && a.parentElement; k++) a = a.parentElement; return __qa('button', a).filter((b) => b.getAttribute('aria-label') === '소재').length;");
+    return this.run("const box = __box(); if (!box) return 0; let a = box; for (let k = 0; k < 6 && a.parentElement; k++) a = a.parentElement; return __qa('button', a).filter((b) => /^(이미지 )?소재$/.test(b.getAttribute('aria-label') || '')).length;");
   }
   async openAssetDialog() {
     if (await this.run("return !!__picker();")) return;
+    // 동영상 '프레임' 모드: 소재 추가 버튼 대신 '시작' 프레임 칸을 눌러 같은 선택 창을 연다
+    const frame = await this.run("return !__btn('프롬프트 상자에 소재 추가') && !!__qa('button').find((b) => (b.innerText || '').trim() === '시작');").catch(() => false);
+    if (frame) {
+      await this.click("__qa('button').find((b) => (b.innerText || '').trim() === '시작')", "시작 프레임 칸");
+      if (await this.waitUntil("return !!__picker();", 6000)) { await sleep(600); return; }
+      throw new Error("Flow의 시작 프레임 선택 창이 열리지 않았습니다.");
+    }
     await this.click("__btn('프롬프트 상자에 소재 추가')", "소재 추가 버튼");
     let ok = await this.waitUntil("return !!__picker();", 6000);
     if (!ok) { // second try with a script click (some builds ignore the first mouse click while loading)
@@ -583,7 +590,7 @@ class Flow {
   }
   // click the asset in the picker; newer Flow shows a preview first with a "프롬프트에 추가" button
   async addPickedToPrompt(findOpt, before, name) {
-    const chips = "const box = __box(); if (!box) return 0; let a = box; for (let k = 0; k < 6 && a.parentElement; k++) a = a.parentElement; return __qa('button', a).filter((b) => b.getAttribute('aria-label') === '소재').length;";
+    const chips = "const box = __box(); if (!box) return 0; let a = box; for (let k = 0; k < 6 && a.parentElement; k++) a = a.parentElement; return __qa('button', a).filter((b) => /^(이미지 )?소재$/.test(b.getAttribute('aria-label') || '')).length;";
     await this.click(findOpt, "레퍼런스 이미지");
     let ok = await this.waitUntil("return (function(){" + chips + "})() > " + before + " || !!__pickBtn(/프롬프트에 추가/);", 6000);
     if ((await this.run(chips)) <= before) {
@@ -600,7 +607,7 @@ class Flow {
     const before = await this.chipCount();
     await this.tileMenu(mediaId);
     await this.run("const m = __qa('[role=menuitem]').find((x) => /프롬프트에 추가/.test(x.innerText)); if (!m) throw new Error('프롬프트에 추가 메뉴 없음'); m.click(); return true;");
-    const ok = await this.waitUntil("const box = __box(); if (!box) return false; let a = box; for (let k = 0; k < 6 && a.parentElement; k++) a = a.parentElement; return __qa('button', a).filter((b) => b.getAttribute('aria-label') === '소재').length > " + before + ";", 8000);
+    const ok = await this.waitUntil("const box = __box(); if (!box) return false; let a = box; for (let k = 0; k < 6 && a.parentElement; k++) a = a.parentElement; return __qa('button', a).filter((b) => /^(이미지 )?소재$/.test(b.getAttribute('aria-label') || '')).length > " + before + ";", 8000);
     await this.closeDialogs();
     if (!ok) throw new Error("Flow 이미지를 레퍼런스로 붙이지 못했습니다.");
   }
@@ -990,7 +997,7 @@ class Flow {
           promptBox: box ? (box.innerText || '').slice(0, 200) : null,
           settings: (__qa('button').find((b) => b.getAttribute('aria-label') === '설정 트리거') || {}).innerText || null,
           generateButton: (() => { const b = __btn('생성 시작'); return b ? { disabled: b.disabled, ariaDisabled: b.getAttribute('aria-disabled') } : null; })(),
-          attachedRefs: box ? (() => { let a = box; for (let k = 0; k < 6 && a.parentElement; k++) a = a.parentElement; return __qa('button', a).filter((b) => b.getAttribute('aria-label') === '소재').length; })() : null,
+          attachedRefs: box ? (() => { let a = box; for (let k = 0; k < 6 && a.parentElement; k++) a = a.parentElement; return __qa('button', a).filter((b) => /^(이미지 )?소재$/.test(b.getAttribute('aria-label') || '')).length; })() : null,
           picker: !!__picker(), dialogs: __qa('[role=dialog],[role=menu],[role=alert]').map((x) => x.innerText.replace(/\\s+/g, ' ').slice(0, 300)),
           snackbars: __qa('.mat-mdc-snack-bar-label, simple-snack-bar').map((x) => x.innerText.trim()),
           images: __qa('img[data-media-id]').length,
@@ -1048,10 +1055,25 @@ class Flow {
     if (!want && /^(Veo|Omni|Gemini Omni)\b/i.test(String(model || ""))) { want = { id: String(model), re: new RegExp(String(model).replace(/[.*+?^${}()|[\]\\]/g, "\\$&").replace(/\s+/g, "\\W*"), "i") }; VIDEO_MODELS.unshift(want); }
     want = want || VIDEO_MODELS.find((x) => x.id === DEFAULT_VIDEO_MODEL);
     let set = this.parseSettings((await this.status()).settings);
-    if (set.video && set.vmodel === want.id) return set;
+    // Flow가 설정 칸(동영상 · 720p · 8초 …)에 모델 이름을 더 이상 보여 주지 않는다 → 설정 패널을 열어 모델 버튼 글자로 확인
+    const wantReSrc = want.re.source;
+    const panelModel = async () => {
+      const r = await this.run(`
+        const S = (ms) => new Promise((r) => setTimeout(r, ms));
+        const trig = __qa('button').find((b) => b.getAttribute('aria-label') === '설정 트리거');
+        const ov = () => document.querySelector('.cdk-overlay-container') || document.body;
+        const mb = () => [...ov().querySelectorAll('button, [role=button]')].find((b) => b.getAttribute('aria-label') === '모델 제품군 선택') || [...ov().querySelectorAll('button[aria-haspopup]')].find((b) => /Veo|Omni/i.test(b.innerText || ''));
+        let b = mb(), opened = false;
+        if (!b && trig) { trig.click(); opened = true; await S(700); b = mb(); }
+        const t = b ? (b.innerText || '').replace(/\\s+/g, ' ').trim() : '';
+        if (opened) { document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })); await S(250); if (mb()) { trig.click(); await S(250); } }
+        return t;
+      `).catch(() => "");
+      return String(r || "");
+    };
     this.step = "영상 모델을 " + want.id + "로 맞추는 중";
     this.log("· " + this.step);
-    const res = await this.run(`
+    let res = await this.run(`
       const S = (ms) => new Promise((r) => setTimeout(r, ms));
       const wantRe = new RegExp(${JSON.stringify(want.re.source)}, 'i');
       const trig = __qa('button').find((b) => b.getAttribute('aria-label') === '설정 트리거');
@@ -1071,6 +1093,8 @@ class Flow {
         if (!it) { const names = [...document.querySelectorAll('[role=menuitem], [role=menuitemradio], [role=option]')].map((e) => e.innerText.replace(/\\s+/g, ' ').trim()).filter(Boolean).slice(0, 8).join(' / '); document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })); return '모델 목록에 없습니다 (목록: ' + names + ')'; }
         it.click(); await S(800);
       }
+      // 채택 컷을 첫 장면 그대로 쓰도록 '프레임'(시작 프레임) 방식, 장면마다 영상 1개(x1)
+      for (const re of [/프레임/, /^x1$/]) { const r = [...ov().querySelectorAll('[role=radio]')].find((b) => re.test((b.innerText || '').replace(/crop_free|\\s+/g, ' ').trim())); if (r && r.getAttribute('aria-checked') !== 'true') { r.click(); await S(600); } }
       document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
       await S(300);
       if (findBtn((b) => b.getAttribute('aria-label') === '모델 제품군 선택')) { trig.click(); await S(300); }
@@ -1078,6 +1102,7 @@ class Flow {
     `);
     await this.closeDialogs().catch(() => {});
     set = this.parseSettings((await this.status()).settings);
+    if (set.video && !set.vmodel && !res) { const pm = await panelModel(); if (new RegExp(wantReSrc, "i").test(pm)) set.vmodel = want.id; else if (pm) res = "설정 패널의 모델: " + pm; }
     if (!set.video || set.vmodel !== want.id) throw new Error("Flow를 동영상 · " + want.id + " 모드로 바꾸지 못했습니다" + (res ? " (" + res + ")" : "") + ". 현재: " + (set.text || "확인 불가") + ". Flow 창 설정에서 직접 바꾼 뒤 다시 실행하세요.");
     this.log("· 영상 모델: " + want.id);
     return set;
@@ -1098,8 +1123,8 @@ class Flow {
     this.step = "프롬프트 비우기";
     await this.clearPrompt();
     let k = 0;
-    for (const r of (refs || []).slice(0, 3)) {
-      this.step = "시작 이미지 붙이기 " + ++k + "/" + Math.min(3, refs.length);
+    for (const r of (refs || []).slice(0, 1)) { // 프레임 방식: 채택 컷 한 장을 시작 프레임으로
+      this.step = "시작 프레임(채택 컷) 붙이기"; k++;
       this.log("· " + this.step);
       if (r.mediaId) await this.attachMedia(r.mediaId);
       else await this.attachFile(r.file);

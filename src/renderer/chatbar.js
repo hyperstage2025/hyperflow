@@ -74,7 +74,7 @@ const CH = (window.CH = { open: false, msgs: [], busy: false, orders: {}, target
     return "";
   }
   function msgHtml(m, i) {
-    if (m.role === "user") return '<div class="wcm me">' + (m.files && m.files.length ? '<div class="wcatt sent">' + m.files.slice(0, 8).map((f) => '<span class="wcchip">' + ico("clip") + esc(f.name) + "</span>").join("") + (m.files.length > 8 ? '<span class="wcchip">+' + (m.files.length - 8) + "</span>" : "") + "</div>" : "") + '<div class="wcb">' + esc(m.text).replace(/\n/g, "<br>") + "</div>" + (m.pid ? '<div class="wctag">' + esc(pname(m.pid)) + "</div>" : "") + "</div>";
+    if (m.role === "user") return '<div class="wcm me">' + (m.files && m.files.length ? '<div class="wcatt sent">' + m.files.slice(0, 8).map((f) => '<span class="wcchip">' + ico("clip") + esc(f.name) + "</span>").join("") + (m.files.length > 8 ? '<span class="wcchip">+' + (m.files.length - 8) + "</span>" : "") + "</div>" : "") + '<div class="wcb">' + esc(m.text).replace(/\n/g, "<br>") + "</div>" + (m.queued ? '<div class="wctag">지금 답이 끝나면 이어서 전달돼요</div>' : m.pid ? '<div class="wctag">' + esc(pname(m.pid)) + "</div>" : "") + "</div>";
     const acts = m.actions && m.actions.length ? '<div class="wcacts">' + m.actions.map((a, k) => '<button class="btn small' + (a.primary ? " primary" : "") + '" data-act="wcAction" data-i="' + i + '" data-k="' + k + '">' + esc(a.label || "열기") + "</button>").join("") + "</div>" : "";
     return '<div class="wcm ai">' + (m.card ? cardHtml(m.card) : "") + (m.text ? '<div class="wcb">' + (typeof mdLite === "function" ? mdLite(m.text) : esc(m.text)) + "</div>" : "") + acts + fileList(m.files) + (m.order ? orderCard(m.pid, m.order) : "") + "</div>";
   }
@@ -126,7 +126,7 @@ const CH = (window.CH = { open: false, msgs: [], busy: false, orders: {}, target
       '<textarea id="wcText" rows="2" placeholder="' + (curPid() ? esc(pname(curPid())) + "에 보낼 말을 적어 주세요" : "보낼 말을 적어 주세요 — 예: 오늘 마감 리스트 정리해서 팀에 공유") + '">' + esc(CH.draft || "") + "</textarea>" +
       '<div class="wccr"><button class="ib wcattb" data-act="wcAttach" title="파일 첨부 (여러 개 선택 가능)" aria-label="파일 첨부">' + ico("clip") + "</button>" +
       adEngSel() + '<span class="wchint">Ctrl+V · 끌어다 놓기</span>' +
-      '<button class="btn primary small wcsend" data-act="wcSend" title="전송 (Enter)" aria-label="전송"' + (CH.busy ? " disabled" : "") + ">" + ico("send") + "</button></div></div>";
+      '<button class="btn primary small wcsend" data-act="wcSend" title="' + (CH.busy ? "답변 중에도 보낼 수 있어요 — 이어서 전달돼요" : "전송 (Enter)") + '" aria-label="전송">' + ico("send") + "</button></div></div>";
   }
   function attHtml() {
     if (!CH.att.length) return "";
@@ -197,7 +197,7 @@ const CH = (window.CH = { open: false, msgs: [], busy: false, orders: {}, target
         '<button class="wcr" data-act="wcRail" data-t="msg" title="팀 메신저">' + ico("team") + "<span>메신저</span>" + (un ? "<i>" + un + "</i>" : "") + "</button></div>" +
         '<div class="wcbar2">' + attHtml() + '<div class="wcbrow"><button class="ib wcattb" data-act="wcAttach" title="파일 첨부 (여러 개)" aria-label="파일 첨부">' + ico("clip") + "</button>" +
         '<textarea id="wcText" rows="1" placeholder="' + (curPid() ? esc(pname(curPid())) + "에 보낼 말 · 파일은 Ctrl+V · 끌어다 놓기" : "AI 디렉터에게 보낼 말 · 파일은 Ctrl+V · 끌어다 놓기") + '">' + esc(CH.draft || "") + "</textarea>" +
-        '<button class="btn primary small wcsend" data-act="wcSend" title="전송 (Enter)" aria-label="전송"' + (CH.busy ? " disabled" : "") + ">" + ico("send") + "</button></div>" +
+        '<button class="btn primary small wcsend" data-act="wcSend" title="' + (CH.busy ? "답변 중에도 보낼 수 있어요 — 이어서 전달돼요" : "전송 (Enter)") + '" aria-label="전송">' + ico("send") + "</button></div>" +
         (last ? '<button class="wclast" data-act="wcRail" data-t="work" title="펼쳐서 보기">' + esc(String(last.text || "").replace(/\s+/g, " ").slice(0, 120)) + "</button>" : "") + "</div>" +
         '<button class="wcr" data-act="wcRail" data-t="" title="펼치기">' + ico("back") + "</button>";
       const t = el.querySelector("#wcText");
@@ -283,18 +283,33 @@ const CH = (window.CH = { open: false, msgs: [], busy: false, orders: {}, target
       }));
     },
     async wcSend() {
-      const t = el.querySelector("#wcText"); const text = (t ? t.value : "").trim(); if ((!text && !CH.att.length) || CH.busy) return;
+      const t = el.querySelector("#wcText"); const text = (t ? t.value : "").trim(); if (!text && !CH.att.length) return;
       const pid = targetPid();
       const files = CH.att.map((a) => ({ name: a.name, path: a.path }));
-      CH.msgs.push({ role: "user", text: text || "첨부한 파일 확인해 줘", pid, files }); CH.busy = true; CH.draft = ""; CH.att.forEach((a) => { if (a.thumb) try { URL.revokeObjectURL(a.thumb); } catch {} }); CH.att = []; CH.open = true; CH.tab = "work"; if (t) t.value = ""; paint(); clearTimeout(idleT);
-      try {
-        const msgs = await call("work:send", { pid, text, files, logs: (GEN.log || []).slice(-30) });
-        CH.msgs = msgs;
-        const last = msgs[msgs.length - 1];
-        if (last && last.pid && last.order) { try { CH.orders[last.pid] = await call("ad:list", { id: last.pid }); } catch {} }
-        if (S.cur && last && last.pid === S.cur.id && S.cur.project && S.cur.project.kickoff) { try { const d = await call("project:read", { id: S.cur.id }); if (d && d.project) { S.cur.project = d.project; render(); } } catch {} }
-        if (last && last.opened) { S.projects = await call("projects:list").catch(() => S.projects); if (!S.cur || S.cur.id !== last.opened || S.view !== "project") { if (typing() && (CH.draft || "").trim()) toast("프로젝트가 준비됐어요. 입력을 마치면 채팅의 '열기'로 들어가요."); else await openProject(last.opened).catch(() => {}); } }
-      } catch (e) { CH.msgs.push({ role: "assistant", text: "처리하지 못했어요: " + (e.message || e) }); }
+      const um = { role: "user", text: text || "첨부한 파일 확인해 줘", pid, files };
+      CH.draft = ""; CH.att.forEach((a) => { if (a.thumb) try { URL.revokeObjectURL(a.thumb); } catch {} }); CH.att = []; CH.open = true; CH.tab = "work"; if (t) t.value = "";
+      // 답변을 기다리는 중에도 막지 않는다 — 덧붙인 말은 화면에 바로 보이고, 지금 답이 끝나면 이어서 전달된다
+      if (CH.busy) { um.queued = true; (CH.queue = CH.queue || []).push({ pid, text, files, um }); CH.msgs.push(um); paint(); const n = el.querySelector("#wcText"); if (n) n.focus(); return; }
+      CH.msgs.push(um); CH.busy = true; paint(); clearTimeout(idleT);
+      let job = { pid, text, files };
+      while (job) {
+        try {
+          const msgs = await call("work:send", { pid: job.pid, text: job.text, files: job.files, logs: (GEN.log || []).slice(-30) });
+          CH.msgs = msgs.concat((CH.queue || []).map((q) => q.um)); // 아직 안 보낸 덧붙인 말은 계속 보이게
+          const last = msgs[msgs.length - 1];
+          if (last && last.pid && last.order) { try { CH.orders[last.pid] = await call("ad:list", { id: last.pid }); } catch {} }
+          if (S.cur && last && last.pid === S.cur.id && S.cur.project && S.cur.project.kickoff) { try { const d = await call("project:read", { id: S.cur.id }); if (d && d.project) { S.cur.project = d.project; render(); } } catch {} }
+          if (last && last.opened) { S.projects = await call("projects:list").catch(() => S.projects); if (!S.cur || S.cur.id !== last.opened || S.view !== "project") { if (typing() && (CH.draft || "").trim()) toast("프로젝트가 준비됐어요. 입력을 마치면 채팅의 '열기'로 들어가요."); else await openProject(last.opened).catch(() => {}); } }
+        } catch (e) { CH.msgs.push({ role: "assistant", text: "처리하지 못했어요: " + (e.message || e) }); }
+        // 기다리는 동안 덧붙인 말이 있으면 한 번에 묶어 이어서 보낸다
+        const q = (CH.queue || []).splice(0);
+        if (q.length) {
+          const qt = q.map((x) => x.text).filter(Boolean);
+          job = { pid: q[q.length - 1].pid, text: (qt.length > 1 ? "(앞 답변 중에 덧붙인 말)\n" + qt.map((x) => "· " + x).join("\n") : qt[0] || ""), files: q.flatMap((x) => x.files || []) };
+          CH.msgs = CH.msgs.filter((m) => !m.queued).concat([{ role: "user", text: job.text || "첨부한 파일 확인해 줘", pid: job.pid, files: job.files }]);
+          paint();
+        } else job = null;
+      }
       CH.busy = false; CH.open = true; paint(); armIdle();
       const n = el.querySelector("#wcText"); if (n) n.focus();
     },

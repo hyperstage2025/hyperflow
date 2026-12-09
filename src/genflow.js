@@ -1255,7 +1255,7 @@ module.exports = function register({ handle, workspace, progress, settings, invo
       catch (e) {
         tk.status = "실패"; tk.endAt = Date.now(); tk.error = String(e.message || e).slice(0, 160);
         event({ log: (tk.scene || "장면") + " 영상 실패: " + e.message, error: true, project: id, changed: true });
-        if (/로그인|연결|브라우저|Unlimited|크레딧|잔액/.test(e.message)) { fatal = e.message; B.stop = true; }
+        if (/로그인|연결|브라우저|Unlimited|크레딧|잔액|모드로 바꾸지 못했습니다|설정 버튼을 찾지/.test(e.message)) { fatal = e.message; B.stop = true; } // 설정 문제는 모든 장면이 똑같이 실패하므로 한 번에 멈춘다
       }
       tk.w = null; vtell();
     };
