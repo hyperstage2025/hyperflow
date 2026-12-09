@@ -36,7 +36,7 @@
         : o.gate === "video" ? A("wcGateVideo", "영상 승인", "primary", "play") + A("wcGateStop", "여기서 멈추기", "ghost")
         : o.gate === "pick" ? A("wcGatePickOpen", "고르기 화면 열기", "", "check") + A("wcGatePicked", "고른 컷으로 계속", "primary", "arrow") : "")
       : o.status === "승인 대기"
-      ? '<button class="btn small primary" data-act="wcDraw" data-pid="' + esc(pid) + '" data-order="' + esc(o.id) + '">' + ico("play") + "승인하고 생성</button>" + '<button class="btn small ghost" data-act="wcSkip" data-pid="' + esc(pid) + '" data-order="' + esc(o.id) + '">이번엔 생성하지 않기</button>'
+      ? '<button class="btn small primary" data-act="wcDraw" data-pid="' + esc(pid) + '" data-order="' + esc(o.id) + '">' + ico("play") + (o.gate === "edit" ? "편집 보고 승인" : "승인하고 생성") + "</button>" + '<button class="btn small ghost" data-act="wcSkip" data-pid="' + esc(pid) + '" data-order="' + esc(o.id) + '">이번엔 생성하지 않기</button>'
       : o.status === "멈춤" ? '<button class="btn small" data-act="wcRetry" data-pid="' + esc(pid) + '" data-order="' + esc(o.id) + '">다시 이어서</button>' : "";
     return '<div class="wco ' + (ST[o.status] || "") + '"><div class="wcoh"><span class="pill ' + (ST[o.status] || "") + '">' + esc(o.status) + "</span>" +
       '<button class="wclink" data-act="wcOpen" data-pid="' + esc(pid) + '">' + esc(pname(pid)) + " 열기</button></div>" + steps + reps +

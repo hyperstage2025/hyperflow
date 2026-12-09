@@ -162,11 +162,15 @@ Object.assign(ACT, {
         (v.claudeWeb.note ? '<div class="muted small">' + esc(v.claudeWeb.note) + "</div>" : "") + '<div class="muted small">claude.ai 설정 › 사용량에서 ' + new Date(v.claudeWeb.at).toLocaleTimeString("ko-KR", { hour: "2-digit", minute: "2-digit" }) + "에 읽은 값 (5분마다 새로 읽음)</div>"
         : '<div class="muted">' + (v.claudeWeb && v.claudeWeb.login ? "하이퍼 플로우 창에서 claude.ai에 로그인하면 사용량을 읽어 옵니다." : "아직 연결 전이에요. 아래 ‘Claude 사용량 연결’을 누르고, 열리는 창에서 claude.ai에 한 번 로그인해 주세요.") + "</div>") +
       '<div class="muted small">이 프로그램이 직접 쓴 양: 오늘 기획 ' + ((v.claude && v.claude.runs) || c.claude || 0) + "회 · 토큰 " + tok(v.claude && v.claude.tokens) + "</div></div>" +
-      vqHtml() +
+      vqHtml() + capsHtml() +
       '<div class="row end"><button class="btn" data-act="claudeConnect">Claude 사용량 연결</button><button class="btn" id="uRe">' + ico("refresh") + '새로 읽기</button><button class="btn primary" id="uNo">닫기</button></div>');
     setTimeout(() => m.querySelectorAll(".ubar i[data-w]").forEach((e) => { e.style.width = e.dataset.w + "%"; }), 0);
     $("#uNo", m).onclick = closeDialog;
     $("#uRe", m).onclick = async () => { closeDialog(); await usageRefresh(false); ACT.usageOpen(); };
+  },
+  async capsRefresh() {
+    try { const c = await busy("AI 도구 업데이트를 찾는 중이에요 (Flow 화면 + 웹). 보통 1~3분.", () => call("caps:refresh", { force: true })); if (window.applyCaps) applyCaps(c); toast("AI 도구 업데이트 확인을 마쳤어요."); closeDialog(); ACT.usageOpen(); }
+    catch (e) { toast(e.message || String(e), true); }
   },
   async tasteLearn() {
     try { TST.v = await busy("소라가 지금까지 고른 그림과 피드백으로 취향을 정리하는 중입니다. 보통 30초~2분.", () => call("taste:learn")); toast("취향을 새로 정리했어요."); } catch {}
@@ -178,3 +182,21 @@ Object.assign(ACT, {
   },
 });
 /* global busy */
+
+// AI 도구 자동 업데이트: 새로 찾은 것 · 앱이 알아서 쓰는 기능 · Flow 화면에서 직접 쓰는 도구
+function capsHtml() {
+  const c = window.CAPS; if (!c) return "";
+  const TL = { flow: "Flow", runway: "Runway", higgsfield: "Higgsfield", chatgpt: "ChatGPT", gemini: "Gemini" };
+  const news = (c.news || []).slice(0, 8);
+  return '<div class="ubox caps"><div class="uh"><b>AI 도구 업데이트</b>' + pill(c.at ? new Date(c.at).toLocaleDateString("ko-KR") + " 확인" : "아직 확인 전") + '<span class="grow"></span><button class="btn small" data-act="capsRefresh">' + ico("refresh") + "지금 확인</button></div>" +
+    (news.length ? '<ul class="capsn">' + news.map((n) => '<li class="' + (n.seen ? "" : "new") + '"><b>' + esc(TL[n.tool] || n.tool) + "</b> " + esc(n.title) + (n.date ? ' <em class="muted">' + esc(n.date) + "</em>" : "") + (n.how ? '<span class="muted">' + esc(n.how) + "</span>" : "") + "</li>").join("") + "</ul>" : '<div class="muted">새로 찾은 업데이트가 없어요.</div>') +
+    '<div class="ul"><b>앱이 알아서 쓰는 기능</b> ' + (c.auto || []).map((a) => esc(a.name)).join(" · ") + "</div>" +
+    '<div class="ul"><b>Flow 화면에서 직접</b> ' + (c.manual || []).map((a) => esc(a.name)).join(" · ") + "</div>" +
+    '<div class="ul"><b>Flow 모델</b> 이미지 ' + esc(((c.tools.flow || {}).imageModels || []).join(", ")) + " · 영상 " + esc(((c.tools.flow || {}).videoModels || []).join(", ")) + "</div>" +
+    '<div class="muted small">하루 한 번 Flow 화면(모델·도구·변경 로그)과 웹(Runway·Higgsfield·ChatGPT·Gemini 소식)을 확인해요. 새 모델은 선택지에 바로 추가되고, AI 디렉터가 상황에 맞는 기능을 골라 써요 (새 이미지·영상은 늘 승인 뒤에).</div></div>';
+}
+window.onCapsEvent = (c) => {
+  if (window.applyCaps) applyCaps(c);
+  const fresh = (c.news || []).filter((n) => !n.seen);
+  if (fresh.length) { toast("AI 도구 업데이트 " + fresh.length + "건: " + fresh.slice(0, 2).map((n) => n.title).join(" · ") + " — AI 사용량 › 자세히에서 볼 수 있어요"); call("caps:seen").catch(() => {}); }
+};

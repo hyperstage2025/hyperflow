@@ -29,7 +29,7 @@ const readJson = (f, d) => { try { return JSON.parse(fs.readFileSync(f, "utf8").
 const unique = (dir, base, ext) => { let name = base + ext, n = 1; while (fs.existsSync(path.join(dir, name))) name = base + "_v" + ++n + ext; return name; };
 
 module.exports = function register({ handle, workspace, progress, settings, invoke }) {
-  const flowModel = () => { const m = settings && settings.publicView().flowModel; return FLOW_MODELS.includes(m) ? m : DEFAULT_MODEL; };
+  const flowModel = () => { const m = settings && settings.publicView().flowModel; return /^Nano Banana\b/i.test(String(m || "")) ? m : DEFAULT_MODEL; };
   const engine = () => { const e = settings && settings.publicView().plannerEngine; return e === "codex" || e === "gemini" ? e : "claude"; };
   const engName = (e) => (e === "codex" ? "ChatGPT" : e === "gemini" ? "Gemini" : "Claude");
   const flow = new Flow((msg) => event({ log: msg }));
@@ -956,7 +956,7 @@ module.exports = function register({ handle, workspace, progress, settings, invo
     const useHf = tool === "higgsfield";
     const useGem = tool === "gemini";
     const useGpt = tool === "codex" || useGem || useHf; // 둘 다 '이 PC에 파일로 받는' 그리기 도구 (Flow 하트·2K 없음)
-    const fModel = FLOW_MODELS.includes(model) ? model : flowModel();
+    const fModel = /^Nano Banana\b/i.test(String(model || "")) ? String(model) : flowModel();
     if (!useGpt && settings) { try { settings.update({ flowModel: fModel }); } catch {} }
     if (useHf && !String(model || "").trim()) throw new Error("Higgsfield 모델을 고르세요.");
     if (useHf && !(Number(hfCost) >= 0)) throw new Error("Higgsfield 예상 크레딧을 먼저 확인해야 합니다.");
@@ -1013,7 +1013,7 @@ module.exports = function register({ handle, workspace, progress, settings, invo
               fs.writeFileSync(path.join(genDir(id, true), name), img.buffer);
               saved.push({ mediaId: m, file: name, at: now(), round: it.round, stage: it.stage, variant: g.variant, prompt, refs: files.map((f) => path.relative(projDir(id), f)), model: useHf ? "Higgsfield · " + model : useGem ? GEM_MODEL : GPT_MODEL, liked: false, hearted: false });
             }
-            const ids = useGpt ? [] : await F.generate({ url: cur.flowUrl || flow.pinnedUrl, prompt, refs, model: fModel, ratio: projRatio(id) });
+            const ids = useGpt ? [] : await F.generate({ url: cur.flowUrl || flow.pinnedUrl, prompt, refs, model: fModel, ratio: projRatio(id), res: /Nano Banana 3/.test(fModel) ? "2K" : "", think: (settings && settings.publicView().flowThink) || "" });
             for (const m of ids) {
               const img = await F.fetchPreview(m);
               const name = safe(it.title) + "_R" + it.round + "_" + m.slice(0, 8) + img.ext;
@@ -1109,7 +1109,7 @@ module.exports = function register({ handle, workspace, progress, settings, invo
       } catch (e) { await RW.snapshot(diagDir(id), "영상실패", e); throw e; } finally { RW.close(); }
       vkey = "rw-" + newId() + newId();
     } else {
-      const vm = VIDEO_MODELS.some((x) => x.id === model) ? model : DEFAULT_VIDEO_MODEL;
+      const vm = VIDEO_MODELS.some((x) => x.id === model) || /^(Veo|Omni|Gemini Omni)\b/i.test(String(model || "")) ? model : DEFAULT_VIDEO_MODEL;
       usedModel = "Flow · " + vm;
       if (!job.flowUrl && !flow.pinned) throw new Error("연결된 Flow 프로젝트가 없습니다. 진행 단계에서 '생성할 창 지정'을 먼저 하세요.");
       // Flow에 이미 있는 이미지면 업로드 없이 그대로 붙인다
@@ -1392,6 +1392,49 @@ module.exports = function register({ handle, workspace, progress, settings, invo
   require("./providers/gemini").setRunner({
     text: (prompt, images) => gemini.ask(prompt, { images }),
     image: (prompt, refs, ratio) => gemini.image(prompt, { refs, ratio }),
+  });
+
+  // ---------- Nano Banana 3 편집 (투명 컷 추출 · 특정 물체만 · 색 · 지우기 · 글자만 · 전체 편집) ----------
+  // 그림 속 물체 이름 보기 (생성 아님)
+  handle("gen:flowObjects", ({ id, mediaId }) => queue(async () => {
+    const job = read(id); const F = flow.worker("edit:" + id);
+    await F.ensureProject(job.flowUrl || flow.pinnedUrl);
+    return { objects: await F.listObjects(mediaId) };
+  }));
+  // 편집 실행 — 새 이미지를 만드는 일이라 반드시 사용자 승인(approved) 뒤에만
+  handle("gen:flowEdit", ({ id, itemId, mediaId, action, object, prompt, hex, approved }) => queue(async () => {
+    if (!approved) throw new Error("편집은 새 이미지를 만드는 일이라 승인이 필요해요.");
+    if (!["edit", "object", "extract", "color", "remove", "text"].includes(action)) throw new Error("모르는 편집 방식: " + action);
+    const job = read(id); const it = job.items.find((x) => x.id === itemId); if (!it) throw new Error("장면을 찾지 못했어요.");
+    const src = it.results.find((r) => r.mediaId === mediaId); if (!src) throw new Error("고칠 이미지를 찾지 못했어요.");
+    const F = flow.worker("edit:" + id);
+    await F.ensureProject(job.flowUrl || flow.pinnedUrl);
+    let act = action, obj = object;
+    if (action === "text") { // 글자만 바꾸기: 글자 물체가 잡히면 그 물체만, 아니면 그림 전체 편집으로 '글자만' 바꾸라고
+      const objs = await F.listObjects(mediaId).catch(() => []);
+      obj = obj || objs.find((o) => /text|글자|letter|title|sign|word|typograph/i.test(o)) || "";
+      act = obj ? "object" : "edit";
+      if (act === "edit") prompt = "Change only the text: " + prompt + ". Keep everything else exactly the same.";
+    }
+    event({ log: "Flow 편집 시작: " + it.title + " · " + ({ edit: "전체 편집", object: "물체만 고치기", extract: "투명 컷 추출", color: "색 바꾸기", remove: "물체 지우기" }[act] || act) + (obj ? " (" + obj + ")" : ""), changed: true });
+    const ids = await F.editMedia(mediaId, { action: act, object: obj, prompt, hex });
+    const saved = [];
+    for (const m of ids) {
+      const img = await F.fetchPreview(m);
+      const name = safe(it.title) + "_편집_" + m.slice(0, 8) + (act === "extract" ? ".png" : img.ext);
+      fs.writeFileSync(path.join(genDir(id, true), name), img.buffer);
+      saved.push({ mediaId: m, file: name, at: now(), round: it.round, stage: it.stage, prompt: prompt || "", refs: ["flow:" + mediaId], model: "Flow · Nano Banana 3 · " + ({ edit: "편집", object: "물체 편집", extract: "추출(투명)", color: "색", remove: "지우기" }[act] || act), editOf: mediaId, editAction: act, editObject: obj || "", alpha: act === "extract", liked: false, hearted: false });
+    }
+    const j2 = read(id), t2 = j2.items.find((x) => x.id === itemId); t2.results = t2.results.concat(saved); write(id, j2);
+    usage.inc("flowImages", saved.length);
+    event({ log: it.title + ": 편집 결과 " + saved.length + "장", changed: true, done: true });
+    return view(id);
+  }));
+  // Flow에 새로 생긴 모델·옵션·도구·변경 로그 읽기 (생성 아님) — 자동 업데이트가 쓴다
+  handle("gen:flowCatalog", async () => {
+    if (!(await flow.alive().catch(() => false))) return null;
+    const F = flow.worker("scan");
+    try { await F.page(flow.pinnedUrl || undefined); return await F.scanCatalog(); } finally { try { await F.cdp.send("Target.closeTarget", { targetId: F.targetId }); } catch {} }
   });
 
   // ---------- 확정: A-cut = heart in Flow + 2K download → 01_시안 ----------

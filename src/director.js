@@ -46,6 +46,9 @@ const RULES = [
   " {\"op\":\"organize\"} — 작업 폴더를 단계별(01_기획·02_이미지_A컷·03_영상_A컷·04_편집·05_납품)로 정리하고 빠진 결과물을 넣기 ('파일 정리해줘', '폴더 정리')",
   " {\"op\":\"premiere\"} — A컷 이미지·영상으로 프리미어 시퀀스(XML)만 만들기",
   " {\"op\":\"open\",\"tab\":\"home|brief|bible|scenes|pick|acuts|cands\"} — 그 화면 열어 보여주기",
+  " {\"op\":\"edit\",\"scene\":..,\"which\":\"acut|best|latest\",\"action\":\"extract|object|text|color|remove|edit\",\"object\":\"고칠 물체 이름(영어, 모르면 빈 문자열)\",\"prompt\":\"영어로 짧게\",\"hex\":\"#RRGGBB\",\"why\":\"왜 이 방식인지 한국어 한 줄\"} — Nano Banana 3 편집 (새 이미지라 사용자 승인 뒤에 실행됨)",
+  "편집 방식은 네가 스스로 고른다: 합성·스티커·소스로 쓸 물체를 배경 없이 → extract(투명 PNG) / 한 물체만 바꾸기 → object / 그림 속 글자만 바꾸기 → text / 정확한 브랜드 색 → color / 지우기 → remove / 같은 구도에서 분위기·빛만 → edit.",
+  "  다시 그리면 구도가 바뀌니, 사용자가 '이것만', '나머지는 그대로', '배경 빼고', '누끼', '색만', '글자만', '지워줘'처럼 말하면 새로 그리지 말고 edit op를 쓴다. which는 기본 acut(없으면 best).",
   "지우기·정리·이름·순서·작업 설명 변경처럼 생성이 아닌 일은 묻지 말고 ops로 바로 처리한다. 사용자가 '기획 바뀌었어', '내용 바뀌었으니 정리해' 처럼 말하면 brief ops로 작업 설명을 고치고 sync를 true로 한다.",
   "규칙: 지시가 모호하면 가장 자연스러운 해석을 택하고 plan에 그 해석을 적는다. 이미지에 글자·로고·실존 인물 얼굴을 넣는 계획은 세우지 않는다.",
   "장면이 하나도 없는데 그림을 원하면 scenes.add를 3~6으로 잡는다. 스타일 가이드이 고정되지 않았고 그림을 원하면 bible을 make로 한다.",
@@ -174,7 +177,7 @@ module.exports = function ({ handle, invoke, workspace, progress, settings }) {
   }
   const BRIEF_FIELDS = ["intent", "ratio", "seconds", "screen", "must", "avoid", "due", "purpose", "name"];
   async function applyOps(id, ops) {
-    const done = [];
+    const done = [], edits = [];
     let open = "";
     for (const op of (ops || []).slice(0, 30)) {
       if (!op || typeof op !== "object") continue;
@@ -233,8 +236,17 @@ module.exports = function ({ handle, invoke, workspace, progress, settings }) {
         const r = await reviewPick(id, op);
         done.push(...r); open = "pick";
       } else if (op.op === "open" && op.tab) open = String(op.tab);
+      else if (op.op === "edit") {
+        // 편집 대상 한 장 고르기: 채택 컷 → AI 추천·좋음 → 최신
+        for (const it of pickScenes(items, op)) {
+          const rs = (it.results || []).filter((r) => r.file && !/^(gpt-|gem-|hf-)/.test(r.mediaId || ""));
+          const pickR = (op.which === "latest" ? null : rs.find((r) => r.aFile)) || rs.find((r) => r.aiPick || r.liked) || rs[rs.length - 1];
+          if (!pickR) { done.push("'" + it.title + "'에 Flow로 만든 이미지가 없어 편집하지 못했어요"); continue; }
+          edits.push({ itemId: it.id, title: it.title, mediaId: pickR.mediaId, file: pickR.file, action: String(op.action || "edit"), object: String(op.object || ""), prompt: String(op.prompt || ""), hex: String(op.hex || ""), why: String(op.why || "") });
+        }
+      }
     }
-    return { done, open };
+    return { done, open, edits };
   }
 
   const SYNC_RULES = [
@@ -292,8 +304,18 @@ module.exports = function ({ handle, invoke, workspace, progress, settings }) {
         try {
           if (s.key === "ops") {
             const r = await applyOps(id, plan.ops);
-            update(id, orderId, (x) => { step(x, "ops").status = "완료"; if (r.open) x.open = r.open; report(x, "planning", r.done.length ? r.done.map((t) => "· " + t).join("\n") : "정리할 게 없었어요."); });
+            update(id, orderId, (x) => { step(x, "ops").status = "완료"; if (r.open) x.open = r.open; if (r.done.length || !r.edits.length) report(x, "planning", r.done.length ? r.done.map((t) => "· " + t).join("\n") : "정리할 게 없었어요."); });
             ping(id, null, { refresh: true, open: r.open || "" });
+            if (r.edits.length) {
+              const AK = { extract: "투명 컷 추출", object: "물체만 고치기", text: "글자만 바꾸기", color: "색만 바꾸기", remove: "물체 지우기", edit: "전체 편집" };
+              update(id, orderId, (x) => {
+                x.edits = r.edits; x.gate = "edit"; x.status = "승인 대기";
+                x.steps.push({ key: "edit", role: "generate", title: "Nano Banana 3 편집 (승인 후)", status: "승인 대기" });
+                report(x, "generate", "Nano Banana 3로 이렇게 고칠게요. 승인하면 시작해요 (새 이미지 " + r.edits.length + "장 · Flow).\n" + r.edits.map((e) => "· " + e.title + " — " + (AK[e.action] || e.action) + (e.object ? " (" + e.object + ")" : "") + (e.prompt ? ": " + e.prompt : "") + (e.hex ? " " + e.hex : "") + (e.why ? " — " + e.why : "")).join("\n"));
+              });
+              ping(id, { title: "하이퍼 플로우 · 편집 승인이 필요해요", body: "Nano Banana 3 편집 " + r.edits.length + "건" }, { refresh: true });
+              return;
+            }
           } else if (s.key === "sync") {
             const r = await syncScenes(id, [plan.syncNote, o.text].filter(Boolean).join("\n"));
             update(id, orderId, (x) => { x.newScenes = (x.newScenes || []).concat(r.added); x.changedScenes = (x.changedScenes || []).concat(r.changed); step(x, "sync").status = "완료"; report(x, "planning", r.text); });
@@ -369,7 +391,7 @@ module.exports = function ({ handle, invoke, workspace, progress, settings }) {
       if (fix) write(p.id, j); else if (j.orders.some((o) => o.status === "승인 대기" || o.status === "그리는 중")) live.add(p.id); } } catch { scanned = false; return; } }
     for (const id of [...live]) {
       let j; try { j = read(id); } catch { continue; }
-      const live = j.orders.filter((o) => !o.auto && (o.status === "승인 대기" || o.status === "그리는 중"));
+      const live = j.orders.filter((o) => !o.auto && !o.edits && (o.status === "승인 대기" || o.status === "그리는 중"));
       if (!live.length) continue;
       let g; try { g = await invoke("gen:read", { id }); } catch { continue; }
       const running = !!(g.state && ((g.state.running && g.state.project === id) || g.state.queued));
@@ -419,7 +441,7 @@ module.exports = function ({ handle, invoke, workspace, progress, settings }) {
         if (/(골라|고르|선별|검수|추천|채택)/.test(text) && /(a\s*컷|컷|이미지|결과|후보|사진)/i.test(text) && (g.items || []).some((x) => x.results.length)) {
           plan = { reply: "결과를 직접 보고 장면마다 가장 좋은 컷을 골라 볼게요.", direction: "", bible: "keep", scenes: { add: 0 }, rewrite: false, draw: "none", ops: [{ op: "review", scene: "*", confirm: /(채택|확정|받아|2k|다운)/i.test(text) }], plan: ["검수 담당: 장면마다 결과를 보고 추천 컷 고르기"] };
         } else {
-          const r = await invoke("planner:ask", { id, rules: RULES, prompt: context(id, g) + "\n\n## 사용자의 지시\n" + text });
+          const r = await invoke("planner:ask", { id, rules: RULES, prompt: context(id, g) + (global.HF_CAPS ? "\n\n" + global.HF_CAPS.textFor() : "") + "\n\n## 사용자의 지시\n" + text });
           plan = parseJson(r.text);
         }
         const items = g.items || [], b = g.bible || {};
@@ -472,6 +494,23 @@ module.exports = function ({ handle, invoke, workspace, progress, settings }) {
   });
 
   // 그리기 담당이 기다리는 장면 (화면의 '확인하고 그리기'가 기존 승인 창을 연다)
+  // Nano Banana 3 편집 승인 → 하나씩 실행
+  handle("ad:editRun", async ({ id, orderId, skip }) => {
+    const o = read(id).orders.find((x) => x.id === orderId);
+    if (!o || o.gate !== "edit") throw new Error("편집 승인을 기다리는 작업이 없어요.");
+    if (skip) { update(id, orderId, (x) => { x.gate = null; x.status = "완료"; const s2 = step(x, "edit"); if (s2) s2.status = "건너뜀"; report(x, "generate", "이번엔 편집하지 않았어요."); }); return read(id).orders.slice().reverse(); }
+    update(id, orderId, (x) => { x.gate = null; x.status = "그리는 중"; const s2 = step(x, "edit"); if (s2) s2.status = "진행 중"; report(x, "generate", "승인 확인했어요. Flow에서 편집을 시작해요."); });
+    (async () => {
+      const lines = [];
+      for (const e of o.edits || []) {
+        try { await invoke("gen:flowEdit", { id, itemId: e.itemId, mediaId: e.mediaId, action: e.action, object: e.object, prompt: e.prompt, hex: e.hex, approved: true }); lines.push("· " + e.title + ": 완료"); }
+        catch (err) { lines.push("· " + e.title + ": 실패 — " + (err.message || err)); }
+      }
+      update(id, orderId, (x) => { const s2 = step(x, "edit"); if (s2) s2.status = lines.some((l) => /완료/.test(l)) ? "완료" : "오류"; x.status = "완료"; x.open = "cands"; report(x, "review", "편집 결과를 고르기 화면에 넣었어요.\n" + lines.join("\n"), "done"); });
+      ping(id, { title: "하이퍼 플로우 · 편집 완료", body: lines.join(" ").slice(0, 100) }, { refresh: true, open: "cands" });
+    })().catch(() => {});
+    return read(id).orders.slice().reverse();
+  });
   handle("ad:drawIds", ({ id, orderId }) => { const o = read(id).orders.find((x) => x.id === orderId); return (o && o.drawIds) || []; });
   handle("ad:skip", ({ id, orderId }) => {
     const so = read(id).orders.find((x) => x.id === orderId);

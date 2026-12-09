@@ -437,6 +437,7 @@ require("./cad")({ handle, workspace, progress, invoke });
 require("./director")({ handle, workspace, progress, invoke, settings });
 require("./storage")({ handle, workspace, invoke, progress });
 global.HF_TRENDS = require("./trends")({ handle, invoke, progress });
+global.HF_CAPS = require("./toolcaps")({ handle, invoke, progress });
 require("./workchat")({ handle, invoke, progress, workspace });
 require("./share")({ handle, workspace, progress });
 require("./collab")({ handle, progress, workspace, settings, platform });

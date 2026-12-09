@@ -2,7 +2,7 @@
 // The window uses its own profile under %APPDATA%\HyperStudio\flow-browser, so the user signs in to Google once there.
 // Everything runs one step at a time (never two generations or two upscales at once).
 const fs = require("fs");
-const FLOW_MODELS = ["Nano Banana 2.1", "Nano Banana 3", "Nano Banana Pro", "Nano Banana 2 Lite"];
+const FLOW_MODELS = ["Nano Banana 2.1", "Nano Banana 3", "Nano Banana 2 Lite"]; // 2026-12 Flow 메뉴 기준 (Pro는 빠짐) — 실제 목록은 자동 업데이트가 Flow 화면에서 읽는다
 // 영상 모델: 기본은 Veo 3.1 Lite (Flow 메뉴 이름이 'Veo 3.1 - Lite'처럼 조금씩 달라서 패턴으로 찾는다)
 const VIDEO_MODELS = [
   { id: "Veo 3.1 Lite", re: /Veo\s*3\.1\W*Lite/i },
@@ -12,8 +12,9 @@ const VIDEO_MODELS = [
 const DEFAULT_VIDEO_MODEL = "Veo 3.1 Lite";
 function videoModelOf(t) { t = String(t || ""); const m = VIDEO_MODELS.find((x) => x.re.test(t)); return m ? m.id : ""; }
 const DEFAULT_MODEL = "Nano Banana 2.1";
+const FLOW_HOME_ORIGIN = "https://flow.google.com"; // 2026-12: labs.google/fx/tools/flow → flow.google.com 으로 옮겨짐
 // Nano Banana 3: Flow 메뉴 이름이 "Nano Banana 3" / "Nano Banana 3 Pro" 등으로 나올 수 있어 3이 들어가면 모두 같은 선택지로 본다
-function modelOf(t) { t = String(t || ""); return /Nano Banana 3(?![0-9.])/i.test(t) ? "Nano Banana 3" : /Nano Banana 2\.1/i.test(t) ? "Nano Banana 2.1" : /Nano Banana 2 Lite/i.test(t) ? "Nano Banana 2 Lite" : /Nano Banana Pro/i.test(t) ? "Nano Banana Pro" : ""; }
+function modelOf(t) { const m = /Nano Banana(?:\s+(?:\d+(?:\.\d+)?|Pro))?(?:\s+(?:Lite|Pro))?/i.exec(String(t || "")); return m ? m[0].replace(/\s+/g, " ").trim() : ""; }
 const path = require("path");
 const os = require("os");
 const https = require("https");
@@ -59,7 +60,7 @@ const __btn = (label, root) => __qa('button', root).find((b) => __label(b) === l
 const __box = () => __q('[aria-label="무엇을 만들고 싶으신가요?"]');
 // "소재 추가" picker: wide window = popover panel (no role=dialog), narrow window = mobile dialog
 const __picker = () => __q('flow-add-menu-popover-content') || __q('.add-menu-popover-container') || __q('[role=dialog][aria-label*="애셋"]') || __q('[role=dialog]');
-const __pickBtn = (re) => { const p = __picker(); return p ? __qa('button', p).find((b) => re.test(__label(b).replace(/\s+/g, ' '))) : null; };
+const __pickBtn = (re) => { const p = __picker(); return p ? __qa('button', p).find((b) => re.test(__label(b).replace(/\\s+/g, ' '))) : null; };
 const __tile = (id) => { const el = __q('img[data-media-id="' + id + '"]') || __q('[data-media-id="' + id + '"]') || __qa('video').find((v) => __vkey(v) === id); return el ? (el.closest('flow-image-tile') || el.closest('flow-video-tile') || el.closest('flow-grid-tile-container') || el.closest('[data-media-id]') || el.parentElement) : null; };
 // a video result: its media id (from the tile) or, if the tile has none, its address
 const __vsrc = (v) => v.currentSrc || v.src || ((v.querySelector('source') || {}).src) || '';
@@ -268,7 +269,8 @@ class Flow {
 
   // Flow 설정 패널에서 이미지 모드 + 원하는 모델로 맞춘다 (설정 트리거 → 이미지 → 모델 제품군 선택 → 메뉴 항목)
   async ensureModel(model) {
-    model = FLOW_MODELS.includes(model) ? model : DEFAULT_MODEL;
+    // Flow 메뉴에 새 모델이 생기면(자동 업데이트로 알게 된 것 포함) 이름 그대로 고를 수 있게 — 목록에 없으면 Flow가 알려 준다
+    model = /^Nano Banana\b/i.test(String(model || "")) ? String(model).trim() : DEFAULT_MODEL;
     let set = this.parseSettings((await this.status()).settings);
     if (set.model === model && !set.video) return set;
     this.step = "모델을 " + model + "로 맞추는 중";
@@ -286,8 +288,8 @@ class Flow {
       if (img && img.getAttribute('aria-checked') !== 'true') { img.click(); await S(700); }
       modelBtn = findBtn((b) => b.getAttribute('aria-label') === '모델 제품군 선택');
       if (!modelBtn) return '모델 선택 버튼을 찾지 못했습니다';
-      const norm = (t) => (t || '').replace(/\s+/g, ' ').trim();
-      const label = (t) => { t = norm(t); return /Nano Banana 3(?![0-9.])/i.test(t) ? 'Nano Banana 3' : /Nano Banana 2\.1/i.test(t) ? 'Nano Banana 2.1' : /Nano Banana 2 Lite/i.test(t) ? 'Nano Banana 2 Lite' : /Nano Banana Pro/i.test(t) ? 'Nano Banana Pro' : t; };
+      const norm = (t) => (t || '').replace(/\\s+/g, ' ').trim();
+      const label = (t) => { const m = /Nano Banana(?:\\s+(?:\\d+(?:\\.\\d+)?|Pro))?(?:\\s+(?:Lite|Pro))?/i.exec(norm(t)); return m ? m[0].replace(/\\s+/g, ' ').trim() : norm(t); };
       if (label(modelBtn.innerText) !== want) {
         modelBtn.click(); await S(700);
         const it = [...document.querySelectorAll('[role=menuitem], [role=menuitemradio], .mat-mdc-menu-item')].find((e) => label(e.innerText) === want);
@@ -546,10 +548,11 @@ class Flow {
 
   // ---------- generate ----------
   // refs: [{file} | {mediaId}] ; returns the new media ids
-  async generate({ url, prompt, refs, timeoutMs, model, ratio }) {
+  async generate({ url, prompt, refs, timeoutMs, model, ratio, res, think }) {
     await this.ensureProject(url);
     await this.closeDialogs();
     await this.ensureModel(model);
+    if (/Nano Banana 3/i.test(String(model || "")) && (res || think)) { const r = await this.imageOptions({ res, think }); if (r) this.log("· Nano Banana 3 옵션 일부를 못 맞췄어요 (" + r + ")"); }
     const set = (await this.ensureRatio(ratio)) || this.parseSettings((await this.status()).settings);
     this.step = "프롬프트 비우기";
     this.refFailed = 0;
@@ -594,6 +597,128 @@ class Flow {
     if (!found.length) throw new Error("시간 안에 결과가 나오지 않았습니다. Flow 창을 확인하세요.");
     await sleep(1500);
     return found.slice(0, Math.max(set.count, found.length));
+  }
+
+  // ---------- 새 모델·도구 찾기 (자동 업데이트): 설정 패널의 이미지·영상 모델 목록, 프로젝트 도구 템플릿, 변경 로그 ----------
+  async scanCatalog() {
+    const out = { imageModels: [], videoModels: [], options: [], tools: [], changelog: [] };
+    if (!(await this.alive())) return out;
+    await this.page();
+    const r = await this.run(`
+      const S = (ms) => new Promise((r) => setTimeout(r, ms));
+      const norm = (t) => (t || '').replace(/\\s+/g, ' ').trim().replace(/^[^A-Za-z가-힣0-9]+/, '');
+      const trig = __qa('button').find((b) => b.getAttribute('aria-label') === '설정 트리거'); if (!trig) return null;
+      const ov = () => document.querySelector('.cdk-overlay-container') || document.body;
+      const findBtn = (fn) => [...ov().querySelectorAll('button')].find(fn);
+      const res = { imageModels: [], videoModels: [], options: [] };
+      trig.click(); await S(700);
+      for (const kind of ['이미지', '동영상']) {
+        const rb = findBtn((b) => b.getAttribute('role') === 'radio' && new RegExp(kind).test(b.innerText)); if (rb) { rb.click(); await S(600); }
+        const mb = findBtn((b) => b.getAttribute('aria-label') === '모델 제품군 선택'); if (!mb) continue;
+        mb.click(); await S(600);
+        const names = [...document.querySelectorAll('[role=menuitem], [role=menuitemradio]')].map((e) => norm(e.innerText)).filter(Boolean);
+        if (kind === '이미지') res.imageModels = names; else res.videoModels = names;
+        document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })); await S(300);
+        if (kind === '이미지') res.options = [...ov().querySelectorAll('button, [role=radio]')].map((e) => norm(e.innerText)).filter((t) => t && t.length < 20);
+      }
+      const ib = findBtn((b) => b.getAttribute('role') === 'radio' && /이미지/.test(b.innerText)); if (ib) { ib.click(); await S(300); }
+      document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+      return res;
+    `, 30000).catch(() => null);
+    if (r) Object.assign(out, r);
+    try { const href = String(await this.eval("location.href")).split("?")[0]; const m = /^(.*\/project\/[\w-]+)/.exec(href); if (m) this.projectUrlNow = m[1]; } catch {}
+    // 변경 로그·도구 템플릿은 다른 탭에서 읽고 닫는다 (지금 작업 탭은 건드리지 않음)
+    for (const [key, url] of [["changelog", FLOW_HOME_ORIGIN + "/changelogs"], ["tools", this.projectUrlNow ? this.projectUrlNow + "/tools" : ""]]) {
+      if (!url) continue;
+      let tid = null;
+      try {
+        this.pickSessions = this.pickSessions || {};
+        tid = (await this.cdp.send("Target.createTarget", { url, background: true })).targetId;
+        await sleep(6000);
+        const txt = await this.evalIn(tid, "(document.querySelector('main') || document.body).innerText").catch(() => "");
+        if (key === "changelog") out.changelog = String(txt || "").split(/\n+/).map((l) => /^(.*?)(\d{1,2}\/\d{1,2}\/\d{4})\s*$/.exec(l.trim())).filter(Boolean).map((m) => ({ title: m[1].trim(), date: m[2] })).slice(0, 40);
+        else out.tools = String(txt || "").split(/\n+/).map((l) => l.trim()).filter(Boolean);
+      } catch {} finally { if (tid) { if (this.pickSessions) delete this.pickSessions[tid]; await this.cdp.send("Target.closeTarget", { targetId: tid }).catch(() => {}); } }
+    }
+    return out;
+  }
+
+  // ---------- Nano Banana 3 생성 옵션: 해상도(1K·2K) · 사고 수준 ----------
+  async imageOptions({ res, think } = {}) {
+    if (!res && !think) return "";
+    return this.run(`
+      const S = (ms) => new Promise((r) => setTimeout(r, ms));
+      const trig = __qa('button').find((b) => b.getAttribute('aria-label') === '설정 트리거'); if (!trig) return 'no-trigger';
+      const ov = () => document.querySelector('.cdk-overlay-container') || document.body;
+      const pick = (txt) => { const b = [...ov().querySelectorAll('button, [role=radio]')].find((e) => (e.innerText || '').replace(/\\s+/g, ' ').trim() === txt); if (b && b.getAttribute('aria-checked') !== 'true') b.click(); return !!b; };
+      trig.click(); await S(700);
+      const a = ${JSON.stringify(res || "")} ? pick(${JSON.stringify(res || "")}) : true; await S(300);
+      const b = ${JSON.stringify(think || "")} ? pick(${JSON.stringify(think || "")}) : true; await S(300);
+      document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+      return (a ? '' : 'res-missing ') + (b ? '' : 'think-missing');
+    `).catch((e) => String(e.message || e));
+  }
+
+  // ---------- Nano Banana 3 편집: 이미지 편집 화면(프로젝트/edit/미디어ID) ----------
+  async openEditor(mediaId) {
+    const base = (await this.eval("location.href")).split("?")[0].replace(/\/(edit|tool|tools)\/.*$/, "");
+    this.projectUrlNow = base;
+    await this.goto(base + "/edit/" + mediaId);
+    const ok = await this.waitUntil("return !!__qa('button').find((b) => b.getAttribute('aria-label') === '선택' || (b.innerText || '').trim().endsWith('수정'));", 20000);
+    if (!ok) throw new Error("Flow 이미지 편집 화면이 열리지 않았습니다.");
+    await sleep(1500);
+    return base;
+  }
+  // 그림 속에서 Flow가 알아본 물체 이름 (글자도 물체로 잡히면 여기 나온다)
+  async listObjects(mediaId) {
+    const base = await this.openEditor(mediaId);
+    const names = await this.run("const skip = new Set(['선택','자르기','수정','애니메이션','완료','수정 완료','기록 보기','즐겨찾기','미디어 공유','휴지통으로 이동','미디어 다운로드','애셋 정보 표시','이전 미디어','다음 미디어']); const tiles = new Set(__qa('img[data-media-id]').map((i) => (i.closest('button') || {}).getAttribute ? i.closest('button').getAttribute('aria-label') : '')); return [...new Set(__qa('button').filter((b) => b.offsetParent && b.getAttribute('aria-label') && !b.innerText.trim() && !skip.has(b.getAttribute('aria-label')) && !tiles.has(b.getAttribute('aria-label')) && !/뒤로|메뉴|계정|Google/.test(b.getAttribute('aria-label'))).map((b) => b.getAttribute('aria-label')))];");
+    await this.goto(base).catch(() => {});
+    return names || [];
+  }
+  // action: edit(그림 전체를 말로 고치기) · object(특정 물체만 고치기) · extract(물체를 투명 배경 컷으로) · color(물체 색을 hex로) · remove(물체 지우기)
+  //  text(글자만 바꾸기)는 글자 물체가 있으면 object, 없으면 edit로 처리한다. 결과는 새 미디어로 프로젝트에 생긴다
+  async editMedia(mediaId, { action, object, prompt, hex, model, timeoutMs } = {}) {
+    const base = await this.openEditor(mediaId);
+    const before = new Set(await this.mediaIds().catch(() => []));
+    this.step = "Flow 편집: " + action + (object ? " · " + object : "");
+    this.log("· " + this.step);
+    const res = await this.run(`
+      const S = (ms) => new Promise((r) => setTimeout(r, ms));
+      const B = (k) => __qa('button').find((b) => b.offsetParent && b.getAttribute('aria-label') === k);
+      const act = ${JSON.stringify(action)}, obj = ${JSON.stringify(object || "")}, text = ${JSON.stringify(prompt || "")}, hex = ${JSON.stringify(hex || "")};
+      const typeIn = async (t) => { const box = __qa('[contenteditable=true], [role=textbox], textarea').filter((x) => x.offsetParent).pop(); if (!box) return false; box.focus(); document.execCommand('selectAll'); document.execCommand('insertText', false, t); await S(300); return true; };
+      if (act === 'edit') {
+        const e = __qa('button').find((b) => b.offsetParent && /^edit\\s*수정$/.test((b.innerText || '').replace(/\\s+/g, ' ').trim())); if (!e) return '수정 버튼 없음';
+        e.click(); await S(900); if (!(await typeIn(text))) return '입력칸 없음';
+        const go = B('생성 시작'); if (!go || go.disabled) return '생성 버튼 비활성'; go.click(); return '';
+      }
+      const ob = __qa('button').find((b) => b.offsetParent && (b.getAttribute('aria-label') || '').toLowerCase() === obj.toLowerCase()); if (!ob) return '물체를 찾지 못함: ' + obj;
+      ob.click(); await S(1100);
+      const pill = { object: '수정', extract: '추출', color: '색상', remove: '삭제' }[act]; const pb = B(pill); if (!pb) return pill + ' 버튼 없음';
+      pb.click(); await S(800);
+      if (act === 'object' && !(await typeIn(text))) return '입력칸 없음';
+      if (act === 'color') { const h = __qa('input').find((i) => i.offsetParent && i.getAttribute('aria-label') === '16진수 색상'); if (!h) return '색상 입력칸 없음'; h.focus(); h.value = hex; h.dispatchEvent(new Event('input', { bubbles: true })); h.dispatchEvent(new Event('change', { bubbles: true })); await S(300); }
+      if (act === 'object') { const go = B('생성 시작'); if (go && !go.disabled) { go.click(); await S(800); } }
+      const apply = __qa('button').find((b) => b.offsetParent && /변경사항\\s*\\d+개\\s*적용/.test(b.innerText || '')); if (!apply) return '적용 버튼 없음';
+      apply.click(); return '';
+    `, 30000);
+    if (res) throw new Error("Flow 편집을 시작하지 못했습니다: " + res);
+    this.log("편집 요청을 보냈습니다. 결과를 기다리는 중…");
+    const end = Date.now() + (timeoutMs || 240000);
+    let fresh = [];
+    while (Date.now() < end) {
+      await sleep(4000);
+      const cur = (await this.eval("location.href")).split("?")[0];
+      const m = /\/edit\/([\w-]+)/.exec(cur);
+      if (m && m[1] !== mediaId && !before.has(m[1])) { fresh = [m[1]]; break; } // 편집 화면이 새 결과로 넘어간 경우
+      const ids = await this.run("return __qa('[data-media-id]').map((e) => e.getAttribute('data-media-id'));").catch(() => []);
+      fresh = (ids || []).filter((x) => x && x !== mediaId && !before.has(x));
+      if (fresh.length) break;
+    }
+    await this.goto(base).catch(() => {});
+    if (!fresh.length) throw new Error("시간 안에 편집 결과가 나오지 않았습니다. Flow 창을 확인하세요.");
+    return [...new Set(fresh)];
   }
 
   // the preview Flow shows in the grid (about 1K); returns {buffer, ext}
@@ -776,10 +901,10 @@ class Flow {
           settings: (__qa('button').find((b) => b.getAttribute('aria-label') === '설정 트리거') || {}).innerText || null,
           generateButton: (() => { const b = __btn('생성 시작'); return b ? { disabled: b.disabled, ariaDisabled: b.getAttribute('aria-disabled') } : null; })(),
           attachedRefs: box ? (() => { let a = box; for (let k = 0; k < 6 && a.parentElement; k++) a = a.parentElement; return __qa('button', a).filter((b) => b.getAttribute('aria-label') === '소재').length; })() : null,
-          picker: !!__picker(), dialogs: __qa('[role=dialog],[role=menu],[role=alert]').map((x) => x.innerText.replace(/\s+/g, ' ').slice(0, 300)),
+          picker: !!__picker(), dialogs: __qa('[role=dialog],[role=menu],[role=alert]').map((x) => x.innerText.replace(/\\s+/g, ' ').slice(0, 300)),
           snackbars: __qa('.mat-mdc-snack-bar-label, simple-snack-bar').map((x) => x.innerText.trim()),
           images: __qa('img[data-media-id]').length,
-          buttons: __qa('button').map((b) => __label(b).replace(/\s+/g, ' ')).filter(Boolean).slice(0, 60),
+          buttons: __qa('button').map((b) => __label(b).replace(/\\s+/g, ' ')).filter(Boolean).slice(0, 60),
         };`).catch((e) => ({ error: e.message }));
       fs.writeFileSync(path.join(dir, base + ".json"), JSON.stringify({ at: d.toISOString(), step: this.step || "", error: err ? String(err.message || err) : "", page: info }, null, 2), "utf8");
       return base;
@@ -828,7 +953,10 @@ class Flow {
   // ================= 영상 (Flow · Veo) =================
   // 설정 패널에서 동영상 모드 + 원하는 Veo 모델로 맞춘다
   async ensureVideoModel(model) {
-    const want = VIDEO_MODELS.find((x) => x.id === model) || VIDEO_MODELS[0];
+    // 자동 업데이트로 알게 된 새 영상 모델(Veo·Omni 새 버전)도 이름 그대로 고른다
+    let want = VIDEO_MODELS.find((x) => x.id === model);
+    if (!want && /^(Veo|Omni|Gemini Omni)\b/i.test(String(model || ""))) { want = { id: String(model), re: new RegExp(String(model).replace(/[.*+?^${}()|[\]\\]/g, "\\$&").replace(/\s+/g, "\\W*"), "i") }; VIDEO_MODELS.unshift(want); }
+    want = want || VIDEO_MODELS.find((x) => x.id === DEFAULT_VIDEO_MODEL);
     let set = this.parseSettings((await this.status()).settings);
     if (set.video && set.vmodel === want.id) return set;
     this.step = "영상 모델을 " + want.id + "로 맞추는 중";

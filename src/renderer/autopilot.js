@@ -77,8 +77,25 @@
   };
   // 홈의 작업 카드에서 누른 '승인하고 생성'도 한 번에 맡기기 작업이면 이 창으로
   const _draw = ACT.adDraw, _skip = ACT.adSkip;
+  // Nano Banana 3 편집 승인 창: AI가 고른 편집 방식·대상·프롬프트를 보여 주고 승인받는다
+  window.editGate = async function (pid, o) {
+    const AK = { extract: "투명 컷 추출 (알파 PNG)", object: "특정 물체만 고치기", text: "글자만 바꾸기", color: "색만 바꾸기 (HEX)", remove: "물체 지우기", edit: "그림 전체 말로 고치기" };
+    const es = o.edits || [];
+    const m = dialogBox("<h2>Nano Banana 3로 편집할까요?</h2>" +
+      '<p class="sub">새로 그리지 않고 지금 이미지를 고쳐요. 결과는 새 이미지로 고르기 화면에 들어가고, 원본은 그대로예요. 새 이미지 ' + es.length + "장 · Google Flow · Nano Banana 3</p>" +
+      '<ol class="aplist">' + es.map((e) => "<li><b>" + esc(e.title) + " — " + esc(AK[e.action] || e.action) + (e.object ? " · " + esc(e.object) : "") + "</b>" +
+        (e.prompt ? "<span>보내는 말: " + esc(e.prompt) + "</span>" : "") + (e.hex ? '<span>색: <i class="hexsw" data-c="' + esc(e.hex) + '"></i>' + esc(e.hex) + "</span>" : "") + (e.why ? '<span class="muted">' + esc(e.why) + "</span>" : "") + "</li>").join("") + "</ol>" +
+      '<div class="row end"><button class="btn ghost" id="egSkip">이번엔 안 함</button><button class="btn" id="egNo">닫기</button><button class="btn primary" id="egYes">' + ico("play") + "승인하고 편집</button></div>", "wide");
+    m.querySelectorAll(".hexsw").forEach((x) => { if (/^#[0-9a-f]{6}$/i.test(x.dataset.c)) x.style.background = x.dataset.c; });
+    return new Promise((resolve) => {
+      $("#egNo", m).onclick = () => { closeDialog(); resolve(false); };
+      $("#egSkip", m).onclick = async () => { try { await call("ad:editRun", { id: pid, orderId: o.id, skip: true }); } catch {} closeDialog(); resolve(true); };
+      $("#egYes", m).onclick = async () => { try { await call("ad:editRun", { id: pid, orderId: o.id }); closeDialog(); toast("승인했어요. Flow에서 편집을 시작해요."); resolve(true); } catch (e) { toast(e.message || String(e), true); } };
+    });
+  };
   ACT.adDraw = async (d) => {
     const o = (window.HM && HM.orders || []).find((x) => x.id === d.order);
+    if (o && o.gate === "edit") { await window.editGate(S.cur.id, o); HM.orders = await call("ad:list", { id: S.cur.id }); return render(); }
     if (o && o.auto) {
       if (o.gate === "plan") { await window.autoGate(S.cur.id, o.id); }
       else if (o.gate === "text") await window.scenarioGate(S.cur.id, o.id);
@@ -90,6 +107,7 @@
   };
   ACT.adSkip = async (d) => {
     const o = (window.HM && HM.orders || []).find((x) => x.id === d.order);
+    if (o && o.gate === "edit") { HM.orders = await call("ad:editRun", { id: S.cur.id, orderId: o.id, skip: true }); return render(); }
     if (o && o.auto) { HM.orders = await call("ad:gate", { id: S.cur.id, orderId: o.id, action: "cancel" }); return render(); }
     return _skip(d);
   };

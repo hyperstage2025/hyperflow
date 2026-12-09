@@ -459,10 +459,21 @@ async function refreshGen() {
 // ---------- dialogs ----------
 const FLOW_MODELS = [
   { id: "Nano Banana 2.1", desc: "기본 · 빠르고 안정적", def: true },
-  { id: "Nano Banana 3", desc: "최신 모델 · Flow 메뉴에 있을 때만 (없으면 알려 줌)" },
-  { id: "Nano Banana Pro", desc: "디테일이 더 정교함 · 조금 느림" },
+  { id: "Nano Banana 3", desc: "최신 · 2K 바로 생성 · 투명 컷·물체 편집" },
   { id: "Nano Banana 2 Lite", desc: "가장 빠름 · 가볍게 탐색할 때" },
 ];
+// 자동 업데이트: Flow 화면에서 읽은 모델 목록으로 선택지를 맞춘다 (새 모델은 바로 추가, 없어진 모델은 빠짐)
+window.applyCaps = function (c) {
+  window.CAPS = c;
+  const list = c && c.tools && c.tools.flow && c.tools.flow.imageModels;
+  if (!Array.isArray(list) || !list.length) return;
+  const old = new Map(FLOW_MODELS.map((x) => [x.id, x]));
+  FLOW_MODELS.splice(0, FLOW_MODELS.length, ...list.filter((x) => /^Nano Banana/i.test(x)).map((id) => old.get(id) || { id, desc: "새 모델 · 자동 업데이트로 추가됨" }));
+  const vl = c.tools.flow.videoModels;
+  if (Array.isArray(vl) && vl.length && typeof VID_MODELS !== "undefined") { const ov = new Map(VID_MODELS.map((x) => [x.id, x])); VID_MODELS.splice(0, VID_MODELS.length, ...vl.filter((x) => /^(Veo|Omni|Gemini Omni)/i.test(x)).map((id) => ov.get(id) || { id, desc: "새 모델 · 자동 업데이트로 추가됨" })); if (!VID_MODELS.some((x) => x.def) && VID_MODELS[0]) (VID_MODELS.find((x) => x.id === "Veo 3.1 Lite") || VID_MODELS[0]).def = true; }
+  if (!FLOW_MODELS.some((x) => x.def) && FLOW_MODELS[0]) (FLOW_MODELS.find((x) => x.id === "Nano Banana 2.1") || FLOW_MODELS[0]).def = true;
+};
+setTimeout(() => call("caps:get").then(window.applyCaps).catch(() => {}), 1500);
 const GPT_MODELS = [{ id: "GPT Image 2", desc: "ChatGPT 구독 · 한 장에 1~3분", def: true }];
 const GEM_MODELS = [{ id: "Gemini 앱 이미지", desc: "구글 구독 · Gemini 앱의 이미지 생성(Nano Banana) · 한 장에 1~2분", def: true }];
 function genRunDialog(items) {
@@ -630,6 +641,40 @@ document.addEventListener("change", (e) => {
 });
 
 Object.assign(ACT, {
+  // Nano Banana 3 편집 (사용자가 직접): 방식 고르기 → 물체 목록은 Flow에서 읽어 옴 → 이 창의 '승인하고 편집'이 승인
+  async genNb3Edit(d) {
+    const MODES = [["extract", "투명 컷 추출", "물체 하나를 배경 없는 PNG로"], ["object", "물체만 고치기", "그 물체만 말로 바꾸고 나머지는 그대로"], ["text", "글자만 바꾸기", "그림 속 글자만 다른 문구로"], ["color", "색만 바꾸기", "물체 색을 정확한 HEX로"], ["remove", "물체 지우기", "지우고 뒤를 자연스럽게 채우기"], ["edit", "전체 말로 고치기", "같은 구도에서 분위기·빛·소품"]];
+    let mode = "object", objs = null;
+    const m = dialogBox("<h2>Nano Banana 3 편집 · " + esc(d.title || "") + "</h2><p class=\"sub\">새로 그리지 않고 이 이미지를 고쳐요. 결과는 새 이미지로 들어가고 원본은 그대로예요.</p>" +
+      '<div class="nb3m">' + MODES.map(([k, t, s]) => '<button type="button" class="nb3b' + (k === mode ? " on" : "") + '" data-k="' + k + '"><b>' + t + "</b><span>" + s + "</span></button>").join("") + "</div>" +
+      '<label class="f" id="nbObjF"><span>물체 <button type="button" class="linkbtn" id="nbScan">Flow에서 물체 목록 읽기</button></span><input id="nbObj" list="nbObjL" placeholder="예: Teddy bear (영어 이름)"><datalist id="nbObjL"></datalist></label>' +
+      '<label class="f" id="nbTxtF"><span>어떻게 바꿀까요? (영어로 쓰면 더 정확해요)</span><textarea id="nbTxt" rows="2" class="autogrow" placeholder="예: make it gold metallic"></textarea></label>' +
+      '<label class="f" id="nbHexF"><span>색 (HEX)</span><input id="nbHex" type="color" value="#8b9bff"></label>' +
+      '<div class="row end"><button class="btn" id="nbNo">취소</button><button class="btn primary" id="nbGo">' + ico("play") + "승인하고 편집</button></div>", "wide");
+    const vis = () => {
+      m.querySelectorAll(".nb3b").forEach((b) => b.classList.toggle("on", b.dataset.k === mode));
+      $("#nbObjF", m).style.display = ["object", "extract", "color", "remove"].includes(mode) ? "" : "none";
+      $("#nbTxtF", m).style.display = ["object", "text", "edit"].includes(mode) ? "" : "none";
+      $("#nbHexF", m).style.display = mode === "color" ? "" : "none";
+      $("#nbTxt", m).placeholder = mode === "text" ? "예: change the sign text to \"HYPER STAGE\"" : mode === "edit" ? "예: warmer sunset light, add light fog" : "예: make it gold metallic";
+    };
+    m.querySelectorAll(".nb3b").forEach((b) => (b.onclick = () => { mode = b.dataset.k; vis(); }));
+    vis();
+    $("#nbScan", m).onclick = async () => {
+      try { const r = await busy("Flow에서 이 그림의 물체를 읽는 중…", () => call("gen:flowObjects", { id: S.cur.id, mediaId: d.media })); objs = r.objects || [];
+        $("#nbObjL", m).innerHTML = objs.map((o) => '<option value="' + esc(o) + '">').join(""); toast(objs.length ? "물체 " + objs.length + "개: " + objs.slice(0, 6).join(", ") : "Flow가 알아본 물체가 없어요.");
+      } catch (e) { toast(e.message || String(e), true); }
+    };
+    $("#nbNo", m).onclick = closeDialog;
+    $("#nbGo", m).onclick = async () => {
+      const object = $("#nbObj", m).value.trim(), prompt = $("#nbTxt", m).value.trim(), hex = $("#nbHex", m).value;
+      if (["object", "extract", "color", "remove"].includes(mode) && !object) return toast("고칠 물체 이름을 적거나 목록에서 골라 주세요.", true);
+      if (["object", "text", "edit"].includes(mode) && !prompt) return toast("어떻게 바꿀지 적어 주세요.", true);
+      closeDialog();
+      try { S.gen = await busy("Flow · Nano Banana 3로 편집하는 중이에요. 1~2분 걸릴 수 있어요.", () => call("gen:flowEdit", { id: S.cur.id, itemId: d.item, mediaId: d.media, action: mode, object, prompt, hex, approved: true })); render(); toast("편집 결과를 넣었어요."); }
+      catch (e) { toast("편집하지 못했어요: " + (e.message || e), true); }
+    };
+  },
   async genCheck(silent) {
     try {
       const [f, p] = await Promise.all([call("flow:status").catch(() => null), call("planner:status").catch(() => null)]);
@@ -850,9 +895,11 @@ Object.assign(ACT, {
       (r.refs && r.refs.length ? '<div class="muted">레퍼런스 · ' + r.refs.map(esc).join(", ") + "</div>" : "") + "</div>" +
       '<div class="row end"><button class="btn' + (r.liked ? " on" : "") + '" id="zLike">' + ico("thumb") + (r.liked ? "좋음 취소" : "좋음") + "</button>" +
       '<button class="btn accent" id="zFb">' + ico("msg") + "이 이미지로 피드백</button>" +
+      (/^(gpt-|gem-|hf-)/.test(r.mediaId || "") ? "" : '<button class="btn" id="zEdit">' + ico("spark") + "NB3 편집</button>") +
       '<button class="btn danger" id="zDel">' + ico("trash") + "삭제</button>" +
       (r.aFile ? "" : '<button class="btn" id="zPick">' + ico("heart") + "채택 컷으로</button>") + '<button class="btn" id="zNo">닫기</button></div>', "wide");
     $("#zFb", m).onclick = () => ACT.genFeedbackFrom(d);
+    if ($("#zEdit", m)) $("#zEdit", m).onclick = () => ACT.genNb3Edit({ item: it.id, media: r.mediaId, title: it.title });
     $("#zDel", m).onclick = () => { closeDialog(); ACT.genTrash(d); };
     $("#zNo", m).onclick = closeDialog;
     $("#zLike", m).onclick = () => { closeDialog(); ACT.genLike(d); };
