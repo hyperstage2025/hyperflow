@@ -540,13 +540,6 @@ html.shell-win button, html.shell-win a, html.shell-win input, html.shell-win se
 html.shell-mac button, html.shell-mac a, html.shell-mac input, html.shell-mac select, html.shell-mac textarea, html.shell-mac label, html.shell-mac [data-act] { -webkit-app-region: no-drag; }
 .pill.aipick { background: linear-gradient(140deg, rgba(150, 165, 255, 0.95), rgba(120, 105, 240, 0.95)); color: #fff; border: 0; }
 /* 작업 시작 알림: 뒤에서 / 보면서 */
-#worknote { position: fixed; right: 24px; bottom: 24px; z-index: 80; width: 360px; padding: 14px 16px; border-radius: 18px; background: rgba(22, 24, 48, 0.92); border: 1px solid rgba(255, 255, 255, 0.12); box-shadow: 0 20px 60px rgba(0, 0, 0, 0.45); backdrop-filter: blur(20px); display: none; gap: 10px; flex-direction: column; }
-#worknote.on { display: flex; }
-#worknote .wnt { display: grid; gap: 3px; } #worknote .wnt b { font-size: 13.5px; } #worknote .wnt span { font-size: 12px; color: var(--dim); }
-#worknote .wnb { display: flex; gap: 6px; }
-#worknote .wnb button { flex: 1; padding: 7px 10px; border-radius: 999px; font: inherit; font-size: 12.5px; background: rgba(255, 255, 255, 0.07); border: 1px solid rgba(255, 255, 255, 0.1); color: var(--text); cursor: pointer; }
-#worknote .wnb button.on { background: linear-gradient(140deg, #9aa9ff, #6f78f0); border-color: transparent; color: #fff; }
-#worknote .wnb button.x { flex: none; width: 32px; padding: 0; }
 /* 창 버튼: 애플처럼 동그라미 세 개만 (뒤 받침 없음) · 마우스를 올리면 안의 표시가 굵게 보임 */
 html.shell-win #winctl { background: none !important; border: 0 !important; padding: 0 !important; gap: 9px; }
 #winctl button { width: 14px; height: 14px; box-shadow: inset 0 0 0 0.5px rgba(0, 0, 0, 0.28); }
@@ -574,6 +567,23 @@ label.f > span, .f > span { overflow-wrap: anywhere; }
 #busy { cursor: pointer; }
 #busyChips { position: fixed; left: 24px; bottom: 24px; z-index: 70; display: flex; flex-direction: column; gap: 8px; pointer-events: none; }
 #busyChips .bchip { display: flex; align-items: center; gap: 10px; padding: 9px 14px; border-radius: 999px; background: rgba(22, 24, 48, 0.9); border: 1px solid rgba(255, 255, 255, 0.12); box-shadow: 0 12px 30px rgba(0, 0, 0, 0.35); font-size: 12.5px; color: var(--text); max-width: 360px; }
+#busyChips:empty { display: none; }
+#wmswitch { position: fixed; top: 5px; right: 210px; z-index: 90; display: flex; align-items: center; gap: 10px; padding: 4px 4px 4px 12px; border-radius: 999px; background: rgba(22, 24, 48, 0.9); border: 1px solid rgba(255, 255, 255, 0.12); font-size: 12px; color: var(--text); -webkit-app-region: no-drag; }
+#wmswitch[hidden] { display: none !important; }
+#wmswitch.flash { animation: wmflash 1.2s ease-out 2; }
+@keyframes wmflash { 0% { box-shadow: 0 0 0 0 rgba(140, 155, 255, 0.7); } 100% { box-shadow: 0 0 0 10px rgba(140, 155, 255, 0); } }
+#wmswitch .wms-t { display: inline-flex; align-items: center; gap: 8px; white-space: nowrap; }
+#wmswitch .wms-seg { display: inline-flex; gap: 2px; padding: 2px; border-radius: 999px; background: rgba(255, 255, 255, 0.06); }
+#wmswitch .wms-seg button { padding: 4px 10px; border-radius: 999px; border: 0; background: transparent; color: var(--dim); font: inherit; font-size: 11.5px; cursor: pointer; white-space: nowrap; }
+#wmswitch .wms-seg button.on { background: linear-gradient(140deg, #9aa9ff, #6f78f0); color: #fff; }
+#wmswitch.inside { position: static; transform: none; justify-content: space-between; margin: 0 0 8px; border-radius: 12px; padding: 6px 6px 6px 12px; background: rgba(255, 255, 255, 0.06); }
+html.shell-mac #wmswitch:not(.inside) { right: 16px; }
+#busyChips.inside { position: static; left: auto; bottom: auto; z-index: auto; margin: 2px 0 8px; pointer-events: auto; }
+#busyChips.inside .bchip span:last-child { white-space: normal; overflow: visible; line-height: 1.35; }
+#busyChips.inside .bchip { max-width: none; border-radius: 12px; background: rgba(255, 255, 255, 0.06); box-shadow: none; font-size: 12px; }
+/* 왼쪽 메뉴가 좁을 때(팩토리 앱 등): 맨 위 제목 줄 가운데의 빈 자리에 작게 — 내용과 겹치지 않게 */
+#busyChips:not(.inside) { left: 64px; bottom: auto; top: 6px; z-index: 90; }
+#busyChips:not(.inside) .bchip { padding: 5px 12px; font-size: 12px; box-shadow: none; max-width: 46vw; }
 #busyChips .bchip span:last-child { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .spinner.sm { width: 14px; height: 14px; border-width: 2px; flex: none; }
 /* 하이퍼 팩토리 크게 보기: 왼쪽 공장 전체 + 오른쪽 메신저 */
@@ -601,3 +611,14 @@ html.shell-win #winctl button:active { background: rgba(255, 255, 255, .06) !imp
 html.theme-black #wchat .wcres .usage.rs:not(.fold) { background: rgba(14, 14, 18, 0.97) !important; }
 #wchat .wcres .usage.rs:not(.fold) .rs-row small, #wchat .wcres .usage.rs:not(.fold) .ur-sub { display: revert; }
 .fxscene { background: #0b0a1c; }
+/* 시나리오 확인 창 */
+.scn-log { font-size: 15px; font-weight: 600; margin: 4px 0 10px; }
+.scn-meta { display: grid; gap: 6px; margin-bottom: 10px; font-size: 12.5px; }
+.scn-meta div { display: grid; grid-template-columns: 56px 1fr; gap: 8px; } .scn-meta b { color: var(--dim); font-weight: 600; }
+.scn-list { max-height: 32vh; } .scn-list li b em { font-style: normal; font-weight: 400; font-size: 11.5px; margin-left: 4px; }
+.scn-q { display: grid; gap: 2px; font-size: 12.5px; margin: 0 0 10px; padding: 10px 12px; border-radius: 12px; background: rgba(255, 210, 120, 0.08); }
+.scn-q b { color: #ffd27a; font-size: 12px; } .scn-q span { color: var(--dim); }
+.scn-fix textarea { width: 100%; resize: vertical; }
+/* 대화 창이 길어도 맨 아래 버튼 줄은 항상 보이게 (내용만 스크롤) */
+.dialog > .row.end:last-child { position: sticky; bottom: -24px; margin: 14px -24px -24px; padding: 12px 24px 18px; background: #161a34; border-top: 1px solid var(--line); z-index: 2; border-radius: 0 0 16px 16px; }
+html.theme-black .dialog > .row.end:last-child { background: #141417; }

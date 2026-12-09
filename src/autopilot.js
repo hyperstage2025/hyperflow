@@ -54,7 +54,7 @@ module.exports = function ({ handle, invoke, workspace, settings, read, write, u
   const STEPS = (want, flow) => [
     { key: "read", role: "direction", title: "자료·지시 읽기" },
     { key: "plan", role: "planning", title: "기획안 (글)" },
-    flow !== "oneshot" ? { key: "tgate", role: "direction", title: "기획안 확인" } : null,
+    { key: "tgate", role: "direction", title: "시나리오 확인" }, // 처음 기획은 진행 방식과 상관없이 대략적인 시나리오를 먼저 보고 OK 받는다
     { key: "bible", role: "direction", title: "스타일 방향" },
     { key: "scenes", role: "planning", title: "장면 구성" },
     { key: "gate", role: "direction", title: "계획 확인 (승인)" },
@@ -95,7 +95,7 @@ module.exports = function ({ handle, invoke, workspace, settings, read, write, u
       return read(id).orders.slice().reverse();
     }
     if (o.gate === "text" && action === "approve") {
-      update(id, orderId, (x) => { step(x, "tgate").status = "완료"; x.gate = null; x.status = "진행 중"; report(x, "direction", "기획안 확인했어요. 이 기획대로 스타일 방향과 장면(그릴 이미지)을 정리할게요."); });
+      update(id, orderId, (x) => { step(x, "tgate").status = "완료"; x.gate = null; x.status = "진행 중"; report(x, "direction", "시나리오 확인했어요. 이 시나리오대로 스타일 방향과 장면(그릴 이미지)을 정리할게요."); });
     } else if (o.gate === "plan" && action === "approve") {
       const f = flow === "oneshot" ? "oneshot" : "step", p = pick === "ai" ? "ai" : "me";
       learn({ flow: f, pick: p });
@@ -124,6 +124,7 @@ module.exports = function ({ handle, invoke, workspace, settings, read, write, u
   handle("ad:revisePlan", async ({ id, orderId, text }) => {
     const o = read(id).orders.find((x) => x.id === orderId);
     if (!o || o.gate !== "text") throw new Error("기획안 확인을 기다리는 작업이 없어요.");
+    text = String(text || "").trim() || "이번 시나리오는 별로예요. 방향을 바꿔 새로 짜 주세요 (이전 안과 다른 콘셉트로).";
     update(id, orderId, (x) => { x.gate = null; x.status = "진행 중"; x.text = x.text + "\n[수정 요청] " + text; x.planFix = (x.planFix || []).concat([text]); step(x, "plan").status = "대기"; x.textOk = false; step(x, "tgate").status = "대기"; report(x, "planning", "말씀하신 대로 기획안을 고칠게요: " + text); });
     runAuto(id, orderId).catch(() => {});
     return read(id).orders.slice().reverse();
@@ -212,7 +213,7 @@ module.exports = function ({ handle, invoke, workspace, settings, read, write, u
     async tgate(id, o) {
       if (o.textOk) return;
       update(id, o.id, (x) => { x.textOk = true; });
-      waitGate(id, o.id, "text", "기획안을 먼저 확인해 주세요. 괜찮으면 '기획 확인'을 누르고, 고칠 점은 채팅으로 말해 주세요 (예: 3번 장면은 바다로 바꿔줘).", "기획안을 확인해 주세요.");
+      waitGate(id, o.id, "text", "대략적인 시나리오를 먼저 확인해 주세요. 괜찮으면 '이대로 장면 만들기', 별로면 '다시 짜기'를 누르거나 고칠 점을 채팅으로 말해 주세요 (예: 3번 장면은 바다로 바꿔줘).", "기획안을 확인해 주세요.");
       return "wait";
     },
     async bible(id, o) {

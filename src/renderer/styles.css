@@ -893,7 +893,7 @@ i.conf { border-radius: 0; }
 .fh-lv b { padding: 2px 8px; border-radius: 999px; background: #7de3c3; border: 2px solid #2d2a5e; font-size: 12px; }
 .fh-lv i { width: 54px; height: 8px; border-radius: 99px; background: #fff; border: 1.5px solid #2d2a5e; overflow: hidden; display: block; }
 .fh-lv u { display: block; height: 100%; width: 0; background: #ff8fc4; transition: width .6s; }
-.fhud.cute .fh-rate { color: #6b67a0; }
+.fhud.cute .fh-rate { color: #6b67a0; padding: 4px 12px; border-radius: 999px; border: 2px solid transparent; }
 .fhud.cute .fh-rate i { width: 110px; height: 12px; border-radius: 99px; background: #fff; box-shadow: none; border: 2px solid #2d2a5e; overflow: hidden; }
 .fhud.cute .fh-rate b { left: 0; top: 0; bottom: 0; border-radius: 99px; background: repeating-linear-gradient(-45deg, #ffcf2e 0 6px, #ffe14d 6px 12px); transition: width .6s; }
 .fhud.cute .fh-rate em { color: #ff4f9a; }
@@ -944,7 +944,7 @@ i.conf { border-radius: 0; }
 .femo-b:active { transform: scale(.9); }
 .femo-b kbd { position: absolute; right: -4px; bottom: -4px; min-width: 14px; padding: 0 3px; font-size: 9px; line-height: 13px; border-radius: 6px; background: #2d2a5e; color: #fff; box-shadow: none; margin: 0; }
 .femo-b.cheer { width: auto; padding: 0 14px 0 10px; border-radius: 999px; display: flex; gap: 4px; background: #ffd6ea; border-color: #2d2a5e; }
-.femo-b.cheer span { font-size: 12.5px; font-weight: 900; color: #2d2a5e; }
+.femo-b.cheer span { white-space: nowrap; font-size: 12.5px; font-weight: 900; color: #2d2a5e; }
 .fstage.cute .fkeys { left: 10px; right: auto; bottom: 14px; border-radius: 999px; background: rgba(255,253,246,.9); color: #2d2a5e; border: 2px solid #2d2a5e; font-size: 11px; }
 .fstage.cute kbd { border-radius: 5px; background: #fff; color: #2d2a5e; box-shadow: inset 0 -2px 0 #c9c6ee, 0 0 0 1.5px #2d2a5e; }
 /* 안내판 */

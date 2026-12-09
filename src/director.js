@@ -433,6 +433,12 @@ module.exports = function ({ handle, invoke, workspace, progress, settings }) {
         if ((sc > 0 && !(plan.sync && items.length)) || (wantDraw && !items.length)) { plan.scenes = Object.assign({ note: "" }, plan.scenes, { add: sc || 4 }); steps.push({ key: "scenes", role: "planning", title: "장면 만들기", status: "대기" }); }
         if (plan.rewrite && items.length && !plan.sync) steps.push({ key: "rewrite", role: "planning", title: "장면 프롬프트 고치기", status: "대기" });
         if (wantDraw) { steps.push({ key: "draw", role: "generate", title: "이미지 생성 (승인 후)", status: "대기" }); steps.push({ key: "review", role: "review", title: "검수·보고", status: "대기" }); }
+        // 장면이 아직 없는 첫 기획: 바로 장면을 만들지 않고, 대략적인 시나리오부터 보여 주고 OK 받는 흐름으로 넘긴다
+        if (!items.length && (sc > 0 || wantDraw) && !(Array.isArray(plan.ops) && plan.ops.length)) {
+          update(id, o.id, (x) => { x.steps = [{ key: "think", role: "direction", title: "지시 분석 · 작업 배분", status: "완료" }]; x.status = "완료"; report(x, "direction", "처음 기획이라 대략적인 시나리오부터 정리해서 보여 드릴게요. 확인하신 뒤에 장면을 만들어요."); });
+          await invoke("ad:auto", { id, text });
+          return;
+        }
         update(id, o.id, (x) => {
           x.plan = plan; x.steps = steps; x.status = "진행 중";
           report(x, "direction", (plan.reply || "알겠어요. 팀에 나눠서 진행할게요.") + (Array.isArray(plan.plan) && plan.plan.length ? "\n" + plan.plan.map((p) => "· " + p).join("\n") : ""));

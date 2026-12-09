@@ -31,7 +31,7 @@
     const reps = o.reports.slice(-3).map((r) => '<div class="wcrep' + (r.kind === "error" ? " err" : "") + '"><b>' + esc(ROLE[r.role] || "팀") + "</b> " + esc(r.text).replace(/\n/g, "<br>") + "</div>").join("");
     const A = (act, label, cls, ic, extra) => '<button class="btn small ' + (cls || "") + '" data-act="' + act + '" data-pid="' + esc(pid) + '" data-order="' + esc(o.id) + '"' + (extra || "") + ">" + (ic ? ico(ic) : "") + label + "</button>";
     const acts = o.auto && o.status === "승인 대기"
-      ? (o.gate === "text" ? A("wcGateText", "기획 확인", "primary", "check") + (o.planDoc ? A("wcPlanDoc", "기획안 열기", "ghost") : "") + A("wcGateStop", "여기서 멈추기", "ghost")
+      ? (o.gate === "text" ? A("wcScenario", "시나리오 보고 확인", "primary", "check") + A("wcGateStop", "여기서 멈추기", "ghost")
         : o.gate === "plan" ? A("wcGate", "계획 보고 승인", "primary", "play") + A("wcGateStop", "여기서 멈추기", "ghost")
         : o.gate === "video" ? A("wcGateVideo", "영상 승인", "primary", "play") + A("wcGateStop", "여기서 멈추기", "ghost")
         : o.gate === "pick" ? A("wcGatePickOpen", "고르기 화면 열기", "", "check") + A("wcGatePicked", "고른 컷으로 계속", "primary", "arrow") : "")
@@ -267,6 +267,7 @@
     async wcDraw(d) { await useProject(d.pid); await ACT.adDraw({ order: d.order }); CH.orders[d.pid] = HM.orders; paint(); },
     async wcSkip(d) { await useProject(d.pid); await ACT.adSkip({ order: d.order }); CH.orders[d.pid] = HM.orders; paint(); },
     async wcGate(d) { await useProject(d.pid); if (window.autoGate) await window.autoGate(d.pid, d.order); CH.orders[d.pid] = await call("ad:list", { id: d.pid }); paint(); },
+    async wcScenario(d) { if (await window.scenarioGate(d.pid, d.order)) { CH.orders[d.pid] = await call("ad:list", { id: d.pid }); paint(); } },
     async wcGateText(d) { CH.orders[d.pid] = await call("ad:gate", { id: d.pid, orderId: d.order, action: "approve" }); paint(); toast("기획 확인 — 스타일 방향과 장면을 정리할게요."); },
     // 기획안을 앱 안에서 문서처럼 보기 (파일은 00_기획에 따로 저장돼 있음)
     async wcPlanDoc(d) {

@@ -60,10 +60,26 @@ const VIDEO_TYPES = "video/mp4,video/quicktime,video/webm";
 // → 일이 뒤에서 계속되는 동안 다른 화면·다른 프로젝트로 자유롭게 옮겨 다닐 수 있다
 const BUSY = { n: 0, jobs: new Map() };
 function busyChips() {
-  let box = document.getElementById("busyChips");
-  if (!box) { box = document.createElement("div"); box.id = "busyChips"; document.body.appendChild(box); }
+  let box = BUSY.box || (BUSY.box = document.createElement("div")); box.id = "busyChips";
+  placeBusyChips();
   box.innerHTML = [...BUSY.jobs.values()].filter((j) => j.mini).map((j) => '<div class="bchip"><span class="spinner sm"></span><span>' + esc(j.text) + "</span></div>").join("");
 }
+// 작업 중 표시는 화면 위에 떠 있지 않고 왼쪽 메뉴 안(팀 상태 아래)에 자리를 잡는다 → 채팅·버튼과 겹치지 않음
+// 생성 중 라이브/사일런트 전환 같은 상태 칩도 같은 자리에 붙는다 (window.sideDock 에 넣으면 됨)
+window.sideDock = window.sideDock || [];
+function placeBusyChips() {
+  const side = document.getElementById("side");
+  const ok = side && side.offsetWidth > 180 && getComputedStyle(side).display !== "none";
+  const at = ok ? side.querySelector(".navguide") || side.querySelector(".side-foot") : null;
+  for (const box of [BUSY.box].concat(window.sideDock)) {
+    if (!box) continue;
+    box.classList.toggle("inside", !!ok);
+    if (ok) { if (box.parentNode !== side) side.insertBefore(box, at || null); }
+    else if (box.parentNode !== document.body) document.body.appendChild(box);
+  }
+}
+window.placeBusyChips = placeBusyChips;
+window.addEventListener("resize", () => placeBusyChips());
 async function busy(text, fn) {
   const id = ++BUSY.n, job = { text, mini: false };
   BUSY.jobs.set(id, job);
@@ -324,6 +340,7 @@ function render() {
   if (S.view === "project" && window.normTab) normTab();
   navRecord();
   $("#side").innerHTML = sideHtml();
+  placeBusyChips();
   if (window.HF_APP === "factory") S.view = "factory";
   else if (!S.settings.workspace || !S.settings.setupDone || S.view === "start") { main.innerHTML = viewStart(); main.classList.remove("wide"); return startTick(); }
   main.innerHTML = { overview: () => (window.viewOverview ? viewOverview() : ""), queue: () => (window.viewQueue ? viewQueue() : ""), factory: () => viewFactory(), projects: viewProjects, project: viewProject, library: () => viewLibrary(), board: () => (window.viewBoard ? viewBoard() : ""), settings: viewSettings, taste: () => viewTaste() }[S.view]();

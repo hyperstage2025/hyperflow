@@ -49,13 +49,39 @@
       };
     });
   };
+  // 처음 기획: 대략적인 시나리오를 보고 OK → 장면 만들기 / 별로면 다시 짜기 (고칠 점을 적거나 비워 두면 새 방향으로)
+  window.scenarioGate = async function (pid, orderId) {
+    const orders = await call("ad:list", { id: pid });
+    const o = orders.find((x) => x.id === orderId);
+    if (!o) { toast("작업을 찾지 못했어요.", true); return false; }
+    const d = o.planDoc || {}, sc = d.scenes || [];
+    const total = sc.reduce((n, x) => n + (Number(x.seconds) || 0), 0);
+    const m = dialogBox(
+      "<h2>" + esc(d.title || "시나리오") + "</h2>" +
+      '<p class="sub">대략적인 시나리오예요. 괜찮으면 이대로 장면(그릴 이미지)을 만들고, 별로면 다시 짜요.' + (total ? " · 전체 약 " + total + "초" : "") + "</p>" +
+      (d.logline ? '<p class="scn-log">' + esc(d.logline) + "</p>" : "") +
+      (d.concept || d.tone ? '<div class="scn-meta">' + (d.concept ? "<div><b>콘셉트</b><span>" + esc(d.concept) + "</span></div>" : "") + (d.tone ? "<div><b>톤</b><span>" + esc(d.tone) + "</span></div>" : "") + "</div>" : "") +
+      '<ol class="aplist scn-list">' + sc.map((x) => "<li><b>" + esc(x.title || "") + (x.seconds ? ' <em class="muted">' + esc(x.seconds) + "초</em>" : "") + "</b><span>" + esc(x.content || "") + "</span>" + (x.visual ? '<span class="muted">그림: ' + esc(x.visual) + "</span>" : "") + "</li>").join("") + "</ol>" +
+      ((d.questions || []).length ? '<div class="scn-q"><b>확인할 것</b>' + d.questions.map((q) => "<span>· " + esc(q) + "</span>").join("") + "</div>" : "") +
+      '<label class="f scn-fix"><span>다시 짤 때 고칠 점 (비워 두면 새 방향으로 다시)</span><textarea id="scnFix" rows="2" placeholder="예: 3번 장면은 바다로, 전체 톤은 더 밝게"></textarea></label>' +
+      '<div class="row end"><button class="btn ghost" id="scnClose">닫기</button><button class="btn" id="scnRedo">' + ico("refresh") + '다시 짜기</button><button class="btn primary" id="scnOk">' + ico("check") + "이대로 장면 만들기</button></div>", "wide");
+    return new Promise((resolve) => {
+      $("#scnClose", m).onclick = () => { closeDialog(); resolve(false); };
+      $("#scnRedo", m).onclick = async () => {
+        try { await call("ad:revisePlan", { id: pid, orderId, text: $("#scnFix", m).value }); closeDialog(); toast("시나리오를 다시 짤게요."); resolve(true); } catch (e) { toast(e.message || String(e), true); }
+      };
+      $("#scnOk", m).onclick = async () => {
+        try { await call("ad:gate", { id: pid, orderId, action: "approve" }); closeDialog(); toast("시나리오 확인 — 이대로 장면을 만들게요."); resolve(true); } catch (e) { toast(e.message || String(e), true); }
+      };
+    });
+  };
   // 홈의 작업 카드에서 누른 '승인하고 생성'도 한 번에 맡기기 작업이면 이 창으로
   const _draw = ACT.adDraw, _skip = ACT.adSkip;
   ACT.adDraw = async (d) => {
     const o = (window.HM && HM.orders || []).find((x) => x.id === d.order);
     if (o && o.auto) {
       if (o.gate === "plan") { await window.autoGate(S.cur.id, o.id); }
-      else if (o.gate === "text") await call("ad:gate", { id: S.cur.id, orderId: o.id, action: "approve" });
+      else if (o.gate === "text") await window.scenarioGate(S.cur.id, o.id);
       else if (o.gate === "video") await call("ad:gate", { id: S.cur.id, orderId: o.id, action: "approve" });
       else if (o.gate === "pick") await call("ad:gate", { id: S.cur.id, orderId: o.id, action: "picked" });
       HM.orders = await call("ad:list", { id: S.cur.id }); return render();
