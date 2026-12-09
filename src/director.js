@@ -48,6 +48,7 @@ const RULES = [
   " {\"op\":\"open\",\"tab\":\"home|brief|bible|scenes|pick|acuts|cands\"} — 그 화면 열어 보여주기",
   " {\"op\":\"edit\",\"scene\":..,\"which\":\"acut|best|latest\",\"action\":\"extract|object|text|color|remove|edit\",\"object\":\"고칠 물체 이름(영어, 모르면 빈 문자열)\",\"prompt\":\"영어로 짧게\",\"hex\":\"#RRGGBB\",\"why\":\"왜 이 방식인지 한국어 한 줄\"} — Nano Banana 3 편집 (새 이미지라 사용자 승인 뒤에 실행됨)",
   "편집 방식은 네가 스스로 고른다: 합성·스티커·소스로 쓸 물체를 배경 없이 → extract(투명 PNG) / 한 물체만 바꾸기 → object / 그림 속 글자만 바꾸기 → text / 정확한 브랜드 색 → color / 지우기 → remove / 같은 구도에서 분위기·빛만 → edit.",
+  "  포토샵 레이어·애프터 이펙트로 쓰려고 '레이어 나눠', '레이어 분리'라고 하면: 장면의 주요 물체마다 extract edit op를 하나씩 넣고(object에 물체 이름) 같은 ops에 psd(필요하면 ae)도 넣는다. 추출 컷은 승인·생성 뒤 PSD·AE에서 자동으로 레이어로 쓰인다.",
   "  다시 그리면 구도가 바뀌니, 사용자가 '이것만', '나머지는 그대로', '배경 빼고', '누끼', '색만', '글자만', '지워줘'처럼 말하면 새로 그리지 말고 edit op를 쓴다. which는 기본 acut(없으면 best).",
   "지우기·정리·이름·순서·작업 설명 변경처럼 생성이 아닌 일은 묻지 말고 ops로 바로 처리한다. 사용자가 '기획 바뀌었어', '내용 바뀌었으니 정리해' 처럼 말하면 brief ops로 작업 설명을 고치고 sync를 true로 한다.",
   "규칙: 지시가 모호하면 가장 자연스러운 해석을 택하고 plan에 그 해석을 적는다. 이미지에 글자·로고·실존 인물 얼굴을 넣는 계획은 세우지 않는다.",
@@ -177,9 +178,12 @@ module.exports = function ({ handle, invoke, workspace, progress, settings }) {
   }
   const BRIEF_FIELDS = ["intent", "ratio", "seconds", "screen", "must", "avoid", "due", "purpose", "name"];
   async function applyOps(id, ops) {
-    const done = [], edits = [];
+    const done = [], edits = [], after = [];
     let open = "";
+    const hasEdit = (ops || []).some((x) => x && x.op === "edit");
     for (const op of (ops || []).slice(0, 30)) {
+      // 편집(승인 대기)과 같이 온 포토샵·AE·프리미어 작업은 편집이 끝난 뒤에 — 추출 컷이 레이어로 들어가게
+      if (hasEdit && op && ["psd", "ae", "premiere", "cut"].includes(op.op)) { after.push(op); continue; }
       if (!op || typeof op !== "object") continue;
       const g = await invoke("gen:read", { id });
       const items = g.items || [];
@@ -246,7 +250,7 @@ module.exports = function ({ handle, invoke, workspace, progress, settings }) {
         }
       }
     }
-    return { done, open, edits };
+    return { done, open, edits, after };
   }
 
   const SYNC_RULES = [
@@ -309,7 +313,7 @@ module.exports = function ({ handle, invoke, workspace, progress, settings }) {
             if (r.edits.length) {
               const AK = { extract: "투명 컷 추출", object: "물체만 고치기", text: "글자만 바꾸기", color: "색만 바꾸기", remove: "물체 지우기", edit: "전체 편집" };
               update(id, orderId, (x) => {
-                x.edits = r.edits; x.gate = "edit"; x.status = "승인 대기";
+                x.edits = r.edits; x.afterOps = r.after; x.gate = "edit"; x.status = "승인 대기";
                 x.steps.push({ key: "edit", role: "generate", title: "Nano Banana 3 편집 (승인 후)", status: "승인 대기" });
                 report(x, "generate", "Nano Banana 3로 이렇게 고칠게요. 승인하면 시작해요 (새 이미지 " + r.edits.length + "장 · Flow).\n" + r.edits.map((e) => "· " + e.title + " — " + (AK[e.action] || e.action) + (e.object ? " (" + e.object + ")" : "") + (e.prompt ? ": " + e.prompt : "") + (e.hex ? " " + e.hex : "") + (e.why ? " — " + e.why : "")).join("\n"));
               });
@@ -506,7 +510,11 @@ module.exports = function ({ handle, invoke, workspace, progress, settings }) {
         try { await invoke("gen:flowEdit", { id, itemId: e.itemId, mediaId: e.mediaId, action: e.action, object: e.object, prompt: e.prompt, hex: e.hex, approved: true }); lines.push("· " + e.title + ": 완료"); }
         catch (err) { lines.push("· " + e.title + ": 실패 — " + (err.message || err)); }
       }
-      update(id, orderId, (x) => { const s2 = step(x, "edit"); if (s2) s2.status = lines.some((l) => /완료/.test(l)) ? "완료" : "오류"; x.status = "완료"; x.open = "cands"; report(x, "review", "편집 결과를 고르기 화면에 넣었어요.\n" + lines.join("\n"), "done"); });
+      let tail = "";
+      if ((o.afterOps || []).length && lines.some((l) => /완료/.test(l))) {
+        try { const r2 = await applyOps(id, o.afterOps); tail = r2.done.length ? "\n이어서: " + r2.done.join(" / ") : ""; } catch (err) { tail = "\n이어서 하려던 작업 실패: " + (err.message || err); }
+      }
+      update(id, orderId, (x) => { const s2 = step(x, "edit"); if (s2) s2.status = lines.some((l) => /완료/.test(l)) ? "완료" : "오류"; x.status = "완료"; x.open = "cands"; report(x, "review", "편집 결과를 고르기 화면에 넣었어요.\n" + lines.join("\n") + tail, "done"); });
       ping(id, { title: "하이퍼 플로우 · 편집 완료", body: lines.join(" ").slice(0, 100) }, { refresh: true, open: "cands" });
     })().catch(() => {});
     return read(id).orders.slice().reverse();

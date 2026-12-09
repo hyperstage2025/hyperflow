@@ -1420,8 +1420,11 @@ module.exports = function register({ handle, workspace, progress, settings, invo
     const ids = await F.editMedia(mediaId, { action: act, object: obj, prompt, hex });
     const saved = [];
     for (const m of ids) {
-      const img = await F.fetchPreview(m);
-      const name = safe(it.title) + "_편집_" + m.slice(0, 8) + (act === "extract" ? ".png" : img.ext);
+      // A컷에서 뽑은 투명 컷은 포토샵·애프터 이펙트 레이어로 쓰니 2K 원본으로 받는다 (한 번에 한 장씩)
+      let img = null;
+      if (act === "extract" && src.aFile) { try { const dl = await F.download(m, "2K"); img = { buffer: fs.readFileSync(dl.file), ext: path.extname(dl.name) || ".png" }; try { fs.unlinkSync(dl.file); } catch {} } catch (e) { event({ log: "2K로 받지 못해 미리보기 크기로 저장해요: " + (e.message || e) }); } }
+      if (!img) img = await F.fetchPreview(m);
+      const name = safe(it.title) + "_" + (act === "extract" ? "추출_" + safe(obj || "물체") : "편집") + "_" + m.slice(0, 8) + (act === "extract" ? ".png" : img.ext);
       fs.writeFileSync(path.join(genDir(id, true), name), img.buffer);
       saved.push({ mediaId: m, file: name, at: now(), round: it.round, stage: it.stage, prompt: prompt || "", refs: ["flow:" + mediaId], model: "Flow · Nano Banana 3 · " + ({ edit: "편집", object: "물체 편집", extract: "추출(투명)", color: "색", remove: "지우기" }[act] || act), editOf: mediaId, editAction: act, editObject: obj || "", alpha: act === "extract", liked: false, hearted: false });
     }

@@ -49,9 +49,9 @@ window.tabEdit = function () {
     panel = '<div class="card"><b>AI 영상 그대로</b><p class="muted">채택 컷을 시작 컷으로 만든 영상을 그대로 써요. 손으로 고칠 곳이 많다면 아래 다른 방식을 골라 주세요.</p>' +
       btn("영상 만들기로", "sugGo", { cls: "primary", data: { go: "acuts", k: "_" } }) + "</div>";
   } else if (method === "ps") {
-    const list = imgs.length ? '<div class="edgrid">' + imgs.map((x) => '<label class="edpick' + (ED.sel.has(x.key) ? " on" : "") + '"><input type="checkbox" class="edSel" data-k="' + esc(x.key) + '"' + (ED.sel.has(x.key) ? " checked" : "") + '><img src="' + esc(x.url) + '" alt=""><span>' + esc(x.scene) + "</span></label>").join("") + "</div>" : '<p class="muted">아직 채택 이미지가 없어요. 고르기에서 채택 컷을 먼저 정해 주세요.</p>';
+    const list = imgs.length ? '<div class="edgrid">' + imgs.map((x) => '<label class="edpick' + (ED.sel.has(x.key) ? " on" : "") + '"><input type="checkbox" class="edSel" data-k="' + esc(x.key) + '"' + (ED.sel.has(x.key) ? " checked" : "") + '><img src="' + esc(x.url) + '" alt="">' + ((x.layers || []).length ? '<em class="nb3tag">NB3 레이어 ' + x.layers.length + "</em>" : "") + '<span>' + esc(x.scene) + "</span></label>").join("") + "</div>" : '<p class="muted">아직 채택 이미지가 없어요. 고르기에서 채택 컷을 먼저 정해 주세요.</p>';
     panel = '<div class="card"><div class="row spread"><b>채택 컷 → 레이어 PSD</b><span class="muted">' + ED.sel.size + "장 고름</span></div>" +
-      '<p class="muted">포토샵이 열려 장마다 <b>피사체(레이어 마스크) · 배경(빈 자리 채움) · 원본(숨김)</b> 레이어로 나눠 저장해요. 픽셀을 잘라내지 않고 마스크라서, 잘못 잘린 곳은 마스크로 바로 고치면 돼요.</p>' + list +
+      '<p class="muted">포토샵이 열려 장마다 <b>피사체(레이어 마스크) · 배경(빈 자리 채움) · 원본(숨김)</b> 레이어로 나눠 저장해요. 픽셀을 잘라내지 않고 마스크라서, 잘못 잘린 곳은 마스크로 바로 고치면 돼요. <b>NB3 레이어</b> 표시가 있는 컷은 Flow(Nano Banana 3)로 뽑은 물체 컷을 그대로 레이어로 넣어 더 정확해요 — 고르기 화면 › 이미지 크게 보기 › NB3 편집 › 투명 컷 추출로 만들 수 있어요.</p>' + list +
       '<div class="ofrow">' + ofField("size", "화면 (PSD 크기)") + "</div>" + (ED.ofOpen === "size" ? ofPanel() : "") +
       '<div class="row end">' + btn("모두 고르기", "edAll", { cls: "ghost small" }) + btn("레이어 PSD 만들기", "edPsd", { cls: "primary", ic: "image" }) + "</div></div>";
   } else if (method === "ae") {

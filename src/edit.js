@@ -70,12 +70,29 @@ const waitFile = (f, ms) => new Promise((ok, bad) => { const t0 = Date.now(); co
 function psJsx(jobs, done, target) {
   return `#target photoshop
 app.displayDialogs = DialogModes.NO;
-var jobs = ${JSON.stringify(jobs.map((j) => ({ src: j.src.replace(/\\/g, "/"), out: j.out.replace(/\\/g, "/") })))};
+var jobs = ${JSON.stringify(jobs.map((j) => ({ src: j.src.replace(/\\/g, "/"), out: j.out.replace(/\\/g, "/"), layers: (j.layers || []).map((l) => ({ file: l.file.replace(/\\/g, "/"), name: l.name })) })))};
 var log = [];
 function sid(s){ return stringIDToTypeID(s); } function cid(s){ return charIDToTypeID(s); }
 function px(v){ return new UnitValue(v, "px"); }
 function caFill(){ var f = new ActionDescriptor(); f.putEnumerated(cid("Usng"), cid("FlCn"), sid("contentAware")); f.putUnitDouble(cid("Opct"), cid("#Prc"), 100); f.putEnumerated(cid("Md  "), cid("BlnM"), cid("Nrml")); executeAction(cid("Fl  "), f, DialogModes.NO); }
 function maskFromSel(){ var m = new ActionDescriptor(); m.putClass(cid("Nw  "), cid("Chnl")); var r = new ActionReference(); r.putEnumerated(cid("Chnl"), cid("Chnl"), cid("Msk ")); m.putReference(cid("At  "), r); m.putEnumerated(cid("Usng"), cid("UsrM"), cid("RvlS")); executeAction(cid("Mk  "), m, DialogModes.NO); }
+function selTrans(add){ var d = new ActionDescriptor(); var r = new ActionReference(); r.putProperty(cid("Chnl"), cid("fsel")); d.putReference(cid("null"), r); var t = new ActionReference(); t.putEnumerated(cid("Chnl"), cid("Chnl"), cid("Trsp")); d.putReference(cid("T   "), t); executeAction(add ? cid("AddT") : cid("setd"), d, DialogModes.NO); }
+// Nano Banana 3로 뽑은 투명 컷(그림과 같은 크기·같은 자리)을 레이어로 넣는다
+function placeLayers(doc, list, above){
+  var out = [];
+  for (var q = 0; q < list.length; q++) {
+    try {
+      var ld = app.open(File(list[q].file));
+      if (Math.round(ld.width.as("px")) !== Math.round(doc.width.as("px")) || Math.round(ld.height.as("px")) !== Math.round(doc.height.as("px"))) ld.resizeImage(doc.width, doc.height, doc.resolution, ResampleMethod.BICUBICAUTOMATIC);
+      var src = ld.activeLayer; if (src.isBackgroundLayer) src.isBackgroundLayer = false;
+      var nl = src.duplicate(doc, ElementPlacement.PLACEATBEGINNING);
+      ld.close(SaveOptions.DONOTSAVECHANGES); app.activeDocument = doc;
+      nl.name = "레이어 " + (q + 1) + " · " + (list[q].name || "물체"); nl.move(above, ElementPlacement.PLACEBEFORE); above = nl;
+      out.push(nl);
+    } catch (e) { log.push({ out: list[q].file, ok: false, note: "NB3 레이어를 넣지 못함: " + e }); try { app.activeDocument = doc; } catch (e2) {} }
+  }
+  return out;
+}
 function savePng(doc, layer, file, hideOthers){ // 한 레이어만 보이게 해서 투명 PNG로 내보낸다
   var vis = []; for (var k = 0; k < doc.layers.length; k++) { vis.push(doc.layers[k].visible); doc.layers[k].visible = (doc.layers[k] === layer); }
   var o = new PNGSaveOptions(); o.compression = 6; doc.saveAs(File(file), o, true, Extension.LOWERCASE);
@@ -122,7 +139,13 @@ for (var i = 0; i < jobs.length; i++) {
     var subj = base.duplicate(); subj.name = "피사체 (마스크로 고치기)";
     subj.move(plate, ElementPlacement.PLACEBEFORE); // 위에서부터 피사체 · 배경 · 원본
     doc.activeLayer = subj;
-    var got = false;
+    var got = false, nb3 = (j.layers && j.layers.length) ? placeLayers(doc, j.layers, subj) : [];
+    if (nb3.length) {
+      // Flow(Nano Banana 3)가 뽑은 물체 컷이 있으면 그걸 피사체 레이어로 쓴다 — 포토샵 자동 누끼보다 정확
+      subj.remove(); subj = nb3[0];
+      for (var t = 0; t < nb3.length; t++) { doc.activeLayer = nb3[t]; selTrans(t > 0); }
+      got = true; note = "Nano Banana 3 레이어 " + nb3.length + "장 사용";
+    } else
     try { var d0 = new ActionDescriptor(); d0.putBoolean(sid("sampleAllLayers"), false); executeAction(sid("autoCutout"), d0, DialogModes.NO); got = true; } catch (e) { note = "피사체를 자동으로 찾지 못했어요 — 마스크를 직접 그려 주세요"; }
     var base0 = j.out.replace(/\\.psd$/i, "");
     if (got) {
@@ -130,7 +153,8 @@ for (var i = 0; i < jobs.length; i++) {
       doc.selection.expand(px(Math.max(6, Math.round(doc.width.as("px") / 300))));
       doc.selection.feather(px(Math.max(3, Math.round(doc.width.as("px") / 600))));
       var ch = doc.channels.add(); ch.name = "피사체 알파"; doc.selection.store(ch); doc.activeChannels = doc.componentChannels;
-      doc.activeLayer = subj; doc.selection.load(ch); maskFromSel(); doc.selection.deselect();
+      if (!nb3.length) { doc.activeLayer = subj; doc.selection.load(ch); maskFromSel(); }
+      doc.selection.deselect();
       // 배경: 피사체가 빠진 자리를 채워서, 피사체가 움직여도 뒤가 비지 않게
       // 피사체가 화면 대부분이면 채울 '주변'이 없다 → 억지로 채우면 깨지므로 배경은 원본 그대로 두고 알려 준다
       var hist = ch.histogram, tot = 0, on = 0; for (var hb = 0; hb < 256; hb++) { tot += hist[hb]; if (hb >= 128) on += hist[hb]; }
@@ -139,7 +163,9 @@ for (var i = 0; i < jobs.length; i++) {
       else { doc.activeLayer = plate; fill = fillHole(doc, ch); doc.selection.deselect(); }
       // 영상용 따로 내보내기: 피사체(투명 PNG) · 배경(꽉 찬 PNG) · 알파(흑백 매트)
       base.visible = false;
-      savePng(doc, subj, base0 + "_피사체.png"); savePng(doc, plate, base0 + "_배경.png");
+      if (nb3.length) { for (var t2 = 0; t2 < nb3.length; t2++) savePng(doc, nb3[t2], base0 + "_레이어" + (t2 + 1) + ".png"); }
+      else savePng(doc, subj, base0 + "_피사체.png");
+      savePng(doc, plate, base0 + "_배경.png");
       try {
         var m = doc.duplicate("matte", true); m.flatten(); m.selection.selectAll();
         var bc = new SolidColor(); bc.rgb.red = bc.rgb.green = bc.rgb.blue = 0; m.selection.fill(bc);
@@ -147,7 +173,7 @@ for (var i = 0; i < jobs.length; i++) {
         var po = new PNGSaveOptions(); m.saveAs(File(base0 + "_알파.png"), po, true, Extension.LOWERCASE); m.close(SaveOptions.DONOTSAVECHANGES);
       } catch (e5) { note += " 알파 PNG 실패: " + e5; }
     }
-    base.visible = false; plate.visible = true; subj.visible = true;
+    base.visible = false; plate.visible = true; subj.visible = true; for (var t3 = 0; t3 < nb3.length; t3++) nb3[t3].visible = true;
     var o = new PhotoshopSaveOptions(); o.layers = true; o.alphaChannels = true;
     doc.saveAs(File(j.out), o, true);
     doc.close(SaveOptions.DONOTSAVECHANGES);
@@ -185,7 +211,8 @@ for (var i = 0; i < jobs.length; i++) {
       L.inPoint = 0; L.outPoint = comp.duration;
       if (L.name.indexOf("원본") === 0) { L.enabled = false; continue; }
       L.threeDLayer = true;
-      var z = L.name.indexOf("배경") === 0 ? zoom * 0.6 : 0;
+      var ln = /^레이어 (\\d+)/.exec(L.name); // Nano Banana 3 레이어: 번호가 클수록(위에 쌓인 것) 카메라에 조금 더 가깝게
+      var z = L.name.indexOf("배경") === 0 ? zoom * 0.6 : ln ? -zoom * 0.06 * Number(ln[1]) : 0;
       var p = L.property("ADBE Transform Group").property("ADBE Position"); var v = p.value; p.setValue([v[0], v[1], z]);
       var s = (100 * (zoom + z) / zoom) * 1.06 * FIT; L.property("ADBE Transform Group").property("ADBE Scale").setValue([s, s, s]);
     }
@@ -237,7 +264,8 @@ module.exports = function ({ handle, workspace, invoke, progress }) {
     const g = await invoke("gen:read", { id });
     const dir = projDir(id), out = [];
     (g.items || []).forEach((it, idx) => {
-      for (const r of it.results || []) if (r.aFile) { const f = path.join(dir, "01_시안", r.aFile); if (fs.existsSync(f)) out.push({ kind: "image", scene: it.title, order: idx, file: f, url: fileUrl(f), name: r.aFile, key: "i:" + r.aFile }); }
+      const alphaOf = (mid) => (it.results || []).filter((x) => x.alpha && x.editOf === mid && x.file && fs.existsSync(path.join(dir, "04_생성", x.file))).map((x) => ({ file: path.join(dir, "04_생성", x.file), name: x.editObject || "물체" }));
+      for (const r of it.results || []) if (r.aFile) { const f = path.join(dir, "01_시안", r.aFile); if (fs.existsSync(f)) out.push({ kind: "image", layers: alphaOf(r.mediaId), scene: it.title, order: idx, file: f, url: fileUrl(f), name: r.aFile, key: "i:" + r.aFile }); }
       for (const v of it.videos || []) { const fn = v.aFile || (v.liked ? v.file : ""); if (!fn) continue; const f = path.join(dir, "03_영상", fn); if (fs.existsSync(f)) out.push({ kind: "video", scene: it.title, order: idx, file: f, url: fileUrl(f), name: fn, key: "v:" + fn, a: !!v.aFile }); }
     });
     return out;
@@ -271,7 +299,7 @@ module.exports = function ({ handle, workspace, invoke, progress }) {
     if (isWin && !psWarnOff()) throw new Error("[PS_WARN] 포토샵이 스크립트마다 확인창을 띄워서 자동 작업이 멈춰요. 확인창 끄기를 허락해 주세요.");
     const src = (await sources(id)).filter((x) => x.kind === "image" && (!keys || keys.includes(x.key)));
     if (!src.length) throw new Error("레이어로 나눌 A컷 이미지를 골라 주세요.");
-    const od = outDir(id), jobs = src.map((x) => ({ src: x.file, out: path.join(od, unique(od, safe(x.scene) + "_레이어", ".psd")) }));
+    const od = outDir(id), jobs = src.map((x) => ({ src: x.file, layers: x.layers || [], out: path.join(od, unique(od, safe(x.scene) + "_레이어", ".psd")) }));
     const done = path.join(tmpDir(), "ps_done_" + Date.now() + ".txt");
     progress("포토샵에서 레이어를 나누는 중입니다… (" + jobs.length + "장)");
     const sz = /^(\d+)x(\d+)$/.exec(String(size || (await editDefaults(id, await sources(id))).size).replace(/\s*[x×]\s*/, "x"));

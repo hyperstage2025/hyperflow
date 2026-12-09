@@ -641,3 +641,4 @@ body.phone #toasts { left: 12px !important; right: 12px !important; top: auto; b
 .capsn li.new { background: rgba(139,155,255,.14); }
 .capsn li span { font-size: 11.5px; }
 .ubox.caps .ul { font-size: 12.5px; line-height: 1.55; } .ubox.caps .ul b { font-size: 12.5px; font-weight: 700; margin-right: 4px; }
+.edpick { position: relative; } .nb3tag { position: absolute; left: 8px; top: 8px; font-style: normal; font-size: 11px; font-weight: 700; padding: 2px 7px; border-radius: 999px; background: rgba(139,155,255,.9); color: #fff; }
