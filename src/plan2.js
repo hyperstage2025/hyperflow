@@ -26,11 +26,12 @@ module.exports = function register({ handle, workspace, progress, planner, codex
 
   handle("plan2:get", ({ id }) => Object.assign(read(id), { sections: SECTIONS, engines: ENG, defaultBrief: briefText(id) }));
   handle("plan2:run", ({ id, brief, engines }) => {
-    const st = read(id); st.brief = String(brief || st.brief || ""); st.at = Date.now(); st.plans = st.plans || {};
+    // 사용자가 적은 건 '추가로 전할 말'만 — 프로젝트 정보(brief.md·자료)는 여기서 자동으로 붙인다 (입력칸에 미리 채우지 않음)
+    const st = read(id); st.brief = String(brief == null ? st.brief || "" : brief).trim(); if (/^#\s.*\n-\s*상태:/.test(st.brief)) st.brief = ""; // 예전에 입력칸에 미리 채워졌던 프로젝트 정보는 버린다 st.at = Date.now(); st.plans = st.plans || {};
     const list = (Array.isArray(engines) && engines.length ? engines : Object.keys(ENG)).filter((k) => ENG[k]);
     for (const k of list) st.plans[k] = { status: "작성 중", at: Date.now() };
     write(id, st);
-    const prompt = "# 브리프\n" + st.brief + "\n\n(프로젝트 폴더의 brief.md 와 00_자료 · 레퍼런스가 있으면 함께 참고)\n\n위 내용으로 기획안 JSON을 만들어 줘.";
+    const prompt = "# 프로젝트 정보\n" + briefText(id) + (st.brief ? "\n\n# 이번에 추가로 전하는 말\n" + st.brief : "") + "\n\n(프로젝트 폴더의 brief.md 와 00_자료 · 레퍼런스가 있으면 함께 참고)\n\n위 내용으로 기획안 JSON을 만들어 줘.";
     for (const k of list) {
       const t0 = Date.now();
       const run = k === "claude" ? () => planner.runPrompt(prompt, { cwd: projDir(id), rules: RULES, timeoutMs: 300000 })

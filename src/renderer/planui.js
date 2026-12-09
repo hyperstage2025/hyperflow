@@ -20,7 +20,7 @@
       '<div class="cad-seg" role="tablist"><button role="tab" class="' + (PL.view === "compare" ? "on" : "") + '" data-act="plView" data-v="compare">비교</button><button role="tab" class="' + (PL.view === "paper" ? "on" : "") + '" data-act="plView" data-v="paper">페이퍼</button></div>' +
       '<div class="cad-hbtn">' + (PL.view === "paper" ? ["md", "pptx", "docx"].map((f) => '<button class="btn" data-act="plExport" data-f="' + f + '">' + f.toUpperCase() + "</button>").join("") + '<button class="btn primary" data-act="plExport" data-f="pdf">PDF 내보내기</button>' : '<button class="btn" data-act="plRun">세 AI에 다시 받기</button><button class="btn primary" data-act="plView" data-v="paper">합친 안으로 페이퍼 만들기</button>') + "</div></div>";
     if (PL.view === "paper") return '<div class="cadw">' + head + paper(d) + "</div>";
-    const brief = '<div class="pl-brief"><div class="nen">BRIEF · 같은 내용을 세 AI에 보냄</div><textarea id="plBrief" rows="3" placeholder="행사 · 인원 · 장소 · 길이 · 필요한 영상 · 키워드">' + esc(d.brief || d.defaultBrief || "") + '</textarea><button class="btn primary" data-act="plRun">세 AI에 보내기</button></div>';
+    const brief = '<div class="pl-brief"><div class="nen">세 AI에 같은 내용을 보내요 · 프로젝트 정보는 자동으로 붙어요</div><textarea id="plBrief" rows="2" placeholder="추가로 전할 말만 적어 주세요 (비워 두면 프로젝트 정보만 보내요)">' + esc(d.brief && d.brief !== d.defaultBrief && !/^#\s.*\n-\s*상태:/.test(d.brief) ? d.brief : "") + '</textarea><button class="btn primary" data-act="plRun">세 AI에 보내기</button></div>';
     const cols = ENG.map(([k, name, sub]) => {
       const p = plans[k] || {}, data = p.data || null;
       const st = p.status ? '<span class="tag ' + (p.status === "완료" ? "ok" : p.status === "실패" ? "bad" : "run") + '">' + esc(p.status) + "</span>" : '<span class="tag">대기</span>';
@@ -43,7 +43,7 @@
   Object.assign(ACT, {
     plView(d) { PL.view = d.v; render(); },
     plOrient(d) { PL.orient = d.v; try { localStorage.setItem("hfPlOrient", d.v); } catch {} render(); },
-    async plRun() { const b = $("#plBrief"); const brief = b ? b.value.trim() : (PL.d && PL.d.brief) || ""; if (!brief) return toast("브리프를 먼저 적어 주세요.", true); PL.d = Object.assign(PL.d || {}, await call("plan2:run", { id: S.cur.id, brief })); toast("세 AI에 기획안을 요청했어요. 오는 대로 여기에 보여요."); render(); },
+    async plRun() { const b = $("#plBrief"); const brief = b ? b.value.trim() : ""; PL.d = Object.assign(PL.d || {}, await call("plan2:run", { id: S.cur.id, brief })); toast("세 AI에 기획안을 요청했어요. 오는 대로 여기에 보여요."); render(); },
     async plPick(d) { const pk = Object.assign({}, PL.d.picks || {}); pk[d.s] = pk[d.s] === d.k ? "" : d.k; PL.d.picks = pk; render(); try { await call("plan2:pick", { id: S.cur.id, picks: pk }); } catch {} },
     async plExport(d) { try { const r = await busy("기획서를 " + d.f.toUpperCase() + "로 만드는 중…", () => call("plan2:export", { id: S.cur.id, format: d.f, orient: PL.orient, company: (S.settings && S.settings.company) || "" })); toast("저장했어요: " + r.name); call("shell:show", { target: r.path }).catch(() => {}); } catch (e) { toast("내보내지 못했어요: " + e.message, true); } },
   });
