@@ -4,6 +4,10 @@
 const USG = { v: null, at: 0, busy: false };
 const ICO_FLOW = '<svg viewBox="0 0 24 24" class="ui"><path d="M5 17c5 2 11-1 14-7l1-4-3 2c-1 4-5 7-10 7z" fill="#f2c94c"/><path d="M19 6l1-2" stroke="#8a6d1e" stroke-width="1.6" stroke-linecap="round"/></svg>';
 const ICO_GPT = '<svg viewBox="0 0 24 24" class="ui"><circle cx="12" cy="12" r="8.5" fill="none" stroke="#8fd3c1" stroke-width="2"/><path d="M8 12h8M12 8v8" stroke="#8fd3c1" stroke-width="2" stroke-linecap="round"/></svg>';
+const ICO_VEO = '<svg viewBox="0 0 24 24" class="ui"><rect x="3.5" y="6" width="12" height="12" rx="3" fill="none" stroke="#7fb2ff" stroke-width="2"/><path d="M15.5 10.5 20.5 8v8l-5-2.5z" fill="#7fb2ff"/></svg>';
+const ICO_RUNWAY = '<svg viewBox="0 0 24 24" class="ui"><path d="M6 19V5h6.5a4 4 0 0 1 0 8H6m6-0 6 6" fill="none" stroke="#f2b14c" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg>';
+const ICO_HF = '<svg viewBox="0 0 24 24" class="ui"><path d="M4 15c3-7 5-7 8 0s5 7 8 0" fill="none" stroke="#c8f060" stroke-width="2.2" stroke-linecap="round"/></svg>';
+const ICO_GEM = '<svg viewBox="0 0 24 24" class="ui"><path d="M12 3c.8 4.6 4.4 8.2 9 9-4.6.8-8.2 4.4-9 9-.8-4.6-4.4-8.2-9-9 4.6-.8 8.2-4.4 9-9z" fill="#8ab4ff"/></svg>';
 const ICO_CLAUDE = '<svg viewBox="0 0 24 24" class="ui"><path d="M12 3v18M3 12h18M5.6 5.6l12.8 12.8M18.4 5.6 5.6 18.4" stroke="#e0956b" stroke-width="2.2" stroke-linecap="round"/></svg>';
 
 const pct = (x) => (x == null || isNaN(x) ? "—" : Math.round(x) + "%");
@@ -22,44 +26,46 @@ function usageHtml() {
   const v = USG.v || {}, c = v.counts || {}, f = v.flow, g = v.gpt, cw = v.claudeWeb;
   const q = VQ.q || {}, rows = q.rows || [];
   const clamp = (x) => Math.max(0, Math.min(100, Math.round(x)));
-  const row = (o) => '<div class="rs-row' + (o.warn ? " warn" : "") + '"><div class="rs-t"><i class="rs-dot ' + (o.dot || "") + '"></i><b>' + o.name + "</b><span>" + o.left + "</span></div>" +
+  // 한 줄: [회사 아이콘 + 작동 점] 이름 · 남은 양 / 진행 막대 / 순번 · 시간 — 모두 왼쪽 정렬
+  const row = (o) => '<div class="rs-row' + (o.warn ? " warn" : "") + '"><span class="rs-ico">' + (o.ico || "") + '<i class="rs-dot ' + (o.dot || "") + '"></i></span><div class="rs-main"><div class="rs-t"><b>' + o.name + '</b><span class="rs-v">' + o.left + "</span></div>" +
     (o.pct == null ? "" : '<progress class="rs-bar' + (o.amber ? " amber" : "") + '" max="100" value="' + clamp(o.pct) + '"></progress>') +
-    '<div class="rs-s"><span>' + o.order + "</span><span>" + (o.time || "") + "</span></div></div>";
+    '<div class="rs-s"><span>' + o.order + "</span><span>" + (o.time || "") + "</span></div></div></div>";
   // Flow 이미지: 지금 진행 + 기다리는 프로덕션
   const ip = q.imageProg, wi = q.waitImages || [];
   const imgLeftN = (ip ? Math.max(0, ip.total - ip.n + 1) : 0) + wi.reduce((a, w) => a + (w.total || w.scenes || 0), 0);
-  const fl = row({ name: "Flow 이미지", dot: q.imageNow ? "on" : "", left: f && f.credits != null ? f.credits.toLocaleString() + " 남음" : "오늘 " + (c.flowImages || 0) + "장",
+  const fl = row({ ico: ICO_FLOW, name: "Flow 이미지", dot: q.imageNow ? "on" : "", left: f && f.credits != null ? f.credits.toLocaleString() + " 남음" : "오늘 " + (c.flowImages || 0) + "장",
     pct: ip ? (ip.n / ip.total) * 100 : null, order: q.imageNow ? "진행 " + (ip ? ip.n + "/" + ip.total : "") + " · 대기 " + wi.length : wi.length ? "대기 " + wi.length : "쉬는 중",
     time: imgLeftN ? "약 " + mins(imgLeftN * 45000) : "" });
-  const vrow = (tool, name, amber) => {
+  const vrow = (tool, name, amber, ico) => {
     const r = rows.filter((x) => x.tool === tool), cur = r.find((x) => x.status === "생성 중"), first = r[0];
     const pctv = cur && q.avg ? (cur.elapsed / Math.max(1, cur.elapsed + cur.left)) * 100 : null;
-    return row({ name, amber, dot: cur ? (amber ? "amber" : "on") : "", left: cur ? "진행 " + clamp(pctv || 0) + "%" : r.length ? "대기 " + r.length : "—", pct: pctv,
+    return row({ ico, name, amber, dot: cur ? (amber ? "amber" : "on") : "", left: cur ? "진행 " + clamp(pctv || 0) + "%" : r.length ? "대기 " + r.length : "—", pct: pctv,
       order: r.length ? "순번 " + r.map((x) => x.order).join("·") + (r.length > 1 ? " · 대기 " + (r.length - (cur ? 1 : 0)) : "") : "쉬는 중",
       time: r.length ? "남은 약 " + mins(r[r.length - 1].doneIn) : first ? "" : "" });
   };
   // Higgsfield: 웹 크레딧 잔액  + 진행 중 영상
   const hfv = v.hf, hr = rows.filter((x) => x.tool === "higgsfield"), hcur = hr.find((x) => x.status === "생성 중");
-  const hfRow = row({ name: "Higgsfield", dot: hcur ? "on" : hfv && hfv.balance != null && !hfv.login ? "on" : "", warn: hfv && (hfv.login || (hfv.balance != null && hfv.balance < 300)),
+  const hfRow = row({ ico: ICO_HF, name: "Higgsfield", dot: hcur ? "on" : hfv && hfv.balance != null && !hfv.login ? "on" : "", warn: hfv && (hfv.login || (hfv.balance != null && hfv.balance < 300)),
     left: hfv && hfv.login ? "로그인 필요" : hfv && hfv.balance != null ? Math.floor(hfv.balance).toLocaleString() + " 남음" : "연결 안 됨",
     pct: hcur && q.avg ? (hcur.elapsed / Math.max(1, hcur.elapsed + hcur.left)) * 100 : null,
     order: hr.length ? "순번 " + hr.map((x) => x.order).join("·") : !hfv || hfv.login ? '<a class="rs-link" data-act="hfConnect">' + (hfv && hfv.login ? "로그인하기" : "크레딧 연결") + "</a>" : "오늘 " + (c.hfCredits || 0).toLocaleString() + " 사용", time: hr.length ? "남은 약 " + mins(hr[hr.length - 1].doneIn) : hfv && hfv.at ? new Date(hfv.at).toLocaleTimeString("ko-KR", { hour: "2-digit", minute: "2-digit" }) + " 기준" : "" });
   const gp = g && g.primary ? g.primary : null, gs = g && g.secondary ? g.secondary : null;
-  const gpt = row({ name: "ChatGPT", dot: gp ? "on" : "", warn: gp && gp.usedPercent >= 80, left: gp ? pct(100 - (gp.usedPercent || 0)) + " 남음" : "오늘 " + (c.gptImages || 0) + "장",
+  const gpt = row({ ico: ICO_GPT, name: "ChatGPT", dot: gp ? "on" : "", warn: gp && gp.usedPercent >= 80, left: gp ? pct(100 - (gp.usedPercent || 0)) + " 남음" : "오늘 " + (c.gptImages || 0) + "장",
     pct: gp ? 100 - gp.usedPercent : null, order: gp ? winName(gp.windowMins) + " 한도" + (gs ? " · 주간 " + pct(100 - (gs.usedPercent || 0)) : "") : "연결 확인 필요", time: gp && gp.resetsAt ? resetText(gp.resetsAt).replace(" 초기화", "") + " 리셋" : "" });
-  const gem = row({ name: "Gemini", dot: "", left: "오늘 " + ((c.gemini || 0) + (c.geminiImages || 0)) + "회", pct: null, order: "기획 " + (c.gemini || 0) + " · 이미지 " + (c.geminiImages || 0), time: "" });
+  const gem = row({ ico: ICO_GEM, name: "Gemini", dot: "", left: "오늘 " + ((c.gemini || 0) + (c.geminiImages || 0)) + "회", pct: null, order: "기획 " + (c.gemini || 0) + " · 이미지 " + (c.geminiImages || 0), time: "" });
   const cs = cw && cw.session, wk = cw && cw.weekly, lim = v.claudeLimit;
-  const cl = cw && cs ? row({ name: "Claude", dot: "on", warn: cs.pct >= 80 || !!lim, left: (100 - cs.pct) + "% 남음", pct: 100 - cs.pct,
+  const cl = cw && cs ? row({ ico: ICO_CLAUDE, name: "Claude", dot: "on", warn: cs.pct >= 80 || !!lim, left: (100 - cs.pct) + "% 남음", pct: 100 - cs.pct,
       order: "세션 " + cs.pct + "% 사용" + (wk ? " · 주간 " + wk.pct + "%" : ""), time: (cs.reset || "").replace(/에\s*초기화|초기화/, "").replace(/^Resets\s*/i, "").trim() + " 리셋" })
-    : row({ name: "Claude", dot: "", warn: !!lim, left: lim ? "한도 도달" : cw && cw.login ? "로그인 필요" : "연결 안 됨", pct: null, order: '<a class="rs-link" data-act="claudeConnect">사용량 연결</a>', time: "" });
+    : row({ ico: ICO_CLAUDE, name: "Claude", dot: "", warn: !!lim, left: lim ? "한도 도달" : cw && cw.login ? "로그인 필요" : "연결 안 됨", pct: null, order: '<a class="rs-link" data-act="claudeConnect">사용량 연결</a>', time: "" });
   // 줄이기: 직접 고른 적이 있으면 그대로, 없으면 화면 세로가 짧을 때(1000px 미만) 줄여서 시작
   let fold = true; try { const v = localStorage.getItem("hfRsFold2"); if (v != null) fold = v === "1"; } catch {}
   // 접으면 제목 한 줄 + 핵심 숫자만 (Claude · ChatGPT · Higgsfield)
-  const chip = (n, v, w) => v ? '<span class="rs-c' + (w ? " warn" : "") + '"><b>' + n + "</b>" + v + "</span>" : "";
-  const sum = '<div class="rs-sum">' + chip("Claude", cw && cs ? (100 - cs.pct) + "%" : "", cw && cs && cs.pct >= 80) + chip("GPT", gp ? pct(100 - (gp.usedPercent || 0)) : "", gp && gp.usedPercent >= 80) +
-    chip("HF", hfv && hfv.balance != null ? Math.floor(hfv.balance).toLocaleString() : "", hfv && hfv.balance != null && hfv.balance < 300) + "</div>";
+  const chip = (ic, n, v, w) => v ? '<span class="rs-c' + (w ? " warn" : "") + '" title="' + n + '">' + ic + "<em>" + v + "</em></span>" : "";
+  const sum = '<div class="rs-sum">' + chip(ICO_CLAUDE, "Claude 남은 양", cw && cs ? (100 - cs.pct) + "%" : "", cw && cs && cs.pct >= 80) + chip(ICO_GPT, "ChatGPT 남은 양", gp ? pct(100 - (gp.usedPercent || 0)) : "", gp && gp.usedPercent >= 80) +
+    chip(ICO_HF, "Higgsfield 크레딧", hfv && hfv.balance != null ? Math.floor(hfv.balance).toLocaleString() : "", hfv && hfv.balance != null && hfv.balance < 300) +
+    chip(ICO_FLOW, "Flow 크레딧", f && f.credits != null ? f.credits.toLocaleString() : "", false) + "</div>";
   return '<div class="usage rs' + (fold ? " fold" : "") + '" role="group" aria-label="프로그램별 사용량과 순번"><div class="rs-h" data-act="usageFold" title="' + (fold ? "펼치기" : "접기") + '"><span class="rs-t">AI 사용량</span>' + (fold ? sum : "") + '<button class="rs-more" data-act="usageOpen">자세히</button><button class="rs-fold" data-act="usageFold" aria-label="' + (fold ? "펼치기" : "접기") + '"><svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="' + (fold ? "M6 15l6-6 6 6" : "M6 9l6 6 6-6") + '"/></svg></button></div>' +
-    (fold ? "" : fl + vrow("flow", "Flow 영상 · Veo") + vrow("runway", "Runway UNLIMITED", true) + hfRow + gpt + gem + cl) + "</div>";
+    (fold ? "" : fl + vrow("flow", "Flow 영상 · Veo", false, ICO_VEO) + vrow("runway", "Runway Unlimited", true, ICO_RUNWAY) + hfRow + gpt + gem + cl) + "</div>";
 }
 window.usageHtml = usageHtml;
 function vqHtml() {

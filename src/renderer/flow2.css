@@ -583,3 +583,32 @@ html.shell-win.app-factory .fxtop { padding-right: 132px !important; }
 /* 새 프로젝트: 해상도 */
 #npRes { flex: none; flex-wrap: nowrap; }
 .npresnote { flex: 1; min-width: 0; font-style: normal; font-size: 12px; line-height: 1.5; color: var(--dim); align-self: center; }
+/* ===== AI 사용량 (접기·펼치기 공통): 왼쪽 정렬 · 회사 아이콘 · 겹침 없음 ===== */
+.usage.rs, .usage.rs * { text-align: left; }
+.usage.rs .rs-h { display: flex; align-items: center; gap: 8px; justify-content: flex-start; min-width: 0; margin: 0; }
+.usage.rs .rs-h > .rs-t { flex: none; font-size: 13px; font-weight: 700; white-space: nowrap; }
+.usage.rs .rs-h .rs-more { margin-left: auto; flex: none; white-space: nowrap; }
+.usage.rs .rs-h .rs-fold { flex: none; }
+.usage.rs .rs-sum { display: flex; flex: 1 1 auto; min-width: 0; gap: 4px; overflow: hidden; flex-wrap: nowrap; }
+.usage.rs .rs-c { display: inline-flex; align-items: center; gap: 4px; flex: none; padding: 3px 8px 3px 5px; border-radius: 999px; font-size: 11.5px; line-height: 1; }
+.usage.rs .rs-c svg.ui { width: 13px; height: 13px; flex: none; }
+.usage.rs .rs-c em { font-style: normal; font-variant-numeric: tabular-nums; color: var(--text, #e8e9ec); }
+.usage.rs .rs-row { display: grid; grid-template-columns: 30px minmax(0, 1fr); gap: 10px; align-items: start; padding: 9px 0; border-top: 1px solid rgba(255, 255, 255, .07); }
+.usage.rs .rs-row:first-of-type { margin-top: 6px; }
+.usage.rs .rs-ico { position: relative; width: 30px; height: 30px; border-radius: 9px; display: grid; place-items: center; background: rgba(255, 255, 255, .07); }
+.usage.rs .rs-ico svg.ui { width: 17px; height: 17px; }
+.usage.rs .rs-ico .rs-dot { position: absolute; right: -2px; bottom: -2px; width: 9px; height: 9px; border: 2px solid rgba(16, 20, 44, .95); }
+.usage.rs .rs-main { min-width: 0; display: grid; gap: 4px; }
+.usage.rs .rs-main .rs-t { display: flex; align-items: baseline; gap: 8px; min-width: 0; font-size: 13px; }
+.usage.rs .rs-main .rs-t b { font-size: 13px; font-weight: 700; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+.usage.rs .rs-main .rs-t .rs-v { margin-left: auto; flex: none; font-size: 12px; color: var(--dim, #a9b2d8); white-space: nowrap; font-variant-numeric: tabular-nums; }
+.usage.rs .rs-row.warn .rs-v { color: #ff9a9a; }
+.usage.rs .rs-s { display: flex; gap: 8px; justify-content: space-between; font-size: 11.5px; color: var(--dim, #a9b2d8); min-width: 0; }
+.usage.rs .rs-s span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+.usage.rs .rs-s span:last-child { flex: none; }
+.usage.rs progress.rs-bar { width: 100%; height: 4px; }
+.usage.rs { align-items: stretch !important; justify-content: flex-start !important; }
+.usage.rs > .rs-h, .usage.rs > .rs-row { align-self: stretch; width: auto; }
+/* 접힌 줄: 다 안 들어가는 칩은 반쯤 잘리지 않고 통째로 숨긴다 (한 줄 높이 + 줄바꿈) */
+.usage.rs .rs-sum { flex-wrap: wrap !important; height: 22px; align-content: flex-start; align-items: center; }
+.usage.rs .rs-c { height: 22px; box-sizing: border-box; }
