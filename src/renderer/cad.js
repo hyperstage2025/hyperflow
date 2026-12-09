@@ -1568,7 +1568,7 @@ Object.assign(Editor.prototype, {
     if (this.em && ["1", "2", "3"].includes(k)) { this.emSetMode({ 1: "vert", 2: "edge", 3: "face" }[k]); return true; }
     if (low === "e") { this.gizmoSet("translate"); return true; }
     if (low === "r") { this.gizmoSet("rotate"); return true; }
-    if (low === "t") { this.gizmoSet("scale"); return true; }
+    if (low === "t" || low === "s") { this.gizmoSet("scale"); return true; }
     if (low === "d" && this.em) { this.emExtrude(); return true; }
     if (low === "i" && this.em) { this.emInset(); return true; }
     if (low === "m" && this.em) { this.emMerge(); return true; }
@@ -1592,9 +1592,13 @@ Object.assign(Editor.prototype, {
     if (ctrl) return false;
     if (k === "Tab") { this.editToggle(); return true; }
     if (this.em && ["1", "2", "3"].includes(k)) { this.emSetMode({ 1: "vert", 2: "edge", 3: "face" }[k]); return true; }
-    if (low === "g" && !ev.shiftKey) { this.modalStart("grab"); return true; }
-    if (low === "r" && !ev.shiftKey) { this.modalStart("rotate"); return true; }
-    if (low === "s" && !ev.shiftKey) { this.modalStart("scale"); return true; }
+    // G·R·S: 먼저 그 기즈모(X·Y·Z 손잡이 모두)로 바꾸고, 한 번 더 누르면 블렌더처럼 마우스로 바로 움직이기
+    if ((low === "g" || low === "r" || low === "s") && !ev.shiftKey) {
+      const gm = { g: "translate", r: "rotate", s: "scale" }[low], md = { g: "grab", r: "rotate", s: "scale" }[low];
+      if (this.gizmoMode !== gm) { this.gizmoSet(gm); this.opts.onToast && this.opts.onToast({ translate: "이동", rotate: "회전", scale: "크기" }[gm] + " 기즈모 — X·Y·Z 손잡이를 끌거나, " + low.toUpperCase() + "를 한 번 더 누르면 마우스로 바로"); }
+      else this.modalStart(md);
+      return true;
+    }
     if (low === "e" && this.em) { this.emExtrude(); return true; }
     if (low === "i" && this.em) { this.emInset(); return true; }
     if (low === "m" && this.em) { this.emMerge(); return true; }
