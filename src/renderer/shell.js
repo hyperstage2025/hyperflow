@@ -11,8 +11,8 @@
     if (m[1] !== "win") return; // 맥은 기본 신호등 버튼을 그대로 쓴다
     const c = document.createElement("div"); c.id = "winctl";
     // 오른쪽 위: 최소화 · 최대화 · 닫기 (애플 앱 같은 동그란 버튼)
-    const g = (d) => '<svg viewBox="0 0 12 12" aria-hidden="true"><path d="' + d + '" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"/></svg>';
-    c.innerHTML = '<button class="m" title="최소화" aria-label="최소화">' + g("M3.2 6h5.6") + '</button><button class="x" title="최대화" aria-label="최대화">' + g("M6 3.2v5.6M3.2 6h5.6") + '</button><button class="c" title="닫기" aria-label="닫기">' + g("M3.8 3.8l4.4 4.4M8.2 3.8l-4.4 4.4") + "</button>";
+    const g = (d) => '<svg viewBox="0 0 12 12" aria-hidden="true"><path d="' + d + '" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round"/></svg>';
+    c.innerHTML = '<button class="m" title="최소화" aria-label="최소화">' + g("M3.2 6h5.6") + '</button><button class="x" title="최대화" aria-label="최대화">' + g("M3.2 3.2h5.6v5.6H3.2z") + '</button><button class="c" title="닫기" aria-label="닫기">' + g("M3.8 3.8l4.4 4.4M8.2 3.8l-4.4 4.4") + "</button>";
     c.querySelector(".c").onclick = () => win("close");
     c.querySelector(".m").onclick = () => win("minimize");
     c.querySelector(".x").onclick = () => win("maximize");
@@ -21,8 +21,11 @@
     // 화면 어디든(버튼·입력칸·글·이미지·3D 화면이 아닌 빈 곳) 잡고 끌면 창이 움직인다
     const NO = "button, a, input, select, textarea, label, [contenteditable], [data-act], [data-nav], img, video, canvas, svg, .wcmsgs, .wcb, .cad-host, .s3view, #s3View, .cimg, details, summary, p, li, code, pre, .muted, h1, h2, b, span";
     let start = null, dragging = false;
+    // 창 옮기기는 맨 위 띠(약 44px)와 로고 줄에서만 — 패널 경계·빈 곳을 끌 때 창이 같이 움직이지 않게
     document.addEventListener("pointerdown", (e) => {
       if (e.button !== 0 || e.target.closest(NO)) return;
+      if (!(e.clientY <= 44 || e.target.closest("#side .brandrow, .fxtop, #windrag"))) return;
+      if (e.target.closest("#sideGrip, .resizer, .gutter, [data-resize], .wcresize, .split, .sash, [class*=grip], [id*=Grip]")) return;
       const sc = e.target.closest("#main, #side, #wchat, .card");
       // 스크롤 막대를 잡은 경우는 빼기
       if (sc && e.offsetX > sc.clientWidth - 2) return;

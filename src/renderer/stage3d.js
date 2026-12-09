@@ -358,7 +358,8 @@ function tabStage3d() {
   const pills = '<div class="s3steps">' + [[1, "도면 넣기"], [2, "치수 · 무대 사양"], [3, "3D · 조명"]].map(([k, t]) =>
     '<button class="s3st' + (k === n ? " on" : "") + (k < n ? " done" : "") + '"' + (can(k) ? ' data-act="s3Go" data-n="' + k + '"' : " disabled") + '><span>' + (k < n ? "✓" : k) + "</span>" + t + "</button>").join('<i class="s3bar"></i>') + "</div>";
   const body = step === 1 ? s3Step1(v) : step === "layers" ? (S3.an ? s3Step2() : '<div class="card muted">도면을 읽는 중입니다…</div>') : step === 2 ? s3StepSpec() : s3Step3(v);
-  return pills + body;
+  const head = window.stageSeg ? '<div class="cad-head s3head">' + stageSeg("stage3d") + "</div>" : "";
+  return head + pills + body;
 }
 
 // ---------- ① 도면 여러 장 ----------

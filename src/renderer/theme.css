@@ -586,3 +586,17 @@ label.f > span, .f > span { overflow-wrap: anywhere; }
 .hfword.fx b { font-weight: inherit; background: linear-gradient(180deg, #ffe27a, #ff9a2a); -webkit-background-clip: text; background-clip: text; color: transparent; }
 html.app-factory { --acc: #ffc35e; --acc2: #ff9a2a; --acc-strong: #ff8a1a; --acc-bg: rgba(255, 154, 42, 0.16); --acc-line: rgba(255, 190, 110, 0.5); }
 html.app-factory button.btn.primary, html.app-factory .btn.primary { background: linear-gradient(180deg, #ffc35e, #ff9a2a); color: #1a1205; border-color: transparent; box-shadow: 0 6px 22px rgba(255, 154, 42, 0.32); }
+
+/* 윈도우: 창 버튼은 무채색 (맥은 신호등 그대로 — 맥은 기본 버튼을 씀) */
+html.shell-win #winctl { gap: 2px; }
+html.shell-win #winctl button { width: 34px; height: 26px; border-radius: 8px; background: transparent !important; box-shadow: none; color: rgba(230, 232, 240, .72); }
+html.shell-win #winctl button svg { width: 11px; height: 11px; opacity: 1; color: currentColor; }
+html.shell-win #winctl button:hover { background: rgba(255, 255, 255, .1) !important; color: #fff; }
+html.shell-win #winctl button.c:hover { background: rgba(255, 255, 255, .18) !important; }
+html.shell-win #winctl button:active { background: rgba(255, 255, 255, .06) !important; }
+/* AI 사용량(오른쪽 아래): 펼치면 위로 떠오르는 패널 — 채팅 칸을 밀거나 잘리지 않게 */
+#wchat .wcres, #wchat.wcd.open .wcres { position: relative; overflow: visible !important; max-height: none !important; }
+#wchat .wcres:has(.usage.rs:not(.fold)) { height: 60px; }
+#wchat .wcres .usage.rs:not(.fold) { position: absolute; left: 0; right: 0; bottom: 0; z-index: 30; max-height: min(72vh, 620px); overflow-y: auto; overscroll-behavior: contain; scrollbar-width: thin; border-radius: 20px !important; background: rgba(16, 20, 44, 0.96) !important; backdrop-filter: blur(22px) saturate(1.2); box-shadow: 0 -20px 60px rgba(0, 0, 0, 0.5); }
+html.theme-black #wchat .wcres .usage.rs:not(.fold) { background: rgba(14, 14, 18, 0.97) !important; }
+#wchat .wcres .usage.rs:not(.fold) .rs-row small, #wchat .wcres .usage.rs:not(.fold) .ur-sub { display: revert; }

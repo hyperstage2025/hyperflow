@@ -266,7 +266,7 @@ function sideHtml() {
   // 주 메뉴 — 설계안: 대시보드 · 프로덕션 · 렌더 큐 · 에셋 · 팀 허브 · 일정 · 설정
   const items = [["overview", "대시보드", "OVERVIEW", "grid"], ["projects", "프로덕션", "PRODUCTIONS", "film"], ["queue", "진행 중인 작업", "LIVE", "list"], ["library", "에셋 라이브러리", "ASSETS", "lib"], ["factory", "하이퍼 팩토리", "TEAM", "team"], ["board", "일정", "SCHEDULE", "calendar"], ["settings", "설정", "SETTINGS", "gear"]];
   return brand + '<nav class="pnav">' + items.map(([k, label, en, ic]) => '<button class="navi' + (S.view === k ? " on" : "") + '" data-nav="' + k + '">' + ico(ic) + "<span>" + label + '</span><em class="nen">' + en + "</em></button>").join("") + "</nav>" +
-    (S.settings && S.settings.setupDone ? (window.teamSideHtml ? teamSideHtml() : "") + (window.usageHtml && (!window.rsInSide || rsInSide()) ? usageHtml() : "") + '<button class="navguide" data-act="tourOpen">' + ico("help") + "사용 가이드</button>" : "") + ws;
+    (S.settings && S.settings.setupDone ? (window.teamSideHtml ? teamSideHtml() : "") + '<button class="navguide" data-act="tourOpen">' + ico("help") + "사용 가이드</button>" + (window.usageHtml && (!window.rsInSide || rsInSide()) ? usageHtml() : "") : "") + ws;
 }
 
 // ---------- 앞/뒤 페이지 (마우스 옆 버튼 · Alt+←/→) ----------
@@ -300,30 +300,19 @@ window.navGo = navGo;
 const navBtns = document.createElement("div"); navBtns.id = "navBtns";
 navBtns.innerHTML = '<button data-nav-go="-1" title="이전 페이지 (마우스 뒤로 버튼 · Alt+←)" aria-label="이전 페이지"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M15 5l-7 7 7 7"/></svg></button><button data-nav-go="1" title="다음 페이지 (마우스 앞으로 버튼 · Alt+→)" aria-label="다음 페이지"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 5l7 7-7 7"/></svg></button>';
 navBtns.addEventListener("click", (e) => { const b = e.target.closest("[data-nav-go]"); if (b && !b.disabled) navGo(Number(b.dataset.navGo)); });
-// 모든 화면 맨 위의 얇은 막대: ‹ › 뒤로·앞으로 + 지금 위치 (브라우저·파인더처럼 늘 같은 자리)
-const VIEW_NAME = { overview: "대시보드", projects: "프로덕션", settings: "설정", board: "일정", library: "라이브러리", queue: "진행 중인 작업", taste: "내 스타일" };
+// 뒤로·앞으로: 왼쪽 막대 맨 위(창 버튼 줄)에 — 맥은 신호등 옆 오른쪽, 윈도우는 왼쪽. 따로 띠를 만들지 않는다
 function placeNav() {
   const off = window.HF_APP === "factory" || !S.settings || !S.settings.setupDone || S.view === "start" || S.view === "factory";
-  let bar = main.querySelector(":scope > .topnav");
-  if (off) { if (bar) bar.remove(); navBtns.remove(); return; }
-  if (!bar) {
-    bar = document.createElement("div"); bar.className = "topnav";
-    bar.innerHTML = '<div class="tnbtns"></div><div class="tncrumb"></div>';
-    main.prepend(bar);
-  }
-  const box = bar.querySelector(".tnbtns"); if (navBtns.parentNode !== box) box.appendChild(navBtns);
+  const side = document.getElementById("side");
+  if (off || !side) { navBtns.remove(); return; }
+  let holder = side.querySelector(":scope > .sidenav");
+  if (!holder) { holder = document.createElement("div"); holder.className = "sidenav"; side.prepend(holder); }
+  if (navBtns.parentNode !== holder) holder.appendChild(navBtns);
   navBtns.children[0].disabled = !NAVH.back.length; navBtns.children[1].disabled = !NAVH.fwd.length;
-  const inProj = S.view === "project" && S.cur && S.cur.project;
-  const parts = inProj ? [["프로덕션", "projects"], [S.cur.project.name, "home"], [(window.modeTitle ? modeTitle(S.tab) : TAB_TITLE[S.tab]) || ""]] : [[VIEW_NAME[S.view] || ""]];
-  const html = parts.filter((x) => x[0]).map((x, i, a) => (i < a.length - 1 ? '<button class="tnc" data-tn="' + x[1] + '">' + esc(String(x[0]).replace(/<[^>]+>/g, "")) + "</button><i>›</i>" : "<b>" + esc(String(x[0]).replace(/<[^>]+>/g, "")) + "</b>")).join("");
-  const cr = bar.querySelector(".tncrumb"); if (cr.innerHTML !== html) cr.innerHTML = html;
 }
-main.addEventListener("click", (e) => {
-  const b = e.target.closest(".tnc"); if (!b) return;
-  if (b.dataset.tn === "projects") { S.view = "projects"; render(); }
-  else if (b.dataset.tn === "home") { S.tab = "home"; render(); }
-});
 window.addEventListener("resize", placeNav);
+// 바깥 틀(html·body)은 절대 밀리지 않게 — 무언가를 펼치거나 포커스가 옮겨도 창 전체가 움직이지 않는다
+document.addEventListener("scroll", (e) => { const t = e.target; if (t === document || t === document.body || t === document.documentElement) { if (window.scrollX || window.scrollY) window.scrollTo(0, 0); document.body.scrollTop = 0; document.documentElement.scrollTop = 0; } }, true);
 // 마우스 4번(뒤로)·5번(앞으로) 버튼
 window.addEventListener("mouseup", (e) => { if (e.button === 3 || e.button === 4) { e.preventDefault(); navGo(e.button === 3 ? -1 : 1); } });
 window.addEventListener("mousedown", (e) => { if (e.button === 3 || e.button === 4) e.preventDefault(); });
@@ -359,7 +348,7 @@ const field = (label, path, type, extra) => '<label class="f"><span>' + label + 
   (type === "area" ? '<textarea data-bind="' + path + '" ' + (extra || "") + ">" + esc(getPath(S.cur, path)) + "</textarea>"
     : '<input type="' + (type || "text") + '" data-bind="' + path + '" value="' + esc(getPath(S.cur, path)) + '" ' + (extra || "") + ">") + "</label>";
 
-const TAB_TITLE = { setup: "직접 고치기", pick: "03 고르기", dash: "팀 현황", direct: "디렉팅", plan: "작업 설명 · 산출물 목록", brief: "작업 설명", bible: "스타일 방향", scenes: "01 스토리보드", queue: "02 생성", videos: "04 영상", cands: "후보", acuts: "채택 컷", concept: "시안", board: "콘티 문서 (PPT)", video: "모션 · 영상", stage3d: "3D 프리비즈", cad: "STAGE CAD", plan2: "기획 스튜디오", edit: "편집 방식" };
+const TAB_TITLE = { setup: "직접 고치기", pick: "03 고르기", dash: "팀 현황", direct: "디렉팅", plan: "작업 설명 · 산출물 목록", brief: "작업 설명", bible: "스타일 방향", scenes: "01 스토리보드", queue: "02 생성", videos: "04 영상", cands: "후보", acuts: "채택 컷", concept: "시안", board: "콘티 문서 (PPT)", video: "모션 · 영상", stage3d: "3D 무대", cad: "3D 무대", plan2: "기획 스튜디오", edit: "포스트 프로덕션" };
 const TAB_SUB = {
   dash: "네 친구가 순서대로 일을 맡아요. 지금 누구 차례인지, 다음에 뭘 하면 되는지 여기서 보면 됩니다.",
   setup: "작업 설명과 스타일 방향은 오른쪽 채팅에서 정해요. 자료를 넣고 말하면 카드로 정리돼요.",
@@ -813,7 +802,7 @@ document.addEventListener("click", (e) => {
   // a remove button sits inside a clickable thumbnail: only the innermost action runs
   e.stopPropagation();
   const fn = ACT[el.dataset.act];
-  if (fn) Promise.resolve(fn(el.dataset)).catch(() => {});
+  if (fn) Promise.resolve(fn(el.dataset, el)).catch(() => {});
 });
 
 // keep state in step with typing; save when the field loses focus

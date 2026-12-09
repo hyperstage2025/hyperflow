@@ -60,6 +60,7 @@
       }
     ],
     "asar": true,
+    "afterPack": "build/afterpack.js",
     "win": {
       "target": [
         {

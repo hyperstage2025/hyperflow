@@ -428,7 +428,31 @@ function bundledDwg2Dxf() {
   const sub = process.platform === "win32" ? ["win", "dwg2dxf.exe"] : process.platform === "darwin" ? ["mac", "dwg2dxf"] : ["linux", "dwg2dxf"];
   const roots = [process.env.HS_RESOURCES, process.resourcesPath && path.join(process.resourcesPath, "resources"), path.join(__dirname, "..", "resources")].filter(Boolean);
   for (const r of roots) { const f = path.join(r, "bin", sub[0], sub[1]); if (fs.existsSync(f)) return f; }
+  const dl = dwgLocalDir(); if (process.platform === "win32" && fs.existsSync(path.join(dl, "dwg2dxf.exe"))) return path.join(dl, "dwg2dxf.exe");
   return null;
+}
+// 윈도우: 설치 용량을 줄이려고 DWG 변환기(LibreDWG, 약 37MB)는 처음 DWG를 넣을 때 한 번만 내려받는다
+function dwgLocalDir() { try { return require("./platform").appDataDir("bin", "libredwg"); } catch { return path.join(os.homedir(), ".hyperflow", "libredwg"); } }
+let dwgGetting = null;
+async function ensureWinDwg(progress) {
+  if (process.platform !== "win32" || bundledDwg2Dxf() || findOda()) return;
+  if (dwgGetting) return dwgGetting;
+  dwgGetting = (async () => {
+    progress && progress("DWG 변환기를 처음 한 번 내려받는 중입니다… (약 15MB)");
+    const V = "0.15", url = "https://github.com/LibreDWG/libredwg/releases/download/" + V + "/libredwg-" + V + "-win64.zip";
+    const r = await fetch(url).catch(() => null);
+    if (!r || !r.ok) throw new Error("DWG 변환기를 내려받지 못했어요. 인터넷 연결을 확인하거나, 캐드에서 DXF로 저장해 넣어 주세요.");
+    const work = fs.mkdtempSync(path.join(os.tmpdir(), "hs-lr-")), zip = path.join(work, "lr.zip");
+    fs.writeFileSync(zip, Buffer.from(await r.arrayBuffer()));
+    const x = spawnSync("tar", ["-xf", zip, "-C", work], { windowsHide: true });
+    if (x.status !== 0) spawnSync("powershell", ["-NoProfile", "-Command", "Expand-Archive -Force -LiteralPath '" + zip + "' -DestinationPath '" + work + "'"], { windowsHide: true });
+    const find = (d) => { for (const n of fs.readdirSync(d)) { const f = path.join(d, n); if (fs.statSync(f).isDirectory()) { const g = find(f); if (g) return g; } else if (n.toLowerCase() === "dwg2dxf.exe") return f; } return null; };
+    const exe = find(work); if (!exe) throw new Error("내려받은 DWG 변환기에서 dwg2dxf.exe를 찾지 못했어요.");
+    const dst = dwgLocalDir(); fs.mkdirSync(dst, { recursive: true });
+    for (const n of fs.readdirSync(path.dirname(exe))) { const f = path.join(path.dirname(exe), n); if (/\.(exe|dll)$/i.test(n)) fs.copyFileSync(f, path.join(dst, n)); }
+    try { fs.rmSync(work, { recursive: true, force: true }); } catch {}
+  })().finally(() => { dwgGetting = null; });
+  return dwgGetting;
 }
 function dwgToDxf(dwg, outDir) {
   return new Promise((ok, bad) => {
@@ -649,7 +673,7 @@ module.exports = function register({ handle, workspace, progress, invoke }) {
     const name = unique(odir, path.basename(up, ext).replace(/[\\/:*?"<>|]/g, "_"), ext);
     fs.copyFileSync(up, path.join(odir, name));
     let dxf = path.join(odir, name);
-    if (ext === ".dwg") { progress("DWG를 DXF로 바꾸는 중입니다…"); dxf = await dwgToDxf(dxf, odir); }
+    if (ext === ".dwg") { progress("DWG를 DXF로 바꾸는 중입니다…"); await ensureWinDwg(progress); dxf = await dwgToDxf(dxf, odir); }
     const st = readState(id);
     Object.assign(st, { source: path.join(DIR, "원본", name), dxf: path.relative(projDir(id), dxf), roles: {}, crop: null, built: null });
     writeState(id, st);
@@ -781,7 +805,7 @@ module.exports = function register({ handle, workspace, progress, invoke }) {
       const name = unique(odir, path.basename(up, ext).replace(/[\\/:*?"<>|]/g, "_"), ext);
       fs.copyFileSync(up, path.join(odir, name));
       let dxf = "";
-      if (ext === ".dwg") { progress("DWG를 DXF로 바꾸는 중입니다… (" + name + ")"); dxf = path.relative(projDir(id), await dwgToDxf(path.join(odir, name), odir)); }
+      if (ext === ".dwg") { progress("DWG를 DXF로 바꾸는 중입니다… (" + name + ")"); await ensureWinDwg(progress); dxf = path.relative(projDir(id), await dwgToDxf(path.join(odir, name), odir)); }
       else if (ext === ".dxf") dxf = path.join(DIR, "원본", name);
       st.sources.push({ name, file: path.join(DIR, "원본", name), dxf, kind: ext === ".pdf" ? "pdf" : [".dxf", ".dwg"].includes(ext) ? "cad" : "image", at: now(), role: "" });
     }

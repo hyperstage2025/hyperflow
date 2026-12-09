@@ -4,12 +4,12 @@
 
 const MODES = {
   image: { label: "STILL", ko: "스틸 · 키비주얼", ic: "image", cls: "image", desc: "키비주얼 · 시안 · 포스터 — 생성부터 채택 컷, 레이어 분리, 규격 출력까지",
-    steps: [["scenes", "스토리보드"], ["queue", "생성"], ["pick", "고르기"], ["edit", "완성 방식 · 레이어"]] },
+    steps: [["scenes", "스토리보드"], ["queue", "생성"], ["pick", "고르기"], ["edit", "포스트 프로덕션"]] },
   video: { label: "MOTION", ko: "모션 · AI 영상", ic: "film", cls: "video", desc: "채택한 컷을 Veo 3.1 Lite 모션으로 — 아쉬운 컷만 Runway Unlimited",
-    steps: [["scenes", "스토리보드"], ["queue", "생성"], ["pick", "시작 컷 고르기"], ["videos", "영상"], ["edit", "완성 방식 · 후반"]] },
+    steps: [["scenes", "스토리보드"], ["queue", "생성"], ["pick", "시작 컷 고르기"], ["videos", "영상"], ["edit", "포스트 프로덕션"]] },
   stage3d: { label: "PREVIZ", ko: "3D 프리비즈", ic: "board", cls: "stage3d", desc: "도면 치수로 무대·공간 모델링, 조명, 프리비즈 렌더", steps: [["stage3d", "3D 프리비즈"]] },
-  edit: { label: "EDIT", ko: "편집 · 후반", ic: "list", cls: "video", desc: "컷 편집 · 자막 · 송출본 — 프리미어·AE 시퀀스로 정리",
-    steps: [["plan", "브리프"], ["edit", "편집 · 후반"]] },
+  edit: { label: "EDIT", ko: "편집 · 포스트", ic: "list", cls: "video", desc: "컷 편집 · 자막 · 송출본 — 프리미어·AE 시퀀스로 정리",
+    steps: [["plan", "브리프"], ["edit", "포스트 프로덕션"]] },
   plan: { label: "DOCS", ko: "기획 문서", ic: "doc", cls: "deliver", desc: "큐시트 · 제안서 · 콘티 — 자료를 분석해 산출물 목록과 일정 정리", steps: [["plan", "브리프 · 산출물 목록"]] },
 };
 const FIELDS = ["무대·LED", "브랜드 필름", "홍보·광고", "행사·컨퍼런스", "소셜 숏폼", "미디어파사드·전시", "기타"];
@@ -53,10 +53,10 @@ function methodCard(p) {
   const cur = METHODS[p.method] ? p.method : "ai";
   const keys = p.mode === "image" ? ["ai", "ps", "ae"] : ["ai", "ae", "premiere", "ps"];
   const L = { ai: p.mode === "image" ? "AI 결과 그대로" : "AI 영상 그대로" };
-  return '<div class="mcard2"><div class="mch"><b>완성 방식</b><span>' + (p.mode === "image" ? "이미지가 정해지면" : "영상이 정해지면") + ' 어떻게 마무리할지 — 언제든 바꿀 수 있어요</span></div><div class="mcgrid">' +
+  return '<div class="mcard2"><div class="mch"><b>포스트 프로덕션 방식</b><span>' + (p.mode === "image" ? "이미지가 정해지면" : "영상이 정해지면") + ' 어떻게 마무리할지 — 언제든 바꿀 수 있어요</span></div><div class="mcgrid">' +
     keys.map((k) => '<button class="mco' + (k === cur ? " on" : "") + '" data-act="homeMethod" data-k="' + k + '"><b>' + esc(L[k] || METHODS[k].label) + "</b><em>" + esc(METHODS[k].desc) + "</em></button>").join("") + "</div></div>";
 }
-ACT.homeMethod = async (d) => { S.cur.project.method = d.k; await saveProject(); render(); toast("완성 방식을 '" + METHODS[d.k].label + "'(으)로 정했어요."); };
+ACT.homeMethod = async (d) => { S.cur.project.method = d.k; await saveProject(); render(); toast("포스트 프로덕션 방식을 '" + METHODS[d.k].label + "'(으)로 정했어요."); };
 window.methodCard = methodCard;
 
 // ---------- 개요 윗줄: 경로 · 담당자 · 검색 · 알림 (시안) ----------

@@ -38,14 +38,21 @@
   const pid = () => (S.cur && S.cur.id) || null;
 
   // ---------- 화면 ----------
+  // 3D 무대: 모델러 · 도면 · 도면에서 세우기(조명 프리비즈)를 한 화면 위 전환으로
+  window.stageSeg = function (cur) {
+    const b = (k, t, act, extra) => '<button role="tab" class="' + (cur === k ? "on" : "") + '" data-act="' + act + '"' + (extra || "") + ">" + t + "</button>";
+    return '<div class="cad-seg stg" role="tablist">' + b("model", "모델링", "stageGo", ' data-v="model"') + b("sheet", "도면 (2D)", "stageGo", ' data-v="sheet"') + b("stage3d", "도면에서 세우기 · 조명", "stageGo", ' data-v="stage3d"') + "</div>";
+  };
   window.tabCad = function () {
     const v = CU.view;
     return '<div class="cadw">' +
-      '<div class="cad-head"><div><span class="nen">STAGE CAD · ' + esc((S.cur && S.cur.project && S.cur.project.name) || "") + '</span><h1>무대 모델러</h1></div>' +
-      '<div class="cad-seg" role="tablist"><button role="tab" class="' + (v === "model" ? "on" : "") + '" data-act="cadView" data-v="model">3D 모델</button><button role="tab" class="' + (v === "sheet" ? "on" : "") + '" data-act="cadView" data-v="sheet">도면</button></div>' +
+      '<div class="cad-head"><div class="cad-ttl"><span class="nen">3D STAGE · ' + esc((S.cur && S.cur.project && S.cur.project.name) || "") + '</span><h1>3D 무대</h1></div>' +
+      stageSeg(v) +
       '<span class="cad-save" id="cadSave"></span>' +
-      '<div class="cad-hbtn"><button class="btn" data-act="cadSketch">러프 스케치로 세우기</button><button class="btn" data-act="cadFromSpec">도면 3D에서 가져오기</button>' +
-      '<button class="btn" data-act="cadExport" data-k="obj">OBJ</button><button class="btn" data-act="cadExport" data-k="dxf">DXF</button><button class="btn" data-act="cadExport" data-k="png">PNG</button>' +
+      '<div class="cad-hbtn">' +
+      '<button class="btn" data-act="cadMenu" data-m="in">' + svg('<path d="M9 13V3M5 9l4 4 4-4M3 15h12"/>', 15) + "가져오기</button>" +
+      '<button class="btn" data-act="cadMenu" data-m="out">' + svg('<path d="M9 3v10M5 7l4-4 4 4M3 15h12"/>', 15) + "내보내기</button>" +
+      '<button class="btn" data-act="cadMenu" data-m="app">' + svg('<rect x="2.5" y="3" width="13" height="10" rx="2"/><path d="M6 16h6"/>', 15) + "외부 앱</button>" +
       (v === "model" ? '<button class="btn primary" data-act="cadView" data-v="sheet">도면 만들기</button>' : '<button class="btn primary" data-act="cadPrint">PDF로 저장 · 인쇄</button>') + "</div></div>" +
       (v === "sheet" ? sheetHtml() :
       '<div class="cad-body">' +
@@ -312,11 +319,44 @@
       if (!CU.ed) return toast("3D 모델을 먼저 열어 주세요.", true);
       const name = ((S.cur && S.cur.project && S.cur.project.name) || "무대") + "_STAGECAD";
       let r;
-      if (d.k === "obj") r = await call("cad:saveFile", { id: CU.pid, name: name + ".obj", text: CAD.toOBJ(CU.ed) });
+      if (d.k === "glb") r = await call("cad:saveFile", { id: CU.pid, name: name + ".glb", dataUrl: await CU.ed.exportGlb() });
+      else if (d.k === "obj") r = await call("cad:saveFile", { id: CU.pid, name: name + ".obj", text: CAD.toOBJ(CU.ed) });
       else if (d.k === "dxf") r = await call("cad:saveFile", { id: CU.pid, name: name + "_평면.dxf", text: CAD.toDXF(CU.ed.m) });
       else if (d.k === "svg") r = await call("cad:saveFile", { id: CU.pid, name: name + "_도면.svg", text: CU.lastSvg || CAD.sheetSVG(CU.ed.m, {}) });
       else if (d.k === "png") r = await call("cad:saveFile", { id: CU.pid, name: name + "_화면.png", dataUrl: CU.ed.shot() });
       if (r) { toast("저장했어요: " + r.name); call("shell:show", { target: r.path }).catch(() => {}); }
+    },
+    stageGo(d) { if (d.v === "stage3d") { S.tab = "stage3d"; render(); return; } S.tab = "cad"; CU.view = d.v; render(); },
+    cadMenu(d, el) {
+      const host = document.body, old = document.querySelector(".cad-dd"); if (old) { const same = old.dataset.m === d.m; old.remove(); if (same) return; }
+      const items = d.m === "in" ? [["cadSketch", "러프 스케치로 세우기", "손그림·사진을 보고 무대를 세워요"], ["cadFromSpec", "도면 3D에서 가져오기", "'도면에서 세우기'로 읽은 무대를 모델로"]]
+        : d.m === "out" ? [["cadExport", "GLB (블렌더·언리얼·웹)", "재질·색까지 들어가는 3D 파일", "glb"], ["cadExport", "OBJ (스케치업·맥스·C4D)", "", "obj"], ["cadExport", "DXF (평면도)", "", "dxf"], ["cadExport", "PNG (지금 화면)", "", "png"]]
+        : [["cadBlender", "블렌더로 열기", "지금 카메라·조명 그대로 블렌더 장면으로", "open"], ["cadBlender", "블렌더로 렌더 (Cycles)", "블렌더가 뒤에서 그려서 PNG로 — 앱은 계속 쓸 수 있어요", "render"], ["cadSketchup", "스케치업으로 보내기", "스케치업을 열고 모델을 가져와요"]];
+      const m = document.createElement("div"); m.className = "cad-dd"; m.dataset.m = d.m;
+      m.innerHTML = items.map(([act, t, sub, k]) => '<button data-act="' + act + '"' + (k ? ' data-k="' + k + '"' : "") + "><b>" + esc(t) + "</b>" + (sub ? "<span>" + esc(sub) + "</span>" : "") + "</button>").join("");
+      host.appendChild(m);
+      const a = (el && el.getBoundingClientRect && el.getBoundingClientRect()) || { left: 100, bottom: 100, right: 300 };
+      const w = 300; m.style.left = Math.max(8, Math.min(window.innerWidth - w - 8, a.right - w)) + "px"; m.style.top = a.bottom + 6 + "px";
+      m.addEventListener("click", () => setTimeout(() => m.remove(), 0));
+      setTimeout(() => document.addEventListener("pointerdown", function off(ev) { if (!m.contains(ev.target) && !ev.target.closest('[data-act="cadMenu"]')) { m.remove(); } document.removeEventListener("pointerdown", off, true); }, true), 0);
+    },
+    async cadBlender(d) {
+      const ed = CU.ed; if (!ed) return toast("3D 모델을 먼저 열어 주세요.", true);
+      const apps = await call("cad:extApps").catch(() => ({}));
+      if (!apps.blender) return toast("이 PC에서 블렌더를 찾지 못했어요. blender.org에서 설치하면 바로 연결돼요.", true);
+      const glb = await ed.exportGlb(), cam = ed.camInfo();
+      if (d.k === "open") { const r = await call("cad:blender", { id: CU.pid, glb, cam, render: false }); toast("블렌더를 여는 중이에요 — 무대·카메라·조명이 같이 들어가요."); return r; }
+      try {
+        const r = await busy("블렌더(Cycles)로 렌더하는 중… 처음엔 1~3분 걸려요", () => call("cad:blender", { id: CU.pid, glb, cam, render: true, samples: 128, size: [1920, 1080] }));
+        const m = dialogBox('<h2>블렌더 렌더</h2><img src="' + esc(r.url) + '" style="width:100%;border-radius:12px;display:block;margin:10px 0" alt=""><div class="row end"><button class="btn" id="brShow">폴더에서 보기</button><button class="btn primary" id="brOk">닫기</button></div>', "wide");
+        $("#brOk", m).onclick = closeDialog; $("#brShow", m).onclick = () => call("shell:show", { target: r.png }).catch(() => {});
+      } catch (e) { toast("블렌더 렌더 실패: " + e.message, true); }
+    },
+    async cadSketchup() {
+      const ed = CU.ed; if (!ed) return toast("3D 모델을 먼저 열어 주세요.", true);
+      const r = await call("cad:sketchup", { id: CU.pid, obj: CAD.toOBJ(ed) });
+      if (r.opened) toast("스케치업을 여는 중이에요 — 열리면 모델이 자동으로 들어가요. (안 들어가면 파일 › 가져오기로 OBJ)");
+      else { toast("이 PC에서 스케치업을 찾지 못해서 OBJ로 저장했어요. 스케치업에서 파일 › 가져오기로 넣어 주세요."); call("shell:show", { target: r.obj }).catch(() => {}); }
     },
     async cadPrint() {
       if (!CU.ed) return;

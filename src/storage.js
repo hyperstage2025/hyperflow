@@ -61,6 +61,15 @@ module.exports = function ({ handle, workspace, invoke, progress }) {
   // 켤 때마다 하루 지난 임시 파일은 조용히 지운다 (쌓이지 않게)
   setTimeout(() => { const day = Date.now() - 86400000; for (const p of tmpItems()) { try { if (fs.statSync(p).mtimeMs < day) rm(p); } catch {} } }, 90000).unref();
 
+  // 켤 때: 작업 브라우저 캐시가 400MB를 넘으면 (Flow 창이 꺼져 있을 때) 자동으로 비운다 — 로그인·쿠키는 그대로
+  setTimeout(async () => {
+    try {
+      const st = await invoke("flow:status", {}).catch(() => null); if (st && (st.running || st.busy)) return;
+      const items = cacheItems(), total = items.reduce((n, p) => n + sizeOf(p), 0);
+      if (total > 400 * 1024 * 1024) { for (const p of items) rm(p); progress && progress({ type: "storage", log: "작업 브라우저 캐시 " + human(total) + "를 정리했어요." }); }
+    } catch {}
+  }, 25000).unref();
+
   handle("storage:scan", async () => {
     const tmp = tmpItems(), cache = cacheItems(), pj = await projItems();
     const cats = [

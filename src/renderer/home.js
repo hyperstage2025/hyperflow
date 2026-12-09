@@ -50,16 +50,15 @@ window.homeSideHtml = function () {
     item("pick", "고르기", "check", "image", badge(st.acut || "")) +
     (on("video.motion") ? item("videos", "영상", "motion", "video", badge(st.vidRunning ? "진행" : st.clips || "", st.vidRunning)) : "") +
     '<details class="navmore"' + (["cad", "stage3d", "plan2", "concept", "board", "edit"].includes(S.tab) ? " open" : "") + '><summary class="navg">더 보기</summary>' +
-    tool("edit", "완성 방식 · 후반", "film", "edit") +
-    (on("stage.cad") ? tool("cad", "STAGE CAD · 모델러", "cube", "cad") : "") +
-    (on("stage.import") || on("stage.light") ? tool("stage3d", "도면 3D · 조명 렌더", "board", "stage3d") : "") +
+    tool("edit", "포스트 프로덕션", "film", "edit") +
+    (on("stage.cad") || on("stage.import") || on("stage.light") ? tool(S.tab === "stage3d" ? "stage3d" : on("stage.cad") ? "cad" : "stage3d", "3D 무대 · 모델링 · 렌더", "cube", "cad") : "") +
     (on("plan.multi") ? tool("plan2", "기획 스튜디오", "doc", "plan2") : "") +
     tool("concept", "시안", "image", "concept") + tool("board", "콘티 문서 (PPT)", "doc", "board") + "</details>" +
     '<div class="navg">TEAM</div>' +
     '<button class="navi nvc" data-nav="factory"><i class="nci">' + ico("team") + "</i><span>하이퍼 팩토리</span></button>" +
     '<button class="navi nvc" data-nav="overview"><i class="nci">' + ico("grid") + "</i><span>대시보드</span></button></nav>" +
-    (window.usageHtml && (!window.rsInSide || rsInSide()) ? usageHtml() : "") +
-    '<div class="hfoot"><button class="navi nvc" data-nav="settings"><i class="nci">' + ico("gear") + "</i><span>설정</span></button></div>";
+    '<div class="hfoot"><button class="navi nvc" data-nav="settings"><i class="nci">' + ico("gear") + "</i><span>설정</span></button></div>" +
+    (window.usageHtml && (!window.rsInSide || rsInSide()) ? usageHtml() : "");
 };
 
 window.tabHome = function () {

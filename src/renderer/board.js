@@ -122,7 +122,7 @@
     bdTab(d) { BD.tab = d.t; repaint(); },
     bdMonth(d) { const n = Number(d.n); if (!n) BD.month = ""; else { const b = BD.month ? new Date(BD.month + "-01T00:00") : new Date(); b.setDate(1); b.setMonth(b.getMonth() + n); BD.month = b.getFullYear() + "-" + pad(b.getMonth() + 1); } repaint(); },
     bdDay(d) { if (!on()) return toast("팀 메신저에 들어가야 팀 일정을 함께 쓸 수 있어요.", true); eventDialog(d.d); },
-    bdEv(d, e) { if (e) e.stopPropagation(); const ev = B().events.find((x) => x.id === d.id); if (ev) eventDialog(ev.date, ev); },
+    bdEv(d, e) { if (e && e.stopPropagation) e.stopPropagation(); const ev = B().events.find((x) => x.id === d.id); if (ev) eventDialog(ev.date, ev); },
     bdEvSave(d) {
       const item = { id: d.id || undefined, title: val("beT"), date: val("beD"), end: val("beE"), kind: val("beK"), pid: val("beP"), memo: val("beM") };
       if (!item.title || !item.date) return toast("제목과 날짜를 넣어 주세요.", true);

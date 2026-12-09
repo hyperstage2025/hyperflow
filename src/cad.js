@@ -44,8 +44,97 @@ module.exports = function register({ handle, workspace, progress, invoke }) {
     else fs.writeFileSync(out, String(text || ""), "utf8");
     return { path: out, name: path.basename(out), dir: d };
   });
-  // 재질 텍스처: 레퍼런스에서 바로 만든 그림 저장
   const fileUrl = (p) => "/file?p=" + encodeURIComponent(p) + "&t=" + Math.floor(fs.statSync(p).mtimeMs);
+  // ---------- 외부 3D 앱 연동: 블렌더(가져오기·렌더) · 스케치업(가져오기) ----------
+  const { spawn } = require("child_process");
+  const isWin = process.platform === "win32", isMac = process.platform === "darwin";
+  function verSort(a, b) { const n = (s) => (String(s).match(/\d+(\.\d+)*/) || ["0"])[0].split(".").map(Number); const x = n(a), y = n(b); for (let i = 0; i < 4; i++) if ((x[i] || 0) !== (y[i] || 0)) return (y[i] || 0) - (x[i] || 0); return 0; }
+  function findApp(kind) {
+    const c = [];
+    if (isWin) {
+      const pf = [process.env.ProgramFiles || "C:\\Program Files", process.env["ProgramFiles(x86)"] || "C:\\Program Files (x86)"];
+      for (const r of pf) {
+        if (kind === "blender") { const d = path.join(r, "Blender Foundation"); try { for (const v of fs.readdirSync(d).sort(verSort)) c.push(path.join(d, v, "blender.exe")); } catch {} }
+        else { for (const top of ["SketchUp", ""]) { const d = path.join(r, top); try { for (const v of fs.readdirSync(d).filter((x) => /^SketchUp/i.test(x)).sort(verSort)) c.push(path.join(d, v, "SketchUp.exe"), path.join(d, v, "SketchUp", "SketchUp.exe")); } catch {} } }
+      }
+      if (kind === "blender") { try { const steam = "C:\\Program Files (x86)\\Steam\\steamapps\\common\\Blender\\blender.exe"; c.push(steam); } catch {} }
+    } else if (isMac) {
+      if (kind === "blender") c.push("/Applications/Blender.app/Contents/MacOS/Blender");
+      else { try { for (const v of fs.readdirSync("/Applications").filter((x) => /^SketchUp/i.test(x)).sort(verSort)) { const d = path.join("/Applications", v); c.push(path.join(d, "SketchUp.app"), d.endsWith(".app") ? d : path.join(d, "SketchUp.app")); } } catch {} }
+    }
+    return c.find((f) => { try { return fs.existsSync(f); } catch { return false; } }) || null;
+  }
+  handle("cad:extApps", () => ({ blender: findApp("blender"), sketchup: findApp("sketchup") }));
+  // 블렌더: glb를 가져와 카메라·조명을 맞추고 (render면 Cycles로 그려서 PNG 저장, 아니면 블렌더 창으로 연다)
+  handle("cad:blender", async ({ id, glb, cam, render, samples, size }) => {
+    const exe = findApp("blender"); if (!exe) throw new Error("이 PC에서 블렌더를 찾지 못했어요. blender.org에서 설치한 뒤 다시 눌러 주세요.");
+    const d = dir(id, "내보내기"), base = "블렌더_" + new Date().toISOString().slice(0, 16).replace(/[-:T]/g, "");
+    const glbPath = path.join(d, unique(d, base, ".glb")); fs.writeFileSync(glbPath, Buffer.from(String(glb || "").replace(/^data:[^;]+;base64,/, ""), "base64"));
+    const png = path.join(d, unique(d, base + "_렌더", ".png"));
+    const [W, H] = size || [1920, 1080];
+    if (cam && cam.fov) cam.hfov = Math.max(W, H) === W ? (2 * Math.atan(Math.tan((cam.fov * Math.PI) / 360) * (W / H)) * 180) / Math.PI : cam.fov;
+    const py = [
+      "import bpy, math, mathutils",
+      "bpy.ops.wm.read_factory_settings(use_empty=True)",
+      "bpy.ops.import_scene.gltf(filepath=" + JSON.stringify(glbPath) + ")",
+      "sc = bpy.context.scene",
+      "sc.unit_settings.system = 'METRIC'",
+      "w = bpy.data.worlds.new('HF'); sc.world = w; w.use_nodes = True",
+      "bg = w.node_tree.nodes.get('Background'); bg.inputs[0].default_value = (0.05,0.055,0.07,1); bg.inputs[1].default_value = 0.6",
+      "sun = bpy.data.lights.new('Sun', 'SUN'); sun.energy = 2.2; sun.angle = math.radians(6); so = bpy.data.objects.new('Sun', sun); sc.collection.objects.link(so); so.rotation_euler = (math.radians(50), 0, math.radians(35))",
+      "fl = bpy.data.lights.new('Fill', 'AREA'); fl.energy = 900; fl.size = 8; fo = bpy.data.objects.new('Fill', fl); sc.collection.objects.link(fo); fo.location = (0, -10, 8); fo.rotation_euler = (math.radians(55), 0, 0)",
+      "bpy.ops.mesh.primitive_plane_add(size=400, location=(0,0,-0.002)); fp = bpy.context.active_object; fp.name = 'Floor'",
+      "fm = bpy.data.materials.new('Floor'); fm.use_nodes = True; fm.node_tree.nodes['Principled BSDF'].inputs['Base Color'].default_value = (0.04,0.042,0.05,1); fm.node_tree.nodes['Principled BSDF'].inputs['Roughness'].default_value = 0.45; fp.data.materials.append(fm)",
+      "c = " + JSON.stringify(cam || {}),
+      "cd = bpy.data.cameras.new('HF Camera'); co = bpy.data.objects.new('HF Camera', cd); sc.collection.objects.link(co); sc.camera = co",
+      "if c.get('pos'):",
+      "    co.location = c['pos']",
+      "    tgt = mathutils.Vector(c.get('target', [0,0,1])); dirv = tgt - co.location",
+      "    co.rotation_euler = dirv.to_track_quat('-Z', 'Y').to_euler()",
+      "    cd.angle = math.radians(c.get('hfov', 50))",
+      "sc.render.resolution_x = " + W + "; sc.render.resolution_y = " + H,
+      "sc.render.engine = 'CYCLES'; sc.cycles.samples = " + (Number(samples) || 128) + "; sc.cycles.use_denoising = True",
+      "try:",
+      "    prefs = bpy.context.preferences.addons['cycles'].preferences; prefs.get_devices()",
+      "    for t in ('OPTIX','CUDA','HIP','METAL','ONEAPI'):",
+      "        try:",
+      "            prefs.compute_device_type = t; prefs.get_devices(); ok = [x for x in prefs.devices if x.type == t]",
+      "            if ok:",
+      "                for x in prefs.devices: x.use = True",
+      "                sc.cycles.device = 'GPU'; break",
+      "        except Exception: pass",
+      "except Exception: pass",
+      "sc.view_settings.view_transform = 'AgX' if 'AgX' in [v.identifier for v in sc.view_settings.bl_rna.properties['view_transform'].enum_items] else 'Filmic'",
+      render ? "sc.render.filepath = " + JSON.stringify(png) + "\nbpy.ops.render.render(write_still=True)" : "bpy.ops.wm.save_as_mainfile(filepath=" + JSON.stringify(glbPath.replace(/\.glb$/, ".blend")) + ")",
+    ].join("\n");
+    const pyPath = path.join(d, "." + base + ".py"); fs.writeFileSync(pyPath, py, "utf8");
+    if (!render) {
+      const ch = spawn(exe, ["--python", pyPath], { detached: true, stdio: "ignore", windowsHide: false }); ch.unref();
+      return { opened: true, glb: glbPath, blend: glbPath.replace(/\.glb$/, ".blend") };
+    }
+    progress && progress({ type: "cad", log: "블렌더(Cycles)로 렌더하는 중이에요… 화면은 계속 쓰셔도 돼요." });
+    await new Promise((ok, bad) => {
+      const ch = spawn(exe, ["-b", "--python", pyPath], { windowsHide: true }); let err = "";
+      ch.stdout.on("data", (x) => { const m = /Sample (\d+)\/(\d+)/.exec(String(x)); if (m && progress) progress({ type: "cad", log: "블렌더 렌더 " + m[1] + "/" + m[2] }); });
+      ch.stderr.on("data", (x) => { err = (err + x).slice(-3000); });
+      ch.on("error", bad); ch.on("close", (code) => (fs.existsSync(png) ? ok() : bad(new Error("블렌더 렌더가 끝나지 않았어요 (" + code + "). " + err.split(/\r?\n/).filter(Boolean).slice(-2).join(" ")))));
+    });
+    try { fs.unlinkSync(pyPath); } catch {}
+    return { png, url: fileUrl(png), glb: glbPath };
+  });
+  // 스케치업: OBJ를 저장하고 스케치업을 열어 바로 가져오기 (루비 시작 스크립트)
+  handle("cad:sketchup", async ({ id, obj }) => {
+    const d = dir(id, "내보내기"), base = "스케치업_" + new Date().toISOString().slice(0, 16).replace(/[-:T]/g, "");
+    const objPath = path.join(d, unique(d, base, ".obj")); fs.writeFileSync(objPath, String(obj || ""), "utf8");
+    const exe = findApp("sketchup");
+    if (!exe) return { opened: false, obj: objPath };
+    const rb = path.join(d, "." + base + ".rb");
+    fs.writeFileSync(rb, "# encoding: UTF-8\nUI.start_timer(2, false) {\n  begin\n    Sketchup.active_model.import(" + JSON.stringify(objPath) + ", false)\n  rescue => e\n    UI.messagebox('하이퍼 플로우: 자동 가져오기가 안 되는 버전이에요. 파일 > 가져오기로 ' + " + JSON.stringify(objPath) + ")\n  end\n}\n", "utf8");
+    if (isMac) spawn("open", ["-a", exe, "--args", "-RubyStartup", rb], { detached: true, stdio: "ignore" }).unref();
+    else spawn(exe, ["-RubyStartup", rb], { detached: true, stdio: "ignore" }).unref();
+    return { opened: true, obj: objPath };
+  });
+  // 재질 텍스처: 레퍼런스에서 바로 만든 그림 저장
   handle("cad:saveTex", ({ id, name, dataUrl }) => {
     const d = dir(id, "재질"), base = String(name || "재질").replace(/[\\/:*?"<>|]/g, "_"), out = path.join(d, unique(d, base, ".png"));
     fs.writeFileSync(out, Buffer.from(String(dataUrl || "").replace(/^data:[^;]+;base64,/, ""), "base64"));

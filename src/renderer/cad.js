@@ -324,7 +324,7 @@ class Editor {
   }
   // ---------- 모델 변경 ----------
   push() { this.undoS.push(JSON.stringify(this.m)); if (this.undoS.length > 80) this.undoS.shift(); this.redoS = []; }
-  changed(noRebuild) { if (!noRebuild) this.rebuild(); if (this.em) { const e = this.ent(this.em.id); if (!e || e.type !== "mesh") this.editExit(); else this.emDraw(); } this.opts.onChange && this.opts.onChange(this.m); this.emitSel(); }
+  changed(noRebuild) { if (this.rfDirty) this.rfDirty(); if (!noRebuild) this.rebuild(); if (this.em) { const e = this.ent(this.em.id); if (!e || e.type !== "mesh") this.editExit(); else this.emDraw(); } this.opts.onChange && this.opts.onChange(this.m); this.emitSel(); }
   undo() { if (!this.undoS.length) return; this.redoS.push(JSON.stringify(this.m)); this.m = JSON.parse(this.undoS.pop()); this.sel = new Set([...this.sel].filter((id) => this.ent(id))); this.changed(); }
   redo() { if (!this.redoS.length) return; this.undoS.push(JSON.stringify(this.m)); this.m = JSON.parse(this.redoS.pop()); this.changed(); }
   ent(id) { return this.m.ents.find((e) => e.id === id); }
@@ -448,7 +448,7 @@ class Editor {
     for (const id of ids) { if (add && this.sel.has(id)) this.sel.delete(id); else this.sel.add(id); }
     this.rebuild(); this.emitSel();
   }
-  emitSel() { this.opts.onSelect && this.opts.onSelect([...this.sel].map((id) => this.ent(id)).filter(Boolean)); if (this.gizmoSync && !this.gz) this.gizmoSync(); }
+  emitSel() { if (this.rf) { this.rf.idleAt = performance.now(); this.rf.n = 0; } this.opts.onSelect && this.opts.onSelect([...this.sel].map((id) => this.ent(id)).filter(Boolean)); if (this.gizmoSync && !this.gz) this.gizmoSync(); }
   selected() { return [...this.sel].map((id) => this.ent(id)).filter(Boolean); }
   del() { if (!this.sel.size) return; this.push(); this.m.ents = this.m.ents.filter((e) => !this.sel.has(e.id)); this.sel.clear(); this.changed(); }
   copySel() { this.clip = this.selected().map(clone); }
@@ -977,6 +977,7 @@ Object.assign(Editor.prototype, {
       this.hq = (() => { try { return localStorage.getItem("hfCadHq") !== "0"; } catch { return true; } })();
       this.makeComposer();
       this.gizmoInit();
+      if (this.hq) this.rfInit();
     } catch (err) { console.warn("고품질 보기 준비 실패", err); }
   },
   makeComposer() {
@@ -985,24 +986,42 @@ Object.assign(Editor.prototype, {
     const c = new FX.EffectComposer(this.r); c.setPixelRatio(Math.min(2, window.devicePixelRatio || 1)); c.setSize(w, h);
     this.rp = new FX.RenderPass(this.scene, this.cam); c.addPass(this.rp);
     try { this.ao = new FX.GTAOPass(this.scene, this.cam, w, h); this.ao.blendIntensity = 0.85; c.addPass(this.ao); } catch {}
+    // LED·조명처럼 밝은 면만 은은하게 번지게 (언리얼 블룸처럼)
+    try { this.bloom = new FX.UnrealBloomPass(new THREE.Vector2(w, h), 0.3, 0.45, 1.5); c.addPass(this.bloom); } catch {}
     c.addPass(new FX.OutputPass()); this.composer = c;
   },
   frame() {
     if (this.pt && this.pt.on) { this.pt.step(); return; }
+    // 실시간 고품질: 화면이 멈추면 경로 추적으로 사진 품질까지 다듬고(최대 RF_MAX 장), 움직이면 바로 실시간 화면으로
+    const rf = this.rf;
+    if (rf && this.hq && this.autoRefine !== false && !this.modal && !this.em && !this.gz && !this.sel.size && this.tool === "select" && performance.now() - rf.idleAt > 900 && rf.ok) {
+      if (rf.dirty && !rf.building) { rf.building = true; this.ptBuild(rf.tracer).then(() => { rf.dirty = false; rf.building = false; rf.n = 0; }).catch(() => { rf.ok = false; rf.building = false; }); }
+      if (!rf.dirty && !rf.building) { if (rf.n < 96) { rf.tracer.renderSample(); rf.n++; rf.on = true; } return; }
+    }
+    if (rf) rf.on = false;
     if (this.hq && this.composer) { if (this.rp.camera !== this.cam) { this.rp.camera = this.cam; if (this.ao) this.ao.camera = this.cam; } this.composer.render(); }
     else this.r.render(this.scene, this.cam);
   },
-  setHq(on) { this.hq = !!on; try { localStorage.setItem("hfCadHq", on ? "1" : "0"); } catch {} },
-  // ---------- 경로 추적 렌더 (빛이 튕기는 것까지 계산 — 오래 둘수록 깨끗해짐) ----------
-  async pathStart(onProg) {
-    await import("./vendor/pt-shim.js");
-    const { WebGLPathTracer } = await import("./vendor/pathtracer.bundle.js");
-    if (this.emG) this.emG.visible = false; if (this.tc) this.tc.getHelper().visible = false;
-    const hide = []; this.scene.traverse((o) => { if ((o.isLine || o.isLineSegments || o.isPoints || o.isGridHelper || o === this.snapDot || o === this.ground || o.userData.hit || (o.isMesh && o.material && o.material.visible === false)) && o.visible) { o.visible = false; hide.push(o); } });
-    // 같은 모양이 반복되는 부재(객석 등)는 렌더 동안만 낱개 메쉬로 풀어 둔다 (경로 추적이 반복 메쉬를 못 그림)
-    const unInst = [];
-    this.scene.traverse((o) => { if (o.isInstancedMesh && o.visible) unInst.push(o); });
+  setHq(on) { this.hq = !!on; try { localStorage.setItem("hfCadHq", on ? "1" : "0"); } catch {} if (on) this.rfInit(); },
+  async rfInit() {
+    if (this.rf || this.rfLoading) return; this.rfLoading = true;
+    try {
+      await import("./vendor/pt-shim.js");
+      const { WebGLPathTracer } = await import("./vendor/pathtracer.bundle.js");
+      const tracer = new WebGLPathTracer(this.r); tracer.tiles.set(2, 2); tracer.filterGlossyFactor = 0.5; tracer.minSamples = 1; tracer.renderScale = Math.min(1, 1.2 / (window.devicePixelRatio || 1));
+      this.rf = { tracer, dirty: true, idleAt: performance.now(), n: 0, ok: true, on: false };
+      const poke = () => { if (!this.rf) return; this.rf.idleAt = performance.now(); this.rf.n = 0; try { tracer.updateCamera(); } catch {} };
+      this.ctl.addEventListener("change", poke);
+      this.canvas.addEventListener("pointerdown", poke);
+    } catch (e) { console.warn("다듬기 준비 실패", e); }
+    this.rfLoading = false;
+  },
+  rfDirty() { if (this.rf) { this.rf.dirty = true; this.rf.idleAt = performance.now(); this.rf.n = 0; } },
+  // 경로 추적용 장면 만들기: 보조선·격자·투명 판은 빼고, 반복 메쉬는 낱개로 풀고, 바닥을 깔아서 한 번에 넘긴다 (넘긴 뒤 원래대로)
+  async ptBuild(tracer) {
+    const hide = []; this.scene.traverse((o) => { if ((o.isLine || o.isLineSegments || o.isPoints || o.isGridHelper || o === this.snapDot || o === this.ground || o === this.emG || (this.tc && o === this.tc.getHelper()) || o.userData.hit || (o.isMesh && o.material && o.material.visible === false)) && o.visible) { o.visible = false; hide.push(o); } });
     const tmp = [];
+    const unInst = []; this.scene.traverse((o) => { if (o.isInstancedMesh && o.visible) unInst.push(o); });
     for (const o of unInst) {
       const g = new THREE.Group(), M = new THREE.Matrix4();
       const base = Array.isArray(o.material) ? o.material[0] : o.material, cache = {}, C = new THREE.Color();
@@ -1013,18 +1032,44 @@ Object.assign(Editor.prototype, {
       }
       g.matrixAutoUpdate = false; g.matrix.copy(o.matrix); o.parent.add(g); o.visible = false; tmp.push([o, g]);
     }
-    const tracer = new WebGLPathTracer(this.r); tracer.tiles.set(2, 2); tracer.filterGlossyFactor = 0.5; tracer.minSamples = 1; tracer.renderScale = 1;
-    // 바닥이 있어야 그림자·반사가 보인다
-    const floor = new THREE.Mesh(new THREE.PlaneGeometry(400, 400), new THREE.MeshStandardMaterial({ color: "#3a3c44", roughness: 0.6 })); floor.position.z = -0.002; this.scene.add(floor);
+    const floor = new THREE.Mesh(new THREE.PlaneGeometry(400, 400), new THREE.MeshStandardMaterial({ color: "#3a3c44", roughness: 0.55 })); floor.position.z = -0.002; this.scene.add(floor);
     const bg = this.scene.background; this.scene.background = new THREE.Color("#0e1018");
-    tracer.setScene(this.scene, this.cam);
-    const stop = () => { for (const [o, g] of tmp) { g.parent && g.parent.remove(g); o.visible = true; } this.pt = null; this.scene.remove(floor); this.scene.background = bg; hide.forEach((o) => (o.visible = true)); if (this.emG) this.emG.visible = true; if (this.tc) this.tc.getHelper().visible = !!this.tc.object; this.ctl.removeEventListener("change", onMove); this.opts.onMode && this.opts.onMode(this.modeInfo()); };
+    try { this.scene.updateMatrixWorld(true); tracer.setScene(this.scene, this.cam); }
+    finally { for (const [o, g] of tmp) { g.parent && g.parent.remove(g); o.visible = true; } this.scene.remove(floor); this.scene.background = bg; hide.forEach((o) => (o.visible = true)); }
+  },
+  async pathStart(onProg) {
+    await import("./vendor/pt-shim.js");
+    const { WebGLPathTracer } = await import("./vendor/pathtracer.bundle.js");
+    const tracer = new WebGLPathTracer(this.r); tracer.tiles.set(2, 2); tracer.filterGlossyFactor = 0.5; tracer.minSamples = 1; tracer.renderScale = 1;
+    await this.ptBuild(tracer);
     const onMove = () => { if (this.pt) tracer.updateCamera(); };
+    const stop = () => { this.pt = null; this.ctl.removeEventListener("change", onMove); try { tracer.dispose && tracer.dispose(); } catch {} if (this.rf) this.rf.n = 0; this.opts.onMode && this.opts.onMode(this.modeInfo()); };
     this.ctl.addEventListener("change", onMove);
     this.pt = { on: true, tracer, stop, step: () => { tracer.renderSample(); onProg && onProg(Math.floor(tracer.samples)); } };
     this.opts.onMode && this.opts.onMode(this.modeInfo());
   },
   pathStop() { if (this.pt) this.pt.stop(); },
+  // 외부 앱용: 지금 무대를 GLB(재질·색 포함)로. 블렌더·언리얼이 Y가 위인 형식이라 Z-위 → Y-위로 돌려 담는다
+  async exportGlb() {
+    const FX = this.FX || (await import("./vendor/fx.bundle.js")); const wrap = new THREE.Group(); wrap.rotation.x = -Math.PI / 2;
+    const copy = this.root.clone(true);
+    const kill = [], inst = [];
+    copy.traverse((o) => { if (o.isLine || o.isLineSegments || o.isPoints || o.userData.hit || (o.isMesh && o.material && o.material.visible === false)) kill.push(o); else if (o.isInstancedMesh) inst.push(o); });
+    kill.forEach((o) => o.parent && o.parent.remove(o));
+    // 그림이 아직 안 읽힌 텍스처는 빼고 색만 담는다 (내보내기가 멈추지 않게)
+    const okImg = (t) => { const im = t && t.image; return !!(im && ((im.width && im.height) || (im.data && im.width))); };
+    const fixMat = (m) => { if (!m) return m; const c = m.clone(); for (const k of ["map", "normalMap", "roughnessMap", "metalnessMap", "aoMap", "emissiveMap", "bumpMap", "alphaMap"]) if (c[k] && !okImg(c[k])) c[k] = null; return c; };
+    const mcache = new Map(); const fm = (m) => { if (!mcache.has(m)) mcache.set(m, fixMat(m)); return mcache.get(m); };
+    copy.traverse((o) => { if (o.isMesh && o.material) o.material = Array.isArray(o.material) ? o.material.map(fm) : fm(o.material); });
+    for (const o of inst) { const g = new THREE.Group(), M = new THREE.Matrix4(); for (let i = 0; i < o.count; i++) { o.getMatrixAt(i, M); const m = new THREE.Mesh(o.geometry, o.material); M.decompose(m.position, m.quaternion, m.scale); g.add(m); } g.position.copy(o.position); g.quaternion.copy(o.quaternion); g.scale.copy(o.scale); o.parent.add(g); o.parent.remove(o); }
+    // 이름: 부재 이름 그대로 (블렌더 아웃라이너에서 알아보게)
+    for (const [id, g0] of Object.entries(this.groups)) { const i = this.root.children.indexOf(g0), e = this.ent(id); if (i >= 0 && e && copy.children[i]) copy.children[i].name = (e.name || (TYPES[e.type] || {}).ko || e.type) + "_" + String(id).slice(0, 4); }
+    wrap.add(copy); wrap.updateMatrixWorld(true);
+    const buf = await new FX.GLTFExporter().parseAsync(wrap, { binary: true, onlyVisible: true });
+    let bin = ""; const u8 = new Uint8Array(buf); for (let i = 0; i < u8.length; i += 0x8000) bin += String.fromCharCode.apply(null, u8.subarray(i, i + 0x8000));
+    return "data:model/gltf-binary;base64," + btoa(bin);
+  },
+  camInfo() { const c = this.cam, t = this.ctl.target; return { pos: [c.position.x, c.position.y, c.position.z], target: [t.x, t.y, t.z], fov: c.isPerspectiveCamera ? c.fov : 40 }; },
   snapshot() { this.frame(); return this.canvas.toDataURL("image/png"); },
 
   // ---------- 기즈모 (오브젝트·편집 모드 공통) ----------
@@ -1093,7 +1138,7 @@ Object.assign(Editor.prototype, {
       this.rebuildOne(e);
     }
   },
-  rebuildOne(e) { const old = this.groups[e.id]; if (old) this.root.remove(old); const g = build(e, this.sel.has(e.id)); this.groups[e.id] = g; this.root.add(g); },
+  rebuildOne(e) { if (this.rfDirty) this.rfDirty(); const old = this.groups[e.id]; if (old) this.root.remove(old); const g = build(e, this.sel.has(e.id)); this.groups[e.id] = g; this.root.add(g); },
 
   // ---------- 편집 모드 (점 · 선 · 면) ----------
   editToggle() {

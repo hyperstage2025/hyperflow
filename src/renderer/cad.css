@@ -99,3 +99,19 @@
 .cad-keys { display: grid; grid-template-columns: 1fr 1fr; gap: 6px 18px; margin: 10px 0 14px; }
 .cad-keys div { display: flex; align-items: center; gap: 10px; font-size: 13px; }
 .cad-keys kbd { flex: 0 0 auto; padding: 3px 8px; border-radius: 6px; background: rgba(255, 255, 255, .08); border: 1px solid rgba(255, 255, 255, .12); font: 600 11.5px/1.3 inherit; color: #e8eaf0; }
+/* 3D 무대 머리: 제목 · 전환 · 저장 상태 · 메뉴 버튼 (줄어들면 줄바꿈, 글자 잘림 없이) */
+.cad-head { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 14px; }
+.cad-head .cad-ttl { min-width: 0; }
+.cad-head .cad-ttl h1 { white-space: nowrap; }
+.cad-seg.stg button { white-space: nowrap; }
+.cad-head .cad-hbtn { margin-left: auto; display: flex; flex-wrap: wrap; gap: 6px; }
+.cad-head .cad-hbtn .btn { display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; }
+.cad-head .cad-save { white-space: nowrap; }
+.s3head { margin-bottom: 14px; }
+.cad-dd { position: fixed; z-index: 9000; width: 300px; padding: 6px; border-radius: 14px; background: rgba(18, 20, 30, .97); border: 1px solid rgba(255, 255, 255, .1); box-shadow: 0 18px 48px rgba(0, 0, 0, .5); backdrop-filter: blur(16px); display: flex; flex-direction: column; gap: 2px; }
+.cad-dd button { display: flex; flex-direction: column; align-items: flex-start; gap: 2px; padding: 9px 12px; border: 0; border-radius: 10px; background: none; color: #e8eaf0; font: inherit; text-align: left; cursor: pointer; }
+.cad-dd button:hover { background: rgba(255, 255, 255, .08); }
+.cad-dd button b { font-size: 13px; font-weight: 600; }
+.cad-dd button span { font-size: 11.5px; color: #8e94a2; }
+.cad-vp .navgiz, .cad-host .navgiz { top: auto !important; bottom: 40px; }
+.s3st { white-space: nowrap; }
