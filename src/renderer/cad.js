@@ -266,7 +266,7 @@ function build(e, sel) {
     }
   }
   g.position.set((e.x || 0) * MM, (e.y || 0) * MM, (e.z || 0) * MM);
-  g.rotation.z = (e.rz || 0) * D2R;
+  g.rotation.set((e.rx || 0) * D2R, (e.ry || 0) * D2R, (e.rz || 0) * D2R, "ZYX"); // X·Y 기울기도 (예전 모델은 rz만 있음)
   return g;
 }
 
@@ -403,6 +403,22 @@ class Editor {
       if (this.section) g.traverse((o) => { if (o.material && !Array.isArray(o.material)) { o.material = o.material.clone(); o.material.clippingPlanes = [this.section.plane]; } });
     }
     this.buildDims();
+    this.selBoxes();
+  }
+  // 고른 부재 표시: 색 입히기에 더해 테두리 상자(항상 위에 보이게)로 정확히 — 가져온 모델·어두운 재질도 잘 보이게
+  selBoxes() {
+    if (this.selGroup) { this.scene.remove(this.selGroup); this.selGroup.traverse((o) => { if (o.geometry) o.geometry.dispose(); }); }
+    const sg = (this.selGroup = new THREE.Group()); sg.userData.helper = true; this.scene.add(sg);
+    for (const id of this.sel) {
+      const g = this.groups[id]; if (!g) continue;
+      g.updateMatrixWorld(true);
+      const b = new THREE.Box3();
+      g.traverse((o) => { if (o.isMesh && !o.userData.helper && !o.userData.faceMe) b.expandByObject(o); });
+      if (b.isEmpty()) b.setFromObject(g);
+      if (b.isEmpty()) continue;
+      const pad = Math.max(0.02, b.getSize(new THREE.Vector3()).length() * 0.01); b.expandByScalar(pad);
+      const h = new THREE.Box3Helper(b, 0x8b9bff); h.material.depthTest = false; h.material.transparent = true; h.material.opacity = 0.95; h.renderOrder = 999; h.userData.helper = true; sg.add(h);
+    }
   }
   buildDims() {
     this.dimG.clear(); this.dimLabels = [];
@@ -1238,19 +1254,24 @@ Object.assign(Editor.prototype, {
     tc.camera = this.cam;
     const piv = this.selPivot();
     if (!piv || this.tool !== "select" || this.gizmoMode === "none") { tc.detach(); tc.getHelper().visible = false; return; }
-    this.pivot.position.copy(piv); this.pivot.rotation.set(0, 0, 0); this.pivot.scale.set(1, 1, 1); this.pivot.updateMatrixWorld();
+    this.pivot.position.copy(piv); this.pivot.rotation.set(0, 0, 0); this.pivot.scale.set(1, 1, 1);
+    // 부재 하나를 고르면 기즈모를 그 부재 방향에 맞춘다 → 기울인 뒤에도 회전·크기를 부재 기준 X·Y·Z로
+    const s1 = this.em ? null : this.selected();
+    const one = s1 && s1.length === 1 && s1[0].type !== "mesh" ? s1[0] : null;
+    if (one && this.gizmoMode !== "translate") this.pivot.quaternion.copy(this.entQuat(one));
+    this.pivot.updateMatrixWorld();
+    tc.setSpace(one && this.gizmoMode !== "translate" ? "local" : "world");
     tc.attach(this.pivot); tc.getHelper().visible = true; tc.setMode(this.gizmoMode);
-    const mesh = this.em ? true : this.selected().every((e) => e.type === "mesh");
-    tc.showX = tc.showY = true; tc.showZ = true;
-    if (this.gizmoMode === "rotate" && !mesh) { tc.showX = tc.showY = false; }
+    tc.showX = tc.showY = tc.showZ = true; // 회전·크기 모두 X·Y·Z 세 방향
   },
-  entMatrix(e) { return new THREE.Matrix4().compose(new THREE.Vector3((e.x || 0) * MM, (e.y || 0) * MM, (e.z || 0) * MM), new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 0, 1), (e.rz || 0) * D2R), new THREE.Vector3(1, 1, 1)); },
+  entQuat(e) { return new THREE.Quaternion().setFromEuler(new THREE.Euler((e.rx || 0) * D2R, (e.ry || 0) * D2R, (e.rz || 0) * D2R, "ZYX")); },
+  entMatrix(e) { return new THREE.Matrix4().compose(new THREE.Vector3((e.x || 0) * MM, (e.y || 0) * MM, (e.z || 0) * MM), this.entQuat(e), new THREE.Vector3(1, 1, 1)); },
   selPivot() {
     if (this.em) { const e = this.ent(this.em.id), vs = this.emVerts(); if (!e || !vs.length) return null; const M = this.entMatrix(e), c = new THREE.Vector3(); for (const i of vs) c.add(new THREE.Vector3(...e.p.v[i]).multiplyScalar(MM).applyMatrix4(M)); return c.multiplyScalar(1 / vs.length); }
     const s = this.selected(); if (!s.length) return null;
     const c = new THREE.Vector3(); for (const e of s) c.add(new THREE.Vector3(e.x * MM, e.y * MM, e.z * MM)); return c.multiplyScalar(1 / s.length);
   },
-  gzBegin() { this.push(); this.gz = { m0: this.pivot.matrixWorld.clone(), orig: clone(this.em ? [this.ent(this.em.id)] : this.selected()) }; },
+  gzBegin() { this.push(); this.gz = { m0: this.pivot.matrixWorld.clone(), q0: this.pivot.quaternion.clone(), orig: clone(this.em ? [this.ent(this.em.id)] : this.selected()) }; },
   gzEnd() { if (!this.gz) return; this.gz = null; this.changed(); this.gizmoSync(); },
   gzApply() {
     if (!this.gz) return; this.pivot.updateMatrixWorld();
@@ -1265,7 +1286,10 @@ Object.assign(Editor.prototype, {
       this.rebuildOne(e); this.emDraw(); return;
     }
     const pos = new THREE.Vector3(), q = new THREE.Quaternion(), sc = new THREE.Vector3(); D.decompose(pos, q, sc);
-    const eul = new THREE.Euler().setFromQuaternion(q, "XYZ");
+    // 회전량은 기즈모(피벗) 방향의 변화로, 크기는 피벗의 축별 배율로 — 부재 방향 기준(local)이라 기울어진 부재도 맞게 늘어난다
+    const qD = this.gz ? this.pivot.quaternion.clone().multiply(this.gz.q0.clone().invert()) : q;
+    if (this.gz) sc.copy(this.pivot.scale);
+    const eul = new THREE.Euler().setFromQuaternion(qD, "XYZ");
     for (const o of orig) {
       const e = this.ent(o.id); if (!e) continue;
       const w = new THREE.Vector3(o.x * MM, o.y * MM, o.z * MM).applyMatrix4(D);
@@ -1278,7 +1302,10 @@ Object.assign(Editor.prototype, {
         e.p.v = o.p.v.map((v) => { const t = new THREE.Vector3(...v).applyMatrix4(K); return [Math.round(t.x * 10) / 10, Math.round(t.y * 10) / 10, Math.round(t.z * 10) / 10]; });
         e.rz = ((o.rz || 0) + eul.z / D2R) % 360;
       } else {
-        e.rz = ((o.rz || 0) + eul.z / D2R) % 360;
+        const qn = qD.clone().multiply(this.entQuat(o)), en = new THREE.Euler().setFromQuaternion(qn, "ZYX");
+        const r1 = (v) => Math.round((v / D2R) * 100) / 100;
+        e.rx = r1(en.x); e.ry = r1(en.y); e.rz = r1(en.z);
+        if (!e.rx) delete e.rx; if (!e.ry) delete e.ry;
         const p = e.p || {}, op = o.p || {};
         if (e.type === "ref" && (Math.abs(sc.x - 1) > 1e-4 || Math.abs(sc.y - 1) > 1e-4 || Math.abs(sc.z - 1) > 1e-4)) { p.scale = (op.scale || 1) * ((sc.x + sc.y + sc.z) / 3); }
         else if (Math.abs(sc.x - 1) > 1e-4 || Math.abs(sc.y - 1) > 1e-4 || Math.abs(sc.z - 1) > 1e-4) {
@@ -1289,7 +1316,9 @@ Object.assign(Editor.prototype, {
       this.rebuildOne(e);
     }
   },
-  rebuildOne(e) { if (this.rfDirty) this.rfDirty(); const old = this.groups[e.id]; if (old) this.root.remove(old); const g = build(e, this.sel.has(e.id)); this.groups[e.id] = g; this.root.add(g); },
+  rebuildOne(e) { if (this.rfDirty) this.rfDirty(); const old = this.groups[e.id]; if (old) this.root.remove(old); const g = build(e, this.sel.has(e.id)); this.groups[e.id] = g; this.root.add(g); if (this.sel.has(e.id)) this.selBoxes(); },
+  // 오브젝트 목록에서: 눈(보이기·숨기기) · 고르기
+  entVis(id, on) { const e = this.ent(id); if (!e) return; this.push(); if (on) delete e.hidden; else { e.hidden = true; this.sel.delete(id); } this.changed(); },
 
   // ---------- 편집 모드 (점 · 선 · 면) ----------
   editToggle() {

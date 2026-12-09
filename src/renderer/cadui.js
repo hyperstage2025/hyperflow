@@ -91,7 +91,7 @@
     if (sel.length === 1) {
       const e = sel[0], p = e.p, T = CAD.TYPES[e.type] || {};
       props = '<div class="cad-sec"><div class="nen">PROPERTIES · ' + esc(T.ko || e.type) + '</div><label class="cad-f wide"><span>이름</span><input data-cad="name" value="' + esc(e.name || "") + '"></label>' +
-        '<div class="cad-grid">' + field("X", "x", e.x) + field("Y", "y", e.y) + field("Z (바닥)", "z", e.z) + field("회전°", "rz", e.rz || 0, 1) + "</div><div class=\"cad-grid\">" +
+        '<div class="cad-grid">' + field("X", "x", e.x) + field("Y", "y", e.y) + field("Z (바닥)", "z", e.z) + field("회전° (Z)", "rz", e.rz || 0, 1) + field("기울기° (X)", "rx", e.rx || 0, 1) + field("기울기° (Y)", "ry", e.ry || 0, 1) + "</div><div class=\"cad-grid\">" +
         ["w:가로", "d:깊이", "h:높이", "r:반지름", "len:길이", "size:단면", "cols:가로 장수", "rows:세로 장수", "pw:패널 가로", "ph:패널 세로", "pitch:피치", "steps:단 수", "rise:단 높이", "run:단 깊이", "sp:좌석 간격", "gap:열 간격", "rake:단차", "n:단 수", "tilt:기울기°", "lens:렌즈 mm"]
           .map((x) => x.split(":")).filter(([k]) => typeof p[k] === "number").map(([k, l]) => field(l, "p." + k, p[k], ["cols", "rows", "steps", "n"].includes(k) ? 1 : k === "pitch" ? 0.1 : 10)).join("") + "</div>" +
         (e.type === "ref" ? '<div class="cad-grid"><label class="cad-f"><span>파일 단위</span><select data-cad="p.scale">' + [["0.001", "mm"], ["0.01", "cm"], ["0.0254", "inch"], ["1", "m"]].map(([v, l]) => '<option value="' + v + '"' + (Math.abs((p.scale || 0) - Number(v)) < 1e-9 ? " selected" : "") + ">" + l + "</option>").join("") + "</select></label>" + field("배율 (m/단위)", "p.scale", p.scale || 1, 0.001) + '</div><div class="cad-info">' + esc((p.ext || "").toUpperCase().slice(1)) + " 모델 · " + (p.size ? p.size.map((v) => Math.round(v).toLocaleString()).join(" × ") + " mm" : "불러오는 중…") + " · Tab을 누르면 점·선·면 편집 (메쉬로 바뀜)</div>" : "") +
@@ -105,6 +105,15 @@
         '<div class="cad-row"><button class="btn" data-act="cadDup">복제</button><button class="btn" data-act="cadDel">삭제</button></div></div>';
     } else if (sel.length > 1) props = '<div class="cad-sec"><div class="nen">SELECTION</div><p>' + sel.length + '개를 골랐어요.</p><div class="cad-row"><button class="btn" data-act="cadGroup">묶기 (Ctrl+G)</button><button class="btn" data-act="cadUngroup">풀기</button><button class="btn" data-act="cadDel">삭제</button></div></div>';
     else props = '<div class="cad-sec"><div class="nen">PROPERTIES</div><p class="cad-note">부재를 고르면 치수를 숫자로 바꿀 수 있어요. 도구를 쓰는 중에는 아래 VALUE 칸에 숫자를 치고 Enter.</p></div>';
+    // 오브젝트 목록 (아웃라이너): 만든 것 하나하나 — 눈으로 보이기·숨기기, 누르면 고르기 (Shift·Ctrl로 여러 개)
+    const selIds = new Set(sel.map((e) => e.id));
+    const EYE = '<svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M1.5 8s2.4-4.5 6.5-4.5S14.5 8 14.5 8 12.1 12.5 8 12.5 1.5 8 1.5 8z"/><circle cx="8" cy="8" r="2"/></svg>';
+    const EYE_OFF = '<svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M2 2l12 12M6.6 3.7A7 7 0 0 1 8 3.5c4.1 0 6.5 4.5 6.5 4.5a12 12 0 0 1-1.9 2.4M4 5a11 11 0 0 0-2.5 3s2.4 4.5 6.5 4.5c1 0 1.9-.2 2.7-.6"/></svg>';
+    const outl = '<div class="cad-sec"><div class="nen">OBJECTS · 오브젝트 <em class="cad-cnt">' + ed.m.ents.length + '</em></div><div class="cad-outl">' +
+      (ed.m.ents.length ? ed.m.layers.map((l) => { const es = ed.m.ents.filter((e) => e.layer === l.name); if (!es.length) return ""; return '<div class="cad-olh">' + esc(l.name) + (l.vis === false ? " · 숨김" : "") + "</div>" +
+        es.map((e) => '<div class="cad-or' + (selIds.has(e.id) ? " on" : "") + (e.hidden || l.vis === false ? " off" : "") + '" data-act="cadPick" data-id="' + esc(e.id) + '"><button class="cad-eye" data-act="cadEye" data-id="' + esc(e.id) + '" title="' + (e.hidden ? "보이기" : "숨기기") + '">' + (e.hidden ? EYE_OFF : EYE) + '</button><span class="cad-on">' + esc(e.name || (CAD.TYPES[e.type] || {}).ko || e.type) + '</span><em>' + esc((CAD.TYPES[e.type] || {}).ko || e.type) + "</em></div>").join(""); }).join("")
+        + ed.m.ents.filter((e) => !ed.m.layers.some((l) => l.name === e.layer)).map((e) => '<div class="cad-or' + (selIds.has(e.id) ? " on" : "") + '" data-act="cadPick" data-id="' + esc(e.id) + '"><button class="cad-eye" data-act="cadEye" data-id="' + esc(e.id) + '">' + (e.hidden ? EYE_OFF : EYE) + '</button><span class="cad-on">' + esc(e.name || e.type) + "</span></div>").join("")
+        : '<p class="cad-note">아직 만든 것이 없어요. 왼쪽 도구나 AI 모델링으로 만들어 보세요.</p>') + "</div></div>";
     const layers = '<div class="cad-sec"><div class="nen">LAYERS · 레이어</div>' + ed.m.layers.map((l, i) => '<label class="cad-ly"><input type="checkbox" data-cadly="' + i + '"' + (l.vis !== false ? " checked" : "") + '><i data-bg="' + (CAD.LAYER_COLORS[l.name] || "#8a90a0") + '"></i>' + esc(l.name) + '<em>' + ed.m.ents.filter((e) => e.layer === l.name).length + "</em></label>").join("") + '<button class="linkbtn" data-act="cadLayerAdd">+ 레이어</button></div>';
     const allMats = Object.keys(CAD.MATS).concat(Object.keys(ed.m.mats || {}).filter((k) => !CAD.MATS[k]));
     const md = CAD.matDef(ed.matPick), cm = (ed.m.mats || {})[ed.matPick] || {};
@@ -119,7 +128,7 @@
       '<div class="cad-row"><button class="btn primary" data-act="cadMatApply"' + (CU.sel.length ? "" : " disabled") + ">고른 부재에 입히기</button><button class=\"btn\" data-act=\"cadTool\" data-t=\"paint\">페인트 도구</button></div>" +
       (Object.keys(cm).length && CAD.MATS[ed.matPick] ? '<button class="linkbtn" data-act="cadMatReset">기본값으로</button>' : "") + "</div></div>";
     const stats = '<div class="cad-sec"><div class="nen">MODEL</div><p class="cad-note">부재 ' + ed.m.ents.length + "개 · 치수 " + (ed.m.dims || []).length + "개</p></div>";
-    return props + layers + mats + stats;
+    return outl + props + layers + mats + stats;
   }
   function paintSide() { const el = $("#cadSide"); if (el && CU.ed && CU.view === "model") { el.innerHTML = sideHtml(); el.querySelectorAll("[data-bg]").forEach((x) => { x.style.background = x.dataset.bg; if (x.dataset.img) { x.style.backgroundImage = "url(\"" + x.dataset.img + "\")"; x.style.backgroundSize = "cover"; } }); } }
   function paintTool(t) { document.querySelectorAll(".cad-tb[data-t]").forEach((b) => b.classList.toggle("on", b.dataset.t === t)); }
@@ -418,8 +427,11 @@
       const glb = await ed.exportGlb(), cam = ed.camInfo();
       if (d.k === "open") { const r = await call("cad:blender", { id: CU.pid, glb, cam, render: false }); toast("블렌더를 여는 중이에요 — 무대·카메라·조명이 같이 들어가요."); return r; }
       try {
-        const r = await busy("블렌더(Cycles)로 렌더하는 중… 처음엔 1~3분 걸려요", () => call("cad:blender", { id: CU.pid, glb, cam, render: true, samples: 128, size: [1920, 1080] }));
-        const m = dialogBox('<h2>블렌더 렌더</h2><img src="' + esc(r.url) + '" style="width:100%;border-radius:12px;display:block;margin:10px 0" alt=""><div class="row end"><button class="btn" id="brShow">폴더에서 보기</button><button class="btn primary" id="brOk">닫기</button></div>', "wide");
+        // 렌더 크기: 프로젝트 화면 비율 그대로 (긴 쪽 1920)
+        const rr = String((S.cur && S.cur.project && S.cur.project.ratio) || "16:9").split(/[:x×\/]/).map(Number), ar = rr[0] > 0 && rr[1] > 0 ? rr[0] / rr[1] : 16 / 9;
+        const size = ar >= 1 ? [1920, Math.max(2, Math.round(1920 / ar / 2) * 2)] : [Math.max(2, Math.round(1920 * ar / 2) * 2), 1920];
+        const r = await busy("블렌더(Cycles)로 렌더하는 중… 처음엔 1~3분 걸려요", () => call("cad:blender", { id: CU.pid, glb, cam, render: true, samples: 128, size }));
+        const m = dialogBox('<h2>블렌더 렌더 <span class="muted small">' + size[0] + " × " + size[1] + '</span></h2><img class="br-img" src="' + esc(r.url) + '" alt=""><div class="row end"><button class="btn" id="brShow">폴더에서 보기</button><button class="btn primary" id="brOk">닫기</button></div>', "wide");
         $("#brOk", m).onclick = closeDialog; $("#brShow", m).onclick = () => call("shell:show", { target: r.png }).catch(() => {});
       } catch (e) { toast("블렌더 렌더 실패: " + e.message, true); }
     },
@@ -465,6 +477,16 @@
           toast((r.reply || "AI 모델링을 넣었어요.") + " (" + n + "개 바뀜 · 되돌리기 Ctrl+Z)");
         } catch (e) { toast("AI 모델링을 하지 못했어요: " + (e.message || e), true); }
       };
+    },
+    cadPick(d) {
+      if (!CU.ed) return; const ev = window.event || {};
+      const e = CU.ed.ent(d.id); if (!e) return;
+      if (e.hidden) { CU.ed.entVis(d.id, true); }
+      CU.ed.setSel([d.id], !!(ev.shiftKey || ev.ctrlKey || ev.metaKey));
+    },
+    cadEye(d) {
+      if (!CU.ed) return; const ev = window.event; if (ev && ev.stopPropagation) ev.stopPropagation();
+      const e = CU.ed.ent(d.id); if (!e) return; CU.ed.entVis(d.id, !!e.hidden);
     },
     async cadOpenModel() {
       if (!CU.ed) return;

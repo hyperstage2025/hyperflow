@@ -146,3 +146,17 @@ html.cad-fs #wchat, html.cad-fs .usage.rs, html.cad-fs #side, html.cad-fs #navBt
 html.cad-fs .cadw.fs .cad-body { grid-template-columns: 48px 190px minmax(0, 1fr) 270px !important; }
 html.cad-fs .cadw.fs .cad-body > .cad-lib { visibility: visible !important; padding: 12px 10px !important; border-right: 1px solid var(--line) !important; overflow: auto !important; }
 html.cad-fs .cadw.fs { z-index: 2147483000; }
+/* 오브젝트 목록 (아웃라이너) */
+.cad-cnt { font-style: normal; opacity: .6; margin-left: 4px; }
+.cad-outl { max-height: 260px; overflow-y: auto; display: grid; gap: 1px; margin-top: 6px; scrollbar-width: thin; }
+.cad-olh { font-size: 10.5px; letter-spacing: .04em; color: var(--dim, #9aa3c8); padding: 6px 6px 2px; text-transform: uppercase; }
+.cad-or { display: flex; align-items: center; gap: 6px; padding: 4px 6px; border-radius: 7px; cursor: pointer; font-size: 12.5px; min-width: 0; }
+.cad-or:hover { background: rgba(255,255,255,.06); }
+.cad-or.on { background: rgba(139,155,255,.22); box-shadow: inset 0 0 0 1px rgba(139,155,255,.6); }
+.cad-or.off .cad-on { opacity: .4; }
+.cad-or .cad-on { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.cad-or em { font-style: normal; font-size: 11px; opacity: .5; white-space: nowrap; }
+.cad-eye { flex: none; width: 22px; height: 22px; display: grid; place-items: center; border: 0; border-radius: 6px; background: transparent; color: inherit; cursor: pointer; opacity: .75; }
+.cad-eye:hover { background: rgba(255,255,255,.1); opacity: 1; }
+.cad-or.off .cad-eye { opacity: .45; }
+.br-img { display: block; width: 100%; height: auto; max-height: 72vh; object-fit: contain; border-radius: 12px; margin: 10px 0; background: #0d0f16; }

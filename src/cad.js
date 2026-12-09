@@ -109,8 +109,16 @@ module.exports = function register({ handle, workspace, progress, invoke }) {
     ].join("\n");
     const pyPath = path.join(d, "." + base + ".py"); fs.writeFileSync(pyPath, py, "utf8");
     if (!render) {
-      const ch = spawn(exe, ["--python", pyPath], { detached: true, stdio: "ignore", windowsHide: false }); ch.unref();
-      return { opened: true, glb: glbPath, blend: glbPath.replace(/\.glb$/, ".blend") };
+      // 화면 있는 블렌더에서 스크립트로 장면을 바꾸면 버전에 따라 빈 화면으로 열린다 → 뒤에서 .blend를 먼저 만들고, 그 파일을 블렌더로 연다
+      const blend = glbPath.replace(/\.glb$/, ".blend");
+      progress && progress({ type: "cad", log: "블렌더 장면 파일을 만드는 중이에요…" });
+      const err = await new Promise((ok) => { let e = ""; const ch = spawn(exe, ["-b", "--python", pyPath], { windowsHide: true }); ch.stderr.on("data", (x) => (e = (e + x).slice(-2000))); ch.on("close", () => ok(e)); ch.on("error", (x) => ok(String(x))); });
+      try { fs.unlinkSync(pyPath); } catch {}
+      if (!fs.existsSync(blend)) throw new Error("블렌더 장면 파일을 만들지 못했어요. " + String(err).split(/\r?\n/).filter(Boolean).slice(-2).join(" "));
+      // 열리면 3D 화면을 카메라 시점으로
+      const camView = "import bpy\ndef _hf():\n    for w in bpy.context.window_manager.windows:\n        for a in w.screen.areas:\n            if a.type == 'VIEW_3D':\n                a.spaces[0].region_3d.view_perspective = 'CAMERA'\n    return None\nbpy.app.timers.register(_hf, first_interval=1.5)";
+      const ch = spawn(exe, [blend, "--python-expr", camView], { detached: true, stdio: "ignore", windowsHide: false }); ch.unref();
+      return { opened: true, glb: glbPath, blend };
     }
     progress && progress({ type: "cad", log: "블렌더(Cycles)로 렌더하는 중이에요… 화면은 계속 쓰셔도 돼요." });
     await new Promise((ok, bad) => {
@@ -216,7 +224,38 @@ module.exports = function register({ handle, workspace, progress, invoke }) {
     const exe = findApp("sketchup");
     if (!exe) return { opened: false, obj: objPath };
     const rb = path.join(d, "." + base + ".rb");
-    fs.writeFileSync(rb, "# encoding: UTF-8\nUI.start_timer(2, false) {\n  begin\n    Sketchup.active_model.import(" + JSON.stringify(objPath) + ", false)\n  rescue => e\n    UI.messagebox('하이퍼 플로우: 자동 가져오기가 안 되는 버전이에요. 파일 > 가져오기로 ' + " + JSON.stringify(objPath) + ")\n  end\n}\n", "utf8");
+    // 스케치업 버전·OBJ 가져오기 지원과 상관없이: 루비로 OBJ를 직접 읽어 그룹·면으로 만든다 (단위 m, Z 위). 스케치업이 다 뜰 때까지 기다렸다가
+    const ruby = [
+      "# encoding: UTF-8",
+      "hf_path = " + JSON.stringify(objPath.replace(/\\/g, "/")),
+      "def hf_import(path)",
+      "  model = Sketchup.active_model",
+      "  model.start_operation('하이퍼 플로우 모델', true)",
+      "  verts = []; ents = nil",
+      "  File.foreach(path, encoding: 'UTF-8') do |line|",
+      "    t = line.split",
+      "    next if t.empty?",
+      "    if t[0] == 'v' then verts << Geom::Point3d.new(t[1].to_f.m, (-t[3].to_f).m, t[2].to_f.m)",
+      "    elsif t[0] == 'g' then grp = model.active_entities.add_group; grp.name = t[1..-1].join(' '); ents = grp.entities",
+      "    elsif t[0] == 'f'",
+      "      ents ||= model.active_entities.add_group.entities",
+      "      pts = t[1..-1].map { |x| verts[x.split('/')[0].to_i - 1] }",
+      "      begin; ents.add_face(pts); rescue; end",
+      "    end",
+      "  end",
+      "  model.commit_operation",
+      "  model.active_view.zoom_extents",
+      "end",
+      "hf_tries = 0",
+      "hf_timer = UI.start_timer(1, true) {",
+      "  hf_tries += 1",
+      "  if Sketchup.active_model || hf_tries > 60",
+      "    UI.stop_timer(hf_timer)",
+      "    begin; hf_import(hf_path); rescue => e; UI.messagebox('하이퍼 플로우: 모델을 넣지 못했어요 (' + e.to_s + '). 파일 > 가져오기로 ' + hf_path); end",
+      "  end",
+      "}",
+    ].join("\n");
+    fs.writeFileSync(rb, ruby, "utf8");
     if (isMac) spawn("open", ["-a", exe, "--args", "-RubyStartup", rb], { detached: true, stdio: "ignore" }).unref();
     else spawn(exe, ["-RubyStartup", rb], { detached: true, stdio: "ignore" }).unref();
     return { opened: true, obj: objPath };
