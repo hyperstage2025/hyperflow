@@ -303,6 +303,7 @@ class Editor {
     this.snapDot = new THREE.Mesh(new THREE.SphereGeometry(1, 12, 8), new THREE.MeshBasicMaterial({ color: "#5fd69a", depthTest: false })); this.snapDot.renderOrder = 999; this.snapDot.visible = false; S.add(this.snapDot);
     this.ray = new THREE.Raycaster(); this.ray.params.Line.threshold = 0.05;
     this.labels = document.createElement("div"); this.labels.className = "cad-labels"; host.appendChild(this.labels);
+    this.labels.addEventListener("pointerdown", (e) => { const el = e.target.closest(".cad-lb.meas"); if (!el || !el.dataset.mid) return; e.preventDefault(); e.stopPropagation(); this.measDel(el.dataset.mid); });
     this.tip = document.createElement("div"); this.tip.className = "cad-tip"; host.appendChild(this.tip);
     this.rebuild(); this.bind(); this.resize();
     this.ro = new ResizeObserver(() => this.resize()); this.ro.observe(host);
@@ -366,6 +367,15 @@ class Editor {
       const l = new THREE.LineSegments(new THREE.BufferGeometry().setFromPoints([a, a2, b, b2, a2, b2]), mt); l.renderOrder = 998; this.dimG.add(l);
       this.dimLabels.push({ pos: a2.clone().add(b2).multiplyScalar(0.5), text: fmt(new THREE.Vector3(...d.a).distanceTo(new THREE.Vector3(...d.b))), id: d.id });
     }
+    // 줄자로 잰 값: 지울 때까지 남는다 (라벨의 ✕로 하나씩, 위 막대에서 모두 지우기)
+    const mm = new THREE.LineBasicMaterial({ color: "#ffb347", depthTest: false });
+    for (const d of this.m.meas || []) {
+      const A = new THREE.Vector3(...d.a), B = new THREE.Vector3(...d.b), a = A.clone().multiplyScalar(MM), b = B.clone().multiplyScalar(MM);
+      const l = new THREE.LineSegments(new THREE.BufferGeometry().setFromPoints([a, b]), mm); l.renderOrder = 999; this.dimG.add(l);
+      const pt = new THREE.Points(new THREE.BufferGeometry().setFromPoints([a, b]), new THREE.PointsMaterial({ color: "#ffb347", size: 7, sizeAttenuation: false, depthTest: false })); pt.renderOrder = 999; this.dimG.add(pt);
+      const dv = B.clone().sub(A), parts = [["X", dv.x], ["Y", dv.y], ["Z", dv.z]].filter(([, v]) => Math.abs(v) >= 1);
+      this.dimLabels.push({ pos: a.clone().add(b).multiplyScalar(0.5), text: fmt(A.distanceTo(B)) + (parts.length > 1 ? "  (" + parts.map(([k, v]) => k + " " + fmt(Math.abs(v))).join(" · ") + ")" : ""), id: d.id, meas: true });
+    }
     for (const g of this.m.guides || []) {
       const a = new THREE.Vector3(...g.a).multiplyScalar(MM), b = new THREE.Vector3(...g.b).multiplyScalar(MM);
       const l = new THREE.Line(new THREE.BufferGeometry().setFromPoints([a, b]), gm); l.computeLineDistances(); l.renderOrder = 997; this.dimG.add(l);
@@ -375,14 +385,14 @@ class Editor {
     // 화면 위 글자(치수 · 실시간 길이) — 스타일 속성을 HTML에 쓰지 않고 요소에 직접 넣는다(보안 정책)
     const w = this.host.clientWidth, h = this.host.clientHeight, items = [];
     const put = (v, text, cls) => { const p = v.clone().project(this.cam); if (p.z > 1 || p.z < -1) return; items.push([((p.x + 1) / 2) * w, ((1 - p.y) / 2) * h, text, cls || "cad-lb"]); };
-    for (const l of this.dimLabels || []) put(l.pos, l.text);
+    for (const l of this.dimLabels || []) { put(l.pos, l.meas ? "📏 " + l.text + "  ✕" : l.text, l.meas ? "cad-lb meas" : "cad-lb"); if (l.meas && items.length) items[items.length - 1][4] = l.id; }
     if (this.liveLabel) put(this.liveLabel.pos, this.liveLabel.text, "cad-lb live");
     const pool = this.labels.children;
     while (pool.length < items.length) this.labels.appendChild(document.createElement("span"));
     for (let i = 0; i < pool.length; i++) {
       const el = pool[i], it = items[i];
       if (!it) { el.hidden = true; continue; }
-      el.hidden = false; if (el.className !== it[3]) el.className = it[3]; if (el.textContent !== it[2]) el.textContent = it[2];
+      el.hidden = false; if (el.className !== it[3]) el.className = it[3]; if (el.textContent !== it[2]) el.textContent = it[2]; el.dataset.mid = it[4] || "";
       el.style.left = it[0].toFixed(0) + "px"; el.style.top = it[1].toFixed(0) + "px";
     }
   }
@@ -649,7 +659,7 @@ class Editor {
       if (t === "tape" || t === "dim") {
         if (!p) return;
         if (!this.st) { this.st = { a: p }; return; }
-        if (t === "tape") { const d = this.st.a.distanceTo(p); this.opts.onMeasure && this.opts.onMeasure(fmt(d)); if (ev.ctrlKey || ev.metaKey) { this.push(); this.m.guides.push({ a: [this.st.a.x, this.st.a.y, this.st.a.z], b: [p.x, p.y, p.z] }); this.changed(true); this.buildDims(); } this.st = null; this.clearOver(); return; }
+        if (t === "tape") { const d = this.st.a.distanceTo(p); this.opts.onMeasure && this.opts.onMeasure(fmt(d)); this.push(); if (ev.ctrlKey || ev.metaKey) this.m.guides.push({ a: [this.st.a.x, this.st.a.y, this.st.a.z], b: [p.x, p.y, p.z] }); else { this.m.meas = this.m.meas || []; this.m.meas.push({ id: uid(), a: [Math.round(this.st.a.x), Math.round(this.st.a.y), Math.round(this.st.a.z)], b: [Math.round(p.x), Math.round(p.y), Math.round(p.z)] }); } this.changed(true); this.buildDims(); this.opts.onMode && this.opts.onMode(this.modeInfo()); this.st = null; this.clearOver(); return; }
         if (!this.st.b) { this.st.b = this.lockAxis(this.st.a, p); return; }
         this.push(); const o = p.clone().sub(this.st.b); const dir = this.st.b.clone().sub(this.st.a); dir.z = 0; const nrm = new THREE.Vector3(-dir.y, dir.x, 0).normalize(); const off = nrm.multiplyScalar(o.dot(nrm));
         this.m.dims.push({ id: uid(), a: [this.st.a.x, this.st.a.y, this.st.a.z], b: [this.st.b.x, this.st.b.y, this.st.b.z], o: [Math.round(off.x), Math.round(off.y), 0] });
@@ -1049,6 +1059,7 @@ Object.assign(Editor.prototype, {
     this.opts.onMode && this.opts.onMode(this.modeInfo());
   },
   pathStop() { if (this.pt) this.pt.stop(); },
+  measDel(id) { this.push(); this.m.meas = (this.m.meas || []).filter((x) => id !== "all" && x.id !== id); this.changed(true); this.buildDims(); this.opts.onMode && this.opts.onMode(this.modeInfo()); },
   // 외부 앱용: 지금 무대를 GLB(재질·색 포함)로. 블렌더·언리얼이 Y가 위인 형식이라 Z-위 → Y-위로 돌려 담는다
   async exportGlb() {
     const FX = this.FX || (await import("./vendor/fx.bundle.js")); const wrap = new THREE.Group(); wrap.rotation.x = -Math.PI / 2;
@@ -1156,7 +1167,7 @@ Object.assign(Editor.prototype, {
   },
   editExit() { if (!this.em) return; this.scene.remove(this.emG); this.emG = null; this.em = null; this.changed(); this.gizmoSync(); this.opts.onMode && this.opts.onMode(this.modeInfo()); },
   emSetMode(mode) { this.emMode = mode; if (!this.em) { const s = this.selected(); if (s.length === 1) this.editToggle(); if (!this.em) return; } this.em.mode = mode; this.em.sel.clear(); this.emDraw(); this.gizmoSync(); this.opts.onMode && this.opts.onMode(this.modeInfo()); },
-  modeInfo() { return { edit: !!this.em, mode: this.em ? this.em.mode : "object", gizmo: this.gizmoMode, hq: !!this.hq, keymap: this.keymap || "blender", n: this.em ? this.em.sel.size : this.sel.size }; },
+  modeInfo() { return { meas: (this.m.meas || []).length, edit: !!this.em, mode: this.em ? this.em.mode : "object", gizmo: this.gizmoMode, hq: !!this.hq, keymap: this.keymap || "blender", n: this.em ? this.em.sel.size : this.sel.size }; },
   emVerts() {
     const em = this.em, e = em && this.ent(em.id); if (!e) return [];
     const out = new Set();

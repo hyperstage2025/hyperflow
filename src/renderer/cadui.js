@@ -168,7 +168,8 @@
         '<div class="covg">' + b("add", "", '<path d="M9 3v12M3 9h12"/>', "추가 (Shift+A)", false, "추가") + (mi.edit ? b("ext", "", '<path d="M4 12h10v3H4zM9 10V3M6.5 5.5L9 3l2.5 2.5"/>', "면 밀어내기 (E)", false, "밀어내기") : "") + "</div>" +
         '<span class="covsp"></span>' +
         '<div class="covg">' + b("hq", "", '<path d="M9 2l2 5h5l-4 3 1.5 5L9 12l-4.5 3L6 10 2 7h5z"/>', "고품질 보기 — 환경광·부드러운 그림자·앰비언트 오클루전", mi.hq, "고품질") + b("render", "", '<circle cx="9" cy="9" r="6.5"/><path d="M9 2.5v13M2.5 9h13" opacity=".5"/>', "경로 추적 렌더 — 빛이 튕기는 것까지 계산한 사진 같은 렌더", false, "렌더") + "</div>" +
-        '<div class="covg">' + b("keys", "", "", "단축키 방식 바꾸기", false, mi.keymap === "sketchup" ? "스케치업 키" : "블렌더 키") + b("help", "", '<circle cx="9" cy="9" r="7"/><path d="M7 7a2 2 0 113 1.7c-.6.4-1 .8-1 1.6M9 13h.01"/>', "단축키 보기") + "</div>";
+        (mi.meas ? '<div class="covg">' + b("measClear", "", '<path d="M2 12l10-10 4 4-10 10z"/>', "줄자로 잰 값 모두 지우기 (하나씩은 라벨의 ✕)", false, "측정 " + mi.meas + " 지우기") + "</div>" : "") +
+        '<div class="covg">' + b("keys", "", "", "단축키 방식 바꾸기 (블렌더 · 스케치업 · 시네마 4D)", false, ({ sketchup: "스케치업 키", c4d: "C4D 키" })[mi.keymap] || "블렌더 키") + b("help", "", '<circle cx="9" cy="9" r="7"/><path d="M7 7a2 2 0 113 1.7c-.6.4-1 .8-1 1.6M9 13h.01"/>', "단축키 보기") + "</div>";
     if (mi.edit) { const e = ed.ent(ed.em.id); const info = e ? "점 " + e.p.v.length + " · 면 " + e.p.f.length + (mi.n ? " · 고른 " + mi.n : "") : ""; ov.insertAdjacentHTML("beforeend", '<div class="covinfo">편집 모드 · ' + info + "</div>"); }
   }
   async function ovClick(e) {
@@ -179,7 +180,8 @@
       case "add": addMenu(t); return;
       case "ext": ed.emExtrude(); break;
       case "hq": ed.setHq(!ed.hq); break;
-      case "keys": ed.keymap = ed.keymap === "sketchup" ? "blender" : "sketchup"; try { localStorage.setItem("hfCadKeys", ed.keymap); } catch {} toast(ed.keymap === "blender" ? "블렌더 단축키로 바꿨어요 (G·R·S·E·Tab…)." : "스케치업 단축키로 바꿨어요 (L·R·P·M…)."); break;
+      case "keys": keyPick(); return;
+      case "measClear": ed.measDel("all"); break;
       case "help": keyHelp(); return;
       case "render": try { CU.ptN = 0; await ed.pathStart((n) => { CU.ptN = n; const el = document.getElementById("ptN"); if (el) el.textContent = "샘플 " + n; }); } catch (err) { toast("렌더를 시작하지 못했어요: " + err.message, true); } break;
       case "ptStop": ed.pathStop(); break;

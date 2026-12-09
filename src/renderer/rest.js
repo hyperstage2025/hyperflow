@@ -4,16 +4,22 @@
   const best = () => { try { return Number(localStorage.getItem("hfRestBest") || 0); } catch { return 0; } };
   const setBest = (n) => { try { localStorage.setItem("hfRestBest", String(n)); } catch {} };
 
+  const bestOf = (k) => { try { return Number(localStorage.getItem("hfRest_" + k) || 0); } catch { return 0; } };
+  const setBestOf = (k, n) => { try { localStorage.setItem("hfRest_" + k, String(n)); } catch {} };
+  const card = (k, ic, t, sub, tag) => '<button class="rest-card" data-r="' + k + '"><span class="rc-ic">' + ic + "</span><b>" + t + "</b><small>" + sub + "</small><em>" + (tag || (k === "game" ? "내 최고 " + best() + "점" : "내 최고 " + bestOf(k) + "점")) + "</em></button>";
   function openRest() {
     const m = dialogBox(
       '<div class="rest"><div class="rest-h"><div><span class="nen">BREAK ROOM</span><h2>☕ 쉼터</h2><p class="muted">잠깐 머리 식히고 가요. 작업은 뒤에서 계속 돌아가요.</p></div><button class="btn ghost" id="rsX">닫기</button></div>' +
       '<div class="rest-cards">' +
-      '<button class="rest-card" data-r="game"><span class="rc-ic">📦</span><b>상자 받기</b><small>컨베이어에서 떨어지는 상자를 카트로 받아요 · 60초</small><em>내 최고 ' + best() + "점</em></button>" +
-      '<button class="rest-card" data-r="stretch"><span class="rc-ic">🧘</span><b>5분 스트레칭</b><small>목 · 어깨 · 손목 · 눈 — 따라만 하면 돼요</small><em>타이머</em></button>' +
-      '<button class="rest-card" data-r="breath"><span class="rc-ic">🌙</span><b>1분 숨 고르기</b><small>원이 커지면 들이쉬고, 작아지면 내쉬어요</small><em>호흡</em></button>' +
+      card("shooter", "🚀", "스페이스 슈터", "몰려오는 외계 편대를 쏘아 맞히는 옛날 오락실 슈팅") +
+      card("blocks", "🧱", "블록 쌓기", "떨어지는 블록을 돌려 맞춰 줄을 지워요") +
+      card("volley", "🏐", "점프 배구", "공을 넘겨 7점 먼저 — 컴퓨터와 한 판") +
+      card("game", "📦", "상자 받기", "컨베이어 상자를 카트로 받기 · 60초") +
+      card("stretch", "🧘", "5분 스트레칭", "목 · 어깨 · 손목 · 눈 — 따라만 하면 돼요", "타이머") +
+      card("breath", "🌙", "1분 숨 고르기", "원이 커지면 들이쉬고, 작아지면 내쉬어요", "호흡") +
       '</div><div class="rest-stage" id="rsStage"></div></div>', "wide");
     m.querySelector("#rsX").onclick = () => { stopAll(); closeDialog(); };
-    m.querySelectorAll(".rest-card").forEach((b) => (b.onclick = () => { stopAll(); m.querySelectorAll(".rest-card").forEach((x) => x.classList.toggle("on", x === b)); ({ game, stretch, breath })[b.dataset.r](m.querySelector("#rsStage")); }));
+    m.querySelectorAll(".rest-card").forEach((b) => (b.onclick = () => { stopAll(); m.querySelectorAll(".rest-card").forEach((x) => x.classList.toggle("on", x === b)); ({ game, stretch, breath, shooter, blocks, volley })[b.dataset.r](m.querySelector("#rsStage")); }));
   }
   let stopFns = [];
   const stopAll = () => { stopFns.forEach((f) => { try { f(); } catch {} }); stopFns = []; };
@@ -83,6 +89,137 @@
     const iv = setInterval(() => { n--; stage.querySelector("#rbN").textContent = n + "초"; const ph = (60 - n) % 8; t.textContent = ph < 4 ? "들이쉬고…" : "내쉬고…"; c.classList.toggle("in", ph < 4); if (n <= 0) { clearInterval(iv); t.textContent = "좋아요. 다시 시작해 볼까요?"; } }, 1000);
     c.classList.add("in");
     stopFns.push(() => clearInterval(iv));
+  }
+
+  // ---------- 공통: 키 입력 · 끝 화면 ----------
+  function keyset() {
+    const k = {}; const d = (e) => { if (["ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown", " ", "z", "x", "Z", "X"].includes(e.key)) { e.preventDefault(); if (!k[e.key]) k["tap" + e.key] = true; k[e.key] = true; } };
+    const u = (e) => { k[e.key] = false; };
+    window.addEventListener("keydown", d, true); window.addEventListener("keyup", u, true);
+    stopFns.push(() => { window.removeEventListener("keydown", d, true); window.removeEventListener("keyup", u, true); });
+    k.tap = (n) => { const v = k["tap" + n]; k["tap" + n] = false; return v; };
+    return k;
+  }
+  function endScreen(stage, key, score, again, label) {
+    const b = bestOf(key), nb = score > b; if (nb) setBestOf(key, score);
+    stage.querySelector(".rg").insertAdjacentHTML("beforeend", '<div class="rg-end"><b>' + (label || score + "점") + "</b><span>" + (nb ? "🎉 내 최고 기록!" : "내 최고 " + b + "점") + '</span><div class="row"><button class="btn" data-x="again">한 판 더</button>' + (window.TM && TM.me ? '<button class="btn primary" data-x="brag">팀에 자랑하기</button>' : "") + "</div></div>");
+    stage.querySelector('[data-x="again"]').onclick = () => { stopAll(); again(stage); };
+    const br = stage.querySelector('[data-x="brag"]'); if (br) br.onclick = () => { const n = { shooter: "스페이스 슈터", blocks: "블록 쌓기", volley: "점프 배구" }[key]; call("team:send", { t: "msg", to: "all", text: "🕹️ 쉼터 '" + n + "'에서 " + (label || score + "점") + "! 도전하실 분?" }).then(() => toast("팀 전체방에 올렸어요.")).catch(() => {}); };
+  }
+  function shell(stage, tip, w, h) {
+    stage.innerHTML = '<div class="rg"><canvas id="rgC" width="' + (w || 720) + '" height="' + (h || 400) + '" tabindex="0"></canvas><div class="rg-tip">' + tip + "</div></div>";
+    const cv = stage.querySelector("#rgC"); cv.focus(); return cv;
+  }
+  const loop = (fn) => { let alive = true, last = performance.now(); stopFns.push(() => (alive = false)); const f = (t) => { if (!alive) return; const dt = Math.min(0.04, (t - last) / 1000); last = t; if (fn(dt, t) !== false) requestAnimationFrame(f); }; requestAnimationFrame(f); };
+
+  // ---------- 🚀 스페이스 슈터 (오락실 편대 슈팅) ----------
+  function shooter(stage) {
+    const cv = shell(stage, "← → 이동 · Space 발사 · 편대가 내려오며 급강하해요"), ctx = cv.getContext("2d"), W = cv.width, H = cv.height, k = keyset();
+    const stars = Array.from({ length: 70 }, () => ({ x: Math.random() * W, y: Math.random() * H, s: Math.random() * 1.6 + 0.4 }));
+    let px = W / 2, shots = [], bombs = [], foes = [], wave = 0, score = 0, lives = 3, cool = 0, inv = 0, boom = [], fx = 0;
+    const spawn = () => { wave++; foes = []; const cols = 8, rows = 3 + Math.min(2, Math.floor(wave / 2)); for (let r = 0; r < rows; r++) for (let c = 0; c < cols; c++) foes.push({ hx: 120 + c * 62, hy: 60 + r * 38, x: 120 + c * 62, y: -40 - r * 30, t: Math.random() * 6, dive: 0, kind: r === 0 ? 2 : r < 2 ? 1 : 0 }); };
+    spawn();
+    const ship = (x, y, c) => { ctx.fillStyle = c; ctx.beginPath(); ctx.moveTo(x, y - 14); ctx.lineTo(x + 12, y + 10); ctx.lineTo(x + 4, y + 6); ctx.lineTo(x, y + 12); ctx.lineTo(x - 4, y + 6); ctx.lineTo(x - 12, y + 10); ctx.closePath(); ctx.fill(); ctx.fillStyle = "#ff5a7a"; ctx.fillRect(x - 2, y - 4, 4, 6); };
+    const bug = (f) => { const c = ["#7fd3ff", "#b48cff", "#ffd25a"][f.kind], w = Math.sin(fx * 8 + f.t) > 0 ? 10 : 6; ctx.fillStyle = c; ctx.fillRect(f.x - 6, f.y - 6, 12, 12); ctx.fillRect(f.x - 6 - w, f.y - 2, w, 8); ctx.fillRect(f.x + 6, f.y - 2, w, 8); ctx.fillStyle = "#0b0d1f"; ctx.fillRect(f.x - 4, f.y - 3, 3, 3); ctx.fillRect(f.x + 1, f.y - 3, 3, 3); };
+    loop((dt) => {
+      fx += dt;
+      if (k.ArrowLeft) px -= 330 * dt; if (k.ArrowRight) px += 330 * dt; px = Math.max(20, Math.min(W - 20, px));
+      cool -= dt; if ((k[" "] || k.z || k.Z) && cool <= 0 && shots.length < 3) { shots.push({ x: px, y: H - 44 }); cool = 0.22; }
+      ctx.fillStyle = "#070814"; ctx.fillRect(0, 0, W, H);
+      for (const s0 of stars) { s0.y += s0.s * 40 * dt; if (s0.y > H) s0.y = 0; ctx.fillStyle = "rgba(255,255,255," + (0.3 + s0.s / 3) + ")"; ctx.fillRect(s0.x, s0.y, s0.s, s0.s); }
+      for (const f of foes) {
+        f.hx += Math.sin(fx * 0.8) * 20 * dt;
+        if (!f.dive && Math.random() < 0.0016 * (1 + wave * 0.3)) f.dive = 1;
+        if (f.dive) { f.y += (150 + wave * 15) * dt; f.x += Math.sin(f.y / 40 + f.t) * 160 * dt; if (Math.random() < 0.012) bombs.push({ x: f.x, y: f.y }); if (f.y > H + 20) { f.dive = 0; f.y = -30; } }
+        else { f.x += (f.hx - f.x) * Math.min(1, dt * 3); f.y += (f.hy - f.y) * Math.min(1, dt * 2); if (Math.random() < 0.0008 * wave) bombs.push({ x: f.x, y: f.y }); }
+        bug(f);
+      }
+      for (const b of shots) { b.y -= 520 * dt; ctx.fillStyle = "#fff6a8"; ctx.fillRect(b.x - 1.5, b.y - 8, 3, 10); for (const f of foes) if (!f.dead && Math.abs(f.x - b.x) < 14 && Math.abs(f.y - b.y) < 12) { f.dead = true; b.y = -99; score += (f.dive ? 2 : 1) * [50, 80, 150][f.kind]; boom.push({ x: f.x, y: f.y, a: 1 }); } }
+      shots = shots.filter((b) => b.y > -20); foes = foes.filter((f) => !f.dead);
+      for (const b of bombs) { b.y += 230 * dt; ctx.fillStyle = "#ff7a5a"; ctx.fillRect(b.x - 2, b.y - 4, 4, 8); if (inv <= 0 && Math.abs(b.x - px) < 12 && Math.abs(b.y - (H - 40)) < 14) { b.y = H + 99; lives--; inv = 1.6; boom.push({ x: px, y: H - 40, a: 1.4 }); } }
+      bombs = bombs.filter((b) => b.y < H + 10);
+      for (const f of foes) if (inv <= 0 && f.dive && Math.abs(f.x - px) < 16 && Math.abs(f.y - (H - 40)) < 16) { f.dead = true; lives--; inv = 1.6; boom.push({ x: px, y: H - 40, a: 1.4 }); }
+      foes = foes.filter((f) => !f.dead);
+      for (const b of boom) { b.a -= dt * 1.6; ctx.strokeStyle = "rgba(255,200,90," + Math.max(0, b.a) + ")"; ctx.lineWidth = 2; ctx.beginPath(); ctx.arc(b.x, b.y, (1.5 - b.a) * 22, 0, 7); ctx.stroke(); } boom = boom.filter((b) => b.a > 0);
+      inv -= dt; if (inv <= 0 || Math.floor(inv * 10) % 2) ship(px, H - 40, "#e8f0ff");
+      ctx.fillStyle = "#fff"; ctx.font = "bold 15px Pretendard, sans-serif"; ctx.textAlign = "left"; ctx.fillText("SCORE " + score, 14, 22); ctx.textAlign = "right"; ctx.fillText("WAVE " + wave + "   " + "▲".repeat(Math.max(0, lives)), W - 14, 22);
+      if (!foes.length) spawn();
+      if (lives <= 0) { endScreen(stage, "shooter", score, shooter); return false; }
+    });
+  }
+
+  // ---------- 🧱 블록 쌓기 (떨어지는 블록 맞추기) ----------
+  function blocks(stage) {
+    const cv = shell(stage, "← → 이동 · ↑ 돌리기 · ↓ 빨리 · Space 바로 내리기", 720, 440), ctx = cv.getContext("2d"), k = keyset();
+    const C = 10, R = 20, S = 20, ox = 260, oy = 20;
+    const P = [[[1, 1, 1, 1]], [[1, 1], [1, 1]], [[0, 1, 0], [1, 1, 1]], [[1, 0, 0], [1, 1, 1]], [[0, 0, 1], [1, 1, 1]], [[1, 1, 0], [0, 1, 1]], [[0, 1, 1], [1, 1, 0]]];
+    const COL = ["#7fd3ff", "#ffd25a", "#b48cff", "#6f8bff", "#ffa25a", "#ff6f8f", "#7dffa0"];
+    const grid = Array.from({ length: R }, () => Array(C).fill(0));
+    let cur, nx, score = 0, lines = 0, fall = 0, das = 0, over = false;
+    const newP = () => { const i = nx != null ? nx : Math.floor(Math.random() * 7); nx = Math.floor(Math.random() * 7); cur = { m: P[i].map((r) => r.slice()), c: i + 1, x: 3, y: 0 }; if (hit(cur.m, cur.x, cur.y)) over = true; };
+    const hit = (m, x, y) => m.some((r, j) => r.some((v, i) => v && (x + i < 0 || x + i >= C || y + j >= R || (y + j >= 0 && grid[y + j][x + i]))));
+    const rot = (m) => m[0].map((_, i) => m.map((r) => r[i]).reverse());
+    const lock = () => { cur.m.forEach((r, j) => r.forEach((v, i) => { if (v && cur.y + j >= 0) grid[cur.y + j][cur.x + i] = cur.c; })); let n = 0; for (let y = R - 1; y >= 0; y--) if (grid[y].every(Boolean)) { grid.splice(y, 1); grid.unshift(Array(C).fill(0)); n++; y++; } lines += n; score += [0, 100, 300, 500, 800][n] * (1 + Math.floor(lines / 10)); newP(); };
+    const cell = (x, y, c, a) => { ctx.globalAlpha = a || 1; ctx.fillStyle = COL[c - 1]; ctx.fillRect(x + 1, y + 1, S - 2, S - 2); ctx.fillStyle = "rgba(255,255,255,.35)"; ctx.fillRect(x + 1, y + 1, S - 2, 4); ctx.globalAlpha = 1; };
+    newP();
+    loop((dt) => {
+      if (over) { endScreen(stage, "blocks", score, blocks, score + "점 · " + lines + "줄"); return false; }
+      const lvl = 1 + Math.floor(lines / 10), spd = Math.max(0.08, 0.7 - lvl * 0.06);
+      das -= dt;
+      if (k.tap("ArrowLeft") || (k.ArrowLeft && das <= 0)) { if (!hit(cur.m, cur.x - 1, cur.y)) cur.x--; das = 0.12; }
+      if (k.tap("ArrowRight") || (k.ArrowRight && das <= 0)) { if (!hit(cur.m, cur.x + 1, cur.y)) cur.x++; das = 0.12; }
+      if (k.tap("ArrowUp")) { const r = rot(cur.m); for (const dx of [0, -1, 1, -2, 2]) if (!hit(r, cur.x + dx, cur.y)) { cur.m = r; cur.x += dx; break; } }
+      if (k.tap(" ")) { while (!hit(cur.m, cur.x, cur.y + 1)) { cur.y++; score += 2; } lock(); }
+      fall += dt * (k.ArrowDown ? 12 : 1);
+      if (fall >= spd) { fall = 0; if (!hit(cur.m, cur.x, cur.y + 1)) cur.y++; else lock(); }
+      ctx.fillStyle = "#0b0d1f"; ctx.fillRect(0, 0, cv.width, cv.height);
+      ctx.fillStyle = "#141838"; ctx.fillRect(ox - 4, oy - 4, C * S + 8, R * S + 8);
+      ctx.strokeStyle = "rgba(255,255,255,.04)"; for (let i = 0; i <= C; i++) { ctx.beginPath(); ctx.moveTo(ox + i * S, oy); ctx.lineTo(ox + i * S, oy + R * S); ctx.stroke(); }
+      grid.forEach((r, y) => r.forEach((v, x) => v && cell(ox + x * S, oy + y * S, v)));
+      let gy = cur.y; while (!hit(cur.m, cur.x, gy + 1)) gy++;
+      cur.m.forEach((r, j) => r.forEach((v, i) => { if (v) { cell(ox + (cur.x + i) * S, oy + (gy + j) * S, cur.c, 0.18); if (cur.y + j >= 0) cell(ox + (cur.x + i) * S, oy + (cur.y + j) * S, cur.c); } }));
+      ctx.fillStyle = "#e8eaf4"; ctx.font = "bold 15px Pretendard, sans-serif"; ctx.textAlign = "left";
+      ctx.fillText("점수 " + score, ox + C * S + 30, oy + 20); ctx.fillText("줄 " + lines, ox + C * S + 30, oy + 46); ctx.fillText("레벨 " + lvl, ox + C * S + 30, oy + 72); ctx.fillText("다음", ox + C * S + 30, oy + 112);
+      P[nx].forEach((r, j) => r.forEach((v, i) => v && cell(ox + C * S + 30 + i * S, oy + 124 + j * S, nx + 1)));
+    });
+  }
+
+  // ---------- 🏐 점프 배구 (둘이 공 넘기기) ----------
+  function volley(stage) {
+    const cv = shell(stage, "← → 움직이기 · ↑ 점프 · 공중에서 Space 스매시 · 7점 먼저 이기면 승리"), ctx = cv.getContext("2d"), W = cv.width, H = cv.height, k = keyset();
+    const G = 900, FL = H - 40, NET = { x: W / 2, h: 120 }, R = 28, BR = 16;
+    const me = { x: 160, y: FL, vy: 0, c: "#ffd25a" }, ai = { x: W - 160, y: FL, vy: 0, c: "#7fd3ff" };
+    let ball, sc = [0, 0], pause = 1, smash = 0, serve = 0, msg = "";
+    const reset = (side) => { ball = { x: side ? W - 160 : 160, y: 120, vx: 0, vy: 0 }; pause = 1; };
+    reset(0);
+    const blob = (p, face) => { ctx.fillStyle = "rgba(0,0,0,.25)"; ctx.beginPath(); ctx.ellipse(p.x, FL + 6, R, 6, 0, 0, 7); ctx.fill(); ctx.fillStyle = p.c; ctx.beginPath(); ctx.arc(p.x, p.y - R, R, Math.PI, 0); ctx.lineTo(p.x + R, p.y); ctx.lineTo(p.x - R, p.y); ctx.fill(); ctx.fillStyle = "#1b1b2e"; ctx.beginPath(); ctx.arc(p.x + face * 9, p.y - R - 4, 3.5, 0, 7); ctx.arc(p.x + face * 19, p.y - R - 4, 3.5, 0, 7); ctx.fill(); ctx.fillStyle = "#ff7a8a"; ctx.beginPath(); ctx.arc(p.x + face * 14, p.y - R + 8, 4, 0, 7); ctx.fill(); };
+    const jumpy = (p, left, right, jump, lo, hi, dt) => { if (left) p.x -= 300 * dt; if (right) p.x += 300 * dt; p.x = Math.max(lo + R, Math.min(hi - R, p.x)); if (jump && p.y >= FL) p.vy = -560; p.vy += G * dt; p.y += p.vy * dt; if (p.y > FL) { p.y = FL; p.vy = 0; } };
+    const bounce = (p, power) => { const cx = p.x, cy = p.y - R, dx = ball.x - cx, dy = ball.y - cy, d = Math.hypot(dx, dy); if (d < R + BR && d > 0) { const nx = dx / d, ny = dy / d; ball.x = cx + nx * (R + BR); ball.y = cy + ny * (R + BR); const sp = Math.max(420, Math.hypot(ball.vx, ball.vy)); ball.vx = nx * sp + (p === me ? 60 : -60); ball.vy = Math.min(-280, ny * sp - 120); if (power) { ball.vx = (p === me ? 1 : -1) * 680; ball.vy = 260; } } };
+    loop((dt) => {
+      // 나
+      jumpy(me, k.ArrowLeft, k.ArrowRight, k.ArrowUp, 0, NET.x - 4, dt);
+      if (k.tap(" ") && me.y < FL - 20) smash = 0.25; smash -= dt;
+      // 컴퓨터: 공이 오면 따라가고, 높이 맞춰 점프
+      const tx = ball.x > NET.x ? ball.x + 10 : W - 170; const dx = tx - ai.x;
+      jumpy(ai, dx < -8, dx > 8, ball.x > NET.x && Math.abs(ball.x - ai.x) < 60 && ball.y < FL - 150 && ball.vy > -50, NET.x + 4, W, dt * 0.92);
+      if (pause > 0) { pause -= dt; } else {
+        ball.vy += G * 0.55 * dt; ball.x += ball.vx * dt; ball.y += ball.vy * dt;
+        if (ball.x < BR) { ball.x = BR; ball.vx = Math.abs(ball.vx); } if (ball.x > W - BR) { ball.x = W - BR; ball.vx = -Math.abs(ball.vx); } if (ball.y < BR) { ball.y = BR; ball.vy = Math.abs(ball.vy); }
+        if (Math.abs(ball.x - NET.x) < BR + 4 && ball.y > FL - NET.h - BR) { if (ball.y < FL - NET.h) { ball.vy = -Math.abs(ball.vy); } else ball.vx = ball.x < NET.x ? -Math.abs(ball.vx) : Math.abs(ball.vx); }
+        bounce(me, smash > 0); bounce(ai, ball.y < FL - 160 && Math.random() < 0.02);
+        if (ball.y > FL - BR + 4) { const p = ball.x < NET.x ? 1 : 0; sc[p]++; msg = p ? "컴퓨터 득점" : "득점!"; serve = p; reset(serve); setTimeout(() => (msg = ""), 900); }
+      }
+      // 그리기
+      const g = ctx.createLinearGradient(0, 0, 0, H); g.addColorStop(0, "#6ec8ff"); g.addColorStop(1, "#c7ecff"); ctx.fillStyle = g; ctx.fillRect(0, 0, W, H);
+      ctx.fillStyle = "#ffe0a3"; ctx.fillRect(0, FL, W, H - FL); ctx.fillStyle = "#f2c57a"; ctx.fillRect(0, FL, W, 4);
+      ctx.fillStyle = "#fff"; for (let i = 0; i < 4; i++) { ctx.beginPath(); ctx.ellipse(100 + i * 180 + ((performance.now() / 80) % 720) * 0.1, 50 + (i % 2) * 24, 34, 12, 0, 0, 7); ctx.fill(); }
+      ctx.fillStyle = "#5a4a7a"; ctx.fillRect(NET.x - 3, FL - NET.h, 6, NET.h); ctx.fillStyle = "#fff"; ctx.fillRect(NET.x - 5, FL - NET.h - 4, 10, 6);
+      blob(me, 1); blob(ai, -1);
+      ctx.fillStyle = "#fff"; ctx.beginPath(); ctx.arc(ball.x, ball.y, BR, 0, 7); ctx.fill(); ctx.strokeStyle = "#ff8a5a"; ctx.lineWidth = 3; ctx.beginPath(); ctx.arc(ball.x, ball.y, BR - 5, performance.now() / 200, performance.now() / 200 + 2.2); ctx.stroke();
+      ctx.fillStyle = "#2b2f52"; ctx.font = "bold 28px Pretendard, sans-serif"; ctx.textAlign = "center"; ctx.fillText(sc[0] + " : " + sc[1], W / 2, 40);
+      if (msg) { ctx.font = "bold 22px Pretendard, sans-serif"; ctx.fillText(msg, W / 2, 80); }
+      if (sc[0] >= 7 || sc[1] >= 7) { endScreen(stage, "volley", sc[0], volley, sc[0] >= 7 ? "이겼어요! " + sc[0] + " : " + sc[1] : "아쉬워요 " + sc[0] + " : " + sc[1]); return false; }
+    });
   }
   window.openRest = openRest;
   Object.assign(ACT, { restOpen: () => openRest() });

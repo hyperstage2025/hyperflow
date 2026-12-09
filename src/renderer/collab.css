@@ -96,3 +96,10 @@ body.phone #dropbox { left: 10px; right: 10px; width: auto; bottom: calc(80px + 
 .rg canvas { max-height: 46vh; width: auto; max-width: 100%; margin: 0 auto; }
 .rg { display: flex; flex-direction: column; align-items: center; }
 .rg-hud { top: 40px; left: 50%; right: auto; width: min(100%, calc(46vh * 1.8)); transform: translateX(-50%); padding: 0 14px; box-sizing: border-box; }
+.rest:has(.rest-card.on) .rest-cards { grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 6px; margin: 10px 0; }
+.rest:has(.rest-card.on) .rest-card { padding: 8px 10px; flex-direction: row; align-items: center; gap: 6px; }
+.rest:has(.rest-card.on) .rest-card .rc-ic { font-size: 18px; }
+.rest:has(.rest-card.on) .rest-card b { font-size: 12.5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.rest:has(.rest-card.on) .rest-card small, .rest:has(.rest-card.on) .rest-card em { display: none; }
+.rest:has(.rest-card.on) .rest-h p { display: none; }
+@media (max-width: 900px) { .rest:has(.rest-card.on) .rest-cards { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
