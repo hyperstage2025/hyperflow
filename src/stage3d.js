@@ -9,9 +9,9 @@ const path = require("path");
 const { spawn, spawnSync } = require("child_process");
 
 const DIR = "06_무대3D";
-const ROLES = ["stage", "led", "wall", "truss", "seat", "line", "ignore"];
-const ROLE_KO = { stage: "무대", led: "LED", wall: "벽", truss: "트러스", seat: "객석", line: "참고선", ignore: "숨김" };
-const DEF_PARAMS = { units: "auto", stageH: 1.0, ledBottom: 1.0, ledH: 4.0, ledT: 0.15, wallH: 6.0, wallT: 0.2, trussH: 7.0, trussS: 0.4, seatH: 0.45, fixtureGap: 2.0, yaw: 0, realWidth: 0, materials: {} };
+const ROLES = ["stage", "led", "wall", "truss", "seat", "drape", "line", "ignore"];
+const ROLE_KO = { stage: "무대", led: "LED", wall: "벽", truss: "트러스", seat: "객석", drape: "막 (다리막·머리막)", line: "참고선", ignore: "숨김" };
+const DEF_PARAMS = { units: "auto", stageH: 1.0, ledBottom: 1.0, ledH: 4.0, ledT: 0.15, wallH: 6.0, wallT: 0.2, trussH: 7.0, trussS: 0.4, seatH: 0.45, fixtureGap: 2.0, drapeTop: 0, borderDrop: 1.8, yaw: 0, realWidth: 0, materials: {} };
 const readJson = (f, d) => { try { return JSON.parse(fs.readFileSync(f, "utf8")); } catch { return d; } };
 const now = () => new Date().toLocaleString("ko-KR", { hour12: false });
 const unique = (dir, base, ext) => { let name = base + ext, n = 1; while (fs.existsSync(path.join(dir, name))) name = base + "_v" + ++n + ext; return name; };
@@ -211,8 +211,22 @@ function unitScale(header, w) {
   return w > 2000 ? { scale: 0.001, name: "mm(추정)" } : { scale: 1, name: "m(추정)" };
 }
 
+// 막 종류: 레이어 이름 · 도면 글자에서
+const DRAPE_RE = /(다리막|머리막|주막|대막|중막|배경막|호리존|사이클로라마|샤막|사이드막|상부막|막|CURTAIN|DRAPE|\bLEGS?\b|BORDERS?|TEASER|TORMENTOR|SCRIM|GAUZE|CYC|HORIZON|MASKING|BLACKOUT|TRAVEL+ER)/i;
+function drapeKind(t) {
+  const n = String(t || "").toUpperCase();
+  if (/(머리막|상부막|BORDER|TEASER|보더)/.test(n)) return "border";
+  if (/(다리막|사이드막|\bLEGS?\b|TORMENTOR|윙막)/.test(n)) return "leg";
+  if (/(호리존|사이클로라마|CYC|HORIZON)/.test(n)) return "cyc";
+  if (/(샤막|SCRIM|GAUZE|망사)/.test(n)) return "scrim";
+  if (/(주막|대막|메인막|MAIN|TRAVEL)/.test(n)) return "main";
+  if (/(배경막|BACK|후막)/.test(n)) return "back";
+  if (/(중막|MID)/.test(n)) return "mid";
+  return "";
+}
 function guessRole(name) {
   const n = String(name).toUpperCase();
+  if (DRAPE_RE.test(String(name)) && !/(막대|천막|LED)/i.test(String(name))) return "drape";
   if (/(LED|SCREEN|스크린|전광|VIDEO|LCD|DISPLAY|영상|화면)/.test(n)) return "led";
   if (/(TRUSS|트러스|RIG|BATTEN|바텐|LIGHT|조명)/.test(n)) return "truss";
   if (/(STAGE|무대|DECK|단상|RISER|라이저|PLATFORM|객석단)/.test(n)) return "stage";
@@ -304,7 +318,8 @@ function build(flat, opts) {
   const stageBB = { x0: Infinity, y0: Infinity, x1: -Infinity, y1: -Infinity };
   const alongSeg = (a, b, z) => { const len = Math.hypot(b[0] - a[0], b[1] - a[1]); const n = Math.max(1, Math.round(len / Math.max(0.5, p.fixtureGap))); for (let k = 0; k < n; k++) { const t = (k + 0.5) / n; fixtures.push([a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, z]); } };
   let used = 0;
-  const SP = { decks: [], leds: [], truss: [], walls: [], seatPts: [] }; // 부품 단위 사양 (새 3D 화면이 이걸로 그린다)
+  const SP = { decks: [], leds: [], truss: [], walls: [], seatPts: [], drapes: [] };
+  const drapeCand = []; // { segs, layer, kind, role } — 막 레이어의 선 + 참고선 (글자로 막이라고 적힌 선을 찾는다) // 부품 단위 사양 (새 3D 화면이 이걸로 그린다)
   const ledOf = (a, b, lb, lh) => {
     const dx = b[0] - a[0], dy = b[1] - a[1], w = Math.hypot(dx, dy); if (w < 0.2) return;
     let rot = (Math.atan2(dy, dx) * 180) / Math.PI; const ny = -Math.cos((rot * Math.PI) / 180); if (ny > 0.01) rot += 180;
@@ -319,7 +334,8 @@ function build(flat, opts) {
       used++;
       const pts = pl.pts.map(M);
       const segs = []; for (let k = 0; k + 1 < pts.length; k++) segs.push([pts[k], pts[k + 1]]); if (pl.closed) segs.push([pts[pts.length - 1], pts[0]]);
-      if (role === "line") { for (const [a, b] of segs) lines.push(a[0], a[1], b[0], b[1]); continue; }
+      if (role === "line" || role === "drape") drapeCand.push({ segs: pl.closed ? [segs.reduce((m, q) => (Math.hypot(q[1][0] - q[0][0], q[1][1] - q[0][1]) > Math.hypot(m[1][0] - m[0][0], m[1][1] - m[0][1]) ? q : m), segs[0])] : segs, layer: l.name, role, kind: role === "drape" ? drapeKind(l.name) : "", z0: pl.z0 != null ? +pl.z0 : null, h: pl.h != null ? +pl.h : null });
+      if (role === "line" || role === "drape") { for (const [a, b] of segs) lines.push(a[0], a[1], b[0], b[1]); continue; }
       if (role === "stage") { for (const q of pts) { stageBB.x0 = Math.min(stageBB.x0, q[0]); stageBB.y0 = Math.min(stageBB.y0, q[1]); stageBB.x1 = Math.max(stageBB.x1, q[0]); stageBB.y1 = Math.max(stageBB.y1, q[1]); } }
       const z0o = pl.z0 != null ? +pl.z0 : null, ho = pl.h != null ? +pl.h : null;
       if (role === "stage" && pl.closed) SP.decks.push({ poly: pts.map((q) => [+q[0].toFixed(3), +q[1].toFixed(3)]), h: ho != null ? ho : p.stageH, z0: z0o || 0 });
@@ -345,6 +361,34 @@ function build(flat, opts) {
     for (const f of l.faces) {
       if (!f.some(inB) || role === "line") continue;
       m.face(f.map((q) => { const a = M(q); return [a[0], a[1], (q[2] || 0) * s]; }));
+    }
+  }
+  // 막: 도면 글자(다리막 · 머리막 …) 바로 옆 선 + 막 레이어 선 → 실제 높이의 주름 천
+  {
+    const segD = (q, a, b) => { const dx = b[0] - a[0], dy = b[1] - a[1], L2 = dx * dx + dy * dy || 1e-9, t = Math.max(0, Math.min(1, ((q[0] - a[0]) * dx + (q[1] - a[1]) * dy) / L2)); return Math.hypot(q[0] - a[0] - t * dx, q[1] - a[1] - t * dy); };
+    const lenOf = (c) => c.segs.reduce((a, [p0, p1]) => a + Math.hypot(p1[0] - p0[0], p1[1] - p0[1]), 0);
+    const angOf = (c) => { const [p0, p1] = c.segs[0]; return ((Math.atan2(p1[1] - p0[1], p1[0] - p0[0]) % Math.PI) + Math.PI) % Math.PI; };
+    for (const t of flat.texts || []) {
+      if (t.dim) continue; const k = drapeKind(t.text); if (!k || !DRAPE_RE.test(t.text)) continue;
+      if (!inB([t.x, t.y])) continue;
+      const q = M([t.x, t.y]), R = Math.max(1.5, (t.h || 0) * s * 6);
+      let best = null, bd = Infinity;
+      for (const c of drapeCand) { const dd = Math.min(...c.segs.map(([a, b]) => segD(q, a, b))); if (dd < bd && lenOf(c) > 0.4) { bd = dd; best = c; } }
+      if (!best || bd > R) continue;
+      best.kind = best.kind || k; best.label = t.text;
+      // 다리막은 보통 좌우 대칭 여러 장: 같은 레이어 · 같은 방향 · 비슷한 길이를 같은 막으로
+      if (k === "leg") { const L0 = lenOf(best), A0 = angOf(best); for (const c of drapeCand) if (!c.kind && c.layer === best.layer && Math.abs(lenOf(c) - L0) < L0 * 0.15 && Math.abs(angOf(c) - A0) < 0.08) c.kind = "leg"; }
+    }
+    const sw = isFinite(stageBB.x0) ? stageBB.x1 - stageBB.x0 : 0;
+    const top = p.drapeTop > 0 ? p.drapeTop : Math.max(6, p.trussH + 0.5, p.ledBottom + p.ledH + 1);
+    for (const c of drapeCand) {
+      if (c.role !== "drape" && !c.kind) continue;
+      for (const [a, b] of c.segs) {
+        const L = Math.hypot(b[0] - a[0], b[1] - a[1]); if (L < 0.3) continue;
+        const kind = c.kind || (L >= Math.max(6, sw * 0.6) ? "border" : "leg");
+        const z1 = c.h != null && c.z0 != null ? c.z0 + c.h : top, z0 = kind === "border" ? Math.max(0, z1 - (c.h != null ? c.h : p.borderDrop)) : (c.z0 || 0);
+        if (SP.drapes.length < 120) SP.drapes.push({ kind, name: c.label || "", x1: +a[0].toFixed(3), y1: +a[1].toFixed(3), x2: +b[0].toFixed(3), y2: +b[1].toFixed(3), z0: +z0.toFixed(3), z1: +z1.toFixed(3) });
+      }
     }
   }
   // 트러스가 없으면 무대(없으면 전체) 앞·뒤 위쪽에 가상의 조명 라인 두 줄
@@ -544,6 +588,8 @@ function normalizeSpec(sp) {
   o.walls = (sp.walls || []).slice(0, 400).map((w) => ({ x1: num(w.x1, 0), y1: num(w.y1, 0), x2: num(w.x2, 0), y2: num(w.y2, 0), h: Math.max(0.2, num(w.h, 8)), t: Math.max(0.05, num(w.t, 0.25)) })).filter((w) => Math.hypot(w.x2 - w.x1, w.y2 - w.y1) > 0.1);
   o.seats = (sp.seats || []).slice(0, 60).map((b, i) => ({ name: String(b.name || "객석 " + (i + 1)), x: num(b.x, 0), y: num(b.y, -10), w: Math.max(0.5, num(b.w, 10)), d: Math.max(0.5, num(b.d, 8)), rot: num(b.rot, 0), rows: Math.max(1, Math.min(80, Math.round(num(b.rows, 0)) || Math.round(Math.max(0.5, num(b.d, 8)) / 0.9))), cols: Math.max(1, Math.min(120, Math.round(num(b.cols, 0)) || Math.round(Math.max(0.5, num(b.w, 10)) / 0.55))), rake: Math.max(0, Math.min(0.6, num(b.rake, 0))), z0: num(b.z0, 0) }));
   o.seatPts = Array.isArray(sp.seatPts) ? sp.seatPts.slice(0, 20000) : [];
+  const DK = ["leg", "border", "main", "mid", "back", "cyc", "scrim"];
+  o.drapes = (sp.drapes || []).slice(0, 120).map((d, i) => { const kind = DK.includes(d.kind) ? d.kind : "leg", z1 = Math.max(0.5, num(d.z1, num(d.top, 8))), z0 = Math.max(0, Math.min(z1 - 0.1, num(d.z0, kind === "border" ? z1 - 1.8 : 0))); return { kind, name: String(d.name || ""), x1: num(d.x1, -1), y1: num(d.y1, 0), x2: num(d.x2, 1), y2: num(d.y2, 0), z0, z1, color: /^#[0-9a-f]{6}$/i.test(d.color || "") ? d.color : "", open: d.open == null ? 1 : Math.max(0, Math.min(1, num(d.open, 1))) }; }).filter((d) => Math.hypot(d.x2 - d.x1, d.y2 - d.y1) > 0.2);
   const fx = (sp.fixtures || []).slice(0, 96).map((f, i) => ({ id: String(f.id || "f" + (i + 1)), type: ["spot", "wash", "beam", "profile", "blinder"].includes(f.type) ? f.type : "spot", x: num(f.x, 0), y: num(f.y, 0), z: num(f.z, 6), pan: num(f.pan, 0), tilt: num(f.tilt, 35), color: /^#[0-9a-f]{6}$/i.test(f.color || "") ? f.color : "#ffffff", int: Math.max(0, Math.min(2, num(f.int, 1))), on: f.on !== false, zoom: Math.max(2, Math.min(60, num(f.zoom, f.type === "beam" ? 4 : f.type === "wash" ? 28 : 16))) }));
   o.battens = (sp.battens || []).slice(0, 30).map((t) => ({ x1: num(t.x1, -7), y1: num(t.y1, 2), x2: num(t.x2, 7), y2: num(t.y2, 2), z: Math.max(2, num(t.z, 8)), auto: !!t.auto })).filter((t) => Math.hypot(t.x2 - t.x1, t.y2 - t.y1) > 0.5);
   const hadBattens = o.battens.length > 0;
@@ -571,6 +617,7 @@ const SPEC_RULES = [
   " \"fixtures\":[{\"type\":\"spot|wash|beam|profile|blinder\",\"x\":,\"y\":,\"z\":,\"pan\":좌우 방향(0=객석 쪽, 오른쪽 +),\"tilt\":수평에서 아래로 기운 각도(바로 아래 90, 위로 쏘면 음수),\"color\":\"#ffffff\"}] (도면에 조명 배치가 있을 때만, 없으면 빈 배열),",
   " \"seats\":[{\"name\":\"1층 A블록\",\"x\":중심x,\"y\":중심y,\"w\":가로,\"d\":깊이,\"rot\":회전도(무대를 보게),\"rows\":줄 수,\"cols\":한 줄 좌석 수,\"rake\":뒤로 갈수록 한 줄당 높아지는 높이(평지면 0),\"z0\":시작 높이}],",
   " \"walls\":[{\"x1\":,\"y1\":,\"x2\":,\"y2\":,\"h\":}],",
+  " \"drapes\":[{\"kind\":\"leg(다리막·사이드막)|border(머리막·보더)|main(주막·대막)|mid(중막)|back(배경막)|cyc(호리존트)|scrim(샤막)\",\"name\":\"도면에 적힌 이름\",\"x1\":,\"y1\":,\"x2\":,\"y2\":(평면에서 막이 걸린 선),\"z0\":막 아래 높이(머리막은 아래 끝 높이, 다리막·배경막은 0),\"z1\":막 위 높이}] (도면에 다리막·머리막·주막·배경막 등이 있으면 빠짐없이 — 좌우 다리막은 한 장씩 따로),",
   " \"read\":[{\"what\":\"무대 가로\",\"value\":\"12,000mm\",\"from\":\"평면도 치수\"}] (도면에서 실제로 읽은 숫자 — 모두 적는다),",
   " \"assumed\":[\"도면에 없어서 추정한 것\"], \"notes\":\"한 줄 요약(한국어)\"}",
   "규칙: 도면에 없는 것은 만들지 않는다(객석이 안 그려져 있으면 seats는 빈 배열). 크기를 추정했으면 assumed에 꼭 적는다. 글자·치수선·도곽·해치는 무시한다.",

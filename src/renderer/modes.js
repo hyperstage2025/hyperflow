@@ -158,9 +158,23 @@ window.tabHome = function () {
     return '<div class="home kick"><div class="crumb">' + esc(c.ko || m.ko) + '</div><h1 class="hh">자료를 넣어 주세요</h1>' + kickFlow(p, 0) +
       '<button class="kdrop" data-act="kickDrop"><b>파일을 여기로 끌어다 놓거나 Ctrl+V로 붙여 넣기</b><span>기획서 · 대본 · 레퍼런스 이미지 · 로고 · 도면 — 여러 개 한 번에</span><em>오른쪽 채팅에 한 줄 설명만 적어도 돼요. 자료를 받으면 AD가 기획 정리 카드로 정리하고, 이어서 진행할지 물어봐요.</em></button></div>';
   }
-  return '<div class="home hv">' + homeTop(p) + '<h1 class="hh">' + esc(p.name) + '</h1><p class="sub hsub">' + esc(homeLead(p, m)) + "</p>" + kickFlow(p) + filterRow() + sceneRows() + methodCard(p) +
+  return '<div class="home hv">' + homeTop(p) + '<h1 class="hh">' + esc(p.name) + '</h1><p class="sub hsub">' + esc(homeLead(p, m)) + "</p>" + planSummary() + kickFlow(p) + filterRow() + sceneRows() + methodCard(p) +
     '<details class="hmore2"><summary>다른 출력 더하기</summary><div class="mnext">' + extra.map((x) => btn(MODES[x].label + " · " + MODES[x].ko, "modeSet", { data: { m: x } })).join("") + btn("+ 다른 출력 더하기", "modeAdd", { cls: "ghost" }) + "</div></details></div>";
 };
+
+// ---------- 기획안 요약: 기획이 끝나면 개요 맨 위에 대략 (자세한 건 아래·기획안 열기) ----------
+function planSummary() {
+  const os = (window.HM && HM.pid === (S.cur && S.cur.id) && HM.orders) || [];
+  const o = os.slice().reverse().find((x) => x.planDoc); if (!o) return "";
+  const p = o.planDoc, scenes = (p.scenes || []).filter(Boolean), secs = scenes.reduce((n, x) => n + (Number(x.seconds) || 0), 0);
+  const chip = (t) => '<span class="psm-c">' + esc(t) + "</span>";
+  return '<section class="psm"><div class="psm-h"><span class="psm-tag">기획안</span><b>' + esc(p.title || S.cur.project.name) + '</b><span class="sp"></span><button class="btn small" data-act="wcPlanDoc" data-pid="' + esc(S.cur.id) + '" data-order="' + esc(o.id) + '">기획안 전체 보기</button></div>' +
+    (p.logline ? '<p class="psm-log">' + esc(p.logline) + "</p>" : "") +
+    '<div class="psm-g">' + (p.concept ? '<div><em>콘셉트</em><p>' + esc(p.concept) + "</p></div>" : "") + (p.tone ? '<div><em>톤</em><p>' + esc(p.tone) + "</p></div>" : "") +
+    '<div><em>구성</em><p>장면 ' + scenes.length + "개" + (secs ? " · 약 " + (secs >= 60 ? Math.floor(secs / 60) + "분 " + (secs % 60 ? (secs % 60) + "초" : "") : secs + "초") : "") + "</p></div></div>" +
+    (scenes.length ? '<div class="psm-sc">' + scenes.slice(0, 8).map((x, i) => chip(String(i + 1).padStart(2, "0") + " " + (x.title || "장면"))).join("") + (scenes.length > 8 ? chip("+" + (scenes.length - 8)) : "") + "</div>" : "") +
+    "</section>";
+}
 
 // ---------- 프로덕션 목록 ----------
 function modeProjects() {

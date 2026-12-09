@@ -5,6 +5,7 @@
 import * as THREE from "./vendor/three.module.js";
 import { OrbitControls } from "./vendor/OrbitControls.js";
 import { installNav } from "./navkit.js";
+import { makeDrape, drapeMat, DRAPE_KO } from "./drape3d.js";
 
 const MM = 0.001, R2D = 180 / Math.PI, D2R = Math.PI / 180;
 const uid = () => Math.random().toString(36).slice(2, 9);
@@ -79,8 +80,14 @@ const TYPES = {
   speaker: { ko: "라인어레이", def: { n: 8, w: 1000 }, mat: "black", layer: "음향" },
   seats: { ko: "객석 블록", def: { rows: 10, cols: 20, sp: 550, gap: 900, rake: 0 }, mat: "red", layer: "객석" },
   person: { ko: "사람 (크기 비교)", def: { h: 1700, pose: 0 }, mat: "person", layer: "사람" },
+  drape: { ko: "막 (커튼)", def: { w: 2000, h: 8000, kind: "leg", open: 1 }, mat: "fabric", layer: "막" },
+  cam: { ko: "카메라", def: { lens: 35, sensor: 36, aspect: 16 / 9, tilt: 6, range: 30000 }, mat: "black", layer: "카메라" },
 };
-const LAYER_COLORS = { 기본: "#c9cdd8", 무대: "#8a90a0", LED: "#8b9bff", 조명: "#f2b14c", 트러스: "#a3a9b8", 음향: "#7fe0aa", 객석: "#c9a8ff", 사람: "#e0a8a8", "가져온 도면": "#6a7080" };
+// 카메라 화각 (가로 · 세로, 도)
+function camFov(p) { const h = 2 * Math.atan((p.sensor || 36) / 2 / Math.max(4, p.lens || 35)); const v = 2 * Math.atan(Math.tan(h / 2) / (p.aspect || 16 / 9)); return { h: h * R2D, v: v * R2D }; }
+// 카메라가 보는 방향 (월드, 단위 벡터) — 기본은 +y(무대 쪽), tilt는 아래로 기운 각
+function camDir(e) { const t = (e.p.tilt || 0) * D2R, r = (e.rz || 0) * D2R; return new THREE.Vector3(-Math.sin(r) * Math.cos(t), Math.cos(r) * Math.cos(t), -Math.sin(t)); }
+const LAYER_COLORS = { 막: "#6b5a7a", 카메라: "#ffb648", 기본: "#c9cdd8", 무대: "#8a90a0", LED: "#8b9bff", 조명: "#f2b14c", 트러스: "#a3a9b8", 음향: "#7fe0aa", 객석: "#c9a8ff", 사람: "#e0a8a8", "가져온 도면": "#6a7080" };
 
 function newModel() {
   return { v: 1, units: "mm", ents: [], dims: [], guides: [], layers: Object.keys(LAYER_COLORS).map((n) => ({ name: n, vis: true })), scenes: [] };
@@ -100,6 +107,8 @@ function entSize(e) {
     case "speaker": return [p.w, 700, p.n * 300];
     case "mesh": { const b = meshBounds(p); return [b[3] - b[0], b[4] - b[1], b[5] - b[2]]; }
     case "ref": { const z = p.size || [1000, 1000, 1000]; return [z[0], z[1], z[2]]; }
+    case "drape": return [p.w, 200, p.h];
+    case "cam": return [220, 360, 260];
     default: return [400, 400, 400];
   }
 }
@@ -190,6 +199,30 @@ function build(e, sel) {
       if (pts.length && p.cols * p.rows < 4000) g.add(new THREE.LineSegments(new THREE.BufferGeometry().setFromPoints(pts), new THREE.LineBasicMaterial({ color: "#26306e" })));
       fr.userData.pp = "led"; break;
     }
+    case "drape": {
+      const d = makeDrape({ kind: p.kind || "leg", x1: -p.w / 2 * MM, y1: 0, x2: p.w / 2 * MM, y2: 0, z0: 0, z1: p.h * MM, open: p.open, color: (CUSTOM[mat] && CUSTOM[mat].color) || (mat !== "fabric" ? matDef(mat).color : "") });
+      d.position.set(0, 0, 0); d.rotation.z = 0;
+      if (sel) d.traverse((o) => { if (o.isMesh) { o.material = o.material.clone(); o.material.emissive = new THREE.Color("#1d2a8a"); o.material.emissiveIntensity = 0.5; } });
+      g.add(d);
+      const hit = new THREE.Mesh(new THREE.BoxGeometry(p.w * MM, 0.3, p.h * MM), new THREE.MeshBasicMaterial({ visible: false })); hit.position.z = p.h * MM / 2; hit.userData.hit = true; g.add(hit);
+      break;
+    }
+    case "cam": {
+      // 카메라 몸체 + 렌즈 + 화각 선(시야 피라미드)
+      const tg = new THREE.Group(); tg.rotation.x = -(p.tilt || 0) * D2R; g.add(tg);
+      const body = new THREE.Mesh(new THREE.BoxGeometry(0.16, 0.26, 0.17), material("black", sel)); body.castShadow = true; tg.add(body);
+      const lens = new THREE.Mesh(new THREE.CylinderGeometry(0.05, 0.06, 0.12, 16), material("black", sel)); lens.position.y = 0.19; tg.add(lens);
+      const f = camFov(p), R = Math.min(60, (p.range || 30000) * MM), hx = Math.tan((f.h / 2) * D2R) * R, hz = Math.tan((f.v / 2) * D2R) * R;
+      const c = [[-hx, R, -hz], [hx, R, -hz], [hx, R, hz], [-hx, R, hz]], pts = [];
+      for (const q of c) pts.push(0, 0.25, 0, ...q);
+      for (let i = 0; i < 4; i++) pts.push(...c[i], ...c[(i + 1) % 4]);
+      const fg = new THREE.BufferGeometry(); fg.setAttribute("position", new THREE.Float32BufferAttribute(pts, 3));
+      const fr = new THREE.LineSegments(fg, new THREE.LineBasicMaterial({ color: sel ? "#ffd27a" : "#ffb648", transparent: true, opacity: sel ? 0.95 : 0.55 })); fr.userData.camHelper = true; tg.add(fr);
+      const pl = new THREE.Mesh(new THREE.PlaneGeometry(hx * 2, hz * 2), new THREE.MeshBasicMaterial({ color: "#ffb648", transparent: true, opacity: sel ? 0.06 : 0.025, side: THREE.DoubleSide, depthWrite: false })); pl.rotation.x = Math.PI / 2; pl.position.y = R; pl.userData.camHelper = true; tg.add(pl);
+      body.userData.camHelper = lens.userData.camHelper = true;
+      const hit = new THREE.Mesh(new THREE.BoxGeometry(0.3, 0.45, 0.3), new THREE.MeshBasicMaterial({ visible: false })); hit.userData.hit = true; tg.add(hit);
+      break;
+    }
     case "light": {
       meshBox(g, 420, 420, 120, 0, 0, -120, mat, sel);
       const yoke = new THREE.Mesh(new THREE.TorusGeometry(160 * MM, 22 * MM, 8, 16, Math.PI), material(mat, sel, true)); yoke.rotation.x = Math.PI; yoke.position.z = -120 * MM; g.add(yoke);
@@ -258,6 +291,7 @@ function footprint(e) {
 function zRange(e) {
   const [, , h] = entSize(e);
   if (e.type === "light") return [e.z - 700, e.z];
+  if (e.type === "cam") return [e.z - 130, e.z + 130];
   if (e.type === "speaker") return [e.z - e.p.n * 300, e.z];
   if (e.type === "truss") return [e.z, e.z + e.p.size];
   if (e.type === "mesh") { const b = meshBounds(e.p); return [e.z + b[2], e.z + b[5]]; }
@@ -326,6 +360,7 @@ class Editor {
     const k = this.ocam.top; this.ocam.left = -k * (w / h); this.ocam.right = k * (w / h); this.ocam.updateProjectionMatrix();
     if (this.composer) { this.composer.setSize(w, h); if (this.ao && this.ao.setSize) this.ao.setSize(w, h); }
     if (this.pt && this.pt.tracer) this.pt.tracer.updateCamera();
+    if (this.camView) { const e = this.ent(this.camView); if (e) { const keep = this.pcam.position.clone(), q = this.pcam.quaternion.clone(); this.camGate = this.camApply(e, this.pcam, w, h); this.pcam.position.copy(keep); this.pcam.quaternion.copy(q); this.camGateEl(true); } }
   }
   // ---------- 모델 변경 ----------
   push() { this.undoS.push(JSON.stringify(this.m)); if (this.undoS.length > 80) this.undoS.shift(); this.redoS = []; }
@@ -630,7 +665,7 @@ class Editor {
         return;
       }
       const p = this.pointer(ev, this.st && this.st.plane);
-      if (t === "place") { if (!p) return; this.push(); const e = this.add(this.st.type, { x: p.x, y: p.y, z: this.st.type === "light" || this.st.type === "speaker" ? Math.max(p.z, 6500) : p.z }, this.st.p, this.st.extra); this.settle(e); this.sel = new Set([e.id]); this.changed(); if (!ev.shiftKey) this.setTool("select"); return; }
+      if (t === "place") { if (!p) return; this.push(); const e = this.add(this.st.type, { x: p.x, y: p.y, z: this.st.type === "light" || this.st.type === "speaker" ? Math.max(p.z, 6500) : this.st.type === "cam" ? p.z + 1600 : this.st.type === "drape" && this.st.p.kind === "border" ? Math.max(p.z, 6000) : p.z }, this.st.p, this.st.extra); if (e.type !== "cam") this.settle(e); this.sel = new Set([e.id]); this.changed(); if (!ev.shiftKey) this.setTool("select"); return; }
       if (t === "rect") { if (!p) return; if (!this.st) { this.st = { a: p, plane: new THREE.Plane(new THREE.Vector3(0, 0, 1), -p.z * MM) }; } else this.finishRect(this.st.a, p); return; }
       if (t === "circle") { if (!p) return; if (!this.st) this.st = { c: p, plane: new THREE.Plane(new THREE.Vector3(0, 0, 1), -p.z * MM) }; else this.finishCircle(this.st.c, Math.hypot(p.x - this.st.c.x, p.y - this.st.c.y)); return; }
       if (t === "line") { if (!p) return; const last = this.st && this.st.pts.length ? this.st.pts[this.st.pts.length - 1] : null; this.lineAdd(last ? this.lockAxis(last, p) : p); if (this.st) this.st.plane = new THREE.Plane(new THREE.Vector3(0, 0, 1), -this.st.pts[0].z * MM); return; }
@@ -897,6 +932,7 @@ function fromSpec(sp) {
   for (const w of sp.walls || []) { const L = Math.hypot(w.x2 - w.x1, w.y2 - w.y1); ent("box", { x: ((w.x1 + w.x2) / 2) * M, y: ((w.y1 + w.y2) / 2) * M, z: 0, rz: Math.atan2(w.y2 - w.y1, w.x2 - w.x1) * R2D }, { w: Math.round(L * M), d: Math.round((w.t || 0.25) * M), h: Math.round((w.h || 8) * M) }, { name: "벽", layer: "기본", mat: "concrete" }); }
   for (const b of sp.seats || []) ent("seats", { x: b.x * M, y: b.y * M, z: (b.z0 || 0) * M, rz: b.rot || 0 }, { rows: b.rows || 10, cols: b.cols || 20, sp: Math.round(((b.w || 10) / (b.cols || 20)) * M), gap: Math.round(((b.d || 8) / (b.rows || 10)) * M), rake: Math.round((b.rake || 0) * M) }, { name: b.name || "객석" });
   for (const t of sp.battens || []) { const L = Math.hypot(t.x2 - t.x1, t.y2 - t.y1); ent("cyl", { x: ((t.x1 + t.x2) / 2) * M, y: ((t.y1 + t.y2) / 2) * M, z: (t.z || 8) * M }, { r: 24, h: 48 }, { name: "상부 바텐", layer: "조명", mat: "black" }); m.ents[m.ents.length - 1].type = "box"; Object.assign(m.ents[m.ents.length - 1], { rz: Math.atan2(t.y2 - t.y1, t.x2 - t.x1) * R2D, p: { w: Math.round(L * M), d: 48, h: 48 } }); }
+  for (const d of sp.drapes || []) { const L = Math.hypot(d.x2 - d.x1, d.y2 - d.y1); ent("drape", { x: ((d.x1 + d.x2) / 2) * M, y: ((d.y1 + d.y2) / 2) * M, z: (d.z0 || 0) * M, rz: Math.atan2(d.y2 - d.y1, d.x2 - d.x1) * R2D }, { w: Math.round(L * M), h: Math.round(((d.z1 || 8) - (d.z0 || 0)) * M), kind: d.kind || "leg", open: d.open == null ? 1 : d.open }, { name: d.name || DRAPE_KO[d.kind] || "막" }); }
   for (const f of (sp.fixtures || []).slice(0, 60)) ent("light", { x: f.x * M, y: f.y * M, z: (f.z || 7) * M }, { kind: f.type || "spot", tilt: f.tilt || 35 });
   // 크기 비교용 사람 한 명 (무대 앞 가장자리)
   const d0 = m.ents.find((e) => e.type === "deck");
@@ -1014,8 +1050,11 @@ Object.assign(Editor.prototype, {
       if (!rf.dirty && !rf.building) { if (rf.n < 96) { rf.tracer.renderSample(); rf.n++; rf.on = true; } return; }
     }
     if (rf) rf.on = false;
+    if (this.camView) this.camSetVis(false);
     if (this.hq && this.composer) { if (this.rp.camera !== this.cam) { this.rp.camera = this.cam; if (this.ao) this.ao.camera = this.cam; } this.composer.render(); }
     else this.r.render(this.scene, this.cam);
+    if (this.camView) this.camSetVis(true);
+    else this.renderPip();
   },
   setHq(on) { this.hq = !!on; try { localStorage.setItem("hfCadHq", on ? "1" : "0"); } catch {} if (on) this.rfInit(); },
   async rfInit() {
@@ -1034,7 +1073,7 @@ Object.assign(Editor.prototype, {
   rfDirty() { if (this.rf) { this.rf.dirty = true; this.rf.idleAt = performance.now(); this.rf.n = 0; } },
   // 경로 추적용 장면 만들기: 보조선·격자·투명 판은 빼고, 반복 메쉬는 낱개로 풀고, 바닥을 깔아서 한 번에 넘긴다 (넘긴 뒤 원래대로)
   async ptBuild(tracer) {
-    const hide = []; this.scene.traverse((o) => { if ((o.isLine || o.isLineSegments || o.isPoints || o.isGridHelper || o === this.snapDot || o === this.ground || o === this.emG || (this.tc && o === this.tc.getHelper()) || o.userData.hit || (o.isMesh && o.material && o.material.visible === false)) && o.visible) { o.visible = false; hide.push(o); } });
+    const hide = []; this.scene.traverse((o) => { if ((o.isLine || o.isLineSegments || o.isPoints || o.isGridHelper || o === this.snapDot || o === this.ground || o === this.emG || (this.tc && o === this.tc.getHelper()) || o.userData.hit || o.userData.camHelper || (o.isMesh && o.material && o.material.visible === false)) && o.visible) { o.visible = false; hide.push(o); } });
     const tmp = [];
     const unInst = []; this.scene.traverse((o) => { if (o.isInstancedMesh && o.visible) unInst.push(o); });
     for (const o of unInst) {
@@ -1070,7 +1109,7 @@ Object.assign(Editor.prototype, {
     const FX = this.FX || (await import("./vendor/fx.bundle.js")); const wrap = new THREE.Group(); wrap.rotation.x = -Math.PI / 2;
     const copy = this.root.clone(true);
     const kill = [], inst = [];
-    copy.traverse((o) => { if (o.isLine || o.isLineSegments || o.isPoints || o.userData.hit || (o.isMesh && o.material && o.material.visible === false)) kill.push(o); else if (o.isInstancedMesh) inst.push(o); });
+    copy.traverse((o) => { if (o.isLine || o.isLineSegments || o.isPoints || o.userData.hit || o.userData.camHelper || (o.isMesh && o.material && o.material.visible === false)) kill.push(o); else if (o.isInstancedMesh) inst.push(o); });
     kill.forEach((o) => o.parent && o.parent.remove(o));
     // 그림이 아직 안 읽힌 텍스처는 빼고 색만 담는다 (내보내기가 멈추지 않게)
     const okImg = (t) => { const im = t && t.image; return !!(im && ((im.width && im.height) || (im.data && im.width))); };
@@ -1087,6 +1126,88 @@ Object.assign(Editor.prototype, {
   },
   camInfo() { const c = this.cam, t = this.ctl.target; return { pos: [c.position.x, c.position.y, c.position.z], target: [t.x, t.y, t.z], fov: c.isPerspectiveCamera ? c.fov : 40 }; },
   snapshot() { this.frame(); return this.canvas.toDataURL("image/png"); },
+
+  // ---------- 카메라: 놓기 · 카메라로 보기(시야 체크) · 지금 화면에 맞추기 · 미리보기 창 ----------
+  cams() { return this.m.ents.filter((e) => e.type === "cam"); },
+  camSetVis(on) {
+    this.root.traverse((o) => { if (o.userData && o.userData.camHelper) o.visible = on; });
+    // 기즈모 · 스냅 점 · 치수선도 카메라 화면에는 안 나오게
+    const hs = [this.tc && this.tc.getHelper(), this.snapDot, this.dimG, this.emG].filter(Boolean);
+    if (!on) { this._hv = hs.map((o) => o.visible); hs.forEach((o) => (o.visible = false)); } else if (this._hv) { hs.forEach((o, i) => (o.visible = this._hv[i])); this._hv = null; }
+  },
+  // 카메라 몸통 위치 · 방향 → three 카메라
+  camApply(e, cam, vpW, vpH) {
+    const f = camFov(e.p), a = e.p.aspect || 16 / 9, va = vpW / vpH;
+    const pos = new THREE.Vector3(e.x * MM, e.y * MM, e.z * MM), dir = camDir(e);
+    cam.position.copy(pos); cam.up.set(0, 0, 1); cam.lookAt(pos.clone().add(dir));
+    // 화면이 카메라 비율보다 넓으면 세로 화각 그대로, 좁으면 가로 화각에 맞춘다 (게이트 바깥은 어둡게)
+    const gateH = va > a ? vpH : vpW / a;
+    cam.fov = 2 * Math.atan(Math.tan((f.v / 2) * D2R) * (vpH / gateH)) * R2D; cam.aspect = va; cam.near = 0.3; cam.updateProjectionMatrix();
+    return { gw: va > a ? vpH * a : vpW, gh: gateH };
+  },
+  camLook(id) {
+    const e = this.ent(id); if (!e || e.type !== "cam") return;
+    if (!this.camView) this.camPrev = { pos: this.pcam.position.clone(), target: this.ctl.target.clone(), fov: this.pcam.fov, ortho: this.ortho };
+    if (this.ortho) this.setOrtho(false);
+    this.camView = id; this.setSel([]); { const pe = this.host.querySelector(".cad-pip"); if (pe) pe.remove(); }
+    const w = this.host.clientWidth || 800, h = this.host.clientHeight || 600;
+    this.camGate = this.camApply(e, this.pcam, w, h);
+    this.ctl.target.copy(this.pcam.position.clone().add(camDir(e).multiplyScalar(10))); this.ctl.update();
+    this.camGateEl(true);
+    if (this.opts.onCam) this.opts.onCam(e);
+  },
+  camExit() {
+    if (!this.camView) return; this.camView = null; this.camGateEl(false);
+    const P = this.camPrev; if (P) { this.pcam.position.copy(P.pos); this.ctl.target.copy(P.target); this.pcam.fov = P.fov; this.pcam.near = 0.25; this.pcam.updateProjectionMatrix(); if (P.ortho) this.setOrtho(true); }
+    this.resize(); if (this.opts.onCam) this.opts.onCam(null);
+  },
+  // 지금 보이는 화면대로 카메라를 옮긴다 (보면서 화면을 돌려 구도를 잡은 뒤)
+  camFromView(id) {
+    const e = this.ent(id || this.camView); if (!e) return; this.push();
+    const c = this.pcam, d = new THREE.Vector3(); c.getWorldDirection(d);
+    e.x = Math.round(c.position.x / MM); e.y = Math.round(c.position.y / MM); e.z = Math.round(c.position.z / MM);
+    e.rz = Math.round(Math.atan2(-d.x, d.y) * R2D * 10) / 10; e.p.tilt = Math.round(-Math.asin(Math.max(-1, Math.min(1, d.z))) * R2D * 10) / 10;
+    this.changed(); if (this.camView) this.camLook(e.id);
+  },
+  // 지금 화면 위치에 새 카메라
+  camAdd() {
+    const c = this.pcam, d = new THREE.Vector3(); c.getWorldDirection(d); this.push();
+    const n = this.cams().length + 1;
+    const e = this.add("cam", { x: Math.round(c.position.x / MM), y: Math.round(c.position.y / MM), z: Math.round(c.position.z / MM), rz: Math.round(Math.atan2(-d.x, d.y) * R2D) }, { tilt: Math.round(-Math.asin(Math.max(-1, Math.min(1, d.z))) * R2D) }, { name: "카메라 " + n });
+    this.sel = new Set([e.id]); this.changed(); this.emitSel(); return e;
+  },
+  camGateEl(on) {
+    let el = this.host.querySelector(".cad-gate");
+    if (!on) { if (el) el.remove(); return; }
+    if (!el) { el = document.createElement("div"); el.className = "cad-gate"; this.host.appendChild(el); }
+    const e = this.ent(this.camView); if (!e) return;
+    const g = this.camGate || { gw: this.host.clientWidth, gh: this.host.clientHeight }, f = camFov(e.p);
+    el.innerHTML = '<i class="gm" style="--gw:' + g.gw + "px;--gh:" + g.gh + 'px"></i><b class="gt"></b><span class="gi">' + (e.name || "카메라") + " · " + e.p.lens + "mm · 가로 " + f.h.toFixed(1) + "° / 세로 " + f.v.toFixed(1) + "° · 높이 " + fmt(e.z) + " · 밝은 틀 안이 실제로 찍히는 부분</span>";
+    const gt = el.querySelector(".gt"); gt.style.width = g.gw + "px"; gt.style.height = g.gh + "px";
+  },
+  // 고른 카메라의 화면을 구석에 작게 (실제 3D 프로그램의 카메라 미리보기)
+  pipRect() {
+    const w = this.host.clientWidth, h = this.host.clientHeight, e = this.pipCam(); if (!e) return null;
+    const a = e.p.aspect || 16 / 9, pw = Math.round(Math.min(360, w * 0.28)), ph = Math.round(pw / a);
+    return { x: w - pw - 14, y: h - ph - 14, w: pw, h: ph, e };
+  },
+  pipCam() { if (this.camView || this.pipOff) return null; const ids = [...this.sel]; const e = ids.length === 1 ? this.ent(ids[0]) : null; return e && e.type === "cam" ? e : null; },
+  renderPip() {
+    const R = this.pipRect(); let el = this.host.querySelector(".cad-pip");
+    if (!R) { if (el) el.remove(); return; }
+    if (!el) { el = document.createElement("div"); el.className = "cad-pip"; this.host.appendChild(el); }
+    el.style.cssText = "left:" + R.x + "px;top:" + R.y + "px;width:" + R.w + "px;height:" + R.h + "px";
+    const lbl = (R.e.name || "카메라") + " · " + R.e.p.lens + "mm"; if (el.dataset.l !== lbl) { el.dataset.l = lbl; el.innerHTML = "<span>" + lbl.replace(/[<&>]/g, "") + "</span><button data-pip=\"look\">이 카메라로 보기</button>"; el.querySelector("button").onclick = () => this.camLook(R.e.id); }
+    this.pc2 = this.pc2 || new THREE.PerspectiveCamera(40, 1, 0.3, 2000);
+    this.camApply(R.e, this.pc2, R.w, R.h);
+    const r = this.r, dpr = r.getPixelRatio(), H = this.host.clientHeight;
+    this.camSetVis(false);
+    r.setScissorTest(true); r.setScissor(R.x, H - R.y - R.h, R.w, R.h); r.setViewport(R.x, H - R.y - R.h, R.w, R.h);
+    r.render(this.scene, this.pc2);
+    r.setScissorTest(false); r.setViewport(0, 0, this.host.clientWidth, H);
+    this.camSetVis(true);
+    void dpr;
+  },
 
   // ---------- 기즈모 (오브젝트·편집 모드 공통) ----------
   gizmoInit() {
@@ -1539,5 +1660,5 @@ Object.assign(Editor.prototype, {
     } catch (err) { this.opts.onToast && this.opts.onToast("가져오지 못했어요: " + (err.message || err)); }
   },
 });
-window.CAD = { QUICK_COLORS, PRIM, Editor, TYPES, MATS, matDef: (k) => matDef(k), LAYER_COLORS, newModel, ledInfo, entSize, toOBJ, toDXF, sheetSVG, fromSpec, fmt };
+window.CAD = { QUICK_COLORS, PRIM, Editor, TYPES, MATS, matDef: (k) => matDef(k), LAYER_COLORS, newModel, ledInfo, entSize, toOBJ, toDXF, sheetSVG, fromSpec, fmt, camFov, DRAPE_KO };
 window.dispatchEvent(new Event("cad-ready"));

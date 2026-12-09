@@ -69,8 +69,9 @@ module.exports = function register({ handle, workspace, progress, settings }) {
   const projDir = (id) => workspace().projDir(id);
   const usage = require("./usage");
   // 잔액 데이터 주소를 기억해 두고 다음부터 조용히 읽는다
-  { const h0 = usage.view().hf; if (h0 && h0.api && h0.api.url) hf.api = h0.api; if (h0 && h0.balance != null) hf.lastBalance = h0.balance; }
-  hf.onApi = (api, value) => { usage.setHf({ api, balance: value, login: false }); progress({ type: "usage", usage: usage.view() }); };
+  // api2: 예전 버전이 엉뚱한 숫자 주소를 기억해 둔 경우가 있어 새 이름으로 다시 찾는다
+  { const h0 = usage.view().hf; if (h0 && h0.api2 && h0.api2.url) hf.api = h0.api2; if (h0 && h0.api2 && h0.balance != null) hf.lastBalance = h0.balance; }
+  hf.onApi = (api, value) => { usage.setHf({ api2: api, balance: value, login: false }); progress({ type: "usage", usage: usage.view() }); };
   let hfReadAt = 0;
   async function readHfBalance(force) {
     if (hf.busy || (!force && Date.now() - hfReadAt < 3 * 60e3)) return null;
@@ -1150,7 +1151,7 @@ module.exports = function register({ handle, workspace, progress, settings }) {
     // 바로 시작 — 다른 프로젝트·다른 도구의 영상을 기다리지 않는다. 영상마다 자기 탭에서 동시에 만든다
     const B = { key: "v" + ++runSeq, id, stop: false, track };
     vbatches.set(B.key, B);
-    const LIMIT = tool0 === "higgsfield" ? 1 : tool0 === "runway" ? 3 : 4; // Higgsfield는 잔액 2,000 아래로 안 내려가게 한 개씩 확인하며
+    const LIMIT = tool0 === "higgsfield" ? 1 : tool0 === "runway" ? 3 : 4; // Higgsfield는 생성 직전 크레딧을 한 개씩 다시 확인하며
     event({ log: "영상 " + jobs.length + "개를 바로 시작합니다 — " + Math.min(LIMIT, jobs.length) + "개씩 동시에. (" + (tool0 === "runway" ? "Runway · Unlimited" + (jobs[0].model ? " · " + jobs[0].model : "") : tool0 === "higgsfield" ? "Higgsfield · " + jobs[0].model + " · 한 개에 " + jobs[0].hfCost + " 크레딧 이하" : "Flow · " + (jobs[0].model || DEFAULT_VIDEO_MODEL)) + ")", project: id, changed: true });
     vtell();
     let ok = 0, fatal = "";

@@ -10,6 +10,7 @@ import { RoomEnvironment } from "./vendor/RoomEnvironment.js";
 import { EffectComposer } from "./vendor/EffectComposer.js";
 import { RenderPass } from "./vendor/RenderPass.js";
 import { UnrealBloomPass } from "./vendor/UnrealBloomPass.js";
+import { makeDrape } from "./drape3d.js";
 import { OutputPass } from "./vendor/OutputPass.js";
 import { Reflector } from "./vendor/Reflector.js";
 
@@ -327,6 +328,8 @@ function buildStage(c, sp) {
     box.expandByPoint(new THREE.Vector3(w.x1, w.y1, w.h)); box.expandByPoint(new THREE.Vector3(w.x2, w.y2, 0));
   });
   add(wallGrp);
+  // 막 (다리막 · 머리막 · 주막 · 배경막 · 호리존트 · 샤막) — 도면에 있으면 실제 높이로
+  (sp.drapes || []).forEach((d, di) => { const g = makeDrape(d); add(tagPart(g, "drapes", di)); box.expandByPoint(new THREE.Vector3(d.x1, d.y1, d.z0)); box.expandByPoint(new THREE.Vector3(d.x2, d.y2, d.z1)); });
   // 참고선
   const lv = dec(sp.lines, Float32Array);
   if (lv.length) {
@@ -563,13 +566,14 @@ function selectMany(ids) { const c = cur; if (!c) return; c.multi = c.fx.filter(
 function selected() { return cur ? cur.multi.map((F) => F.f.id) : []; }
 function updateFixtures(ids, patch) { for (const id of ids) updateFixture(id, typeof patch === "function" ? patch(cur.fx.find((F) => F.f.id === id).f) : patch); if (cur) { paintSel(cur); attachSel(cur); } }
 // ---------- 무대 부품 고르기 · 지우기 · LED 옮기기 ----------
-const PART_LABEL = { battens: "상부 바텐", decks: "무대 데크", leds: "LED 스크린", truss: "트러스", towers: "타워", walls: "벽", seats: "객석 블록", seatPts: "객석 (도면의 의자 점 전체)" };
+const PART_LABEL = { battens: "상부 바텐", decks: "무대 데크", leds: "LED 스크린", truss: "트러스", towers: "타워", walls: "벽", seats: "객석 블록", seatPts: "객석 (도면의 의자 점 전체)", drapes: "막" };
 function partBounds(c, kind, i) {
   const b = new THREE.Box3(), sp = c.spec, v = (x, y, z) => b.expandByPoint(new THREE.Vector3(x, y, z));
   if (kind === "decks") { const d = sp.decks[i]; if (d) for (const q of d.poly) { v(q[0], q[1], d.z0 || 0); v(q[0], q[1], (d.z0 || 0) + d.h); } }
   else if (kind === "leds") { const L = c.leds[i]; if (L) b.setFromObject(L.grp); }
   else if (kind === "truss") { const t = sp.truss[i]; if (t) { v(t.x1, t.y1, t.z); v(t.x2, t.y2, t.z + t.size); b.expandByScalar(t.size / 2); } }
   else if (kind === "towers") { const t = sp.towers[i]; if (t) { v(t.x - t.size, t.y - t.size, 0); v(t.x + t.size, t.y + t.size, t.h); } }
+  else if (kind === "drapes") { const d = sp.drapes[i]; if (d) { v(d.x1, d.y1, d.z0); v(d.x2, d.y2, d.z1); b.expandByScalar(0.1); } }
   else if (kind === "walls") { const w = sp.walls[i]; if (w) { v(w.x1, w.y1, 0); v(w.x2, w.y2, w.h); b.expandByScalar(w.t / 2); } }
   else if (kind === "seats") { const s2 = sp.seats[i]; if (s2) { const r = Math.hypot(s2.w, s2.d) / 2; v(s2.x - r, s2.y - r, s2.z0 || 0); v(s2.x + r, s2.y + r, (s2.z0 || 0) + s2.rows * (s2.rake || 0) + 1.2); } }
   else if (kind === "seatPts") { for (const q of sp.seatPts || []) v(q[0], q[1], (q[2] || 0) + 1); }

@@ -38,12 +38,12 @@ function usageHtml() {
       order: r.length ? "순번 " + r.map((x) => x.order).join("·") + (r.length > 1 ? " · 대기 " + (r.length - (cur ? 1 : 0)) : "") : "쉬는 중",
       time: r.length ? "남은 약 " + mins(r[r.length - 1].doneIn) : first ? "" : "" });
   };
-  // Higgsfield: 웹 크레딧 잔액 (2,000 아래로 내리지 않음) + 진행 중 영상
+  // Higgsfield: 웹 크레딧 잔액  + 진행 중 영상
   const hfv = v.hf, hr = rows.filter((x) => x.tool === "higgsfield"), hcur = hr.find((x) => x.status === "생성 중");
-  const hfRow = row({ name: "Higgsfield", dot: hcur ? "on" : hfv && hfv.balance != null && !hfv.login ? "on" : "", warn: hfv && (hfv.login || (hfv.balance != null && hfv.balance < 2500)),
-    left: hfv && hfv.login ? "로그인 필요" : hfv && hfv.balance != null ? Math.round(hfv.balance).toLocaleString() + " 남음" : "연결 안 됨",
+  const hfRow = row({ name: "Higgsfield", dot: hcur ? "on" : hfv && hfv.balance != null && !hfv.login ? "on" : "", warn: hfv && (hfv.login || (hfv.balance != null && hfv.balance < 300)),
+    left: hfv && hfv.login ? "로그인 필요" : hfv && hfv.balance != null ? Math.floor(hfv.balance).toLocaleString() + " 남음" : "연결 안 됨",
     pct: hcur && q.avg ? (hcur.elapsed / Math.max(1, hcur.elapsed + hcur.left)) * 100 : null,
-    order: hr.length ? "순번 " + hr.map((x) => x.order).join("·") : !hfv || hfv.login ? '<a class="rs-link" data-act="hfConnect">' + (hfv && hfv.login ? "로그인하기" : "크레딧 연결") + "</a>" : "오늘 " + (c.hfCredits || 0).toLocaleString() + " 사용 · 하한 2,000", time: hr.length ? "남은 약 " + mins(hr[hr.length - 1].doneIn) : hfv && hfv.at ? new Date(hfv.at).toLocaleTimeString("ko-KR", { hour: "2-digit", minute: "2-digit" }) + " 기준" : "" });
+    order: hr.length ? "순번 " + hr.map((x) => x.order).join("·") : !hfv || hfv.login ? '<a class="rs-link" data-act="hfConnect">' + (hfv && hfv.login ? "로그인하기" : "크레딧 연결") + "</a>" : "오늘 " + (c.hfCredits || 0).toLocaleString() + " 사용", time: hr.length ? "남은 약 " + mins(hr[hr.length - 1].doneIn) : hfv && hfv.at ? new Date(hfv.at).toLocaleTimeString("ko-KR", { hour: "2-digit", minute: "2-digit" }) + " 기준" : "" });
   const gp = g && g.primary ? g.primary : null, gs = g && g.secondary ? g.secondary : null;
   const gpt = row({ name: "ChatGPT", dot: gp ? "on" : "", warn: gp && gp.usedPercent >= 80, left: gp ? pct(100 - (gp.usedPercent || 0)) + " 남음" : "오늘 " + (c.gptImages || 0) + "장",
     pct: gp ? 100 - gp.usedPercent : null, order: gp ? winName(gp.windowMins) + " 한도" + (gs ? " · 주간 " + pct(100 - (gs.usedPercent || 0)) : "") : "연결 확인 필요", time: gp && gp.resetsAt ? resetText(gp.resetsAt).replace(" 초기화", "") + " 리셋" : "" });
@@ -57,7 +57,7 @@ function usageHtml() {
   // 접으면 제목 한 줄 + 핵심 숫자만 (Claude · ChatGPT · Higgsfield)
   const chip = (n, v, w) => v ? '<span class="rs-c' + (w ? " warn" : "") + '"><b>' + n + "</b>" + v + "</span>" : "";
   const sum = '<div class="rs-sum">' + chip("Claude", cw && cs ? (100 - cs.pct) + "%" : "", cw && cs && cs.pct >= 80) + chip("GPT", gp ? pct(100 - (gp.usedPercent || 0)) : "", gp && gp.usedPercent >= 80) +
-    chip("HF", hfv && hfv.balance != null ? Math.round(hfv.balance).toLocaleString() : "", hfv && hfv.balance != null && hfv.balance < 2500) + "</div>";
+    chip("HF", hfv && hfv.balance != null ? Math.floor(hfv.balance).toLocaleString() : "", hfv && hfv.balance != null && hfv.balance < 300) + "</div>";
   return '<div class="usage rs' + (fold ? " fold" : "") + '" role="group" aria-label="프로그램별 사용량과 순번"><div class="rs-h" data-act="usageFold" title="' + (fold ? "펼치기" : "접기") + '"><span class="rs-t">AI 사용량</span>' + (fold ? sum : "") + '<button class="rs-more" data-act="usageOpen">자세히</button><button class="rs-fold" data-act="usageFold" aria-label="' + (fold ? "펼치기" : "접기") + '"><svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="' + (fold ? "M6 15l6-6 6 6" : "M6 9l6 6 6-6") + '"/></svg></button></div>' +
     (fold ? "" : fl + vrow("flow", "Flow 영상 · Veo") + vrow("runway", "Runway UNLIMITED", true) + hfRow + gpt + gem + cl) + "</div>";
 }

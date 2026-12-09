@@ -398,6 +398,9 @@ function s3StepSpec() {
   const truss = sp.truss.map((t, i) => "<tr><td>트러스 " + (i + 1) + "</td><td>" + inp("truss." + i + ".#len", Math.hypot(t.x2 - t.x1, t.y2 - t.y1)) + "</td><td>" + inp("truss." + i + ".z", t.z) + "</td><td>" + inp("truss." + i + ".size", t.size, 0.01) + "</td><td>" + inp("truss." + i + ".#cx", (t.x1 + t.x2) / 2) + "</td><td>" + inp("truss." + i + ".#cy", (t.y1 + t.y2) / 2) + "</td><td>" + del("truss", i) + "</td></tr>");
   const towers = sp.towers.map((t, i) => "<tr><td>타워 " + (i + 1) + "</td><td>" + inp("towers." + i + ".h", t.h) + "</td><td>" + inp("towers." + i + ".x", t.x) + "</td><td>" + inp("towers." + i + ".y", t.y) + "</td><td>" + del("towers", i) + "</td></tr>");
   const seats = sp.seats.map((b, i) => "<tr><td>" + txt("seats." + i + ".name", b.name) + "</td><td>" + inp("seats." + i + ".rows", b.rows, 1) + "</td><td>" + inp("seats." + i + ".cols", b.cols, 1) + "</td><td>" + inp("seats." + i + ".w", b.w) + "</td><td>" + inp("seats." + i + ".d", b.d) + "</td><td>" + inp("seats." + i + ".rake", b.rake, 0.01) + "</td><td>" + inp("seats." + i + ".x", b.x) + "</td><td>" + inp("seats." + i + ".y", b.y) + "</td><td>" + inp("seats." + i + ".rot", b.rot, 1) + "</td><td>" + del("seats", i) + "</td></tr>");
+  const DKO = { leg: "다리막", border: "머리막", main: "주막", mid: "중막", back: "배경막", cyc: "호리존트", scrim: "샤막" };
+  sp.drapes = sp.drapes || [];
+  const drapes = sp.drapes.map((d, i) => '<tr><td><select class="s3sp s3spn" data-p="drapes.' + i + '.kind" aria-label="막 종류">' + Object.keys(DKO).map((k) => '<option value="' + k + '"' + (d.kind === k ? " selected" : "") + ">" + DKO[k] + "</option>").join("") + "</select></td><td>" + inp("drapes." + i + ".#len", Math.hypot(d.x2 - d.x1, d.y2 - d.y1)) + "</td><td>" + inp("drapes." + i + ".z0", d.z0, 0.05) + "</td><td>" + inp("drapes." + i + ".z1", d.z1, 0.05) + "</td><td>" + inp("drapes." + i + ".#cx", (d.x1 + d.x2) / 2) + "</td><td>" + inp("drapes." + i + ".#cy", (d.y1 + d.y2) / 2) + "</td><td>" + del("drapes", i) + "</td></tr>");
   const read = (sp.read || []).length ? '<details class="s3det" open><summary>도면에서 읽은 숫자 ' + sp.read.length + "개</summary><ul class=\"s3read\">" + sp.read.map((r) => "<li><b>" + esc(r.what || "") + "</b> " + esc(r.value || "") + (r.from ? ' <span class="muted">· ' + esc(r.from) + "</span>" : "") + "</li>").join("") + "</ul></details>" : "";
   const asm = (sp.assumed || []).length ? '<div class="s3asm"><b>도면에 없어서 추정한 것</b> — 맞는 숫자로 고쳐 주세요<ul>' + sp.assumed.map((a) => "<li>" + esc(a) + "</li>").join("") + "</ul></div>" : "";
   return '<div class="s3spec"><div class="s3specl"><div class="s3view s3viewsm" id="s3View"></div><div class="muted s3hint2">숫자를 고치면 바로 다시 세워져요. 단위는 m · 높이는 객석 바닥 기준 · 회전은 도</div>' + read + asm + "</div>" +
@@ -406,6 +409,7 @@ function s3StepSpec() {
     sect("LED", "leds", ["이름", "가로", "높이", "아래 높이", "곡면°", "x", "y", "회전"], leds, "+ LED") +
     sect("트러스", "truss", ["", "길이", "높이", "단면", "x", "y"], truss, "+ 트러스") +
     sect("타워", "towers", ["", "높이", "x", "y"], towers, "+ 타워") +
+    sect("막 (다리막 · 머리막 · 배경막)", "drapes", ["종류", "가로", "아래 높이", "위 높이", "x", "y"], drapes, "+ 막") +
     sect("객석", "seats", ["이름", "줄", "좌석/줄", "가로", "깊이", "단차", "x", "y", "회전"], seats, "+ 객석") +
     '<div class="s3sec"><div class="s3sech"><b>벽</b> <em>' + sp.walls.length + "</em> <b style=\"margin-left:14px\">조명기</b> <em>" + sp.fixtures.length + "</em>" + btn("조명 자동 배치", "s3AutoRig", { cls: "ghost small", title: "트러스를 따라 무빙 조명을 다시 배치합니다" }) + "</div></div>" +
     '<div class="s3go">' + btn("다시 읽기", "s3Go", { cls: "ghost", data: { n: 1 } }) + btn("이대로 3D · 조명으로", "s3SpecDone", { cls: "primary", ic: "play" }) + "</div></div></div>";
@@ -414,6 +418,7 @@ function s3SpecSet(path, raw) {
   const sp = S3.spec, [k, i, f] = path.split("."), o = sp[k][+i];
   if (!o) return;
   if (f === "name") { o.name = raw; return; }
+  if (f === "kind") { o.kind = raw; return; }
   const v = s3n(raw, 0);
   if (k === "decks" && f[0] === "#") {
     const b = deckBox(o);
@@ -423,7 +428,7 @@ function s3SpecSet(path, raw) {
     if (f === "#y") o.poly = o.poly.map((q) => [q[0], q[1] + (v - b.y)]);
     return;
   }
-  if (k === "truss" && f[0] === "#") {
+  if ((k === "truss" || k === "drapes") && f[0] === "#") {
     const cx = (o.x1 + o.x2) / 2, cy = (o.y1 + o.y2) / 2, L = Math.hypot(o.x2 - o.x1, o.y2 - o.y1) || 1;
     if (f === "#len") { const ux = (o.x2 - o.x1) / L, uy = (o.y2 - o.y1) / L; o.x1 = cx - ux * v / 2; o.x2 = cx + ux * v / 2; o.y1 = cy - uy * v / 2; o.y2 = cy + uy * v / 2; }
     if (f === "#cx") { o.x1 += v - cx; o.x2 += v - cx; }
@@ -470,7 +475,7 @@ function s3Summary(sp) {
 const S3_PART_FIELDS = {
   leds: [["w", "가로 m"], ["h", "세로 m"], ["bottom", "바닥에서 m"], ["x", "x m"], ["y", "y m"], ["rot", "회전 °"], ["curve", "곡률 °"]],
   battens: [["z", "높이 m"]], decks: [["h", "높이 m"], ["z0", "시작 높이 m"]], truss: [["z", "높이 m"], ["size", "굵기 m"]], towers: [["h", "높이 m"], ["x", "x m"], ["y", "y m"]],
-  walls: [["h", "높이 m"], ["t", "두께 m"]], seats: [["rows", "줄"], ["cols", "칸"], ["rake", "단 높이 m"], ["x", "x m"], ["y", "y m"], ["rot", "회전 °"]],
+  walls: [["h", "높이 m"], ["t", "두께 m"]], drapes: [["z0", "아래 높이 m"], ["z1", "위 높이 m"]], seats: [["rows", "줄"], ["cols", "칸"], ["rake", "단 높이 m"], ["x", "x m"], ["y", "y m"], ["rot", "회전 °"]],
 };
 function s3PartHtml() {
   const P = S3.part; if (!P) return "";
@@ -671,6 +676,7 @@ Object.assign(ACT, {
       leds: { name: "LED " + (sp.leds.length + 1), x: 0, y: b.y + b.d / 2 - 0.5, w: Math.min(12, b.w * 0.7), h: 4, bottom: top, rot: 0, curve: 0, cab: [0.5, 0.5] },
       truss: { x1: b.x - b.w / 2, y1: b.y, x2: b.x + b.w / 2, y2: b.y, z: 8, size: 0.4 },
       towers: { x: b.x - b.w / 2, y: b.y, h: 8, size: 0.4 },
+      drapes: { kind: "leg", x1: b.x - b.w / 2 - 1.5, y1: b.y - b.d / 4, x2: b.x - b.w / 2 + 0.5, y2: b.y - b.d / 4, z0: 0, z1: 8 },
       seats: { name: "객석 " + (sp.seats.length + 1), x: 0, y: b.y - b.d / 2 - 8, w: 12, d: 10, rot: 0, rows: 11, cols: 22, rake: 0, z0: 0 },
     }[d.k];
     sp[d.k].push(add); render(); s3Remount(0);

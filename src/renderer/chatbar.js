@@ -270,7 +270,7 @@
     async wcGateText(d) { CH.orders[d.pid] = await call("ad:gate", { id: d.pid, orderId: d.order, action: "approve" }); paint(); toast("기획 확인 — 스타일 방향과 장면을 정리할게요."); },
     // 기획안을 앱 안에서 문서처럼 보기 (파일은 00_기획에 따로 저장돼 있음)
     async wcPlanDoc(d) {
-      const o = (CH.orders[d.pid] || []).find((x) => x.id === d.order); if (!o || !o.planDoc) return;
+      const o = (CH.orders[d.pid] || []).concat((window.HM && HM.orders) || []).find((x) => x.id === d.order); if (!o || !o.planDoc) return;
       const p = o.planDoc, li = (a) => (a || []).filter(Boolean);
       const sc = li(p.scenes).map((x, i) => '<article class="pdsc"><div class="pdn">' + String(i + 1).padStart(2, "0") + '</div><div class="grow"><h3>' + esc(x.title || "장면 " + (i + 1)) + (x.seconds ? ' <span class="muted">' + esc(x.seconds) + "초</span>" : "") + "</h3>" +
         (x.content ? "<p>" + esc(x.content) + "</p>" : "") + (x.visual ? '<p class="pdk"><b>이미지</b>' + esc(x.visual) + "</p>" : "") + (x.motion ? '<p class="pdk"><b>움직임</b>' + esc(x.motion) + "</p>" : "") + "</div></article>").join("");

@@ -43,7 +43,7 @@ function sitesCards() {
   const hState = !hs ? ["확인 중", ""] : hs.signIn ? ["로그인 필요", "warn"] : hs.open && hs.running && !hs.error ? (hs.balance != null ? [hs.balance.toLocaleString() + " 크레딧", hs.balance < 2500 ? "warn" : "ok"] : ["열림", "ok"]) : st(hs);
   const hfCard = '<div class="card svc"><div class="svh"><span class="dot ' + hState[1] + '"></span><div class="grow"><div class="cn">Higgsfield</div><div class="muted">이미지 · 영상 · 웹 구독 크레딧 · 모든 모델</div></div>' + pill(hState[0], hState[1]) + "</div>" +
     '<div class="svb">' + (hs && hs.model ? '<div class="kvl"><span>화면의 모델</span><code>' + esc(hs.model) + "</code></div>" : "") +
-    '<p class="muted">전용 크롬 창의 Higgsfield 탭을 씁니다. 처음 한 번 그 탭에서 로그인만 하면 됩니다. 생성 전에 화면의 Generate 버튼 크레딧과 잔액을 읽어 보여 주고, 승인해야 만듭니다. 잔액이 2,000 아래로 내려가는 생성은 하지 않습니다.</p></div>' +
+    '<p class="muted">전용 크롬 창의 Higgsfield 탭을 씁니다. 처음 한 번 그 탭에서 로그인만 하면 됩니다. 생성 전에 화면의 Generate 버튼 크레딧과 잔액을 읽어 보여 주고, 승인해야 만듭니다. 생성 전에 쓸 크레딧과 남은 크레딧을 먼저 보여 드려요.</p></div>' +
     '<div class="svf">' + btn("Higgsfield 열기", "genHfOpen", { ic: "arrow" }) + btn("영상 모델 목록 읽기", "genHfModels", { cls: "small", data: { k: "video" }, title: "생성 없이 모델 목록만 읽어요" }) + btn("이미지 모델 목록 읽기", "genHfModels", { cls: "small ghost", data: { k: "image" }, title: "생성 없이 모델 목록만 읽어요" }) + "</div></div>";
   const chk = GEN.siteCheck;
   const chkHtml = chk ? '<div class="card checks"><div class="muted">' + esc(chk.name) + " 점검 · " + esc(chk.at || "") + "</div>" + chk.checks.map((c) => '<div class="ck ' + (c.ok ? "ok" : "bad") + '">' + (c.ok ? ico("check") : ico("x")) + "<b>" + esc(c.name) + "</b><span>" + esc(c.detail || "") + "</span></div>").join("") + "</div>" : "";
@@ -121,7 +121,7 @@ function genVideoDialog(targets, opts) {
     const note = () => {
       $("#vNote", m).textContent = tool === "flow"
         ? "Google Flow · " + model + " · 이미지를 시작 컷으로 한 개씩 순서대로 · 총 " + targets.length + "개 · 크레딧은 Flow 화면 표시 기준입니다. 결과는 03_영상에 저장됩니다."
-        : tool === "higgsfield" ? "Higgsfield · 웹 구독 크레딧 · 총 " + targets.length + "개, 한 개씩 순서대로 · 생성 직전에 화면의 크레딧을 다시 읽어, 확인한 금액보다 비싸거나 잔액이 2,000 아래로 내려가면 멈춥니다. 결과는 03_영상에 저장됩니다."
+        : tool === "higgsfield" ? "Higgsfield · 웹 구독 크레딧 · 총 " + targets.length + "개, 한 개씩 순서대로 · 생성 직전에 화면의 크레딧을 다시 읽어, 확인한 금액보다 비싸거나 잔액이 모자라면 멈춥니다. 결과는 03_영상에 저장됩니다."
         : "Runway · Unlimited(Explore) 모드 전용 · 총 " + targets.length + "개 · 크레딧 모드로 보이면 생성하지 않고 멈춥니다. 모델: " + (rwPick ? rwPick + " (Runway 창에서 이 모델로 바꿔서 만들어요)" : "Runway 화면 설정 그대로") + " · 대기열에 따라 오래 걸릴 수 있습니다.";
     };
     m.querySelectorAll(".tp").forEach((b) => (b.onclick = () => { tool = b.dataset.tool; m.querySelectorAll(".tp").forEach((x) => x.classList.toggle("on", x === b)); models(); note(); }));
@@ -137,7 +137,7 @@ function genVideoDialog(targets, opts) {
       if (tool === "higgsfield") {
         if (!hfp || !hfp.model) return toast("Higgsfield 모델을 고르세요.", true);
         if (!hfp.est) { const pr = hfp.estimate(); yesState(); pr.then(yesState); return; }
-        if (!hfp.est.ok) return toast("잔액이 2,000 아래로 내려가서 생성할 수 없어요.", true);
+        if (!hfp.est.ok) return toast("Higgsfield 잔액이 모자라서 생성할 수 없어요.", true);
       }
       closeDialog();
       if (S.settings && tool === "flow") S.settings.videoModel = model;

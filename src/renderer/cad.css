@@ -124,3 +124,21 @@
 .kpb { display: flex; flex-direction: column; align-items: flex-start; gap: 4px; padding: 12px 14px; border-radius: 12px; border: 1px solid rgba(255,255,255,.1); background: rgba(255,255,255,.03); color: inherit; font: inherit; text-align: left; cursor: pointer; }
 .kpb b { font-size: 14px; } .kpb span { font-size: 12px; color: var(--dim, #a3a9b8); line-height: 1.5; }
 .kpb.on { border-color: var(--acc, #8fa2ff); background: rgba(143, 162, 255, .12); }
+/* 전체화면 — 3D 화면 · 도구 · 부재 · 속성 · 수치 입력까지 화면 가득 */
+.cadw.fs { position: fixed; inset: 0; z-index: 5000; padding: 8px; gap: 8px; background: #0b0c10; }
+.cadw.fs > .cad-head { display: none; }
+.cadw.fs .cad-body { border-radius: 10px; }
+/* 카메라로 보기: 찍히는 부분(게이트) 바깥은 어둡게 */
+.cad-gate { position: absolute; inset: 0; pointer-events: none; z-index: 3; display: grid; place-items: center; }
+.cad-gate .gm { position: absolute; left: 50%; top: 50%; width: var(--gw); height: var(--gh); transform: translate(-50%, -50%); box-shadow: 0 0 0 9999px rgba(0, 0, 0, .55); }
+.cad-gate .gt { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); border: 1.5px solid rgba(255, 182, 72, .9); background:
+  linear-gradient(rgba(255,182,72,.25), rgba(255,182,72,.25)) 33.33% 0 / 1px 100% no-repeat, linear-gradient(rgba(255,182,72,.25), rgba(255,182,72,.25)) 66.66% 0 / 1px 100% no-repeat,
+  linear-gradient(90deg, rgba(255,182,72,.25), rgba(255,182,72,.25)) 0 33.33% / 100% 1px no-repeat, linear-gradient(90deg, rgba(255,182,72,.25), rgba(255,182,72,.25)) 0 66.66% / 100% 1px no-repeat; }
+.cad-gate .gi { position: absolute; left: 14px; bottom: 14px; font-size: 12px; font-weight: 600; color: #ffd9a0; background: rgba(0, 0, 0, .55); padding: 5px 10px; border-radius: 8px; }
+/* 고른 카메라 미리보기 창 */
+.cad-pip { position: absolute; z-index: 3; border: 1.5px solid #ffb648; border-radius: 6px; pointer-events: none; box-shadow: 0 8px 30px rgba(0, 0, 0, .45); }
+.cad-pip span { position: absolute; left: 0; top: -22px; font-size: 11px; font-weight: 700; color: #ffd9a0; white-space: nowrap; }
+.cad-pip button { pointer-events: auto; position: absolute; right: 6px; bottom: 6px; font-size: 11px; font-weight: 700; padding: 4px 9px; border-radius: 6px; border: 0; background: rgba(0, 0, 0, .6); color: #fff; cursor: pointer; }
+.cad-ov .covg.camv { flex-wrap: wrap; max-width: 100%; gap: 8px; align-items: center; padding-left: 12px; }
+.cad-ov .covg.camv b { font-size: 12.5px; color: #ffd9a0; white-space: nowrap; }
+.cad-ov .covg.camv > span { font-size: 11px; color: var(--muted, #a3a9b8); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 300px; }

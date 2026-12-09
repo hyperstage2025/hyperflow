@@ -31,6 +31,11 @@
     ["seats", "객석 블록", "10열 × 20석", {}],
     ["person", "사람", "1.7 m · 크기 비교", {}],
     ["person", "사람 (손 든)", "1.7 m", { pose: 1 }],
+    ["drape", "다리막", "W 2000 · H 8000", { kind: "leg" }],
+    ["drape", "머리막", "W 14000 · H 1800", { kind: "border", w: 14000, h: 1800 }],
+    ["drape", "배경막", "W 14000 · H 8000", { kind: "back", w: 14000, h: 8000 }],
+    ["drape", "주막 (열림)", "W 14000 · H 8000", { kind: "main", w: 14000, h: 8000 }],
+    ["cam", "카메라", "35mm · 16:9 · 시야 체크", {}],
     ["box", "상자", "1000 각", {}],
     ["cyl", "원기둥", "Ø1000", {}],
   ];
@@ -45,7 +50,7 @@
   };
   window.tabCad = function () {
     const v = CU.view;
-    return '<div class="cadw">' +
+    return '<div class="cadw' + (CU.fs && v === "model" ? " fs" : "") + '">' +
       '<div class="cad-head"><div class="cad-ttl"><span class="nen">3D STAGE · ' + esc((S.cur && S.cur.project && S.cur.project.name) || "") + '</span><h1>3D 무대</h1></div>' +
       stageSeg(v) +
       '<span class="cad-save" id="cadSave"></span>' +
@@ -53,7 +58,7 @@
       '<button class="btn" data-act="cadMenu" data-m="in">' + svg('<path d="M9 13V3M5 9l4 4 4-4M3 15h12"/>', 15) + "가져오기</button>" +
       '<button class="btn" data-act="cadMenu" data-m="out">' + svg('<path d="M9 3v10M5 7l4-4 4 4M3 15h12"/>', 15) + "내보내기</button>" +
       '<button class="btn" data-act="cadMenu" data-m="app">' + svg('<rect x="2.5" y="3" width="13" height="10" rx="2"/><path d="M6 16h6"/>', 15) + "외부 앱</button>" +
-      (v === "model" ? '<button class="btn primary" data-act="cadView" data-v="sheet">도면 만들기</button>' : '<button class="btn primary" data-act="cadPrint">PDF로 저장 · 인쇄</button>') + "</div></div>" +
+      (v === "model" ? '<button class="btn" data-act="cadFs" title="전체화면 (F11)">' + svg('<path d="M3 7V3h4M15 7V3h-4M3 11v4h4M15 11v4h-4"/>', 15) + '전체화면</button><button class="btn primary" data-act="cadView" data-v="sheet">도면 만들기</button>' : '<button class="btn primary" data-act="cadPrint">PDF로 저장 · 인쇄</button>') + "</div></div>" +
       (v === "sheet" ? sheetHtml() :
       '<div class="cad-body">' +
         '<div class="cad-tools" role="toolbar" aria-label="모델링 도구">' + TOOLS.map(([k, l, key, d]) => '<button class="cad-tb" data-act="cadTool" data-t="' + k + '" title="' + l + " (" + key + ')" aria-label="' + l + '">' + svg(d) + "</button>").join("") +
@@ -86,10 +91,14 @@
       const e = sel[0], p = e.p, T = CAD.TYPES[e.type] || {};
       props = '<div class="cad-sec"><div class="nen">PROPERTIES · ' + esc(T.ko || e.type) + '</div><label class="cad-f wide"><span>이름</span><input data-cad="name" value="' + esc(e.name || "") + '"></label>' +
         '<div class="cad-grid">' + field("X", "x", e.x) + field("Y", "y", e.y) + field("Z (바닥)", "z", e.z) + field("회전°", "rz", e.rz || 0, 1) + "</div><div class=\"cad-grid\">" +
-        ["w:가로", "d:깊이", "h:높이", "r:반지름", "len:길이", "size:단면", "cols:가로 장수", "rows:세로 장수", "pw:패널 가로", "ph:패널 세로", "pitch:피치", "steps:단 수", "rise:단 높이", "run:단 깊이", "sp:좌석 간격", "gap:열 간격", "rake:단차", "n:단 수", "tilt:기울기°"]
+        ["w:가로", "d:깊이", "h:높이", "r:반지름", "len:길이", "size:단면", "cols:가로 장수", "rows:세로 장수", "pw:패널 가로", "ph:패널 세로", "pitch:피치", "steps:단 수", "rise:단 높이", "run:단 깊이", "sp:좌석 간격", "gap:열 간격", "rake:단차", "n:단 수", "tilt:기울기°", "lens:렌즈 mm"]
           .map((x) => x.split(":")).filter(([k]) => typeof p[k] === "number").map(([k, l]) => field(l, "p." + k, p[k], ["cols", "rows", "steps", "n"].includes(k) ? 1 : k === "pitch" ? 0.1 : 10)).join("") + "</div>" +
         (e.type === "ref" ? '<div class="cad-grid"><label class="cad-f"><span>파일 단위</span><select data-cad="p.scale">' + [["0.001", "mm"], ["0.01", "cm"], ["0.0254", "inch"], ["1", "m"]].map(([v, l]) => '<option value="' + v + '"' + (Math.abs((p.scale || 0) - Number(v)) < 1e-9 ? " selected" : "") + ">" + l + "</option>").join("") + "</select></label>" + field("배율 (m/단위)", "p.scale", p.scale || 1, 0.001) + '</div><div class="cad-info">' + esc((p.ext || "").toUpperCase().slice(1)) + " 모델 · " + (p.size ? p.size.map((v) => Math.round(v).toLocaleString()).join(" × ") + " mm" : "불러오는 중…") + " · Tab을 누르면 점·선·면 편집 (메쉬로 바뀜)</div>" : "") +
         (e.type === "led" ? (() => { const L = CAD.ledInfo(p); return '<div class="cad-info"><b>' + L.W.toLocaleString() + " × " + L.H.toLocaleString() + " mm</b> · " + L.n + "장 · 해상도 <b>" + L.res[0] + " × " + L.res[1] + "</b></div>"; })() : "") +
+        (e.type === "cam" ? (() => { const f = CAD.camFov(p); return '<div class="cad-grid"><label class="cad-f"><span>화면 비율</span><select data-cad="p.aspect">' + [[16 / 9, "16:9"], [21 / 9, "21:9"], [4 / 3, "4:3"], [1, "1:1"], [9 / 16, "9:16"], [32 / 9, "32:9 (와이드 LED)"]].map(([v, l]) => '<option value="' + v + '"' + (Math.abs((p.aspect || 16 / 9) - v) < 0.01 ? " selected" : "") + ">" + l + "</option>").join("") + '</select></label><label class="cad-f"><span>렌즈 빠르게</span><select data-cad="p.lens">' + [14, 18, 24, 35, 50, 85, 135, 200].map((v) => '<option value="' + v + '"' + (p.lens === v ? " selected" : "") + ">" + v + "mm</option>").join("") + "</select></label></div>" +
+          '<div class="cad-info">화각 <b>가로 ' + f.h.toFixed(1) + "° · 세로 " + f.v.toFixed(1) + "°</b> · 렌즈 높이 <b>" + (e.z / 1000).toFixed(2) + " m</b></div>" +
+          '<div class="cad-row"><button class="btn primary" data-act="cadCamLook" data-id="' + e.id + '">이 카메라로 보기</button><button class="btn" data-act="cadCamFit" data-id="' + e.id + '">지금 화면으로 맞추기</button></div>'; })() : "") +
+        (e.type === "drape" ? '<div class="cad-grid"><label class="cad-f"><span>막 종류</span><select data-cad="p.kind">' + Object.entries(CAD.DRAPE_KO).map(([k, l]) => '<option value="' + k + '"' + (p.kind === k ? " selected" : "") + ">" + l + "</option>").join("") + "</select></label>" + (p.kind === "main" ? '<label class="cad-f"><span>열림 %</span><input type="number" data-cad="p.open" min="0" max="1" step="0.1" value="' + (p.open == null ? 1 : p.open) + '"></label>' : "") + "</div>" : "") +
         (e.type === "person" ? '<label class="cad-f wide"><span>자세</span><select data-cad="p.pose"><option value="0"' + (p.pose ? "" : " selected") + '>서 있기</option><option value="1"' + (p.pose === 1 ? " selected" : "") + ">손 들기</option></select></label>" : "") +
         '<div class="cad-grid"><label class="cad-f"><span>레이어</span><select data-cad="layer">' + ed.m.layers.map((l) => '<option' + (l.name === e.layer ? " selected" : "") + ">" + esc(l.name) + "</option>").join("") + '</select></label><label class="cad-f"><span>재질</span><select data-cad="mat">' + Object.entries(CAD.MATS).map(([k, m]) => '<option value="' + k + '"' + (k === e.mat ? " selected" : "") + ">" + m.ko + "</option>").join("") + "</select></label></div>" +
         '<div class="cad-row"><button class="btn" data-act="cadDup">복제</button><button class="btn" data-act="cadDel">삭제</button></div></div>';
@@ -138,6 +147,7 @@
       onMode: () => paintOv(),
       onModal: (t) => { const el = host.querySelector(".cad-modal"); if (el) { el.textContent = t; el.classList.toggle("on", !!t); } },
       onAddMenu: () => addMenu(),
+      onCam: () => paintOv(),
     });
     const ov = document.createElement("div"); ov.className = "cad-ov"; host.appendChild(ov);
     const md = document.createElement("div"); md.className = "cad-modal"; host.appendChild(md);
@@ -162,6 +172,10 @@
     const ov = host.querySelector(".cad-ov"); if (!ov) return;
     const mi = ed.modeInfo(), pt = ed.pt && ed.pt.on;
     const b = (act, k, ic, label, on, extra) => '<button class="cov' + (on ? " on" : "") + '" data-ov="' + act + '" data-k="' + k + '" title="' + esc(label) + '">' + (ic ? svg(ic, 16) : "") + (extra || "") + "</button>";
+    const cv = ed.camView ? ed.ent(ed.camView) : null, fsOn = CU.fs;
+    const fsB = b("fs", "", fsOn ? '<path d="M7 3v4H3M11 3v4h4M7 15v-4H3M11 15v-4h4"/>' : '<path d="M3 7V3h4M15 7V3h-4M3 11v4h4M15 11v4h-4"/>', fsOn ? "전체화면 끝내기 (F11 · Esc)" : "전체화면 — 화면 가득 모델링 · 미리보기 (F11)", !!fsOn, fsOn ? "창으로" : "전체화면");
+    const camG = '<div class="covg">' + b("camAdd", "", '<rect x="2" y="5" width="10" height="8" rx="1.5"/><path d="M12 8l4-2v6l-4-2"/>', "지금 보는 화면 위치에 카메라 놓기 — 시야각 체크", false, "카메라") + (ed.cams().length ? b("camList", "", "", "카메라로 보기 (시야 체크)", false, "카메라 보기 " + ed.cams().length) : "") + "</div>";
+    if (cv && !pt) { ov.innerHTML = '<div class="covg camv"><b>🎥 ' + esc(cv.name || "카메라") + "</b>" + b("camFit", "", "", "지금 보이는 화면대로 카메라 위치·방향 바꾸기", false, "지금 화면으로 맞추기") + b("camList", "", "", "다른 카메라", false, "다른 카메라") + b("camExit", "", "", "카메라 보기 끝내기", false, "나가기") + '</div><span class="covsp"></span><div class="covg">' + b("hq", "", '<path d="M9 2l2 5h5l-4 3 1.5 5L9 12l-4.5 3L6 10 2 7h5z"/>', "고품질 보기", mi.hq, "고품질") + b("render", "", "", "경로 추적 렌더", false, "렌더") + fsB + "</div>"; return; }
     ov.innerHTML = pt
       ? '<div class="covg rend"><span class="spin"></span><b>경로 추적 렌더</b><span id="ptN">샘플 ' + (CU.ptN || 0) + '</span><em>오래 둘수록 깨끗해져요 · 화면을 움직이면 처음부터</em>' + b("ptSave", "", "", "PNG로 저장", false, "PNG 저장") + b("ptStop", "", "", "렌더 끝내기", false, "끝내기") + "</div>"
       : '<div class="covg">' + b("mode", "object", OVI.obj, "오브젝트 모드 (Tab)", !mi.edit) + b("mode", "vert", OVI.vert, "점 편집 (Tab → 1)", mi.edit && mi.mode === "vert") + b("mode", "edge", OVI.edge, "선 편집 (Tab → 2)", mi.edit && mi.mode === "edge") + b("mode", "face", OVI.face, "면 편집 (Tab → 3)", mi.edit && mi.mode === "face") + "</div>" +
@@ -169,7 +183,7 @@
         '<div class="covg">' + b("add", "", '<path d="M9 3v12M3 9h12"/>', "추가 (Shift+A)", false, "추가") + (mi.edit ? "" : b("more", "", '<circle cx="4" cy="9" r="1.4"/><circle cx="9" cy="9" r="1.4"/><circle cx="14" cy="9" r="1.4"/>', "합치기 · 대칭 복사 · 메쉬로 바꾸기", false, "도구")) + "</div>" +
         (mi.edit ? '<div class="covg ed">' + [["ext", "밀어내기", "E (C4D: D)"], ["inset", "인셋", "I"], ["subd", "잘게 나누기", ""], ["split", "선 나누기", "선 모드"], ["merge", "점 합치기", "M"], ["fill", "면 채우기", "F"], ["linked", "이어진 것", "L"], ["flip", "면 뒤집기", ""], ["sep", "떼어 내기", "P"]].map(([k2, t, key]) => '<button class="cov" data-ov="' + k2 + '" title="' + t + (key ? " (" + key + ")" : "") + '">' + t + "</button>").join("") + "</div>" : "") +
         '<span class="covsp"></span>' +
-        '<div class="covg">' + b("hq", "", '<path d="M9 2l2 5h5l-4 3 1.5 5L9 12l-4.5 3L6 10 2 7h5z"/>', "고품질 보기 — 환경광·부드러운 그림자·앰비언트 오클루전", mi.hq, "고품질") + b("render", "", '<circle cx="9" cy="9" r="6.5"/><path d="M9 2.5v13M2.5 9h13" opacity=".5"/>', "경로 추적 렌더 — 빛이 튕기는 것까지 계산한 사진 같은 렌더", false, "렌더") + "</div>" +
+        camG + '<div class="covg">' + b("hq", "", '<path d="M9 2l2 5h5l-4 3 1.5 5L9 12l-4.5 3L6 10 2 7h5z"/>', "고품질 보기 — 환경광·부드러운 그림자·앰비언트 오클루전", mi.hq, "고품질") + b("render", "", '<circle cx="9" cy="9" r="6.5"/><path d="M9 2.5v13M2.5 9h13" opacity=".5"/>', "경로 추적 렌더 — 빛이 튕기는 것까지 계산한 사진 같은 렌더", false, "렌더") + fsB + "</div>" +
         (mi.meas ? '<div class="covg">' + b("measClear", "", '<path d="M2 12l10-10 4 4-10 10z"/>', "줄자로 잰 값 모두 지우기 (하나씩은 라벨의 ✕)", false, "측정 " + mi.meas + " 지우기") + "</div>" : "") +
         '<div class="covg">' + b("keys", "", "", "단축키 방식 바꾸기 (블렌더 · 스케치업 · 시네마 4D)", false, ({ sketchup: "스케치업 키", c4d: "C4D 키" })[mi.keymap] || "블렌더 키") + b("help", "", '<circle cx="9" cy="9" r="7"/><path d="M7 7a2 2 0 113 1.7c-.6.4-1 .8-1 1.6M9 13h.01"/>', "단축키 보기") + "</div>";
     if (mi.edit) { const e = ed.ent(ed.em.id); const info = e ? "점 " + e.p.v.length + " · 면 " + e.p.f.length + (mi.n ? " · 고른 " + mi.n : "") : ""; ov.insertAdjacentHTML("beforeend", '<div class="covinfo">편집 모드 · ' + info + "</div>"); }
@@ -196,6 +210,11 @@
       case "help": keyHelp(); return;
       case "render": try { CU.ptN = 0; await ed.pathStart((n) => { CU.ptN = n; const el = document.getElementById("ptN"); if (el) el.textContent = "샘플 " + n; }); } catch (err) { toast("렌더를 시작하지 못했어요: " + err.message, true); } break;
       case "ptStop": ed.pathStop(); break;
+      case "fs": cadFs(); return;
+      case "camAdd": { const c = ed.camAdd(); toast(c.name + "를 지금 보는 위치에 놓았어요. 오른쪽 구석에 이 카메라 화면이 보여요."); break; }
+      case "camList": camMenu(t); return;
+      case "camFit": ed.camFromView(); toast("카메라를 지금 화면대로 옮겼어요."); break;
+      case "camExit": ed.camExit(); break;
       case "ptSave": { const name = ((S.cur && S.cur.project && S.cur.project.name) || "무대") + "_렌더_" + (CU.ptN || 0) + "샘플.png"; const r = await call("cad:saveFile", { id: CU.pid, name, dataUrl: ed.canvas.toDataURL("image/png") }); toast("저장했어요: " + r.name); call("shell:show", { target: r.path }).catch(() => {}); return; }
     }
     paintOv(); ed.canvas.focus();
@@ -211,6 +230,25 @@
     m.onclick = (e) => { const b = e.target.closest("button"); if (!b) return; if (b.dataset.prim) ed.addPrim(b.dataset.prim); m.remove(); ed.canvas.focus(); };
     setTimeout(() => document.addEventListener("pointerdown", function off(ev) { if (!m.contains(ev.target)) { m.remove(); document.removeEventListener("pointerdown", off, true); } }, true), 0);
   }
+  function camMenu(anchor) {
+    const ed = CU.ed, host = CU.host; const old = host.querySelector(".cad-addm"); if (old) { old.remove(); return; }
+    const m = document.createElement("div"); m.className = "cad-addm";
+    m.innerHTML = '<div class="nen">카메라로 보기</div>' + ed.cams().map((c) => { const f = CAD.camFov(c.p); return '<button data-c="' + c.id + '">' + esc(c.name || "카메라") + " · " + c.p.lens + "mm · " + f.h.toFixed(0) + "°</button>"; }).join("");
+    host.appendChild(m); const r = anchor.getBoundingClientRect(), h = host.getBoundingClientRect(); m.style.left = Math.min(r.left - h.left, h.width - 240) + "px"; m.style.top = r.bottom - h.top + 6 + "px";
+    m.onclick = (e) => { const x = e.target.closest("button"); if (!x) return; ed.camLook(x.dataset.c); m.remove(); paintOv(); };
+    setTimeout(() => document.addEventListener("pointerdown", function off(ev) { if (!m.contains(ev.target)) { m.remove(); document.removeEventListener("pointerdown", off, true); } }, true), 0);
+  }
+  // 전체화면: 3D 화면 · 도구 · 부재 · 속성까지 화면 가득 (실제 3D 프로그램처럼)
+  function cadFs(force) {
+    const w = document.querySelector(".cadw"); if (!w) return;
+    const on = force != null ? force : !w.classList.contains("fs");
+    w.classList.toggle("fs", on); CU.fs = on;
+    try { if (on && !document.fullscreenElement) document.documentElement.requestFullscreen().catch(() => {}); else if (!on && document.fullscreenElement) document.exitFullscreen().catch(() => {}); } catch {}
+    setTimeout(() => { if (CU.ed) CU.ed.resize(); paintOv(); }, 60);
+  }
+  window.cadFs = cadFs;
+  document.addEventListener("fullscreenchange", () => { if (!document.fullscreenElement && document.querySelector(".cadw.fs")) cadFs(false); });
+  document.addEventListener("keydown", (e) => { if (e.key === "F11" && S.view === "project" && (S.tab === "cad" || S.tab === "stage3d") && CU.view === "model") { e.preventDefault(); cadFs(); } }, true);
   function moreMenu(anchor) {
     const ed = CU.ed, host = CU.host; const old = host.querySelector(".cad-addm"); if (old) { old.remove(); return; }
     const m = document.createElement("div"); m.className = "cad-addm";
@@ -265,7 +303,7 @@
         if (t.dataset.cadm) { const mk = ed.matPick; ed.m.mats = ed.m.mats || {}; const cur = Object.assign({}, ed.m.mats[mk] || {}); cur[t.dataset.cadm] = t.type === "range" ? Number(t.value) : t.value; ed.push(); ed.m.mats[mk] = cur; ed.changed(); return; }
         const key = t.dataset.cad; if (!key || CU.sel.length !== 1) return;
         const ent = CU.sel[0]; ed.push();
-        const val = t.type === "number" ? Number(t.value) : t.tagName === "SELECT" && (key === "p.pose" || key === "p.scale") ? Number(t.value) : t.value;
+        const val = t.type === "number" ? Number(t.value) : t.tagName === "SELECT" && (key === "p.pose" || key === "p.scale" || key === "p.aspect" || key === "p.lens") ? Number(t.value) : t.value;
         if (key.startsWith("p.")) ent.p[key.slice(2)] = val; else ent[key] = val;
         ed.changed();
       });
@@ -281,7 +319,7 @@
       const slot = document.querySelector('.cadw [data-slot="cadvp"]');
       if (slot && CU.ed && CU.pid === pid() && CU.host) { slot.replaceWith(CU.host); paintSide(); paintTool(CU.ed.tool); paintSave(); bindBar(); }
       else setTimeout(mount, 0);
-    }
+    } else if (CU.fs) { CU.fs = false; try { if (document.fullscreenElement) document.exitFullscreen().catch(() => {}); } catch {} }
     return r;
   };
 
@@ -291,6 +329,9 @@
     cadTool(d) { if (CU.ed) CU.ed.setTool(d.t); },
     cadUndo() { CU.ed && CU.ed.undo(); },
     cadRedo() { CU.ed && CU.ed.redo(); },
+    cadCamLook(d) { if (CU.ed) { CU.ed.camLook(d.id); paintOv(); } },
+    cadCamFit(d) { if (CU.ed) { CU.ed.camFromView(d.id); toast("카메라를 지금 화면대로 옮겼어요."); } },
+    cadFs() { cadFs(); },
     cadPlace(d) { const c = COMPS[Number(d.i)]; if (CU.ed && c) { CU.ed.place(c[0], c[3], { name: c[1] }); CU.ed.canvas.focus(); } },
     cadCam(d) { if (!CU.ed) return; if (d.v === "fit") CU.ed.zoomExtents(); else CU.ed.view(d.v); },
     cadOrtho() { if (!CU.ed) return; CU.ed.setOrtho(!CU.ed.ortho); const b = $("#cadOrthoB"); if (b) b.classList.toggle("on", CU.ed.ortho); },

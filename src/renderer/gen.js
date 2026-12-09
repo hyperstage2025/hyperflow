@@ -515,7 +515,7 @@ function genRunDialog(items) {
     const note = () => {
       $("#gToolNote", m).textContent = tool === "flow"
         ? "Google Flow · " + fModel + " · 한 번에 하나씩 순서대로 · 총 " + total + "번 요청 · 요청마다 Flow 설정의 x 숫자만큼 결과가 나옵니다. 크레딧은 Flow 화면 표시 기준입니다."
-        : tool === "higgsfield" ? "Higgsfield (전용 크롬 창의 Higgsfield 탭, 웹 구독 크레딧) · 총 " + total + "장 · 한 장씩 순서대로 · 생성 직전에 화면의 크레딧을 다시 읽어, 확인한 금액보다 비싸거나 잔액이 2,000 아래로 내려가면 멈춥니다. 결과는 이 PC에 저장되고 채택 컷은 그 파일을 씁니다."
+        : tool === "higgsfield" ? "Higgsfield (전용 크롬 창의 Higgsfield 탭, 웹 구독 크레딧) · 총 " + total + "장 · 한 장씩 순서대로 · 생성 직전에 화면의 크레딧을 다시 읽어, 확인한 금액보다 비싸거나 잔액이 모자라면 멈춥니다. 결과는 이 PC에 저장되고 채택 컷은 그 파일을 씁니다."
         : tool === "gemini" ? "Gemini 앱 (전용 크롬 창의 Gemini 탭, 내 구글 구독) · 총 " + total + "장 · 한 장에 1~2분 · 구독 한도 안에서 쓰입니다. Flow 결과 레퍼런스는 저장된 미리보기 파일로 올립니다."
         : "ChatGPT · GPT Image 2 (Codex CLI, 내 ChatGPT 구독) · 총 " + total + "장 · 한 장에 1~3분 · 구독 사용 한도 안에서 쓰입니다. Flow 결과 레퍼런스는 저장된 미리보기 파일로 보냅니다.";
     };
@@ -532,7 +532,7 @@ function genRunDialog(items) {
         if (!hfp || !hfp.model) return toast("Higgsfield 모델을 고르세요.", true);
         const est = hfp.est;
         if (!est) { const pr = hfp.estimate(); yesState(); pr.then(yesState); return; }
-        if (!est.ok) return toast("잔액이 2,000 아래로 내려가서 생성할 수 없어요.", true);
+        if (!est.ok) return toast("Higgsfield 잔액이 모자라서 생성할 수 없어요.", true);
         closeDialog(); if (S.settings) S.settings.hfImageModel = hfp.model;
         return resolve({ tool, model: hfp.model, hfCost: est.cost });
       }
