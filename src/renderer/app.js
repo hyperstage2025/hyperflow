@@ -890,6 +890,33 @@ if (document.readyState === "loading") document.addEventListener("DOMContentLoad
   grip.addEventListener("dblclick", () => { cur = set(DEF); try { localStorage.setItem(KEY, String(cur)); } catch {} window.dispatchEvent(new Event("resize")); });
 })();
 
+// ---------- 오른쪽 채팅창도 왼쪽 메뉴처럼 끌어서 너비 조절 (채팅을 옆에 붙였을 때) ----------
+(function chatResize() {
+  const root = document.documentElement, KEY = "hfChatW", DEF = 380;
+  const set = (w) => { w = Math.max(300, Math.min(Math.min(720, window.innerWidth * 0.5), Math.round(w))); root.style.setProperty("--chatw", w + "px"); return w; };
+  let cur = DEF; try { cur = Number(localStorage.getItem(KEY)) || DEF; } catch {}
+  set(cur);
+  const grip = document.createElement("div");
+  grip.id = "chatGrip"; grip.title = "끌어서 채팅창 너비 조절 · 두 번 누르면 기본";
+  document.body.appendChild(grip);
+  const place = () => {
+    const w = document.getElementById("wchat");
+    const ok = w && w.classList.contains("open") && !w.classList.contains("bottom") && w.offsetWidth > 0 && getComputedStyle(w).position !== "fixed" && window.innerWidth > 860;
+    grip.style.display = ok ? "" : "none"; if (!ok) return;
+    const r = w.getBoundingClientRect(); grip.style.left = Math.round(r.left - 5) + "px"; grip.style.top = Math.round(r.top) + "px"; grip.style.height = Math.round(r.height) + "px";
+  };
+  grip.addEventListener("pointerdown", (e) => {
+    e.preventDefault(); try { grip.setPointerCapture(e.pointerId); } catch {} grip.classList.add("on"); document.body.classList.add("side-drag");
+    const x0 = e.clientX, w0 = cur;
+    const mv = (ev) => { cur = set(w0 + (x0 - ev.clientX)); place(); };
+    const up = () => { grip.removeEventListener("pointermove", mv); grip.removeEventListener("pointerup", up); grip.classList.remove("on"); document.body.classList.remove("side-drag"); try { localStorage.setItem(KEY, String(cur)); } catch {} window.dispatchEvent(new Event("resize")); };
+    grip.addEventListener("pointermove", mv); grip.addEventListener("pointerup", up);
+  });
+  grip.addEventListener("dblclick", () => { cur = set(DEF); try { localStorage.setItem(KEY, String(cur)); } catch {} place(); window.dispatchEvent(new Event("resize")); });
+  window.addEventListener("resize", () => { set(cur); place(); });
+  setInterval(place, 700); setTimeout(place, 300);
+})();
+
 // ---------- 왼쪽 메뉴: 메뉴는 위에서 따로 스크롤, 잔여량은 맨 아래 칸에 (서로 가리지 않게) ----------
 (function sideSplit() {
   const side = document.getElementById("side"); if (!side) return;
