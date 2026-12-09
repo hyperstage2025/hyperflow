@@ -100,10 +100,36 @@ module.exports = function register({ handle, workspace, progress, planner, codex
     return { doc, ex, pages: DESIGN.buildDeck(doc, ex) };
   }
   const clean = (t) => String(t == null ? "" : t).trim();
+  function pptToPdf(src, out) {
+    return new Promise((res, rej) => {
+      const ps = 'try { $a = New-Object -ComObject PowerPoint.Application; $p = $a.Presentations.Open("' + src.replace(/"/g, '""') + '", $true, $false, $false); $p.SaveAs("' + out.replace(/"/g, '""') + '", 32); $p.Close(); $a.Quit(); exit 0 } catch { exit 1 }';
+      const ch = require("child_process").spawn("powershell.exe", ["-NoProfile", "-ExecutionPolicy", "Bypass", "-Command", ps], { windowsHide: true });
+      const t = setTimeout(() => { try { ch.kill(); } catch {} rej(new Error("시간 초과")); }, 90000);
+      ch.on("close", (c) => { clearTimeout(t); c === 0 ? res() : rej(new Error("PowerPoint 변환 실패")); }); ch.on("error", (e) => { clearTimeout(t); rej(e); });
+    });
+  }
+  // 회사 PPT 양식: 프리셋의 '하이퍼스테이지_기본'(없으면 첫 양식) → 없으면 앱에 들어 있는 기본 양식
+  const TPL = require("./plantemplate");
+  function tplPath() {
+    try { const ws = workspace(), l = ws.listTemplates(); const n = l.find((x) => /하이퍼스테이지/.test(x)) || l[0]; if (n && fs.existsSync(ws.templatePath(n))) return ws.templatePath(n); } catch {}
+    for (const b of [process.resourcesPath && path.join(process.resourcesPath, "resources"), path.join(__dirname, "..", "resources")].filter(Boolean)) { const f = path.join(b, "starter", "프리셋", "PPT양식", "하이퍼스테이지_기본", "template.pptx"); if (fs.existsSync(f)) return f; }
+    return "";
+  }
+  let tplCache = null;
+  async function tplAssets() {
+    const f = tplPath(); if (!f) return {};
+    const st = fs.statSync(f); if (tplCache && tplCache.key === f + st.mtimeMs) return tplCache.v;
+    const zip = await require("jszip").loadAsync(fs.readFileSync(f)), du = async (p) => (zip.file(p) ? "data:image/png;base64," + (await zip.file(p).async("base64")) : "");
+    const end = zip.file("ppt/slides/slide4.xml") ? await zip.file("ppt/slides/slide4.xml").async("string") : "";
+    const paras = [...end.matchAll(/<a:p>([\s\S]*?)<\/a:p>/g)].map((m) => [...m[1].matchAll(/<a:t>([^<]*)<\/a:t>/g)].map((x) => x[1]).join("")).filter((t) => t && !/감사합니다|^Address$/.test(t));
+    const v = { logo: await du("ppt/media/image1.png"), logoBig: await du("ppt/media/image2.png"), address: paras.join("\n") };
+    tplCache = { key: f + st.mtimeMs, v }; return v;
+  }
   const pname = (id) => { try { return workspace().readProjectMeta(id).name || id; } catch { return id; } };
-  handle("plan2:paper", ({ id, orient, company, fontUrl, title }) => {
+  handle("plan2:paper", async ({ id, orient, company, fontUrl, title }) => {
     const doc = merged(id, title);
     const dk = deckFor(id, title, false, orient);
+    if (tplPath()) return { html: TPL.renderTemplateHtml(dk.pages, Object.assign({ project: dk.ex.project, fontFace: fontFace(fontUrl), kk }, await tplAssets())) };
     return { html: DESIGN.renderHtml(dk.pages, { orient, company, project: dk.ex.project, fontFace: fontFace(fontUrl), kk }) };
   });
   handle("plan2:export", async ({ id, format, title, company, orient }) => {
@@ -144,13 +170,19 @@ module.exports = function register({ handle, workspace, progress, planner, codex
     }
     if (format === "pptx" || format === "pdf") {
       const dk = deckFor(id, title, true, L ? "landscape" : "portrait"), o = { orient: L ? "landscape" : "portrait", company, project: dk.ex.project, kk };
-      if (format === "pptx") { const out = path.join(d, unique(d, base, ".pptx")); await DESIGN.renderPptx(dk.pages, o, require("pptxgenjs"), out); return { path: out, name: path.basename(out) }; }
+      const tp = tplPath();
+      if (format === "pptx") { const out = path.join(d, unique(d, base, ".pptx")); if (tp) await TPL.renderTemplatePptx(dk.pages, o, tp, out); else await DESIGN.renderPptx(dk.pages, o, require("pptxgenjs"), out); return { path: out, name: path.basename(out) }; }
+      // PDF: 윈도우에 PowerPoint가 있으면 양식 PPTX를 그대로 PDF로 (가장 정확), 아니면 같은 모양의 페이지로
+      if (tp && process.platform === "win32") {
+        const os = require("os"), tmpP = path.join(os.tmpdir(), "hf-plan-" + Date.now() + ".pptx"), outPdf = path.join(d, unique(d, base, ".pdf"));
+        try { await TPL.renderTemplatePptx(dk.pages, o, tp, tmpP); await pptToPdf(tmpP, outPdf); if (fs.existsSync(outPdf)) return { path: outPdf, name: path.basename(outPdf) }; } catch {} finally { try { fs.unlinkSync(tmpP); } catch {} }
+      }
       let electron = null; try { electron = require("electron"); } catch {}
       if (!electron || !electron.BrowserWindow) throw new Error("PDF 저장은 설치한 앱에서만 됩니다");
-      const html = DESIGN.renderHtml(dk.pages, Object.assign({ fontFace: fontFace() }, o)).replace("@media screen{", "@media nothing{");
+      const html = (tp ? TPL.renderTemplateHtml(dk.pages, Object.assign({ fontFace: fontFace() }, o, await tplAssets())) : DESIGN.renderHtml(dk.pages, Object.assign({ fontFace: fontFace() }, o))).replace("@media screen{", "@media nothing{");
       const os = require("os"), tmp = path.join(os.tmpdir(), "hf-plan-" + Date.now() + ".html"); fs.writeFileSync(tmp, html, "utf8");
       const win = new electron.BrowserWindow({ show: false, webPreferences: { sandbox: true } });
-      try { await win.loadFile(tmp); await new Promise((r) => setTimeout(r, 500)); const pdf = await win.webContents.printToPDF({ pageSize: L ? { width: 11.6929, height: 6.5772 } : "A4", printBackground: true, margins: { marginType: "none" }, preferCSSPageSize: true }); const out = path.join(d, unique(d, base, ".pdf")); fs.writeFileSync(out, pdf); return { path: out, name: path.basename(out) }; }
+      try { await win.loadFile(tmp); await new Promise((r) => setTimeout(r, 500)); const pdf = await win.webContents.printToPDF({ pageSize: tp ? { width: 13.333, height: 7.5 } : L ? { width: 11.6929, height: 6.5772 } : "A4", printBackground: true, margins: { marginType: "none" }, preferCSSPageSize: true }); const out = path.join(d, unique(d, base, ".pdf")); fs.writeFileSync(out, pdf); return { path: out, name: path.basename(out) }; }
       finally { try { win.destroy(); } catch {} try { fs.unlinkSync(tmp); } catch {} }
     }
     throw new Error("지원하지 않는 형식: " + format);
