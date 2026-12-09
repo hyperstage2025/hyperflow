@@ -82,9 +82,11 @@ const BELTS = [
 const SOLID = [ST.lab.fp, ST.plan.fp, ST.gen.fp, ST.review.fp, ST.dock.fp,
   [2, 24, 6, 25], [14, 24, 18, 25], [9, 26.6, 11, 27.6], [19.5, 23, 20.7, 24.2], [2, 30, 3.2, 33], // 라운지 소파·탁자·커피·TV
   [25, 30, 33, 33], // 회의 테이블
-  [42, 23.5, 43.4, 24.9], [44.4, 23.5, 45.8, 24.9], [46.8, 23.5, 48.2, 24.9], [51, 30, 52.6, 31.6], // 오락기·뽑기
+  [42, 23.5, 43.4, 24.9], [44.4, 23.5, 45.8, 24.9], [46.8, 23.5, 48.2, 24.9], [49.2, 23.5, 50.6, 24.9], [51, 30, 52.6, 31.6], // 오락기 4대·뽑기
   [44, 8, 45.4, 9.4], [49, 8, 50.4, 9.4], [46.5, 13, 47.9, 14.4]]; // 갤러리 받침대
 const EMOTES = ["👍", "❤️", "🎉", "😂", "😮", "😢", "🔥", "💪"];
+// 오락실 게임기 4대 — 앞에 서서 Enter
+const ARCADE = [{ gx: 42, key: "shooter", ic: "🚀", col: "#ff5fa2", lite: "#ffd0e6" }, { gx: 44.4, key: "blocks", ic: "🧱", col: "#6ee7ff", lite: "#d6f8ff" }, { gx: 46.8, key: "volley", ic: "🏐", col: "#ffe14d", lite: "#fff4b8" }, { gx: 49.2, key: "game", ic: "📦", col: "#a9a3ff", lite: "#e2dfff" }];
 
 const FX = { theme: (() => { try { return localStorage.getItem("hsFxTheme") || "dark"; } catch { return "dark"; } })(), raf: 0, last: 0, rs: null, rsAt: 0, actors: {}, me: null, keys: {}, items: [], nextItem: 0, nextChat: 0, near: null, pop: null, visited: false, sprites: {}, t: 0, vac: { x: 8, y: 32, tx: 12, ty: 33 }, prevP: null, boost: {}, bgKey: "", bg: null };
 const FUN = (window.FUN = { v: null });
@@ -266,10 +268,14 @@ function drawBackground(stars) {
     poly([iso(gx + 0.25, 0, 10), iso(gx + 2.35, 0, 10), iso(gx + 2.35, 0, 20), iso(gx + 0.25, 0, 20)], c, true);
     const [hx, hy] = iso(gx + 1.3, 0, 15); i % 2 ? star(hx, hy, 3, "#fff") : heart(hx, hy, 2.6, "#fff", true);
   });
-  if (stars >= 60) { // 오락실 네온 간판
-    const [x, y] = iso(41, 21, 30);
-    ctx.fillStyle = D ? "#1a1838" : "#fff"; ctx.strokeStyle = D ? "#ff5fa2" : INK; ctx.lineWidth = LW * 1.5; ctx.beginPath(); ctx.roundRect(x - 4, y - 10, 46, 13, 3); ctx.fill(); ctx.stroke();
-    ctx.fillStyle = "#ff5fa2"; ctx.font = "bold 7px sans-serif"; ctx.textAlign = "center"; ctx.fillText("HYPER ♥ ARCADE", x + 19, y - 1.5);
+  { // 오락실 네온 간판 — 글자에 맞춘 판 · 네온 빛 · 아래 작은 안내
+    const [x, y] = iso(42.5, 21, 31), T = "HYPER ♥ ARCADE";
+    ctx.save(); ctx.font = '800 8.5px "Pretendard", sans-serif'; const tw = ctx.measureText(T).width, pw = tw + 14, ph = 15, bx = x - 2, by = y - ph;
+    ctx.fillStyle = D ? "#16132f" : "#ffffff"; ctx.strokeStyle = "#ff5fa2"; ctx.lineWidth = 1.6; ctx.shadowColor = "rgba(255,95,162,.9)"; ctx.shadowBlur = D ? 10 : 4;
+    ctx.beginPath(); ctx.roundRect(bx, by, pw, ph, 4); ctx.fill(); ctx.stroke();
+    ctx.shadowBlur = D ? 8 : 0; ctx.fillStyle = Math.floor(FX.t * 1.5) % 7 === 0 ? "#ffd0e6" : "#ff5fa2"; ctx.textAlign = "center"; ctx.textBaseline = "middle"; ctx.fillText(T, bx + pw / 2, by + ph / 2 + 0.5);
+    ctx.shadowBlur = 0; ctx.font = '700 5.5px "Pretendard", sans-serif'; ctx.fillStyle = D ? "rgba(255,208,230,.85)" : "#b03a78"; ctx.fillText("게임기 앞에서 Enter", bx + pw / 2, by + ph + 6);
+    ctx.restore();
   }
 }
 
@@ -423,12 +429,15 @@ function roomFurniture(stars) {
     for (let i = 0; i < 4; i++) { const [x, y] = iso(26.5 + i * 2, 31.5, 5); ell(x, y, 1.6, 0.8, D ? "#e8e6ff" : "#fff"); }
   });
   for (let i = 0; i < 4; i++) add(26 + i * 2.2 + 33.6, () => cyl(26 + i * 2.2, 33.6, 0.35, 0, 3, D ? "#ff8fc4" : "#ffb0d6"));
-  // 오락실: 게임기 3대 + 뽑기
-  [42, 44.4, 46.8].forEach((gx, i) => add(gx + 24.6, () => {
-    block(gx, 23.5, gx + 1.4, 24.9, 0, 14, ["#ff5fa2", "#6ee7ff", "#ffe14d"][i]);
+  // 오락실: 게임기 4대(가까이 가서 Enter로 실행) + 뽑기
+  ARCADE.forEach((c, i) => add(c.gx + 24.6, () => {
+    const near = FX.near && FX.near.type === "arcade" && FX.near.i === i;
+    block(c.gx, 23.5, c.gx + 1.4, 24.9, 0, 14, c.col);
+    panelL(c.gx, 24.9, 0, 0.1, 1.3, 13.2, 14.6, near ? "#ffffff" : c.lite, true); // 위 간판
     const on = Math.floor(t * 3 + i) % 2;
-    panelL(gx, 24.9, 0, 0.15, 1.25, 8, 13, on ? "#fff6b0" : D ? "#2d2a6e" : "#e8e6ff", true);
-    panelL(gx, 24.9, 0, 0.3, 1.1, 4, 6, "#2d2a5e", true);
+    panelL(c.gx, 24.9, 0, 0.15, 1.25, 7.5, 12.5, near ? (on ? "#fffbd6" : "#e9fbff") : on ? "#c9f1ff" : D ? "#2d2a6e" : "#e8e6ff", true); // 화면
+    panelL(c.gx, 24.9, 0, 0.3, 1.1, 4, 6, "#2d2a5e", true); // 조작판
+    if (near) { const [x, y] = iso(c.gx + 0.7, 25.2, 17); ctx.font = "bold 9px sans-serif"; ctx.textAlign = "center"; ctx.fillStyle = "#fff"; ctx.strokeStyle = "rgba(20,16,50,.85)"; ctx.lineWidth = 3; ctx.strokeText(c.ic, x, y); ctx.fillText(c.ic, x, y); }
   }));
   add(51.8 + 30.8, () => {
     block(51, 30, 52.6, 31.6, 0, 7, "#ff7eb6"); const [x, y] = iso(51.8, 30.8, 7);
@@ -557,7 +566,7 @@ function teamFactory(opts) {
   setTimeout(() => { const sc = document.querySelector(".fscroll"); if (sc && sc.scrollWidth > sc.clientWidth) sc.scrollLeft = (sc.scrollWidth - sc.clientWidth) / 2; }, 60);
   return '<div class="factory' + (darkTheme() ? " night" : "") + '">' + hud + first + '<div class="fscroll"><div class="fstage cute"><canvas class="fcv" width="' + CW * K + '" height="' + CH * K + '"></canvas>' +
     '<div class="flabels">' + labels + '</div><div class="fbubs">' + names + bubs + '<div class="fteam"></div></div><div class="ffx"></div><div class="fbanner2"></div><div class="fpanel"></div><div class="fpop hidden"></div>' +
-    emoBar + roomsHtml() + '<div class="fkeys' + (global ? " g" : "") + '"><kbd>↑</kbd><kbd>←</kbd><kbd>↓</kbd><kbd>→</kbd> 이동 · <kbd>Enter</kbd> 들어가기 · <kbd>Space</kbd> 부탁·쓰다듬기' + (window.TM && TM.state === "on" ? " · 팀원 자리에서 <kbd>K</kbd> 노크" : "") + '</div></div></div></div>' + (global ? "" : teamVillage());
+    emoBar + roomsHtml() + '<div class="fkeys' + (global ? " g" : "") + '"><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> 이동 · <kbd>Enter</kbd> 들어가기 · <kbd>Space</kbd> 부탁·쓰다듬기' + (window.TM && TM.state === "on" ? " · 팀원 자리에서 <kbd>K</kbd> 노크" : "") + '</div></div></div></div>' + (global ? "" : teamVillage());
 }
 window.teamFactory = teamFactory;
 
@@ -964,7 +973,8 @@ function updateNear() {
     if (!best || best.type !== "mate") for (const dk of FX.desks || []) { if (dk.u.id === TM.me.id) continue; const d = Math.hypot(dk.spot[0] - me.x, dk.spot[1] - me.y); if (d < 1.3 && (!best || d < best.d)) best = { type: "mate", id: dk.u.id, d, desk: true }; }
   }
   if (!best && me.x > 1.5 && me.x < 7.5 && me.y > 8 && me.y < 12.8) best = { type: "lounge" };
-  const sig = best ? best.type + (best.key || best.who || best.id || "") + (best.type === "mate" ? JSON.stringify(TM.presence[best.id] || {}) + ((TM.unread || {})[best.id] || 0) : "") + JSON.stringify(FX.info.P) + (FX.sig || "") + JSON.stringify((FUN.v && FUN.v.friends) || {}) : "";
+  if (!best) ARCADE.forEach((c, i) => { const d = Math.hypot(c.gx + 0.7 - me.x, 25.6 - me.y); if (d < 1.3 && (!best || d < best.d)) best = { type: "arcade", i, d }; });
+  const sig = best ? best.type + (best.key || best.who || best.id || "") + (best.i != null ? best.i : "") + (best.type === "mate" ? JSON.stringify(TM.presence[best.id] || {}) + ((TM.unread || {})[best.id] || 0) : "") + JSON.stringify(FX.info.P) + (FX.sig || "") + JSON.stringify((FUN.v && FUN.v.friends) || {}) : "";
   if (sig === FX.nearSig) return;
   FX.nearSig = sig; FX.near = best;
   const el = document.querySelector(".fpanel"); if (!el) return;
@@ -976,8 +986,13 @@ function updateNear() {
       '<div class="fpk"><kbd>K</kbd> 노크하기 · <kbd>M</kbd> 메시지 · <kbd>C</kbd> 응원 · <kbd>1</kbd>~<kbd>8</kbd> 이모티콘</div>';
     el.classList.add("on"); return;
   }
+  if (best.type === "arcade") {
+    const c = ARCADE[best.i], g = (window.ARCADE_GAMES || {})[c.key] || { name: c.key, best: () => 0 };
+    el.innerHTML = '<div class="fpn"><span class="fl-emo">' + c.ic + "</span><b>" + esc(g.name) + '</b><span>최고 ' + g.best() + "점</span></div><div class=\"fpk\"><kbd>Enter</kbd> 게임 시작</div>";
+    el.classList.add("on"); return;
+  }
   if (best.type === "lounge") {
-    el.innerHTML = '<div class="fpn"><span class="fl-emo">☕</span><b>휴게실</b><span>맡은 일이 없는 친구들이 쉬는 곳</span></div><p>커피 한 잔 하고 가요. 별조각이 쌓이면 공장에 화분·뽑기 기계·하트 간판·파티 조명이 생겨요.</p><div class="fpk"><kbd>Enter</kbd> 쉼터 (미니게임 · 스트레칭) · <kbd>C</kbd> 다 같이 응원하기 · <kbd>1</kbd>~<kbd>8</kbd> 이모티콘</div>';
+    el.innerHTML = '<div class="fpn"><span class="fl-emo">☕</span><b>휴게실</b><span>맡은 일이 없는 친구들이 쉬는 곳</span></div><p>커피 한 잔 하고 가요. 별조각이 쌓이면 공장에 화분·뽑기 기계·하트 간판·파티 조명이 생겨요.</p><div class="fpk"><kbd>Enter</kbd> 쉼터 (스트레칭 · 숨 고르기) · <kbd>C</kbd> 다 같이 응원하기 · <kbd>1</kbd>~<kbd>8</kbd> 이모티콘</div>';
   } else if (best.type === "char") {
     const who = best.who, roles = rolesOf(who);
     el.innerHTML = '<div class="fpn"><span class="tag ' + who + '">' + CHARS[who].name + "</span><span>" + (roles.length ? roles.map((r) => ROLES.find((x) => x.id === r).name).join(" · ") : "쉬는 중") + "</span>" + hearts(who) + "</div><p>" + esc(CHARS[who].trait) + '</p><div class="fpk"><kbd>Space</kbd> 쓰다듬기 · <kbd>C</kbd> 응원하기 · <kbd>Enter</kbd> 자세히</div>';
@@ -1021,6 +1036,7 @@ if (!window.__fxKeys) {
 function interact(enter) {
   const n = FX.near;
   if (!n) { FX.me.jump = performance.now() + 500; talk("me", pick(["음… 어디부터 볼까?", "기계 앞에 가 볼까?", "오늘도 힘내자!"]), 2000); return; }
+  if (n.type === "arcade") { FX.keys = {}; emoPop("me", "🕹️"); if (window.playArcade) playArcade(ARCADE[n.i].key); return; }
   if (n.type === "lounge") { talk("me", "커피 한 잔… 좋다! ☕", 2000); emoPop("me", "☕"); if (enter && window.openRest) { FX.keys = {}; openRest(); } return; }
   if (n.type === "char") { if (enter) openPop(n.who); else pet(n.who); return; }
   if (n.type === "mate") { if (enter) { FX.keys = {}; window.teamOpen && teamOpen(n.id); } else knockMate(n.id); return; }

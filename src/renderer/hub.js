@@ -1,10 +1,10 @@
 /* 팀 허브 — HYPER FLOW 안에서 HYPER FACTORY 기능을 구동하는 창 (설계안 2026-12)
-   스튜디오 현황 · 메신저 · 일정 · 예약 지시 · 요청 보드 · 상자 보내기 — 한 화면에 꽉 차게 */
+   팩토리 플로어 · 메신저 · 일정 · 예약 지시 · 요청 보드 · 상자 보내기 — 한 화면에 꽉 차게 */
 /* global S, TM, BD, OV, esc, ico, call, render, toast, ACT */
 (function () {
   const HUB = (window.HUB = { tab: (function () { try { return localStorage.getItem("hfHubTab") || "floor"; } catch { return "floor"; } })(), show3: false });
   const STG = [["BRIEF", "브리프"], ["LOOK DEV", "룩 개발"], ["STORYBOARD", "스토리보드"], ["GENERATE", "생성"], ["PICK", "고르기"]];
-  const TABS = [["floor", "스튜디오 현황"], ["msg", "메신저"], ["cal", "일정"], ["note", "예약 지시"], ["wish", "요청 보드"], ["proj", "팀 프로덕션"]];
+  const TABS = [["floor", "팩토리 플로어"], ["msg", "메신저"], ["cal", "일정"], ["note", "예약 지시"], ["wish", "요청 보드"], ["proj", "팀 프로덕션"]];
   const _vf = window.viewFactory;
   const uname = (id) => { const u = ((window.TM && TM.users) || []).find((x) => x.id === id); return u ? u.name : ""; };
 

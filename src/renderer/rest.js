@@ -9,12 +9,8 @@
   const card = (k, ic, t, sub, tag) => '<button class="rest-card" data-r="' + k + '"><span class="rc-ic">' + ic + "</span><b>" + t + "</b><small>" + sub + "</small><em>" + (tag || (k === "game" ? "내 최고 " + best() + "점" : "내 최고 " + bestOf(k) + "점")) + "</em></button>";
   function openRest() {
     const m = dialogBox(
-      '<div class="rest"><div class="rest-h"><div><span class="nen">BREAK ROOM</span><h2>☕ 쉼터</h2><p class="muted">잠깐 머리 식히고 가요. 작업은 뒤에서 계속 돌아가요.</p></div><button class="btn ghost" id="rsX">닫기</button></div>' +
+      '<div class="rest"><div class="rest-h"><div><span class="nen">BREAK ROOM</span><h2>☕ 쉼터</h2><p class="muted">잠깐 머리 식히고 가요. 작업은 뒤에서 계속 돌아가요. 게임은 공장 안 오락실 게임기 앞에서 할 수 있어요 🕹️</p></div><button class="btn ghost" id="rsX">닫기</button></div>' +
       '<div class="rest-cards">' +
-      card("shooter", "🚀", "스페이스 슈터", "몰려오는 외계 편대를 쏘아 맞히는 옛날 오락실 슈팅") +
-      card("blocks", "🧱", "블록 쌓기", "떨어지는 블록을 돌려 맞춰 줄을 지워요") +
-      card("volley", "🏐", "점프 배구", "블루·민트·코랄·레몬 중 골라 컴퓨터 친구와 한 판 — 7점 먼저") +
-      card("game", "📦", "상자 받기", "컨베이어 상자를 카트로 받기 · 60초") +
       card("stretch", "🧘", "5분 스트레칭", "목 · 어깨 · 손목 · 눈 — 따라만 하면 돼요", "타이머") +
       card("breath", "🌙", "1분 숨 고르기", "원이 커지면 들이쉬고, 작아지면 내쉬어요", "호흡") +
       '</div><div class="rest-stage" id="rsStage"></div></div>', "wide");
@@ -26,11 +22,12 @@
 
   // ---------- 상자 받기 ----------
   function game(stage) {
-    stage.innerHTML = '<div class="rg"><canvas id="rgC" width="720" height="400"></canvas><div class="rg-hud"><span id="rgS">0점</span><span id="rgT">60초</span></div><div class="rg-tip">← → 또는 마우스로 카트를 움직여요 · 🎁 금색 상자 3점 · 💣 폭탄은 피하기</div></div>';
+    stage.innerHTML = '<div class="rg"><canvas id="rgC" width="720" height="400"></canvas><div class="rg-hud"><span id="rgS">0점</span><span id="rgT">60초</span></div><div class="rg-tip">A D 또는 마우스로 카트를 움직여요 · 🎁 금색 상자 3점 · 💣 폭탄은 피하기</div></div>';
     const cv = stage.querySelector("#rgC"), ctx = cv.getContext("2d"), W = cv.width, H = cv.height;
     let cart = W / 2, score = 0, left = 60, items = [], last = performance.now(), spawn = 0, alive = true, keys = {}, combo = 0, pops = [];
-    const kd = (e) => { if (["ArrowLeft", "ArrowRight", "a", "d"].includes(e.key)) { keys[e.key] = true; e.preventDefault(); } };
-    const ku = (e) => { keys[e.key] = false; };
+    const km = (e) => (e.code === "KeyA" ? "a" : e.code === "KeyD" ? "d" : e.key);
+    const kd = (e) => { const n = km(e); if (["ArrowLeft", "ArrowRight", "a", "d"].includes(n)) { keys[n] = true; e.preventDefault(); } };
+    const ku = (e) => { keys[km(e)] = false; };
     const mv = (e) => { const r = cv.getBoundingClientRect(); cart = ((e.clientX - r.left) / r.width) * W; };
     window.addEventListener("keydown", kd); window.addEventListener("keyup", ku); cv.addEventListener("pointermove", mv);
     stopFns.push(() => { alive = false; window.removeEventListener("keydown", kd); window.removeEventListener("keyup", ku); });
@@ -93,8 +90,11 @@
 
   // ---------- 공통: 키 입력 · 끝 화면 ----------
   function keyset() {
-    const k = {}; const d = (e) => { if (["ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown", " ", "z", "x", "Z", "X"].includes(e.key)) { e.preventDefault(); if (!k[e.key]) k["tap" + e.key] = true; k[e.key] = true; } };
-    const u = (e) => { k[e.key] = false; };
+    // W A S D (한글 입력 상태여도 자판 위치로) = 방향, Space = 행동. 방향키도 그대로 된다
+    const WASD = { KeyW: "ArrowUp", KeyA: "ArrowLeft", KeyS: "ArrowDown", KeyD: "ArrowRight", Space: " " };
+    const nm = (e) => WASD[e.code] || e.key;
+    const k = {}; const d = (e) => { const n = nm(e); if (["ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown", " "].includes(n)) { e.preventDefault(); if (!k[n]) k["tap" + n] = true; k[n] = true; } };
+    const u = (e) => { k[nm(e)] = false; };
     window.addEventListener("keydown", d, true); window.addEventListener("keyup", u, true);
     stopFns.push(() => { window.removeEventListener("keydown", d, true); window.removeEventListener("keyup", u, true); });
     k.tap = (n) => { const v = k["tap" + n]; k["tap" + n] = false; return v; };
@@ -114,7 +114,7 @@
 
   // ---------- 🚀 스페이스 슈터 (오락실 편대 슈팅) ----------
   function shooter(stage) {
-    const cv = shell(stage, "← → 이동 · Space 발사 · 편대가 내려오며 급강하해요"), ctx = cv.getContext("2d"), W = cv.width, H = cv.height, k = keyset();
+    const cv = shell(stage, "A D 이동 · Space 발사 · 편대가 내려오며 급강하해요"), ctx = cv.getContext("2d"), W = cv.width, H = cv.height, k = keyset();
     const stars = Array.from({ length: 70 }, () => ({ x: Math.random() * W, y: Math.random() * H, s: Math.random() * 1.6 + 0.4 }));
     let px = W / 2, shots = [], bombs = [], foes = [], wave = 0, score = 0, lives = 3, cool = 0, inv = 0, boom = [], fx = 0;
     const spawn = () => { wave++; foes = []; const cols = 8, rows = 3 + Math.min(2, Math.floor(wave / 2)); for (let r = 0; r < rows; r++) for (let c = 0; c < cols; c++) foes.push({ hx: 120 + c * 62, hy: 60 + r * 38, x: 120 + c * 62, y: -40 - r * 30, t: Math.random() * 6, dive: 0, kind: r === 0 ? 2 : r < 2 ? 1 : 0 }); };
@@ -150,7 +150,7 @@
 
   // ---------- 🧱 블록 쌓기 (떨어지는 블록 맞추기) ----------
   function blocks(stage) {
-    const cv = shell(stage, "← → 이동 · ↑ 돌리기 · ↓ 빨리 · Space 바로 내리기", 720, 440), ctx = cv.getContext("2d"), k = keyset();
+    const cv = shell(stage, "A D 이동 · W 돌리기 · S 빨리 · Space 바로 내리기", 720, 440), ctx = cv.getContext("2d"), k = keyset();
     const C = 10, R = 20, S = 20, ox = 260, oy = 20;
     const P = [[[1, 1, 1, 1]], [[1, 1], [1, 1]], [[0, 1, 0], [1, 1, 1]], [[1, 0, 0], [1, 1, 1]], [[0, 0, 1], [1, 1, 1]], [[1, 1, 0], [0, 1, 1]], [[0, 1, 1], [1, 1, 0]]];
     const COL = ["#7fd3ff", "#ffd25a", "#b48cff", "#6f8bff", "#ffa25a", "#ff6f8f", "#7dffa0"];
@@ -193,7 +193,7 @@
     stage.querySelectorAll("[data-v]").forEach((b) => (b.onclick = () => { const mine = b.dataset.v, others = VCH.filter((x) => x[0] !== mine); volleyPlay(stage, mine, others[Math.floor(Math.random() * others.length)][0]); }));
   }
   function volleyPlay(stage, myId, aiId) {
-    const cv = shell(stage, "← → 움직이기 · ↑ 점프 · 공중에서 Space 스매시 · 7점 먼저 이기면 승리"), ctx = cv.getContext("2d"), W = cv.width, H = cv.height, k = keyset();
+    const cv = shell(stage, "A D 움직이기 · W 점프 · 공중에서 Space 스매시 · 7점 먼저 이기면 승리"), ctx = cv.getContext("2d"), W = cv.width, H = cv.height, k = keyset();
     const ch = (id) => VCH.find((x) => x[0] === id);
     const img = { me: { idle: charImg(myId, "idle"), happy: charImg(myId, "happy") }, ai: { idle: charImg(aiId, "idle"), happy: charImg(aiId, "happy") } };
     const G = 900, FL = H - 40, NET = { x: W / 2, h: 120 }, R = 28, BR = 16;
@@ -238,5 +238,18 @@
     });
   }
   window.openRest = openRest;
+  // 오락실 게임기 — 공장 안 게임기 앞에서 Enter: 그 게임만 바로 (오락기 화면처럼)
+  const GAMES = { shooter: ["🚀", "스페이스 슈터", shooter], blocks: ["🧱", "블록 쌓기", blocks], volley: ["🏐", "점프 배구", volley], game: ["📦", "상자 받기", game] };
+  window.ARCADE_GAMES = Object.fromEntries(Object.entries(GAMES).map(([k, v]) => [k, { ic: v[0], name: v[1], best: () => (k === "game" ? best() : bestOf(k)) }]));
+  window.playArcade = function (key) {
+    const g = GAMES[key]; if (!g) return;
+    stopAll();
+    const m = dialogBox('<div class="arc"><div class="arc-h"><span class="arc-tag">HYPER ♥ ARCADE</span><b>' + g[0] + " " + g[1] + '</b><span class="arc-best">최고 ' + (key === "game" ? best() : bestOf(key)) + '점</span><button class="arc-x" id="arcX" title="그만하기 (Esc)" aria-label="닫기">✕</button></div><div class="rest-stage arc-stage" id="arcStage"></div><div class="arc-k"><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> 움직이기 · <kbd>Space</kbd> 행동 · <kbd>Esc</kbd> 나가기</div></div>', "wide arcade");
+    const close = () => { stopAll(); closeDialog(); document.removeEventListener("keydown", esc_, true); };
+    const esc_ = (e) => { if (e.key === "Escape") { e.preventDefault(); close(); } };
+    document.addEventListener("keydown", esc_, true);
+    m.querySelector("#arcX").onclick = close;
+    g[2](m.querySelector("#arcStage"));
+  };
   Object.assign(ACT, { restOpen: () => openRest() });
 })();
