@@ -106,7 +106,23 @@ function s3RenderDialog(shotUrl) {
 const s3Btn = (act, on, label) => { const b = document.querySelector('[data-act="' + act + '"]'); if (b) { b.classList.toggle("on", !!on); if (label) b.textContent = label; } };
 
 Object.assign(ACT, {
-  s3Go(d) { S3.step = Number(d.n); if (S3.step === 3 && !S3.model) S3.step = 2; render(); },
+  s3Go(d) { S3.step = Number(d.n); if (S3.step === 3 && !S3.spec && !s3CadN()) S3.step = 2; render(); },
+  s3Choose() { S3.step = "choose"; render(); },
+  // 3D 무대 단계 이동 (① ② ③)
+  stg3(d) {
+    const n = Number(d.n);
+    if (n === 2) { S.tab = "cad"; if (window.CU) CU.view = "model"; render(); return; }
+    S.tab = "stage3d";
+    if (n === 3) { S3.step = 3; S3.cadStale = true; }
+    else S3.step = S3.make === "spec" ? (S3.spec ? 2 : 1) : "choose";
+    render();
+  },
+  s3Make(d) {
+    S3.make = d.k;
+    if (d.k === "spec") { S3.step = S3.spec ? 2 : 1; render(); return; }
+    S.tab = "cad"; if (window.CU) { CU.view = "model"; CU.after = d.k === "open" ? "open" : null; if (d.k === "open" && CU.ed && ACT.cadOpenModel) { CU.after = null; setTimeout(() => ACT.cadOpenModel(), 300); } }
+    render();
+  },
   async s3Pick() { const files = await pickUpload(".dxf,.dwg,.pdf,.png,.jpg,.jpeg,.webp", false); if (files.length) await ACT.s3Import(files[0]); },
   async s3Import(file) {
     const ext = String(file).toLowerCase().split(".").pop();
@@ -312,6 +328,18 @@ Object.assign(ACT, {
     if ($("#lpOff", m)) $("#lpOff", m).onclick = () => { closeDialog(); S3.ledSrc = null; if (window.S3D_VIEW) S3D_VIEW.setLedMedia(null); render(); };
     $("#lpFile", m).onclick = async () => { closeDialog(); const f = await pickUpload("image/png,image/jpeg,image/webp,video/mp4,video/quicktime,video/webm", false); if (f.length) ACT.s3OnLed({ url: "/file?p=" + encodeURIComponent(f[0]) }); };
   },
+  // 프로젝션 모드: 채택 컷·영상을 프로젝터 자리에서 무대(모델 전체)에 비춘다
+  s3ProjPick() {
+    const list = s3Media();
+    const m = dialogBox("<h2>무대에 투사해 보기</h2><p class=\"sub\">객석 쪽 프로젝터에서 무대 전체(3D 모델)에 비춰요. 미디어파사드·프로젝션 맵핑이 어떻게 보일지 확인할 수 있어요. 거리·높이·각도는 화면 위 손잡이로 맞춰요.</p>" +
+      (list.length ? '<div class="s3pick">' + list.map((x, i) => '<button data-i="' + i + '">' + (x.video ? (x.thumb ? '<img src="' + esc(x.thumb) + '" alt="">' : '<div class="vph">▶</div>') : '<img src="' + esc(x.thumb) + '" alt="">') + "<span><b>" + esc(x.t) + "</b>" + esc(x.k) + "</span></button>").join("") + "</div>" : '<p class="muted">아직 후보·채택 컷·영상이 없어요. 파일에서 골라 올릴 수 있어요.</p>') +
+      '<div class="row spread"><button class="btn ghost" id="ppFile">' + ico("folder") + '파일에서 고르기</button><button class="btn" id="ppNo">닫기</button></div>', "wide");
+    const go = (url) => { closeDialog(); S3.proj = Object.assign({}, S3.proj || {}, { url }); if (window.S3D_VIEW && S3.host) { const r = S3D_VIEW.setProjector(S3.proj); if (r) Object.assign(S3.proj, { dist: S3.proj.dist != null ? S3.proj.dist : r.dist, height: S3.proj.height != null ? S3.proj.height : r.height, fov: S3.proj.fov || r.fov, power: S3.proj.power || 1800, dx: S3.proj.dx || 0 }); } render(); };
+    m.querySelectorAll(".s3pick [data-i]").forEach((b) => (b.onclick = () => go(list[+b.dataset.i].url)));
+    $("#ppNo", m).onclick = closeDialog;
+    $("#ppFile", m).onclick = async () => { closeDialog(); const f = await pickUpload("image/png,image/jpeg,image/webp,video/mp4,video/quicktime,video/webm", false); if (f.length) go("/file?p=" + encodeURIComponent(f[0])); };
+  },
+  s3ProjOff() { S3.proj = null; if (window.S3D_VIEW) S3D_VIEW.setProjector(null); render(); },
   // 어디서든 '무대에 띄워 보기' → 무대 3D의 LED에 얹는다
   async s3OnLed(d) {
     S3.ledSrc = d.url || null;
@@ -319,7 +347,7 @@ Object.assign(ACT, {
       S.tab = "stage3d"; S.navKey = "stage3d";
       if (S3.pid !== S.cur.id || !S3.v) { render(); return; } // 불러온 뒤 자동으로 얹는다
     }
-    if (!S3.model) { S3.step = 1; render(); return toast("무대 3D를 먼저 세워 주세요. 세우면 이 그림을 LED에 바로 얹어 드려요.", true); }
+    if (!S3.spec && !s3CadN()) { S3.step = "choose"; render(); return toast("무대를 먼저 만들어 주세요. 만들면 이 그림을 LED에 바로 얹어 드려요.", true); }
     S3.step = 3; render();
     setTimeout(() => { if (window.S3D_VIEW && S3.host) S3D_VIEW.setLedMedia(S3.ledSrc); }, 60);
   },
@@ -340,6 +368,7 @@ async function s3Load() {
   try {
     S3.v = await call("s3d:read", { id: S.cur.id });
     S3.spec = await call("s3d:spec", { id: S.cur.id }).catch(() => null);
+    try { S3.cad = (await call("cad:load", { id: S.cur.id })).model || null; } catch { S3.cad = null; }
     if (!S3.spec && S3.v.dxf) {
       await s3Analyze(true).catch(() => {});
       // 예전 버전에서 세운 무대: 같은 설정으로 한 번 다시 세워 새 3D(부품 단위)로 바꾼다
@@ -348,18 +377,38 @@ async function s3Load() {
   } catch { /* 표시됨 */ }
   finally { S3.loading = false; if (S.tab === "stage3d") render(); }
 }
-const s3Step = () => S3.step || (S3.spec ? 3 : S3.v && S3.v.dxf && !(S3.v.sources || []).length ? "layers" : 1);
+const s3CadN = () => (S3.cad && S3.cad.ents ? S3.cad.ents.filter((e) => !e.hidden && e.type !== "cam").length : 0);
+const s3Step = () => S3.step || (S3.spec || s3CadN() ? 3 : S3.v && S3.v.dxf && !(S3.v.sources || []).length ? "layers" : "choose");
 
 function tabStage3d() {
   if (S3.pid !== (S.cur && S.cur.id) || (!S3.v && !S3.loading)) { s3Load(); return '<div class="card muted">무대 3D를 불러오는 중입니다…</div>'; }
   const v = S3.v || {}, step = s3Step(), n = step === "layers" ? 2 : step;
   setTimeout(s3AfterRender, 0);
-  const can = (k) => k === 1 || (k === 2 && (S3.spec || v.dxf)) || (k === 3 && S3.spec);
-  const pills = '<div class="s3steps">' + [[1, "도면 넣기"], [2, "치수 · 무대 사양"], [3, "3D · 조명"]].map(([k, t]) =>
+  // ③에 들어올 때마다 3D 모델(② 모델 다듬기)을 새로 읽어 같은 무대로 보여 준다
+  if (step === 3 && S3.cadStale) { S3.cadStale = false; call("cad:load", { id: S.cur.id }).then((r) => { S3.cad = r.model || null; S3.hostSpec = null; S3.hostSig = null; render(); }).catch(() => {}); }
+  if (step === 3 && !S3.spec && s3CadN()) S3.spec = { v: 2, decks: [], leds: [], truss: [], towers: [], seats: [], seatPts: [], walls: [], drapes: [], battens: [], fixtures: [], from: "cad" };
+  const big = step === 3 ? 3 : 1;
+  const head = window.stageSteps ? '<div class="cad-head s3head">' + stageSteps(big) + "</div>" : "";
+  if (step === "choose") return head + s3Choose();
+  if (step === 3) return head + s3Step3(v);
+  // ① 무대 만들기 · 도면·러프 이미지에서: 도면 넣기 → 치수·무대 사양 → 3D 모델로
+  const can = (k) => k === 1 || (k === 2 && (S3.spec || v.dxf));
+  const pills = '<div class="s3steps sub"><button class="s3st ghost" data-act="s3Choose">← 만드는 방식</button>' + [[1, "도면 · 러프 이미지 넣기"], [2, "치수 · 무대 사양"]].map(([k, t]) =>
     '<button class="s3st' + (k === n ? " on" : "") + (k < n ? " done" : "") + '"' + (can(k) ? ' data-act="s3Go" data-n="' + k + '"' : " disabled") + '><span>' + (k < n ? "✓" : k) + "</span>" + t + "</button>").join('<i class="s3bar"></i>') + "</div>";
-  const body = step === 1 ? s3Step1(v) : step === "layers" ? (S3.an ? s3Step2() : '<div class="card muted">도면을 읽는 중입니다…</div>') : step === 2 ? s3StepSpec() : s3Step3(v);
-  const head = window.stageSeg ? '<div class="cad-head s3head">' + stageSeg("stage3d") + "</div>" : "";
+  const body = step === 1 ? s3Step1(v) : step === "layers" ? (S3.an ? s3Step2() : '<div class="card muted">도면을 읽는 중입니다…</div>') : s3StepSpec();
   return head + pills + body;
+}
+
+// ---------- ① 무대 만들기: 어떻게 만들지 고르기 ----------
+function s3Choose() {
+  const n = s3CadN();
+  const card = (act, ic, t, d, data, note) => '<button class="s3ch" data-act="' + act + '"' + (data ? ' data-k="' + data + '"' : "") + '><span class="s3chi">' + ic + "</span><b>" + t + "</b><span>" + d + "</span>" + (note ? "<em>" + note + "</em>" : "") + "</button>";
+  return '<div class="s3choose"><h2>무대를 어떻게 만들까요?</h2><p class="sub">어느 방식으로 만들어도 다음 단계(② 모델 다듬기 · ③ 맵핑 · 조명)는 같은 3D 모델로 이어져요. 언제든 다시 와서 더하거나 바꿀 수 있어요.</p>' +
+    '<div class="s3chs">' +
+    card("s3Make", "▦", "도면 · 러프 이미지에서 세우기", "평면도·입면도(DXF·DWG·PDF)나 손그림·사진을 넣으면 AI가 치수를 읽어 무대를 세워요.", "spec", S3.spec ? "지금 세운 사양이 있어요" : "") +
+    card("s3Make", "✎", "직접 모델링", "부재 라이브러리·도구·AI 모델링으로 처음부터 만들어요.", "model", n ? "지금 모델 부재 " + n + "개" : "") +
+    card("s3Make", "⇩", "3D 파일 불러오기", "스케치업(SKP)·GLB·OBJ·FBX·DAE로 만든 무대를 불러와 그대로 써요.", "open", "") +
+    "</div>" + (n || S3.spec ? '<div class="row end">' + btn("바로 ③ 맵핑 · 조명으로", "stg3", { cls: "ghost", data: { n: 3 } }) + "</div>" : "") + "</div>";
 }
 
 // ---------- ① 도면 여러 장 ----------
@@ -412,7 +461,7 @@ function s3StepSpec() {
     sect("막 (다리막 · 머리막 · 배경막)", "drapes", ["종류", "가로", "아래 높이", "위 높이", "x", "y"], drapes, "+ 막") +
     sect("객석", "seats", ["이름", "줄", "좌석/줄", "가로", "깊이", "단차", "x", "y", "회전"], seats, "+ 객석") +
     '<div class="s3sec"><div class="s3sech"><b>벽</b> <em>' + sp.walls.length + "</em> <b style=\"margin-left:14px\">조명기</b> <em>" + sp.fixtures.length + "</em>" + btn("조명 자동 배치", "s3AutoRig", { cls: "ghost small", title: "트러스를 따라 무빙 조명을 다시 배치합니다" }) + "</div></div>" +
-    '<div class="s3go">' + btn("다시 읽기", "s3Go", { cls: "ghost", data: { n: 1 } }) + btn("이대로 3D · 조명으로", "s3SpecDone", { cls: "primary", ic: "play" }) + "</div></div></div>";
+    '<div class="s3go">' + btn("다시 읽기", "s3Go", { cls: "ghost", data: { n: 1 } }) + btn("이 무대로 3D 모델 만들기 →", "s3SpecDone", { cls: "primary", ic: "play" }) + "</div></div></div>";
 }
 function s3SpecSet(path, raw) {
   const sp = S3.spec, [k, i, f] = path.split("."), o = sp[k][+i];
@@ -455,7 +504,8 @@ function s3Step3(v) {
   return '<div class="s3work' + (S3.panelOpen ? " panel" : "") + '"><div class="s3stage s3stage2"><div class="s3view" id="s3View"></div>' +
     '<div class="s3ov s3tl">' + views + '<i class="s3sep"></i>' + tb("s3Auto", S3.auto ? "자동 회전 중" : "자동 회전", S3.auto) + tb("s3Yaw", "방향 ↻", false, null, "객석 방향이 반대면 90°씩 돌리세요") + "</div>" +
     '<div class="s3ov s3tr">' + scenes + "</div>" +
-    '<div class="s3ov s3bl"><span class="s3lab">LED</span>' + leds + '<i class="s3sep"></i>' + tb("s3Walls", "벽", S3.wallsOn) + tb("s3Lines", "참고선", S3.linesOn) + "</div>" +
+    '<div class="s3ov s3bl"><span class="s3lab">LED</span>' + leds + '<i class="s3sep"></i><span class="s3lab">프로젝션</span>' + tb("s3ProjPick", S3.proj && S3.proj.url ? "투사 바꾸기" : "투사하기", !!(S3.proj && S3.proj.url), null, "프로젝터 자리에서 채택 컷·영상을 무대에 비춰 봅니다") + (S3.proj && S3.proj.url ? tb("s3ProjOff", "투사 끄기", false) : "") + '<i class="s3sep"></i>' + tb("s3Walls", "벽", S3.wallsOn) + tb("s3Lines", "참고선", S3.linesOn) + "</div>" +
+    (S3.proj && S3.proj.url ? '<div class="s3ov s3proj"><b>프로젝터</b>' + [["dist", "거리 m", 2, 60, 0.5], ["height", "높이 m", 0, 30, 0.25], ["fov", "투사 각도 °", 8, 90, 1], ["dx", "좌우 m", -30, 30, 0.25], ["power", "밝기", 200, 8000, 100]].map(([k, l, a, b, st]) => '<label><span>' + l + '</span><input type="range" class="s3pj" data-k="' + k + '" min="' + a + '" max="' + b + '" step="' + st + '" value="' + (S3.proj[k] != null ? S3.proj[k] : "") + '"></label>').join("") + "</div>" : "") +
     '<div class="s3ov s3br">' + tb("s3Shot", "고화질 저장 (4K)", false, null, "지금 시점을 3840×2160으로 저장합니다") + '<button class="s3tb primary" data-act="s3Render">AI 실사 렌더</button></div>' +
     '<div class="s3help">드래그: 돌리기 · 휠: 확대 · 오른쪽 드래그: 이동 · <b>조명기를 클릭하면 고르고 화살표로 옮길 수 있어요</b></div></div>' +
     '<aside class="s3panel" id="s3Panel">' + s3PanelHtml() + "</aside></div>" +
@@ -565,14 +615,16 @@ function s3Mount3D(force) {
   const box = document.getElementById("s3View");
   if (!box || !S3.spec) return;
   // 반짝임(검게 깜빡임) 방지: 같은 사양이면 새로 세우지 않고 그대로 다시 붙인다 (내용 비교 — 다시 읽어 온 같은 사양도 같은 것으로)
-  const sig = JSON.stringify(S3.spec);
+  const sig = JSON.stringify(S3.spec) + "|" + (S3.cad ? JSON.stringify(S3.cad.ents) : "");
   if (!force && S3.host && (S3.hostSpec === S3.spec || S3.hostSig === sig)) { S3.hostSpec = S3.spec; if (S3.host.parentNode !== box) box.appendChild(S3.host); return; }
   S3.hostSig = sig;
   const go = () => {
     const V = window.S3D_VIEW;
     if (S3.host) S3.host.remove();
     S3.host = document.createElement("div"); S3.host.className = "s3host"; box.appendChild(S3.host); S3.hostSpec = S3.spec;
-    V.mount(S3.host, { spec: S3.spec, ledMode: S3.ledMode === "green" ? true : S3.ledMode === "off" ? "off" : "demo" });
+    const useCad = s3CadN() > 0;
+    V.mount(S3.host, { spec: useCad ? Object.assign({}, S3.spec, { cad: S3.cad.ents, cadMats: S3.cad.mats || {} }) : S3.spec, ledMode: S3.ledMode === "green" ? true : S3.ledMode === "off" ? "off" : "demo" });
+    if (S3.proj && S3.proj.url && V.setProjector) V.setProjector(S3.proj);
     V.setLines(S3.linesOn); V.setRole("wall", S3.wallsOn); V.setAutoRotate(S3.auto);
     if (S3.ledSrc) V.setLedMedia(S3.ledSrc);
     if (S3.cam && V.setCam) { V.setCam(S3.cam); S3.cam = null; }
@@ -666,7 +718,7 @@ Object.assign(ACT, {
   async s3Build() {
     const r = await busy("3D로 세우는 중입니다.", () => call("s3d:build", { id: S.cur.id, roles: S3.roles, params: S3.params, crop: S3.crop }));
     S3.spec = r.spec; S3.v = r.view; S3.hostSpec = null; S3.step = 2;
-    render(); toast("레이어로 세웠어요. 숫자를 확인한 뒤 '이대로 3D · 조명으로'를 눌러 주세요.");
+    render(); toast("레이어로 세웠어요. 숫자를 확인한 뒤 '이 무대로 3D 모델 만들기'를 눌러 주세요.");
   },
   s3SpDel(d) { S3.spec[d.k].splice(+d.i, 1); render(); s3Remount(0); },
   s3SpAdd(d) {
@@ -708,7 +760,25 @@ Object.assign(ACT, {
   s3LookToggle() { S3.lookOpen = !S3.lookOpen; s3PanelPaint(); },
   s3LookReset() { if (!window.S3D_VIEW) return; S3D_VIEW.resetLook(); s3PanelPaint(); },
   async s3AutoRig() { const sp = Object.assign({}, S3.spec, { fixtures: [], userRig: false, lightScene: undefined }); S3.spec = await call("s3d:saveSpec", { id: S.cur.id, spec: sp }); S3.hostSpec = null; render(); toast("트러스를 따라 조명기를 다시 배치했어요."); },
-  async s3SpecDone() { S3.spec = await busy("저장하는 중입니다.", () => call("s3d:saveSpec", { id: S.cur.id, spec: S3.spec })); S3.hostSpec = null; S3.step = 3; render(); },
+  // 도면으로 세운 사양 → 3D 모델(② 모델 다듬기)로. 이미 모델이 있으면 바꿀지 더할지 묻는다
+  async s3SpecDone() {
+    S3.spec = await busy("저장하는 중입니다.", () => call("s3d:saveSpec", { id: S.cur.id, spec: S3.spec }));
+    S3.hostSpec = null;
+    if (!window.CAD || !CAD.fromSpec) { S3.step = 3; return render(); }
+    let cur = null; try { cur = (await call("cad:load", { id: S.cur.id })).model; } catch {}
+    const m2 = CAD.fromSpec(S3.spec);
+    let model;
+    if (cur && (cur.ents || []).length) {
+      const replace = confirm("도면으로 세운 무대를 3D 모델에 넣을게요.\n[확인] 지금 3D 모델을 이걸로 바꾸기 · [취소] 지금 모델에 더하기");
+      model = Object.assign({}, cur, { ents: replace ? m2.ents : cur.ents.concat(m2.ents), dims: replace ? [] : cur.dims || [] });
+      for (const l of m2.layers) if (!model.layers.some((x) => x.name === l.name)) model.layers.push(l);
+    } else model = m2;
+    try { await call("cad:save", { id: S.cur.id, model }); } catch (e) { return toast("3D 모델에 넣지 못했어요: " + (e.message || e), true); }
+    S3.cad = model;
+    if (window.CU && CU.ed && CU.pid === S.cur.id) { try { CU.ed.dispose(); } catch {} CU.ed = null; CU.pid = null; } // ②에서 새 모델로 다시 열리게
+    S.tab = "cad"; if (window.CU) CU.view = "model";
+    render(); toast("도면 무대를 3D 모델로 만들었어요 (부재 " + m2.ents.length + "개). 다듬은 뒤 ③ 맵핑 · 조명으로 가세요.");
+  },
   s3Show(d) {
     const s = d.s || null;
     if (window.S3D_VIEW) S3D_VIEW.setShow(s);
@@ -748,6 +818,7 @@ Object.assign(ACT, {
 document.addEventListener("input", (e) => {
   const t = e.target; if (!t || !t.classList) return;
   if (t.classList.contains("s3sp")) { s3SpecSet(t.dataset.p, t.value); s3Remount(); }
+  if (t.classList.contains("s3pj") && S3.proj && window.S3D_VIEW) { S3.proj[t.dataset.k] = Number(t.value); clearTimeout(S3.pjT); S3.pjT = setTimeout(() => S3D_VIEW.setProjector(S3.proj), 60); }
   if (t.classList.contains("s3L") && window.S3D_VIEW) { const v = Number(t.value); S3D_VIEW.setLight({ [t.dataset.k]: v }); const em = t.parentNode.querySelector("em"); if (em) em.textContent = Math.round(v * 100) + "%"; s3SaveSoon(); }
   if (t.classList.contains("s3M") && window.S3D_VIEW && (S3.multi || []).length > 1) {
     const k = t.dataset.k, v = k === "color" ? t.value : Number(t.value);
@@ -793,3 +864,6 @@ document.addEventListener("keydown", (e) => {
   const _r = window.render;
   window.render = function () { const r = _r.apply(this, arguments); try { if (S.view === "project" && S.tab === "stage3d" && S3.host && S3.spec) s3Mount3D(); } catch {} return r; };
 })();
+
+// ③에서 불러온 3D 파일(가져온 모델)이 다 읽히면 맵핑 화면을 다시 세운다
+window.addEventListener("cad-ref-loaded", () => { if (S.tab === "stage3d" && S3.step === 3 && S3.host) { S3.hostSig = null; S3.hostSpec = null; clearTimeout(S3.refT); S3.refT = setTimeout(() => s3Mount3D(true), 300); } });

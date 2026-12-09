@@ -1632,7 +1632,7 @@ function stdMat(m) {
   if (m.emissive) n.emissive = m.emissive.clone(); if (n.map) n.map.colorSpace = THREE.SRGBColorSpace; return n;
 }
 async function loadRef(rel, ext) {
-  const pid = window.CU && CU.pid; if (!pid) throw new Error("프로젝트가 열려 있지 않아요");
+  const pid = (window.CU && CU.pid) || (typeof S !== "undefined" && S.cur && S.cur.id); if (!pid) throw new Error("프로젝트가 열려 있지 않아요");
   const { url, dir } = await call("cad:fileUrl", { id: pid, rel });
   const L = await import("./vendor/loaders.bundle.js");
   const mgr = new THREE.LoadingManager(); const sep = dir.includes("\\") ? "\\" : "/";
@@ -1662,7 +1662,7 @@ function buildRef(g, e, sel) {
   let R = REF.get(key);
   if (!R) {
     R = { pending: true }; REF.set(key, R);
-    loadRef(p.rel, p.ext).then((r) => { Object.assign(R, r, { pending: false }); window.CU && CU.ed && (CU.ed.rebuild(), CU.ed.rfDirty && CU.ed.rfDirty()); })
+    loadRef(p.rel, p.ext).then((r) => { Object.assign(R, r, { pending: false }); window.CU && CU.ed && (CU.ed.rebuild(), CU.ed.rfDirty && CU.ed.rfDirty()); window.dispatchEvent(new Event("cad-ref-loaded")); })
       .catch((err) => { R.pending = false; R.err = err.message || String(err); window.toast && toast("모델을 열지 못했어요: " + R.err, true); });
   }
   const sc = (p.scale || 1) / MM; // 파일 1단위 = scale m → 장면(mm 기준 MM)

@@ -396,7 +396,7 @@ const TAB_SUB = {
   queue: "장면마다 만든 영상과 채택 이미지를 한눈에 봅니다. AI 연결·기본 모델은 설정에서 한 번만 정하면 돼요.",
   cands: "생성된 후보입니다. 좋음을 누르면 다음 라운드에 반영되고, 채택 컷으로 확정하면 2K로 받습니다.",
   acuts: "확정한 채택 컷. Flow 하트 + 2K 원본과 화면 비율 버전이 01_시안에 저장됩니다.",
-  concept: "시안 방향을 정리하고 확정합니다.", board: "확정한 시안으로 컷을 구성합니다.", video: "컷을 영상으로 만듭니다.", stage3d: "무대 도면(DWG·DXF·PDF·JPG·PNG)을 3D로 세우고, 조명을 켜서 돌려 보고 렌더까지 만듭니다.",
+  concept: "시안 방향을 정리하고 확정합니다.", board: "확정한 시안으로 컷을 구성합니다.", video: "컷을 영상으로 만듭니다.", stage3d: "① 무대 만들기(도면·러프 이미지 / 직접 모델링 / 3D 파일) → ② 모델 다듬기 → ③ 맵핑·조명 — 어느 방식이든 같은 3D 모델로 이어져요.",
 };
 function viewProject() {
   const pages = { setup: () => { if (GEN.sec || S.setupStay) { S.setupStay = true; return tabSetup(); } S.tab = "home"; if (window.CH) { CH.open = true; CH.tab = "work"; } return tabHome(); }, pick: () => tabPick(), direct: () => tabDirect(), dash: tabDash, plan: tabPlan, bible: tabBible, scenes: tabScenes, queue: tabQueue, videos: () => tabVideos(), cands: tabCands, acuts: tabAcuts, concept: tabConcept, board: tabBoard, video: tabVideo, stage3d: () => tabStage3d(), deliver: tabDeliver };

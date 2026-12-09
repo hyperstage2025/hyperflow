@@ -44,6 +44,11 @@
 
   // ---------- 화면 ----------
   // 3D 무대: 모델러 · 도면 · 도면에서 세우기(조명 프리비즈)를 한 화면 위 전환으로
+  // 3D 무대 한 흐름: ① 무대 만들기 → ② 모델 다듬기 → ③ 맵핑 · 조명 (어느 방식으로 만들어도 ②·③은 같은 3D 모델)
+  window.stageSteps = function (n, sub) {
+    const st = [[1, "무대 만들기"], [2, "모델 다듬기"], [3, "맵핑 · 조명"]];
+    return '<div class="stg3" role="tablist">' + st.map(([k, t]) => '<button role="tab" class="stg3b' + (k === n ? " on" : "") + (k < n ? " done" : "") + '" data-act="stg3" data-n="' + k + '"><span>' + k + "</span>" + t + "</button>").join('<i class="stg3bar"></i>') + "</div>" + (sub || "");
+  };
   window.stageSeg = function (cur) {
     const b = (k, t, act, extra) => '<button role="tab" class="' + (cur === k ? "on" : "") + '" data-act="' + act + '"' + (extra || "") + ">" + t + "</button>";
     return '<div class="cad-seg stg" role="tablist">' + b("model", "모델링", "stageGo", ' data-v="model"') + b("sheet", "도면 (2D)", "stageGo", ' data-v="sheet"') + b("stage3d", "도면에서 세우기 · 조명", "stageGo", ' data-v="stage3d"') + "</div>";
@@ -52,7 +57,7 @@
     const v = CU.view;
     return '<div class="cadw' + (CU.fs && v === "model" ? " fs" : "") + '">' +
       '<div class="cad-head"><div class="cad-ttl"><span class="nen">3D STAGE · ' + esc((S.cur && S.cur.project && S.cur.project.name) || "") + '</span><h1>3D 무대</h1></div>' +
-      stageSeg(v) +
+      stageSteps(2, '<div class="cad-seg stg small" role="tablist"><button class="' + (v !== "sheet" ? "on" : "") + '" data-act="stageGo" data-v="model">모델링</button><button class="' + (v === "sheet" ? "on" : "") + '" data-act="stageGo" data-v="sheet">도면 (2D)</button></div>') +
       '<span class="cad-save" id="cadSave"></span>' +
       '<div class="cad-hbtn">' +
       '<button class="btn primary cad-aibtn" data-act="cadAi" title="말로 설명하면 AI가 3D 부재를 만들고 고쳐요">' + svg('<path d="M9 2.5l1.4 3.6L14 7.5l-3.6 1.4L9 12.5 7.6 8.9 4 7.5l3.6-1.4z"/><path d="M14 12l.6 1.4L16 14l-1.4.6L14 16l-.6-1.4L12 14l1.4-.6z"/>', 15) + "AI 모델링</button>" +
@@ -147,6 +152,7 @@
     let model = null; try { model = (await call("cad:load", { id: pid() })).model; } catch {}
     CU.pid = pid(); CU.loading = null;
     if (!host.isConnected) { const s2 = document.querySelector('.cadw [data-slot="cadvp"]'); if (s2) s2.replaceWith(host); }
+    setTimeout(() => { const k = CU.after; CU.after = null; if (k === "open" && ACT.cadOpenModel) ACT.cadOpenModel(); else if (k === "sketch" && ACT.cadSketch) ACT.cadSketch(); else if (k === "ai" && ACT.cadAi) ACT.cadAi(); }, 900);
     CU.ed = new CAD.Editor(host, model, {
       onChange: () => { CU.dirty = true; paintSave(); clearTimeout(CU.saveT); CU.saveT = setTimeout(save, 900); paintSide(); },
       onSelect: (s) => { CU.sel = s; paintSide(); },

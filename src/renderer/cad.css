@@ -160,3 +160,20 @@ html.cad-fs .cadw.fs { z-index: 2147483000; }
 .cad-eye:hover { background: rgba(255,255,255,.1); opacity: 1; }
 .cad-or.off .cad-eye { opacity: .45; }
 .br-img { display: block; width: 100%; height: auto; max-height: 72vh; object-fit: contain; border-radius: 12px; margin: 10px 0; background: #0d0f16; }
+/* 3D 무대 한 흐름: ① 무대 만들기 ② 모델 다듬기 ③ 맵핑 · 조명 */
+.stg3 { display: inline-flex; align-items: center; gap: 6px; padding: 4px; border-radius: 999px; background: rgba(255,255,255,.05); border: 1px solid rgba(255,255,255,.08); }
+.stg3b { display: inline-flex; align-items: center; gap: 7px; padding: 6px 14px 6px 6px; border-radius: 999px; border: 0; background: transparent; color: var(--dim, #9aa3c8); font: inherit; font-size: 13px; font-weight: 600; cursor: pointer; white-space: nowrap; }
+.stg3b span { display: grid; place-items: center; width: 22px; height: 22px; border-radius: 50%; background: rgba(255,255,255,.08); font-size: 11.5px; }
+.stg3b.on { background: linear-gradient(140deg, #9aa9ff, #6f78f0); color: #fff; } .stg3b.on span { background: rgba(255,255,255,.25); }
+.stg3b.done span { background: rgba(127,224,170,.25); color: #7fe0aa; }
+.stg3bar { width: 14px; height: 1px; background: rgba(255,255,255,.15); }
+.cad-seg.stg.small { margin-left: 8px; } .cad-seg.stg.small button { padding: 4px 10px; font-size: 12px; }
+.s3steps.sub { margin-top: 10px; }
+.s3choose { max-width: 1100px; } .s3choose h2 { margin: 18px 0 4px; }
+.s3chs { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 14px; margin: 16px 0; }
+.s3ch { display: grid; gap: 6px; align-content: start; text-align: left; padding: 20px; border-radius: 18px; border: 1px solid rgba(255,255,255,.1); background: rgba(255,255,255,.04); color: var(--text); font: inherit; cursor: pointer; min-height: 170px; }
+.s3ch:hover { border-color: rgba(139,155,255,.6); background: rgba(139,155,255,.1); }
+.s3ch .s3chi { font-size: 22px; width: 40px; height: 40px; display: grid; place-items: center; border-radius: 12px; background: rgba(139,155,255,.18); }
+.s3ch b { font-size: 15px; } .s3ch span { font-size: 12.5px; color: var(--dim, #9aa3c8); line-height: 1.5; } .s3ch em { font-style: normal; font-size: 11.5px; color: #7fe0aa; }
+.s3ov.s3proj { flex-direction: column; align-items: stretch; white-space: normal; left: 12px; bottom: 56px; display: flex; gap: 4px; padding: 10px 12px; min-width: 230px; }
+.s3proj b { font-size: 12px; } .s3proj label { display: grid; grid-template-columns: 76px 1fr; align-items: center; gap: 6px; font-size: 11.5px; } .s3proj input { width: 100%; }
