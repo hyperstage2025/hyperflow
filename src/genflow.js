@@ -827,6 +827,8 @@ module.exports = function register({ handle, workspace, progress, settings, invo
     let f = { running: false };
     try { f = await flow.status(); } catch {}
     st.flow = { running: !!f.running, signIn: !!f.signIn, ready: !!(f.running && !f.signIn && /flow|labs\.google/.test(f.url || "")) };
+    // 로그인을 마쳤으면 다음부터는 원래 모드(사일런트면 숨은 브라우저)로
+    if (st.flow.ready && flow.needLogin && Date.now() - (flow.loginOpenedAt || 0) > 5000) flow.needLogin = false;
     if (st.flow.ready) { const s0 = settings.publicView(); if (!s0.flowSignedIn) { try { settings.update({ flowSignedIn: true }); } catch {} } }
     st.flowSignedIn = st.flow.ready || !!settings.publicView().flowSignedIn;
     st.busy = setupBusy;
@@ -857,13 +859,16 @@ module.exports = function register({ handle, workspace, progress, settings, invo
   });
   handle("setup:claudeCode", ({ code }) => setup.sendClaudeCode(code));
   handle("setup:claudeCancel", () => setup.cancelClaudeLogin());
-  handle("setup:flowLogin", () => queue(async () => { await flow.open(); return setupStatus(); }));
+  // 로그인은 사람이 직접 해야 하므로 언제나 '보이는 창'으로 연다 (사일런트 모드의 숨은 브라우저로 열면 창이 안 떠서 로그인할 수 없었다)
+  const openVisible = async (url) => { flow.needLogin = true; await flow.open(url); flow.loginOpenedAt = Date.now(); try { await flow.showNow(); } catch {} };
+  handle("setup:flowLogin", () => openVisible().then(() => setupStatus()));
   handle("setup:finish", () => { settings.update({ setupDone: true }); return true; });
 
-  handle("flow:open", ({ id }) => queue(async () => {
+  handle("flow:open", async ({ id }) => {
     const job = id ? read(id) : null;
-    return flow.open(job && job.flowUrl ? job.flowUrl : undefined);
-  }));
+    await openVisible(job && job.flowUrl ? job.flowUrl : undefined);
+    return flow.status();
+  });
 
   // ---------- Flow 점검 + 진단 기록 ----------
   handle("flow:check", ({ id }) => queue(async () => {

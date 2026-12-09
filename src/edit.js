@@ -67,12 +67,11 @@ function runAe(app, jsx) {
 const waitFile = (f, ms) => new Promise((ok, bad) => { const t0 = Date.now(); const tick = () => { if (fs.existsSync(f)) return ok(); if (Date.now() - t0 > ms) return bad(new Error("시간이 너무 오래 걸립니다. 프로그램 창에 확인 메시지가 떠 있는지 봐 주세요.")); setTimeout(tick, 1500); }; tick(); });
 
 // ---------- 포토샵: 레이어 분리 PSD ----------
-function psJsx(jobs, done, target, maxLayers) {
+function psJsx(jobs, done, target) {
   return `#target photoshop
 app.displayDialogs = DialogModes.NO;
 var jobs = ${JSON.stringify(jobs.map((j) => ({ src: j.src.replace(/\\/g, "/"), out: j.out.replace(/\\/g, "/"), layers: (j.layers || []).map((l) => ({ file: l.file.replace(/\\/g, "/"), name: l.name })) })))};
 var log = [];
-var MAXL = ${Number(maxLayers) || 4}; // 최대 요소 겹 수
 function sid(s){ return stringIDToTypeID(s); } function cid(s){ return charIDToTypeID(s); }
 function px(v){ return new UnitValue(v, "px"); }
 function caFill(){ var f = new ActionDescriptor(); f.putEnumerated(cid("Usng"), cid("FlCn"), sid("contentAware")); f.putUnitDouble(cid("Opct"), cid("#Prc"), 100); f.putEnumerated(cid("Md  "), cid("BlnM"), cid("Nrml")); executeAction(cid("Fl  "), f, DialogModes.NO); }
@@ -121,18 +120,8 @@ function fillHole(doc, ch){
   try { doc.selection.load(ch); doc.selection.expand(px(4)); var d = new ActionDescriptor(); d.putUnitDouble(cid("Rds "), cid("#Pxl"), Math.max(30, W / 20)); executeAction(sid("gaussianBlur"), d, DialogModes.NO); } catch (e3) {}
   return "일부는 주변 색으로 채움";
 }
-// 채널 덮는 비율 (숨긴 채널은 히스토그램을 못 읽으므로 잠깐 보이게)
-function cover(doc, ch) { var h = null, tot = 0, on = 0; try { var v = ch.visible; ch.visible = true; h = ch.histogram; ch.visible = v; } catch (e) { try { ch.visible = false; } catch (e2) {} } try { doc.activeChannels = doc.componentChannels; } catch (e3) {} if (!h) return 0; for (var q = 0; q < 256; q++) { tot += h[q]; if (q >= 128) on += h[q]; } return tot ? on / tot : 0; }
-function hasSel(doc) { try { doc.selection.bounds; return true; } catch (e) { return false; } }
-// 빈 자리 채우기: 생성형 채우기(쓸 수 있으면) → 콘텐츠 인식 채우기 → 나눠 채우기
-function smartFill(doc, ch) {
-  doc.selection.load(ch); doc.selection.expand(px(Math.max(10, Math.round(doc.width.as("px") / 150))));
-  try { var g = new ActionDescriptor(); g.putString(sid("prompt"), ""); g.putString(sid("serviceID"), "clio"); g.putEnumerated(sid("mode"), sid("syntheticFillMode"), sid("inpaint")); executeAction(sid("syntheticFill"), g, DialogModes.NO);
-    try { var gl = doc.activeLayer; if (gl && gl.kind !== undefined && /Generative|생성/i.test(gl.name)) { gl.merge(); } } catch (em) {} doc.selection.deselect(); return "생성형 채우기"; } catch (eg) {}
-  var r = fillHole(doc, ch); doc.selection.deselect(); return r;
-}
 for (var i = 0; i < jobs.length; i++) {
-  var j = jobs[i], note = "", fill = "", made = [];
+  var j = jobs[i], note = "", fill = "";
   try {
     var doc = app.open(File(j.src));
     if (doc.mode !== DocumentMode.RGB) doc.changeMode(ChangeMode.RGB);
@@ -143,58 +132,54 @@ for (var i = 0; i < jobs.length; i++) {
       if (Math.abs(k - 1) > 0.001) doc.resizeImage(new UnitValue(Math.round(w0 * k), "px"), new UnitValue(Math.round(h0 * k), "px"), doc.resolution, ResampleMethod.BICUBICAUTOMATIC);
       if (Math.round(doc.width.as("px")) !== TG[0] || Math.round(doc.height.as("px")) !== TG[1]) doc.resizeCanvas(new UnitValue(TG[0], "px"), new UnitValue(TG[1], "px"), AnchorPosition.MIDDLECENTER);
     }
-    var W = doc.width.as("px");
     var base = doc.activeLayer;
     if (base.isBackgroundLayer) base.isBackgroundLayer = false;
     base.name = "원본";
     var plate = base.duplicate(); plate.name = "배경 (빈 자리 채움)";
-    var union = doc.channels.add(); union.name = "지금까지 뺀 요소"; doc.activeChannels = doc.componentChannels;
-    var top = plate; // 새 요소 레이어는 이 위에 쌓인다 (앞쪽 요소가 맨 위)
-    var nb3 = (j.layers && j.layers.length) ? placeLayers(doc, j.layers, plate) : [];
+    var subj = base.duplicate(); subj.name = "피사체 (마스크로 고치기)";
+    subj.move(plate, ElementPlacement.PLACEBEFORE); // 위에서부터 피사체 · 배경 · 원본
+    doc.activeLayer = subj;
+    var got = false, nb3 = (j.layers && j.layers.length) ? placeLayers(doc, j.layers, subj) : [];
     if (nb3.length) {
-      // Nano Banana 3가 물체마다 뽑아 준 투명 컷: 그대로 요소 레이어로 쓰고, 빠진 자리를 배경에서 채운다
+      // Flow(Nano Banana 3)가 뽑은 물체 컷이 있으면 그걸 피사체 레이어로 쓴다 — 포토샵 자동 누끼보다 정확
+      subj.remove(); subj = nb3[0];
       for (var t = 0; t < nb3.length; t++) { doc.activeLayer = nb3[t]; selTrans(t > 0); }
-      doc.selection.expand(px(Math.max(4, Math.round(W / 400)))); doc.selection.store(union); doc.selection.deselect();
-      made = nb3.slice(); note = "Nano Banana 3 레이어 " + nb3.length + "장";
-      doc.activeLayer = plate; fill = smartFill(doc, union);
-    } else {
-      // 포토샵으로 앞에서부터 한 겹씩 벗겨 낸다: 피사체 고르기 → 마스크 레이어 → 그 자리 채우기 → 다음 피사체
-      for (var n = 1; n <= MAXL; n++) {
-        doc.activeLayer = plate; doc.selection.deselect();
-        try { var d0 = new ActionDescriptor(); d0.putBoolean(sid("sampleAllLayers"), false); executeAction(sid("autoCutout"), d0, DialogModes.NO); } catch (e) { break; }
-        if (!hasSel(doc)) break;
-        var ch = doc.channels.add(); ch.name = "요소 " + n + " 알파"; doc.selection.store(ch); doc.activeChannels = doc.componentChannels;
-        var cv = cover(doc, ch);
-        if (cv < 0.012 || (n > 1 && cv > 0.7)) { ch.remove(); break; }
-        // 이미 뺀 자리를 또 고른 것이면 멈춘다 (채운 자국을 다시 잡는 경우)
-        var ov = 0; if (made.length) try { doc.selection.load(ch); doc.selection.load(union, SelectionType.INTERSECT); var tmp = doc.channels.add(); doc.selection.store(tmp); doc.activeChannels = doc.componentChannels; ov = cover(doc, tmp) / Math.max(0.0001, cv); tmp.remove(); } catch (eo) {}
-        if (n > 1 && ov > 0.55) { ch.remove(); break; }
-        if (n === 1 && cv > 0.7) { note = "피사체가 화면의 " + Math.round(cv * 100) + "%라 한 겹만 나눴어요"; }
-        doc.selection.load(ch); doc.selection.expand(px(Math.max(6, Math.round(W / 300)))); doc.selection.feather(px(Math.max(3, Math.round(W / 600)))); doc.selection.store(ch, SelectionType.REPLACE);
-        doc.selection.load(ch); if (made.length) { try { doc.selection.load(union, SelectionType.EXTEND); } catch (eu1) {} } doc.selection.store(union, SelectionType.REPLACE); doc.selection.deselect();
-        var L = plate.duplicate(); L.name = "요소 " + n + (n === 1 ? " (가장 앞)" : ""); L.move(top, ElementPlacement.PLACEBEFORE);
-        // 앞쪽 요소가 위에: 첫 요소가 맨 위로 가도록 새 요소는 지금 쌓인 것 아래(배경 바로 위)에
-        if (made.length) L.move(made[made.length - 1], ElementPlacement.PLACEAFTER);
-        doc.activeLayer = L; doc.selection.load(ch); maskFromSel(); doc.selection.deselect();
-        made.push(L); try { doc.activeChannels = doc.componentChannels; } catch (eac) {}
-        if (cv > 0.7) { fill = "건너뜀"; break; }
-        doc.activeLayer = plate; fill = smartFill(doc, ch);
-      }
-      if (!made.length) note = "피사체를 자동으로 찾지 못했어요 — 원본 한 장으로 두었어요";
-      else note = (note ? note + " · " : "") + "요소 " + made.length + "겹으로 나눔";
+      got = true; note = "Nano Banana 3 레이어 " + nb3.length + "장 사용";
+    } else
+    try { var d0 = new ActionDescriptor(); d0.putBoolean(sid("sampleAllLayers"), false); executeAction(sid("autoCutout"), d0, DialogModes.NO); got = true; } catch (e) { note = "피사체를 자동으로 찾지 못했어요 — 마스크를 직접 그려 주세요"; }
+    var base0 = j.out.replace(/\\.psd$/i, "");
+    if (got) {
+      // 넉넉하게 + 페더 (나중에 마스크로 고치기 쉽게)
+      doc.selection.expand(px(Math.max(6, Math.round(doc.width.as("px") / 300))));
+      doc.selection.feather(px(Math.max(3, Math.round(doc.width.as("px") / 600))));
+      var ch = doc.channels.add(); ch.name = "피사체 알파"; doc.selection.store(ch); doc.activeChannels = doc.componentChannels;
+      if (!nb3.length) { doc.activeLayer = subj; doc.selection.load(ch); maskFromSel(); }
+      doc.selection.deselect();
+      // 배경: 피사체가 빠진 자리를 채워서, 피사체가 움직여도 뒤가 비지 않게
+      // 피사체가 화면 대부분이면 채울 '주변'이 없다 → 억지로 채우면 깨지므로 배경은 원본 그대로 두고 알려 준다
+      // 알파 채널은 숨겨져 있으면 히스토그램을 못 읽는다 → 잠깐 보이게 했다가 되돌린다
+      var hist = null, tot = 0, on = 0; try { var chv = ch.visible; ch.visible = true; hist = ch.histogram; ch.visible = chv; } catch (eh) { try { ch.visible = false; } catch (eh2) {} } doc.activeChannels = doc.componentChannels;
+      if (hist) for (var hb = 0; hb < 256; hb++) { tot += hist[hb]; if (hb >= 128) on += hist[hb]; }
+      var cover = tot ? on / tot : 0;
+      if (cover > 0.55) { fill = "건너뜀"; note = "피사체가 화면의 " + Math.round(cover * 100) + "%라 배경을 채울 수 없어요 — 이 장면은 통째로 한 레이어로 쓰는 게 좋아요"; }
+      else { doc.activeLayer = plate; fill = fillHole(doc, ch); doc.selection.deselect(); }
+      // 영상용 따로 내보내기: 피사체(투명 PNG) · 배경(꽉 찬 PNG) · 알파(흑백 매트)
+      base.visible = false;
+      if (nb3.length) { for (var t2 = 0; t2 < nb3.length; t2++) savePng(doc, nb3[t2], base0 + "_레이어" + (t2 + 1) + ".png"); }
+      else savePng(doc, subj, base0 + "_피사체.png");
+      savePng(doc, plate, base0 + "_배경.png");
+      try {
+        var m = doc.duplicate("matte", true); m.flatten(); m.selection.selectAll();
+        var bc = new SolidColor(); bc.rgb.red = bc.rgb.green = bc.rgb.blue = 0; m.selection.fill(bc);
+        m.selection.load(m.channels.getByName("피사체 알파")); var wc = new SolidColor(); wc.rgb.red = wc.rgb.green = wc.rgb.blue = 255; m.selection.fill(wc); m.selection.deselect();
+        var po = new PNGSaveOptions(); m.saveAs(File(base0 + "_알파.png"), po, true, Extension.LOWERCASE); m.close(SaveOptions.DONOTSAVECHANGES);
+      } catch (e5) { note += " 알파 PNG 실패: " + e5; }
     }
-    // 영상용 따로 내보내기: 요소마다 투명 PNG · 배경 PNG · 순서 정보(AE가 깊이 순서대로 배치)
-    var base0 = j.out.replace(/\\.psd$/i, ""), order = [];
-    base.visible = false;
-    for (var m = 0; m < made.length; m++) { var f = base0 + "_요소" + (m + 1) + ".png"; savePng(doc, made[m], f); order.push({ name: made[m].name, file: f, depth: m + 1 }); }
-    savePng(doc, plate, base0 + "_배경.png"); order.push({ name: plate.name, file: base0 + "_배경.png", depth: made.length + 1, bg: true });
-    try { var mf = File(base0 + "_레이어.json"); mf.encoding = "UTF-8"; mf.open("w"); mf.write(order.toSource()); mf.close(); } catch (emf) {}
-    for (var v = 0; v < made.length; v++) made[v].visible = true; plate.visible = true;
-    try { union.remove(); } catch (eu) {}
+    base.visible = false; plate.visible = true; subj.visible = true; for (var t3 = 0; t3 < nb3.length; t3++) nb3[t3].visible = true;
     var o = new PhotoshopSaveOptions(); o.layers = true; o.alphaChannels = true;
     doc.saveAs(File(j.out), o, true);
     doc.close(SaveOptions.DONOTSAVECHANGES);
-    log.push({ out: j.out, ok: true, note: note, fill: fill, layers: made.length });
+    log.push({ out: j.out, ok: true, note: note, fill: fill });
   } catch (e) { log.push({ out: j.out, ok: false, note: String(e) + " (line " + e.line + ")" }); try { app.activeDocument.close(SaveOptions.DONOTSAVECHANGES); } catch (e3) {} }
 }
 var lf = File(${jsStr(done)}); lf.encoding = "UTF-8"; lf.open("w"); lf.write(log.toSource ? log.toSource() : String(log)); lf.close();

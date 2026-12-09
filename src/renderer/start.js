@@ -84,7 +84,7 @@ function viewStart() {
     (loading ? '<div class="card row"><span class="spin"></span><span class="muted">이 컴퓨터의 상태를 확인하는 중…</span></div>' : "") +
     wsCard + flowCard + claudeCard + codexCard +
     '<div class="row spread stfoot"><span class="muted">' + (ready ? "준비가 끝났습니다." : "나중에 해도 됩니다. 왼쪽 메뉴 [시작 준비]에서 언제든 다시 열 수 있습니다.") + "</span>" +
-    '<div class="row">' + btn("상태 새로고침", "startRecheck", { cls: "ghost", ic: "refresh" }) + btn(ready ? "시작하기" : "이대로 시작하기", "startDone", { cls: ready ? "primary" : "", disabled: !ws }) + "</div></div></div>";
+    '<div class="row">' + btn("상태 새로고침", "startRecheck", { cls: "ghost", ic: "refresh" }) + btn(ready ? "시작하기" : "이대로 시작하기", "startDone", { cls: "primary", title: ready ? "" : "남은 로그인은 나중에 설정 › AI 연결에서 해도 돼요" }) + "</div></div></div>";
 }
 
 Object.assign(ACT, {
@@ -122,7 +122,8 @@ Object.assign(ACT, {
     START.codexBusy = false; START.msg = ""; render();
   },
   async startDone() {
-    if (!S.settings.workspace) return toast("작업 폴더를 먼저 정해 주세요.", true);
+    // 다 끝나지 않아도 시작할 수 있다: 작업 폴더를 안 골랐으면 기본 폴더로 정하고 시작
+    if (!S.settings.workspace) { try { if (ACT.startDefaultWs) await ACT.startDefaultWs(); } catch {} S.settings = await call("settings:get").catch(() => S.settings); if (!S.settings.workspace) return toast("작업 폴더를 정하지 못했어요. [다른 폴더 고르기]로 골라 주세요.", true); }
     await call("setup:finish");
     S.settings = await call("settings:get");
     S.view = "projects";

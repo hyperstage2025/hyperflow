@@ -132,7 +132,7 @@ class Flow {
     // 사일런트 모드: 창이 아예 없는 숨은 브라우저(같은 로그인 프로필) — 사용자가 닫을 창이 없어서 작업이 끊기지 않는다
     this.headless = !!(process.env.HS_FLOW_HEADLESS || (this.windowMode === "back" && !this.needLogin && !process.env.HS_FLOW_NO_HIDDEN));
     if (this.headless) args.unshift("--headless=new");
-    else if (quiet || this.windowMode === "back") args.unshift("--start-minimized");
+    else if (!this.needLogin && (quiet || this.windowMode === "back")) args.unshift("--start-minimized");
     this.proc = spawn(exe, args, { detached: true, stdio: "ignore" });
     this.proc.unref();
     for (let i = 0; i < 40; i++) { await sleep(500); if (await this.alive()) return; }
@@ -181,8 +181,15 @@ class Flow {
     }
     return this.windowMode;
   }
+  // 로그인 등 사람이 봐야 할 때: 창을 보통 크기로 앞으로 꺼낸다
+  async showNow() {
+    if (this.headless || !this.cdp) return;
+    try { const { targetInfos } = await this.cdp.send("Target.getTargets"); const tid = this.targetId || (targetInfos.find((x) => x.type === "page") || {}).targetId; if (!tid) return; const w = await this.cdp.send("Browser.getWindowForTarget", { targetId: tid }); await this.cdp.send("Browser.setWindowBounds", { windowId: w.windowId, bounds: { windowState: "normal" } }); } catch {}
+    try { await this.send("Page.bringToFront", {}); } catch {}
+  }
   async applyWindowMode(force) {
     if (this.headless) return; // 숨은 브라우저는 창이 없다
+    if (this.needLogin) return; // 로그인 창은 줄이지 않는다
     if (!this.cdp || !this.targetId) { if (!force) return; }
     const { targetInfos } = await this.cdp.send("Target.getTargets");
     const tid = this.targetId || (targetInfos.find((x) => x.type === "page") || {}).targetId; if (!tid) return;
