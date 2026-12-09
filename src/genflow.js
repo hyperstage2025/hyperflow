@@ -324,7 +324,9 @@ module.exports = function register({ handle, workspace, progress, settings, invo
   handle("gen:read", ({ id }) => view(id));
   // 다시 기획하면 이전 기획의 장면은 '이전 기획 보관함'으로 옮긴다 (지우지 않음 · 파일 그대로) → 화면에는 이번 기획 장면만
   handle("gen:archive", ({ id, keepIds, reason }) => {
-    const cur = read(id), keep = new Set(keepIds || []), out = cur.items.filter((x) => !keep.has(x.id));
+    // 채택 컷·영상이 있는 장면은 절대 옮기지 않는다 (사용자가 고른 결과)
+    const cur = read(id), keep = new Set(keepIds || []), precious = (x) => x.results.some((r) => r.aFile || r.aPick) || (x.videos || []).length > 0;
+    const out = cur.items.filter((x) => !keep.has(x.id) && !precious(x));
     if (!out.length) return view(id);
     cur.archive = (cur.archive || []).concat(out.map((x) => Object.assign(x, { archivedAt: now(), archivedWhy: reason || "다시 기획" })));
     cur.items = cur.items.filter((x) => keep.has(x.id)); write(id, cur);

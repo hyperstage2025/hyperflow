@@ -73,12 +73,36 @@ module.exports = function ({ handle, invoke, workspace, settings, read, write, u
     const m = readMode(text), L = learned();
     const want = { video: m.video || /^(video|motion)$/.test(pj(id).mode || ""), edit: m.edit };
     if (want.video && !/이미지만|영상\s*(은|는)\s*(빼|말고)/.test(text) && m.edit === false && /(완성|넣어\s*놔)/.test(text)) want.edit = true;
+    // 이미 고른 채택 컷이 있고 '그걸로 영상(편집)'을 시키면: 기획·이미지 단계를 건너뛰고 있는 채택 컷으로 바로 영상 → 컷편집
+    let fromA = 0;
+    try {
+      const g0 = await invoke("gen:read", { id });
+      fromA = (g0.items || []).filter((it) => it.results.some((r) => r.aFile || r.aPick)).length;
+      const aArch = (g0.archive || []).filter((it) => (it.results || []).some((r) => r.aFile || r.aPick));
+      const useA = /(채택|A\s*컷|에이컷|골라\s*진|골라\s*둔|고른|있는|기존|만들어\s*둔|만든)[^.\n]{0,24}(영상|움직|모션|편집)|(영상화|영상으로)[^.\n]{0,12}(채택|A\s*컷|고른|있는)/i.test(text) && !/(새로|처음부터|다시\s*기획|다시\s*짜|새\s*기획)/.test(text);
+      // 실수로 보관함에 들어간 채택 컷 장면이 있으면 되살린다
+      if (useA && !fromA && aArch.length) {
+        await invoke("gen:unarchive", { id, ids: aArch.map((x) => x.id) }); fromA = aArch.length;
+        // 같은 제목으로 새로 만든 빈 장면(아직 결과 없음)은 보관함으로 — 같은 장면이 두 번 보이지 않게
+        const norm = (t) => String(t || "").replace(/\s+/g, "");
+        const g1 = await invoke("gen:read", { id }), back = new Set(aArch.map((x) => norm(x.title)));
+        const dup = (g1.items || []).filter((it) => !it.results.length && back.has(norm(it.title))).map((x) => x.id);
+        if (dup.length) await invoke("gen:archive", { id, keepIds: (g1.items || []).map((x) => x.id).filter((x) => !dup.includes(x)), reason: "채택 컷 장면을 되살리며 빈 중복 장면 정리" });
+      }
+      if (!useA) fromA = 0;
+    } catch {}
+    if (fromA) want.video = true;
+    const steps = fromA
+      ? [{ key: "vgate", role: "direction", title: "영상 승인" }, { key: "video", role: "generate", title: "영상 만들기" }].concat(want.edit || /편집/.test(text) ? [{ key: "edit", role: "review", title: "컷편집 (mp4 + 프리미어)" }] : []).map((x) => Object.assign({ status: "대기" }, x))
+      : STEPS(want, m.flow || L.flow || "step");
+    if (fromA && /편집/.test(text)) want.edit = true;
     const o = {
       id: newId(), auto: true, text, at: now(), status: "진행 중", reports: [],
       mode: { flow: m.flow || L.flow || "", pick: m.pick || L.pick || "", fromText: { flow: !!m.flow, pick: !!m.pick } },
-      want, count: m.n, steps: STEPS(want, m.flow || L.flow || "step"),
+      want, count: m.n, steps, fromA: !!fromA,
     };
-    report(o, "direction", "알겠어요. 자료를 읽고 기획안(글)부터 정리할게요" + ((m.flow || L.flow || "step") !== "oneshot" ? " — 기획안을 확인받은 뒤" : " → 그다음") + " 스타일 방향과 장면을 잡고, 그리기 전에 계획을 한 번 보여 드릴게요." +
+    if (fromA) report(o, "direction", "알겠어요. 이미 고른 채택 컷 " + fromA + "개로 바로 영상을 만들어요 — 기획·이미지는 다시 하지 않아요." + (want.edit ? " 영상이 다 되면 컷편집(mp4 + 프리미어 시퀀스)까지 이어서 해요." : "") + " 먼저 영상 승인을 눌러 주세요.");
+    else report(o, "direction", "알겠어요. 자료를 읽고 기획안(글)부터 정리할게요" + ((m.flow || L.flow || "step") !== "oneshot" ? " — 기획안을 확인받은 뒤" : " → 그다음") + " 스타일 방향과 장면을 잡고, 그리기 전에 계획을 한 번 보여 드릴게요." +
       (want.video ? " 그다음 이미지 → A컷 → 영상" + (want.edit ? " → 컷편집(mp4 + 프리미어 시퀀스)" : "") + "까지 이어서 해요." : ""));
     const j = read(id); j.orders.push(o); write(id, j); ping(id);
     const go = () => runAuto(id, o.id).catch(() => {});
@@ -232,7 +256,18 @@ module.exports = function ({ handle, invoke, workspace, settings, read, write, u
       const n = doc ? doc.scenes.length : Math.max(2, Math.min(12, o.count || Math.round((Number(p.seconds) || 30) / 6) || 5));
       // 같은 기획안으로 이미 만든 장면이 있으면 다시 만들지 않는다 (다시 이어서 눌러도 중복 안 됨)
       if (doc && (g.items || []).some((x) => x.plan === doc.file)) return update(id, o.id, (x) => report(x, "planning", "이 기획안의 장면은 이미 만들어져 있어요."));
-      // 새 기획안이면 이전 기획의 장면은 보관함으로 (화면엔 이번 기획 장면만 남게)
+      // 기획안 장면이 이미 있는 장면과 같으면(제목이 같음) 새로 만들지 않고 그대로 쓴다 — 고른 결과·채택 컷 유지
+      if (doc && (g.items || []).length) {
+        const norm = (t) => String(t || "").replace(/\s+/g, "").replace(/[—\-·:()]/g, "");
+        const have = new Map(g.items.map((x) => [norm(x.title), x]));
+        const same = doc.scenes.filter((x) => have.has(norm(x.title)));
+        if (same.length >= Math.ceil(doc.scenes.length / 2)) {
+          for (const it of g.items) if (doc.scenes.some((x) => norm(x.title) === norm(it.title))) it.plan = doc.file;
+          await invoke("gen:save", { id, job: g });
+          return update(id, o.id, (x) => report(x, "planning", "기획안 장면 " + same.length + "개가 이미 있는 장면과 같아서 그대로 써요 (고른 결과·채택 컷 유지)." + (doc.scenes.length > same.length ? " 새 장면 " + (doc.scenes.length - same.length) + "개는 따로 말씀해 주시면 추가할게요." : "")));
+        }
+      }
+      // 새 기획안이면 이전 기획의 장면은 보관함으로 (화면엔 이번 기획 장면만 남게 · 채택 컷이 있는 장면은 남김)
       if (doc && (g.items || []).length) await invoke("gen:archive", { id, keepIds: [], reason: "새 기획안 " + doc.file });
       const before = new Set(((await invoke("gen:read", { id })).items || []).map((x) => x.id));
       const note = doc ? "아래 확정된 기획안의 장면 구성을 순서·개수 그대로 장면으로 만든다. 제목은 기획안 제목 그대로, 설명은 '내용'과 '그릴 이미지'를 합쳐 쓰고, 프롬프트는 '그릴 이미지'를 영어로 짧게 옮긴다.\n" +
