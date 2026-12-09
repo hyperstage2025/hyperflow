@@ -163,14 +163,43 @@ module.exports = function register({ handle, workspace, progress, invoke }) {
   async function skpToDae(skp) {
     const exe = findApp("sketchup");
     if (!exe) throw new Error("스케치업(.skp)은 이 PC에 스케치업이 있어야 바로 열 수 있어요. 스케치업에서 파일 › 내보내기 › 3D 모델(DAE·OBJ·FBX)로 저장해 끌어다 놓아 주세요.");
-    const dae = skp.replace(/\.skp$/i, ".dae"), flag = dae + ".done", rb = path.join(path.dirname(skp), ".conv.rb");
-    fs.writeFileSync(rb, "# encoding: UTF-8\nbegin\n  Sketchup.open_file(" + JSON.stringify(skp) + ")\n  Sketchup.active_model.export(" + JSON.stringify(dae) + ", { :triangulated_faces => true, :doublesided_faces => false, :edges => false, :texture_maps => true })\n  File.write(" + JSON.stringify(flag) + ", 'ok')\nrescue => e\n  File.write(" + JSON.stringify(flag) + ", 'err ' + e.message)\nend\nSketchup.quit\n", "utf8");
-    progress && progress({ type: "cad", log: "스케치업으로 .skp를 바꾸는 중이에요… (스케치업 창이 잠깐 떴다 닫혀요)" });
-    if (isMac) spawn("open", ["-a", exe, "--args", "-RubyStartup", rb], { detached: true, stdio: "ignore" }).unref();
-    else spawn(exe, ["-RubyStartup", rb], { detached: true, stdio: "ignore" }).unref();
-    const t0 = Date.now(); while (!fs.existsSync(flag) && Date.now() - t0 < 180000) await new Promise((r) => setTimeout(r, 1000));
-    const st = fs.existsSync(flag) ? fs.readFileSync(flag, "utf8") : "timeout"; try { fs.unlinkSync(flag); fs.unlinkSync(rb); } catch {}
-    if (!/^ok/.test(st) || !fs.existsSync(dae)) throw new Error("스케치업 변환이 안 됐어요 (" + st + "). 스케치업에서 DAE·OBJ로 내보낸 파일을 넣어 주세요.");
+    // 한글 경로는 스케치업 실행 인자·루비에서 깨져 '스케치업만 열리고 아무것도 안 되는' 원인 → 영어로만 된 임시 폴더에서 바꾼다
+    const work = fs.mkdtempSync(path.join(require("os").tmpdir(), "hfskp-")), src = path.join(work, "in.skp"), outDae = path.join(work, "out.dae"), flag = path.join(work, "done.txt"), rb = path.join(work, "conv.rb");
+    fs.copyFileSync(skp, src);
+    const q = (x) => JSON.stringify(x.replace(/\\/g, "/"));
+    // 스케치업 창이 다 뜬 뒤(시작 화면 포함) 타이머로 실행 → 열기 · DAE 내보내기 · 저장 안 하고 닫기
+    fs.writeFileSync(rb, [
+      "# encoding: UTF-8",
+      "def hf_conv",
+      "  begin",
+      "    ok = Sketchup.open_file(" + q(src) + ")",
+      "    m = Sketchup.active_model",
+      "    raise 'open failed' unless m && m.path.to_s.downcase.end_with?('in.skp')",
+      "    r = m.export(" + q(outDae) + ", { :triangulated_faces => true, :doublesided_faces => false, :edges => false, :texture_maps => true, :selectionset_only => false, :preserve_instancing => false })",
+      "    File.write(" + q(flag) + ", r ? 'ok' : 'err export returned false')",
+      "  rescue => e",
+      "    File.write(" + q(flag) + ", 'err ' + e.message.to_s)",
+      "  end",
+      "  begin; Sketchup.active_model.close(true) if Sketchup.active_model.respond_to?(:close); rescue; end",
+      "  UI.start_timer(1, false) { Sketchup.quit }",
+      "end",
+      "UI.start_timer(3, false) { hf_conv }",
+      "",
+    ].join("\n"), "utf8");
+    progress && progress({ type: "cad", log: "스케치업으로 .skp를 바꾸는 중이에요… (스케치업 창이 잠깐 떴다 닫혀요, 보통 10~40초)" });
+    if (isMac) spawn("open", ["-n", "-a", exe, "--args", "-RubyStartup", rb], { detached: true, stdio: "ignore" }).unref();
+    else spawn(exe, ["-RubyStartup", rb], { detached: true, stdio: "ignore", windowsHide: false }).unref();
+    const t0 = Date.now(); while (!fs.existsSync(flag) && Date.now() - t0 < 150000) await new Promise((r) => setTimeout(r, 1000));
+    await new Promise((r) => setTimeout(r, 800)); // 텍스처 파일까지 다 쓰도록
+    const st = fs.existsSync(flag) ? fs.readFileSync(flag, "utf8") : "시간 초과 — 스케치업 시작 화면이나 라이선스 창이 떠 있으면 닫고 다시 시도해 주세요";
+    if (!/^ok/.test(st) || !fs.existsSync(outDae)) throw new Error("스케치업 변환이 안 됐어요 (" + st + ")");
+    // 결과(DAE + 텍스처 폴더)를 원래 자리로 옮긴다
+    const dae = skp.replace(/\.skp$/i, ".dae"), base = path.basename(dae, ".dae");
+    let txt = fs.readFileSync(outDae, "utf8");
+    const texDir = path.join(work, "out");
+    if (fs.existsSync(texDir)) { const to = path.join(path.dirname(dae), base); fs.mkdirSync(to, { recursive: true }); for (const f of fs.readdirSync(texDir)) fs.copyFileSync(path.join(texDir, f), path.join(to, f)); txt = txt.split("out/").join(encodeURI(base) + "/"); }
+    fs.writeFileSync(dae, txt, "utf8");
+    try { fs.rmSync(work, { recursive: true, force: true }); } catch {}
     return dae;
   }
   // 스케치업이 없을 때: 블렌더 + 공개 SketchUp Importer 애드온(github.com/martijnberger/pyslapi)으로 .skp → .glb
@@ -219,7 +248,8 @@ module.exports = function register({ handle, workspace, progress, invoke }) {
   }
   // .skp → 화면이 읽는 파일: ① 스케치업이 있으면 DAE ② 없고 블렌더가 있으면 (동의 후) GLB ③ 둘 다 없으면 방법 안내
   async function skpConvert(skp, allowAddon) {
-    if (findApp("sketchup")) { try { return { p: await skpToDae(skp), ext: ".dae" }; } catch (e) { if (!findApp("blender")) throw e; } }
+    let suErr = null;
+    if (findApp("sketchup")) { try { return { p: await skpToDae(skp), ext: ".dae" }; } catch (e) { suErr = e; if (!findApp("blender")) throw e; progress && progress({ type: "cad", log: "스케치업 변환이 안 돼서 블렌더로 다시 해 볼게요… (" + e.message + ")" }); } }
     if (findApp("blender")) {
       if (!addonZip() && !allowAddon) { const e = new Error("NEED_SKP_ADDON"); e.code = "NEED_SKP_ADDON"; throw e; }
       return { p: await skpViaBlender(skp), ext: ".glb" };
