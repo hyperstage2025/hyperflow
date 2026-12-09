@@ -399,7 +399,7 @@ const TAB_SUB = {
   concept: "시안 방향을 정리하고 확정합니다.", board: "확정한 시안으로 컷을 구성합니다.", video: "컷을 영상으로 만듭니다.", stage3d: "무대 도면(DWG·DXF·PDF·JPG·PNG)을 3D로 세우고, 조명을 켜서 돌려 보고 렌더까지 만듭니다.",
 };
 function viewProject() {
-  const pages = { setup: () => { if (GEN.sec || S.setupStay) { S.setupStay = true; return tabSetup(); } S.tab = "home"; if (window.CH) { CH.open = true; CH.tab = "work"; } return tabHome(); }, pick: () => tabPick(), direct: () => tabDirect(), dash: tabDash, plan: tabPlan, brief: tabBrief, bible: tabBible, scenes: tabScenes, queue: tabQueue, videos: () => tabVideos(), cands: tabCands, acuts: tabAcuts, concept: tabConcept, board: tabBoard, video: tabVideo, stage3d: () => tabStage3d(), deliver: tabDeliver };
+  const pages = { setup: () => { if (GEN.sec || S.setupStay) { S.setupStay = true; return tabSetup(); } S.tab = "home"; if (window.CH) { CH.open = true; CH.tab = "work"; } return tabHome(); }, pick: () => tabPick(), direct: () => tabDirect(), dash: tabDash, plan: tabPlan, bible: tabBible, scenes: tabScenes, queue: tabQueue, videos: () => tabVideos(), cands: tabCands, acuts: tabAcuts, concept: tabConcept, board: tabBoard, video: tabVideo, stage3d: () => tabStage3d(), deliver: tabDeliver };
   pages.home = () => tabHome();
   if (window.tabCad) pages.cad = () => tabCad();
   if (window.tabPlan2) pages.plan2 = () => tabPlan2();
@@ -428,26 +428,6 @@ function resRow(p) {
     : r === "8K" ? '<label class="f"><span>8K (Flow는 4K까지만 받아요)</span>' + sel("project.resFallback", [["4K", "4K로 받기"], ["up", "4K로 받고 8K로 확대 (단순 확대 · 디테일은 늘지 않음)"], ["stop", "멈추고 물어보기"]], p.resFallback || "4K") + "</label>"
     : '<p class="muted small resnote">Flow에서 바로 2K로 받아요.</p>';
   return '<div class="cols"><label class="f"><span>해상도 (A컷 받는 크기)</span>' + sel("project.resolution", [["2K", "2K"], ["4K", "4K"], ["8K", "8K"]], r).replace("<select ", '<select data-rerender="1" ') + "</label>" + fb + "</div>";
-}
-function tabBrief() {
-  const p = S.cur.project;
-  const genres = '<select data-bind="project.genre"><option value="">선택 안 함</option>' + S.presets.genres.map((g) => '<option' + (p.genre === g.name ? " selected" : "") + ">" + esc(g.name) + "</option>").join("") + "</select>";
-  const styles = S.presets.styles.map((s) => '<button class="chip' + ((p.styles || []).includes(s.name) ? " on" : "") + '" data-act="toggleStyle" data-name="' + esc(s.name) + '">' + esc(s.name) + (s.refs.length ? " · 레퍼런스 " + s.refs.length : "") + "</button>").join("");
-  const ratios = ["16:9", "21:9", "9:16", "1:1", "4:3"].map((r) => "<option" + (p.ratio === r ? " selected" : "") + ">" + r + "</option>").join("");
-  return '<div class="card">' +
-    '<div class="cols">' + field("프로젝트 이름", "project.name") + '<label class="f"><span>장르 (카테고리)</span>' + genres + "</label>" +
-    field("길이 (초)", "project.seconds", "number", 'min="1"') + '<label class="f"><span>화면 비율</span><select data-bind="project.ratio">' + ratios + "</select></label></div>" +
-    '<label class="f"><span>스타일 (여러 개 선택 가능)</span><div class="chips">' + (styles || '<span class="muted">스타일 프리셋이 없습니다. 프리셋 메뉴에서 추가하세요.</span>') + "</div></label>" +
-    field("용도", "project.purpose") + field("기획 의도·내용", "project.intent", "area", 'rows="4"') +
-    '<div class="cols">' + field("필수 요소", "project.must", "area") + field("피할 것", "project.avoid", "area") + "</div>" +
-    '<div class="cols"><label class="f"><span>이미지 생성 도구</span>' + toolSelect("project.imageTool", "image") + '</label><label class="f"><span>영상 생성 도구</span>' + toolSelect("project.videoTool", "video") + "</label></div>" +
-    "</div>" +
-    "<h2>원본 아트워크</h2>" +
-    '<div class="drop art" data-drop="artworks"><div class="row spread"><span class="hint">팀이 만든 아트워크를 끌어다 놓거나 붙여넣으세요(Ctrl+V · 맥 ⌘V). 시안 방향·컷 구성을 이 그림에서 뽑고, 생성할 때 가장 먼저 참조합니다. 와이드 아트워크는 스토리보드에서 잘라 컷으로 쓸 수 있습니다.</span><button class="btn small" data-act="pickArtworks">파일 선택</button></div>' +
-    '<div class="arts">' + S.cur.artworks.map((r) => '<div class="t"><img src="' + esc(r.url) + '" alt=""><span class="cap">' + esc(r.name) + '</span><button data-act="removeFile" data-path="' + esc(r.path) + '" title="삭제">×</button></div>').join("") + "</div></div>" +
-    "<h2>이 프로젝트의 레퍼런스 이미지</h2>" +
-    '<div class="drop" data-drop="projectRefs"><div class="row spread"><span class="hint">이미지를 여기로 끌어다 놓거나, 복사한 뒤 여기에 마우스를 올리고 붙여넣으세요(Ctrl+V · 맥 ⌘V). 선택한 스타일의 레퍼런스와 함께 생성에 참조됩니다.</span><button class="btn small" data-act="pickProjectRefs">파일 선택</button></div>' +
-    '<div class="thumbs">' + S.cur.refs.map((r) => '<div class="t"><img src="' + esc(r.url) + '" alt=""><button data-act="removeFile" data-path="' + esc(r.path) + '" title="삭제">×</button></div>').join("") + "</div></div>";
 }
 
 function tabConcept() {
