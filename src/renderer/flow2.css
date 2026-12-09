@@ -285,13 +285,6 @@ body.ob-on #wchat { display: none !important; }
 .pl-merge { flex: none; display: flex; flex-wrap: wrap; align-items: center; gap: 10px; padding: 10px 14px; border: 1px solid var(--line); border-radius: 12px; background: var(--panel); font-size: 12.5px; }
 .pl-mnote { margin-left: auto; }
 .pl-paper { flex: 1; min-height: 0; overflow: auto; display: flex; flex-wrap: wrap; gap: 22px; justify-content: center; align-content: flex-start; padding: 22px; border: 1px solid var(--line); border-radius: 14px; background: #0f1015; }
-.pl-page { width: 300px; height: 424px; box-sizing: border-box; padding: 26px 22px; background: #fafaf7; color: #1a1c22; border-radius: 3px; box-shadow: 0 14px 40px rgba(0, 0, 0, .45); display: flex; flex-direction: column; gap: 8px; overflow: hidden; }
-.pl-page h3 { margin: 0; font-size: 16px; } .pl-page p { margin: 0; font-size: 10.5px; line-height: 1.6; color: #3a3e4a; white-space: pre-wrap; }
-.pl-page table { border-collapse: collapse; width: 100%; font-size: 9.5px; } .pl-page th { text-align: left; border-bottom: 1px solid #1a1c22; padding: 4px; } .pl-page td { border-bottom: 1px solid #d8dae0; padding: 4px; }
-.pl-k { font-family: "Space Grotesk", sans-serif; font-size: 9px; letter-spacing: .12em; color: #4a4e5a; }
-.pl-page.cover { justify-content: flex-end; } .pl-ct { font-size: 26px !important; line-height: 1.25; } .pl-cs { font-size: 11.5px; color: #4a4e5a; } .pl-cd { font-size: 10px; color: #4a4e5a; margin-top: 16px; }
-.pl-src { margin-top: auto; font-size: 9px; color: #8a90a0; }
-.pl-page h3 { color: #1a1c22; } .pl-page .pl-ct { color: #1a1c22; }
 .askin { width: 100%; height: 40px; padding: 0 12px; border-radius: 10px; border: 1px solid var(--line2); background: var(--well, #0f1015); color: var(--text); font: inherit; font-size: 14px; margin: 8px 0 14px; box-sizing: border-box; }
 
 /* ---- Higgsfield · Runway 모델 고르기 ---- */
@@ -555,7 +548,6 @@ html.shell-win.app-factory .fxtop { padding-right: 132px !important; }
 @media (max-width: 1100px) { .hcards .hcard p, .hcards .hcard .hcd, .hcards .hcard small { -webkit-line-clamp: 1; } }
 .pl-paper.pl-fr { position: relative; display: block; padding: 0; overflow: hidden; background: #e9e9ec; }
 .pl-paper.pl-fr iframe { width: 100%; height: 100%; border: 0; display: block; background: #e9e9ec; }
-.pl-wait { position: absolute; inset: 0; display: grid; place-items: center; color: #6b6d76; font-size: 13px; }
 .cad-hbtn .pl-or { margin-right: 6px; }
 /* 의견 보내기 · 라이선스 */
 .fb-shot { width: 100%; max-height: 220px; object-fit: contain; border-radius: 10px; border: 1px solid var(--line); background: #0b0c10; margin: 4px 0 10px; }

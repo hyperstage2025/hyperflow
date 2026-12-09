@@ -5,13 +5,8 @@
 import * as THREE from "./vendor/three.module.js";
 import { OrbitControls } from "./vendor/OrbitControls.js";
 import { installNav, NAV_HELP } from "./navkit.js";
-import { TransformControls } from "./vendor/TransformControls.js";
-import { RoomEnvironment } from "./vendor/RoomEnvironment.js";
-import { EffectComposer } from "./vendor/EffectComposer.js";
-import { RenderPass } from "./vendor/RenderPass.js";
-import { UnrealBloomPass } from "./vendor/UnrealBloomPass.js";
+import { TransformControls, RoomEnvironment, EffectComposer, RenderPass, UnrealBloomPass, OutputPass } from "./vendor/fx.bundle.js";
 import { makeDrape } from "./drape3d.js";
-import { OutputPass } from "./vendor/OutputPass.js";
 import { Reflector } from "./vendor/Reflector.js";
 
 const D2R = Math.PI / 180;
