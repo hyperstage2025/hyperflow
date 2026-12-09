@@ -1657,11 +1657,26 @@ Object.assign(Editor.prototype, {
   async importDrop(ev, files) {
     const arr = [...files]; if (!arr.length) return;
     const pid = window.CU && CU.pid; if (!pid) return;
-    const at0 = this.planePoint(ev), at = at0 ? at0.clone().multiplyScalar(1 / MM) : null;
+    const at0 = ev && ev.noAt ? null : this.planePoint(ev), at = at0 ? at0.clone().multiplyScalar(1 / MM) : null;
     try {
       this.opts.onToast && this.opts.onToast("모델을 가져오는 중이에요…");
       const up = []; for (const f of arr) up.push({ src: await upload(f, f.name), name: f.name });
-      const r = await call("cad:importFiles", { id: pid, files: up });
+      let r;
+      try { r = await call("cad:importFiles", { id: pid, files: up }); }
+      catch (e) {
+        if (!/NEED_SKP_ADDON/.test(e.message || "")) throw e;
+        // 스케치업이 없는 PC: 블렌더로 바꿔도 될지 한 번만 묻는다 (변환 도구를 처음 한 번 내려받음)
+        const ok = await new Promise((res) => {
+          const m = dialogBox('<h2>.skp 파일을 바꿔서 불러올까요?</h2><p>이 PC에 스케치업이 없어서, 설치된 <b>블렌더</b>로 .skp를 GLB로 바꿔 불러와요.</p>' +
+            '<p class="muted">처음 한 번 공개 변환 도구(블렌더용 SketchUp Importer, github.com/martijnberger/pyslapi)를 내려받아 이 앱 폴더에만 둬요. 블렌더 설정은 바꾸지 않아요. 스케치업 2025 파일까지 읽을 수 있어요.</p>' +
+            '<div class="row end"><button class="btn" id="skpNo">취소</button><button class="btn primary" id="skpYes">내려받고 바꾸기</button></div>');
+          $("#skpNo", m).onclick = () => { closeDialog(); res(false); };
+          $("#skpYes", m).onclick = () => { closeDialog(); res(true); };
+        });
+        if (!ok) { this.opts.onToast && this.opts.onToast("취소했어요. 스케치업에서 DAE·OBJ로 내보내 넣어도 돼요."); return; }
+        this.opts.onToast && this.opts.onToast("블렌더로 .skp를 바꾸는 중이에요… (보통 10초~1분)");
+        r = await call("cad:importFiles", { id: pid, files: up, allowAddon: true });
+      }
       this.push();
       let i = 0;
       for (const m of r.models) {

@@ -55,6 +55,7 @@
       stageSeg(v) +
       '<span class="cad-save" id="cadSave"></span>' +
       '<div class="cad-hbtn">' +
+      '<button class="btn primary cad-aibtn" data-act="cadAi" title="말로 설명하면 AI가 3D 부재를 만들고 고쳐요">' + svg('<path d="M9 2.5l1.4 3.6L14 7.5l-3.6 1.4L9 12.5 7.6 8.9 4 7.5l3.6-1.4z"/><path d="M14 12l.6 1.4L16 14l-1.4.6L14 16l-.6-1.4L12 14l1.4-.6z"/>', 15) + "AI 모델링</button>" +
       '<button class="btn" data-act="cadMenu" data-m="in">' + svg('<path d="M9 13V3M5 9l4 4 4-4M3 15h12"/>', 15) + "가져오기</button>" +
       '<button class="btn" data-act="cadMenu" data-m="out">' + svg('<path d="M9 3v10M5 7l4-4 4 4M3 15h12"/>', 15) + "내보내기</button>" +
       '<button class="btn" data-act="cadMenu" data-m="app">' + svg('<rect x="2.5" y="3" width="13" height="10" rx="2"/><path d="M6 16h6"/>', 15) + "외부 앱</button>" +
@@ -399,7 +400,7 @@
     stageGo(d) { if (d.v === "stage3d") { S.tab = "stage3d"; render(); return; } S.tab = "cad"; CU.view = d.v; render(); },
     cadMenu(d, el) {
       const host = document.body, old = document.querySelector(".cad-dd"); if (old) { const same = old.dataset.m === d.m; old.remove(); if (same) return; }
-      const items = d.m === "in" ? [["cadSketch", "러프 스케치로 세우기", "손그림·사진을 보고 무대를 세워요"], ["cadFromSpec", "도면 3D에서 가져오기", "'도면에서 세우기'로 읽은 무대를 모델로"]]
+      const items = d.m === "in" ? [["cadOpenModel", "3D 파일 열기", "SKP · GLB · OBJ · FBX · DAE · STL (끌어다 놓아도 돼요)"], ["cadSketch", "러프 스케치로 세우기", "손그림·사진을 보고 무대를 세워요"], ["cadFromSpec", "도면 3D에서 가져오기", "'도면에서 세우기'로 읽은 무대를 모델로"]]
         : d.m === "out" ? [["cadExport", "GLB (블렌더·언리얼·웹)", "재질·색까지 들어가는 3D 파일", "glb"], ["cadExport", "OBJ (스케치업·맥스·C4D)", "", "obj"], ["cadExport", "DXF (평면도)", "", "dxf"], ["cadExport", "PNG (지금 화면)", "", "png"]]
         : [["cadBlender", "블렌더로 열기", "지금 카메라·조명 그대로 블렌더 장면으로", "open"], ["cadBlender", "블렌더로 렌더 (Cycles)", "블렌더가 뒤에서 그려서 PNG로 — 앱은 계속 쓸 수 있어요", "render"], ["cadSketchup", "스케치업으로 보내기", "스케치업을 열고 모델을 가져와요"]];
       const m = document.createElement("div"); m.className = "cad-dd"; m.dataset.m = d.m;
@@ -441,6 +442,38 @@
       if (!sp) return toast("3D 프리비즈에서 도면으로 세운 무대가 아직 없어요. 도면은 '3D 프리비즈' 탭에서 넣어 주세요.", true);
       loadSpec(sp, "도면에서 세운 무대");
     },
+    // AI 모델링: 말(+참고 그림)로 부재를 만들고 고친다 — 결과는 한 번에 되돌리기(Ctrl+Z) 가능
+    async cadAi() {
+      if (!CU.ed) return;
+      const ed = CU.ed, sel = [...ed.sel];
+      let img = "";
+      const m = dialogBox('<h2>AI 모델링</h2><p class="muted">만들 것을 말로 적어 주세요. 지금 장면을 보고 새로 만들거나 고쳐요. 만든 뒤에도 모든 치수는 직접 고칠 수 있고, 마음에 안 들면 Ctrl+Z로 한 번에 되돌려요.</p>' +
+        '<label class="f"><span>무엇을 만들까요?</span><textarea id="aiT" rows="4" class="autogrow" placeholder="예) 가로 14m 깊이 8m 높이 1.2m 무대, 뒤에 가로 12m×세로 5m LED, 양옆 계단, 무대 위에 가로 트러스 2줄&#10;예) 선택한 LED를 2m 올리고 양옆에 세로 LED 하나씩 추가&#10;예) 둥근 아치형 게이트 (지름 6m)"></textarea></label>' +
+        (sel.length ? '<p class="muted small">선택한 부재 ' + sel.length + "개를 기준으로 고칠 수 있어요.</p>" : "") +
+        '<div class="row"><button class="btn small" id="aiImg">' + ico("image") + '참고 그림 넣기 (선택)</button><span class="muted small" id="aiImgN"></span></div>' +
+        '<div class="row end"><button class="btn" id="aiNo">취소</button><button class="btn primary" id="aiGo">' + ico("send") + "만들기</button></div>");
+      $("#aiNo", m).onclick = closeDialog;
+      $("#aiImg", m).onclick = async () => { const f = await pickUpload("image/png,image/jpeg,image/webp", false); if (f.length) { img = f[0]; $("#aiImgN", m).textContent = String(img).split(/[\\/]/).pop(); } };
+      setTimeout(() => { const t = $("#aiT", m); if (t) t.focus(); }, 50);
+      $("#aiGo", m).onclick = async () => {
+        const text = $("#aiT", m).value.trim(); if (!text) return toast("무엇을 만들지 적어 주세요.", true);
+        closeDialog();
+        const scene = ed.m.ents.filter((e) => e.type !== "ref").map((e) => ({ id: e.id, type: e.type, name: e.name, x: Math.round(e.x || 0), y: Math.round(e.y || 0), z: Math.round(e.z || 0), rz: e.rz || 0, mat: e.mat, p: e.type === "mesh" ? { v: (e.p.v || []).length + "점" } : e.p }));
+        try {
+          const r = await busy("AI가 3D 모델을 짜는 중이에요. 보통 30초~2분.", () => call("cad:ai", { id: CU.pid, text, scene, image: img, selected: sel }));
+          const n = applyAiOps(ed, r.ops);
+          toast((r.reply || "AI 모델링을 넣었어요.") + " (" + n + "개 바뀜 · 되돌리기 Ctrl+Z)");
+        } catch (e) { toast("AI 모델링을 하지 못했어요: " + (e.message || e), true); }
+      };
+    },
+    async cadOpenModel() {
+      if (!CU.ed) return;
+      const input = document.createElement("input"); input.type = "file"; input.multiple = true;
+      input.accept = ".skp,.glb,.gltf,.obj,.mtl,.fbx,.dae,.stl,.ply,.3mf,.3ds,.png,.jpg,.jpeg";
+      input.style.display = "none"; document.body.appendChild(input);
+      input.onchange = () => { const fs = input.files; input.remove(); if (fs && fs.length) CU.ed.importDrop({ clientX: 0, clientY: 0, noAt: true }, fs); };
+      input.click();
+    },
     async cadSketch() {
       if (!CU.ed) return;
       const files = await pickUpload("image/png,image/jpeg,image/webp", false); if (!files.length) return;
@@ -475,6 +508,31 @@
     });
   }
   function setTex(url) { const ed = CU.ed; ed.push(); const c = Object.assign({}, ed.m.mats[ed.matPick] || {}); c.map = url; c.color = "#ffffff"; if (c.scale == null) c.scale = 1200; if (c.bump == null) c.bump = 0.3; ed.m.mats[ed.matPick] = c; ed.changed(); }
+  // AI가 준 작업(add/update/remove)을 한 번의 되돌리기 단위로 적용한다. 모르는 종류·이상한 값은 건너뛴다
+  function applyAiOps(ed, ops) {
+    const T = CAD.TYPES || {}, num = (v, d) => (Number.isFinite(Number(v)) ? Number(v) : d);
+    ed.push(); let n = 0; const added = [];
+    for (const o of ops || []) {
+      try {
+        if (o.op === "remove") { const before = ed.m.ents.length; ed.m.ents = ed.m.ents.filter((e) => e.id !== o.id); if (ed.m.ents.length < before) n++; continue; }
+        if (o.op === "update") {
+          const e = ed.ent(o.id); if (!e) continue;
+          for (const k of ["x", "y", "z", "rz"]) if (o[k] != null) e[k] = num(o[k], e[k]);
+          if (o.name) e.name = String(o.name); if (o.mat) e.mat = String(o.mat); if (o.p && typeof o.p === "object") Object.assign(e.p, o.p);
+          n++; continue;
+        }
+        if (o.op === "add" && T[o.type] && o.type !== "ref" && o.type !== "cam") {
+          if (o.type === "mesh" && !(o.p && Array.isArray(o.p.v) && Array.isArray(o.p.f) && o.p.v.length <= 400)) continue;
+          if (o.mat && /^#[0-9a-f]{6}$/i.test(o.mat)) { const k = "c_" + o.mat.slice(1).toLowerCase(); ed.m.mats = ed.m.mats || {}; if (!ed.m.mats[k]) ed.m.mats[k] = { ko: "색 " + o.mat, color: o.mat, rough: 0.55 }; o.mat = k; }
+          const e = ed.add(o.type, { x: num(o.x, 0), y: num(o.y, 0), z: num(o.z, 0), rz: num(o.rz, 0) }, o.p || {}, Object.assign({ layer: (T[o.type] || {}).layer || "기본" }, o.name ? { name: String(o.name) } : {}, o.mat ? { mat: String(o.mat) } : {}));
+          added.push(e.id); n++;
+        }
+      } catch {}
+    }
+    if (added.length) ed.sel = new Set(added);
+    ed.changed(); if (ed.zoomExtents && added.length) ed.zoomExtents();
+    return n;
+  }
   function loadSpec(sp, label, assumed) {
     const ed = CU.ed, m2 = CAD.fromSpec(sp);
     const replace = !ed.m.ents.length || confirm(label + "을(를) 불러올게요.\n[확인] 지금 모델을 바꾸기 · [취소] 지금 모델에 더하기");

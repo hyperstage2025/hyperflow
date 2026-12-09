@@ -622,3 +622,7 @@ html.theme-black #wchat .wcres .usage.rs:not(.fold) { background: rgba(14, 14, 1
 /* 대화 창이 길어도 맨 아래 버튼 줄은 항상 보이게 (내용만 스크롤) */
 .dialog > .row.end:last-child { position: sticky; bottom: -24px; margin: 14px -24px -24px; padding: 12px 24px 18px; background: #161a34; border-top: 1px solid var(--line); z-index: 2; border-radius: 0 0 16px 16px; }
 html.theme-black .dialog > .row.end:last-child { background: #141417; }
+/* 알림은 위쪽 가운데 — 채팅 입력칸·사용량 카드와 겹치지 않게 */
+#toasts { left: 50% !important; right: auto !important; bottom: auto !important; top: 46px; transform: translateX(-50%); align-items: center; max-width: min(560px, 60vw); z-index: 95; pointer-events: none; }
+#toasts > * { pointer-events: auto; }
+body.phone #toasts { left: 12px !important; right: 12px !important; top: auto; bottom: calc(76px + env(safe-area-inset-bottom)) !important; transform: none; max-width: none; }

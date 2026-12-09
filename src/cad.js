@@ -137,8 +137,61 @@ module.exports = function register({ handle, workspace, progress, invoke }) {
     if (!/^ok/.test(st) || !fs.existsSync(dae)) throw new Error("스케치업 변환이 안 됐어요 (" + st + "). 스케치업에서 DAE·OBJ로 내보낸 파일을 넣어 주세요.");
     return dae;
   }
+  // 스케치업이 없을 때: 블렌더 + 공개 SketchUp Importer 애드온(github.com/martijnberger/pyslapi)으로 .skp → .glb
+  //   애드온은 처음 한 번 사용자 동의를 받고 내려받아 이 앱 폴더에 둔다 (블렌더 설정에는 손대지 않음 — 변환할 때만 임시로 켠다)
+  const ADDON_DIR = () => path.join(process.env.APPDATA || (isMac ? path.join(require("os").homedir(), "Library", "Application Support") : path.join(require("os").homedir(), ".config")), "HyperStudio", "blender-addons");
+  const addonZip = () => { try { return fs.readdirSync(ADDON_DIR()).filter((f) => /\.zip$/i.test(f)).map((f) => path.join(ADDON_DIR(), f))[0] || ""; } catch { return ""; } };
+  async function getSkpAddon() {
+    const have = addonZip(); if (have) return have;
+    progress && progress({ type: "cad", log: "스케치업 변환 도구(블렌더 애드온)를 처음 한 번 내려받는 중이에요…" });
+    const rel = await fetch("https://api.github.com/repos/martijnberger/pyslapi/releases/latest", { headers: { "User-Agent": "HyperFlow" } }).then((r) => (r.ok ? r.json() : null)).catch(() => null);
+    const assets = ((rel && rel.assets) || []).filter((a) => /\.zip$/i.test(a.name));
+    const pick = assets.find((a) => (isWin ? /win/i : isMac ? /mac|osx|darwin/i : /linux/i).test(a.name)) || assets[0];
+    if (!pick) throw new Error("스케치업 변환 도구를 찾지 못했어요. 인터넷 연결을 확인하거나, 스케치업에서 DAE·OBJ로 내보내 넣어 주세요.");
+    const buf = Buffer.from(await (await fetch(pick.browser_download_url)).arrayBuffer());
+    fs.mkdirSync(ADDON_DIR(), { recursive: true }); const f = path.join(ADDON_DIR(), pick.name.replace(/[^\w.\-]/g, "_"));
+    fs.writeFileSync(f, buf); return f;
+  }
+  async function skpViaBlender(skp) {
+    const exe = findApp("blender"); if (!exe) return "";
+    const zip = await getSkpAddon();
+    // 애드온 폴더 이름 = zip 안 맨 위 폴더
+    const JSZip = require("jszip"); const z = await JSZip.loadAsync(fs.readFileSync(zip));
+    const top = Object.keys(z.files).map((k) => k.split("/")[0]).find((k) => k && !/^__MACOSX$/.test(k)) || "sketchup_importer";
+    const scripts = path.join(ADDON_DIR(), "scripts"), adir = path.join(scripts, "addons");
+    if (!fs.existsSync(path.join(adir, top))) {
+      for (const [k, f] of Object.entries(z.files)) { if (f.dir || /^__MACOSX/.test(k)) continue; const out = path.join(adir, k); fs.mkdirSync(path.dirname(out), { recursive: true }); fs.writeFileSync(out, await f.async("nodebuffer")); }
+    }
+    const glb = skp.replace(/\.skp$/i, ".glb"), py = path.join(path.dirname(skp), ".skp2glb.py");
+    fs.writeFileSync(py, [
+      "import bpy, sys, addon_utils",
+      "bpy.ops.wm.read_factory_settings(use_empty=True)",
+      "addon_utils.enable(" + JSON.stringify(top) + ", default_set=True)",
+      "bpy.ops.import_scene.skp(filepath=" + JSON.stringify(skp) + ")",
+      "bpy.ops.export_scene.gltf(filepath=" + JSON.stringify(glb) + ", export_format='GLB')",
+    ].join("\n"), "utf8");
+    progress && progress({ type: "cad", log: "블렌더로 .skp를 바꾸는 중이에요… (창 없이 뒤에서, 보통 10초~1분)" });
+    const err = await new Promise((ok) => {
+      let e = ""; const ch = spawn(exe, ["-b", "--python", py], { env: Object.assign({}, process.env, { BLENDER_USER_SCRIPTS: scripts }), windowsHide: true });
+      ch.stderr.on("data", (d) => (e += d)); ch.stdout.on("data", (d) => (e += d));
+      const t = setTimeout(() => { try { ch.kill(); } catch {} }, 300000);
+      ch.on("close", () => { clearTimeout(t); ok(e); }); ch.on("error", (x) => { clearTimeout(t); ok(String(x)); });
+    });
+    try { fs.unlinkSync(py); } catch {}
+    if (!fs.existsSync(glb)) throw new Error("블렌더로 바꾸지 못했어요 (" + (String(err).split(/\r?\n/).filter((l) => /Error|error|오류/.test(l)).slice(-1)[0] || "알 수 없는 오류").slice(0, 160) + "). 스케치업에서 DAE·OBJ로 내보내 넣어 주세요.");
+    return glb;
+  }
+  // .skp → 화면이 읽는 파일: ① 스케치업이 있으면 DAE ② 없고 블렌더가 있으면 (동의 후) GLB ③ 둘 다 없으면 방법 안내
+  async function skpConvert(skp, allowAddon) {
+    if (findApp("sketchup")) { try { return { p: await skpToDae(skp), ext: ".dae" }; } catch (e) { if (!findApp("blender")) throw e; } }
+    if (findApp("blender")) {
+      if (!addonZip() && !allowAddon) { const e = new Error("NEED_SKP_ADDON"); e.code = "NEED_SKP_ADDON"; throw e; }
+      return { p: await skpViaBlender(skp), ext: ".glb" };
+    }
+    throw new Error("이 PC에 스케치업도 블렌더도 없어서 .skp를 바로 바꾸지 못했어요. 블렌더(무료, blender.org)를 설치하면 다음부터 자동으로 바꿔요. 지금은 스케치업에서 파일 › 내보내기 › 3D 모델(DAE·OBJ)로 저장해 넣어 주세요.");
+  }
   // 다른 3D 프로그램 파일 가져오기: 같이 놓은 파일(재질 .mtl · 텍스처)은 이름 그대로 한 폴더에 — 모델 파일마다 주소를 돌려준다
-  handle("cad:importFiles", async ({ id, files }) => {
+  handle("cad:importFiles", async ({ id, files, allowAddon }) => {
     files = (files || []).filter((f) => f && f.src && fs.existsSync(f.src));
     const main = files.find((f) => MODEL_EXT.includes(path.extname(f.name || "").toLowerCase()));
     if (!main) throw new Error("3D 파일이 없어요. GLB·GLTF·OBJ·FBX·STL·DAE·PLY·3MF·3DS·SKP를 넣어 주세요.");
@@ -150,7 +203,7 @@ module.exports = function register({ handle, workspace, progress, invoke }) {
     for (const f of files) {
       const ext = path.extname(f.name || "").toLowerCase(); if (!MODEL_EXT.includes(ext)) continue;
       let p = path.join(d, path.basename(f.name).replace(/[\\/:*?"<>|]/g, "_")), e2 = ext;
-      if (ext === ".skp") { p = await skpToDae(p); e2 = ".dae"; }
+      if (ext === ".skp") { const c = await skpConvert(p, allowAddon); p = c.p; e2 = c.ext; }
       out.push({ url: fileUrl(p), dir: path.dirname(p), path: p, rel: path.relative(projDir(id), p), ext: e2, name: path.basename(f.name) });
     }
     return { models: out };
@@ -198,6 +251,38 @@ module.exports = function register({ handle, workspace, progress, invoke }) {
       fs.writeFileSync(out, pdf);
       return { path: out, name: path.basename(out) };
     } finally { try { win.destroy(); } catch {} try { fs.unlinkSync(tmp); } catch {} }
+  });
+  // ---------- AI 모델링: 말(과 참고 그림)로 3D 부재를 만들고 고친다 ----------
+  const AI_RULES = [
+    "너는 공연 무대·전시 공간을 3D로 모델링하는 디자이너다. 사용자의 말과 지금 장면을 보고, 3D 편집기에 넣을 부재 목록을 JSON 하나로만 답한다.",
+    "단위는 밀리미터(mm), Z가 위, 바닥은 z=0, 무대 정면은 -Y 쪽(객석이 -Y), x는 좌우. rz는 Z축 회전(도).",
+    "부재 종류(type)와 크기(p):",
+    " box{w,d,h} 상자 · cyl{r,h} 원기둥 · deck{w,d,h} 무대 덱 · stairs{w,steps,rise,run} 계단 · truss{len,size} 가로 트러스 · tower{h,size} 트러스 기둥",
+    " led{cols,rows,pw,ph,pitch,t} LED 월(가로=cols*pw) · light{kind:'spot'|'wash',tilt} 조명 · speaker{n,w} 라인어레이 · seats{rows,cols,sp,gap,rake} 객석",
+    " person{h} 사람 · drape{w,h,kind:'leg'|'border'|'back',open} 막 · prism{pts:[[x,y]...],h} 바닥 다각형을 h만큼 올린 입체",
+    " mesh{v:[[x,y,z]...],f:[[i,j,k(,l)]...]} 위로 안 되는 곡면·자유 형태 (점 300개 이하, 면은 점 번호)",
+    "재질(mat): white, stage, wood, concrete, metal, black, glass, fabric, red, led, person, accent, 또는 '#rrggbb' 색.",
+    "x,y,z는 부재의 바닥 가운데 위치. 무대 위 물건은 z를 무대 높이로.",
+    "답 형식: {\"reply\":\"한국어 한두 문장(무엇을 만들었는지)\",\"ops\":[{\"op\":\"add\",\"type\":..,\"name\":\"한국어 이름\",\"x\":..,\"y\":..,\"z\":..,\"rz\":0,\"mat\":..,\"p\":{..}}, {\"op\":\"update\",\"id\":\"기존 id\",\"x\":..,\"p\":{..}}, {\"op\":\"remove\",\"id\":\"기존 id\"}]}",
+    "사용자가 '고쳐', '바꿔', '옮겨'라고 하면 지금 장면의 id로 update/remove 한다. '새로'라고 하면 기존 것은 remove 후 add.",
+    "치수를 모르면 일반적인 공연장 기준(무대 높이 1.2m, LED 패널 500mm 등)으로 정하고 reply에 '가정한 것'을 짧게 적는다. 부재는 60개 이하.",
+  ].join("\n");
+  handle("cad:ai", async ({ id, text, scene, image, selected }) => {
+    if (!invoke) throw new Error("이 버전에서는 AI 모델링을 쓸 수 없어요.");
+    text = String(text || "").trim(); if (!text) throw new Error("무엇을 만들지 적어 주세요.");
+    const imgs = []; if (image && fs.existsSync(image)) { const d = dir(id, "원본/AI모델링"), saved = path.join(d, unique(d, "참고", path.extname(image) || ".png")); fs.copyFileSync(image, saved); imgs.push(saved); }
+    const lines = (Array.isArray(scene) ? scene : []).slice(0, 120).map((e) => JSON.stringify(e)).join("\n");
+    const prompt = "## 지금 장면 (" + (scene || []).length + "개)\n" + (lines || "(비어 있음)") +
+      (selected && selected.length ? "\n\n## 사용자가 선택한 부재 id\n" + selected.join(", ") : "") +
+      (imgs.length ? "\n\n## 참고 그림: " + path.relative(projDir(id), imgs[0]).replace(/\\/g, "/") : "") +
+      "\n\n## 사용자의 말\n" + text;
+    progress && progress("AI가 3D 모델을 짜는 중이에요… (보통 30초~2분)");
+    const r = await invoke("planner:ask", { id, rules: AI_RULES, images: imgs, prompt });
+    let out;
+    try { const t = String(r.text || ""); const m = /```(?:json)?\s*([\s\S]*?)```/.exec(t); out = JSON.parse(m ? m[1] : t.slice(t.indexOf("{"), t.lastIndexOf("}") + 1)); }
+    catch { throw new Error("AI 답을 모델로 바꾸지 못했어요. 조금 더 구체적으로 적어 다시 해 보세요."); }
+    if (!Array.isArray(out.ops) || !out.ops.length) throw new Error(out.reply || "만들 부재를 찾지 못했어요.");
+    return { reply: String(out.reply || ""), ops: out.ops.slice(0, 80) };
   });
   // 러프 스케치 → 무대 사양 (Claude가 그림을 보고 비례로 잡음)
   handle("cad:fromSketch", async ({ id, file: img, widthM, note }) => {
