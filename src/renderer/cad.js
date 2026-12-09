@@ -248,13 +248,19 @@ function build(e, sel) {
       break;
     }
     case "person": {
-      const H = p.h, k = H / 1700, mt = material(mat, sel), add = (geo, x, y, z, rx, rz) => { const m = new THREE.Mesh(geo, mt); m.position.set(x * k * MM, y * k * MM, z * k * MM); if (rx) m.rotation.x = rx; if (rz) m.rotation.z = rz; m.castShadow = true; g.add(m); return m; };
-      const cap = (r, l) => { const geo = new THREE.CapsuleGeometry(r * k * MM, l * k * MM, 4, 10); geo.rotateX(Math.PI / 2); return geo; };
-      add(new THREE.SphereGeometry(105 * k * MM, 16, 12), 0, 0, 1590);
-      add(cap(150, 420), 0, 0, 1180);
-      add(cap(62, 760), -95, 0, 450); add(cap(62, 760), 95, 0, 450);
-      if (p.pose === 1) { add(cap(48, 560), -250, 0, 1500, 0, 0.35); add(cap(48, 560), 250, 0, 1500, 0, -0.35); }
-      else { add(cap(48, 560), -205, 0, 1100, 0, -0.08); add(cap(48, 560), 205, 0, 1100, 0, 0.08); }
+      // 스케치업식 사람: 납작한 실루엣 한 장이 늘 카메라를 바라본다 (덩어리 대신 사람 윤곽 + 테두리 + 그림자)
+      const H = p.h || 1700, k = H / 1700;
+      const half = p.pose === 1
+        ? [[0, 1690], [48, 1680], [88, 1650], [104, 1600], [100, 1545], [78, 1500], [50, 1478], [48, 1445], [110, 1430], [140, 1440], [200, 1640], [247, 1812], [275, 1852], [310, 1838], [333, 1788], [275, 1590], [225, 1410], [200, 1330], [160, 1262], [150, 1200], [142, 1100], [138, 960], [150, 880], [152, 700], [136, 420], [124, 140], [150, 60], [172, 18], [160, 0], [44, 0], [40, 40], [42, 400], [28, 760], [0, 810]]
+        : [[0, 1690], [48, 1680], [88, 1650], [104, 1600], [100, 1545], [78, 1500], [50, 1478], [48, 1445], [150, 1418], [206, 1388], [232, 1310], [244, 1150], [250, 980], [246, 860], [240, 790], [222, 735], [196, 738], [190, 790], [196, 900], [188, 1080], [172, 1240], [160, 1260], [150, 1100], [140, 960], [150, 880], [152, 700], [136, 420], [124, 140], [150, 60], [172, 18], [160, 0], [44, 0], [40, 40], [42, 400], [28, 760], [0, 810]];
+      // 왼쪽은 오른쪽을 뒤집되 팔은 늘 내린 자세
+      const down = [[0, 1690], [48, 1680], [88, 1650], [104, 1600], [100, 1545], [78, 1500], [50, 1478], [48, 1445], [150, 1418], [206, 1388], [228, 1300], [236, 1150], [238, 990], [232, 870], [226, 800], [208, 748], [184, 752], [180, 800], [186, 900], [180, 1080], [168, 1240], [158, 1260], [150, 1100], [140, 960], [150, 880], [150, 700], [140, 420], [136, 150], [156, 60], [176, 22], [166, 0], [48, 0], [44, 40], [42, 400], [28, 760], [0, 810]];
+      const pts = half.map(([x, z]) => [x, z]).concat(down.slice(1, -1).reverse().map(([x, z]) => [-x, z]));
+      const shape = new THREE.Shape(pts.map(([x, z]) => new THREE.Vector2(x * k * MM, z * k * MM)));
+      const geo = new THREE.ShapeGeometry(shape, 6); geo.rotateX(Math.PI / 2);
+      const fm = new THREE.Group(); fm.userData.faceMe = true; g.add(fm);
+      const fill = new THREE.Mesh(geo, material(mat, sel, true)); fill.castShadow = true; fill.receiveShadow = false; fm.add(fill);
+      const ol = new THREE.LineLoop(new THREE.BufferGeometry().setFromPoints(pts.map(([x, z]) => new THREE.Vector3(x * k * MM, -0.002, z * k * MM))), sel ? EDGE_SEL : new THREE.LineBasicMaterial({ color: "#23262c" })); ol.userData.edge = true; fm.add(ol);
       const hit = new THREE.Mesh(new THREE.BoxGeometry(0.5 * k, 0.3 * k, H * MM), new THREE.MeshBasicMaterial({ visible: false })); hit.position.z = H / 2 * MM; hit.userData.hit = true; g.add(hit);
       break;
     }
@@ -389,10 +395,11 @@ class Editor {
   }
   rebuild() {
     CUSTOM = this.m.mats = this.m.mats || {};
-    this.root.clear(); this.groups = {};
+    this.root.clear(); this.groups = {}; this.faceMe = [];
     for (const e of this.m.ents) {
       if (!this.layerVis(e.layer) || e.hidden) continue;
       const g = build(e, this.sel.has(e.id)); this.groups[e.id] = g; this.root.add(g);
+      g.traverse((o) => { if (o.userData.faceMe) this.faceMe.push(o); });
       if (this.section) g.traverse((o) => { if (o.material && !Array.isArray(o.material)) { o.material = o.material.clone(); o.material.clippingPlanes = [this.section.plane]; } });
     }
     this.buildDims();
@@ -1050,6 +1057,7 @@ Object.assign(Editor.prototype, {
       if (!rf.dirty && !rf.building) { if (rf.n < 96) { rf.tracer.renderSample(); rf.n++; rf.on = true; } return; }
     }
     if (rf) rf.on = false;
+    this.faceCam(this.cam);
     if (this.camView) this.camSetVis(false);
     if (this.hq && this.composer) { if (this.rp.camera !== this.cam) { this.rp.camera = this.cam; if (this.ao) this.ao.camera = this.cam; } this.composer.render(); }
     else this.r.render(this.scene, this.cam);
@@ -1129,6 +1137,11 @@ Object.assign(Editor.prototype, {
 
   // ---------- 카메라: 놓기 · 카메라로 보기(시야 체크) · 지금 화면에 맞추기 · 미리보기 창 ----------
   cams() { return this.m.ents.filter((e) => e.type === "cam"); },
+  // 사람 실루엣이 카메라를 바라보게 (스케치업의 '카메라를 향함')
+  faceCam(cam) {
+    const v = new THREE.Vector3();
+    for (const o of this.faceMe || []) { const par = o.parent; if (!par) continue; par.getWorldPosition(v); o.rotation.z = Math.atan2(cam.position.x - v.x, -(cam.position.y - v.y)) - par.rotation.z; }
+  },
   camSetVis(on) {
     this.root.traverse((o) => { if (o.userData && o.userData.camHelper) o.visible = on; });
     // 기즈모 · 스냅 점 · 치수선도 카메라 화면에는 안 나오게
@@ -1201,11 +1214,11 @@ Object.assign(Editor.prototype, {
     this.pc2 = this.pc2 || new THREE.PerspectiveCamera(40, 1, 0.3, 2000);
     this.camApply(R.e, this.pc2, R.w, R.h);
     const r = this.r, dpr = r.getPixelRatio(), H = this.host.clientHeight;
-    this.camSetVis(false);
+    this.camSetVis(false); this.faceCam(this.pc2);
     r.setScissorTest(true); r.setScissor(R.x, H - R.y - R.h, R.w, R.h); r.setViewport(R.x, H - R.y - R.h, R.w, R.h);
     r.render(this.scene, this.pc2);
     r.setScissorTest(false); r.setViewport(0, 0, this.host.clientWidth, H);
-    this.camSetVis(true);
+    this.camSetVis(true); this.faceCam(this.cam);
     void dpr;
   },
 
