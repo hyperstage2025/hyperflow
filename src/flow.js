@@ -117,22 +117,55 @@ class Flow {
     try { await getJson(PORT, "/json/version"); return true; } catch { return false; }
   }
   async launch(url, opt) {
-    if (await this.alive()) return;
+    if (await this.alive()) {
+      // 사일런트로 숨겨 돌던 브라우저를 '라이브'로 바꿨으면, 쉬는 동안 보이는 창으로 다시 연다
+      // 반대로 '사일런트'인데 보이는 창이 떠 있으면, 쉬는 동안 숨은 브라우저로 바꿔 연다 (창을 닫아도 작업이 끊기지 않게)
+      const wantHidden = this.windowMode === "back" && !this.needLogin && !process.env.HS_FLOW_NO_HIDDEN;
+      const picking = this.armedAt && Date.now() - this.armedAt < 600000; // 사용자가 창에서 고르는 중이면 건드리지 않음
+      if (!(this.busyCount > 0) && !picking && ((this.headless && !wantHidden) || (!this.headless && wantHidden))) { await this.shutdown(); } else return;
+    }
     const quiet = !!(opt && opt.quiet); // 글·기획만 할 때: 창을 띄우지 않고 최소화로 켠다
     const exe = findBrowser();
     if (!exe) throw new Error("크롬 또는 엣지를 찾지 못했습니다. 크롬을 설치해 주세요.");
     const args = ["--remote-debugging-port=" + PORT, "--user-data-dir=" + profileDir(), "--no-first-run", "--no-default-browser-check",
       "--disable-background-timer-throttling", "--disable-renderer-backgrounding", "--disable-backgrounding-occluded-windows", "--window-size=1500,1000", url || FLOW_HOME];
-    if (process.env.HS_FLOW_HEADLESS) args.unshift("--headless=new");
-    if (quiet || this.windowMode === "back") args.unshift("--start-minimized");
+    // 사일런트 모드: 창이 아예 없는 숨은 브라우저(같은 로그인 프로필) — 사용자가 닫을 창이 없어서 작업이 끊기지 않는다
+    this.headless = !!(process.env.HS_FLOW_HEADLESS || (this.windowMode === "back" && !this.needLogin && !process.env.HS_FLOW_NO_HIDDEN));
+    if (this.headless) args.unshift("--headless=new");
+    else if (quiet || this.windowMode === "back") args.unshift("--start-minimized");
     this.proc = spawn(exe, args, { detached: true, stdio: "ignore" });
     this.proc.unref();
     for (let i = 0; i < 40; i++) { await sleep(500); if (await this.alive()) return; }
     throw new Error("브라우저를 열었지만 연결되지 않았습니다. 이미 같은 프로필의 창이 열려 있다면 닫고 다시 시도하세요.");
   }
+  async shutdown() {
+    try { await this.connect(); await this.cdp.send("Browser.close"); } catch {}
+    this.cdp = null; this.session = null; this.targetId = null;
+    for (let i = 0; i < 20 && (await this.alive()); i++) await sleep(300);
+  }
+  // 작업 중에 Flow 창·탭을 닫아 버려도: 숨은 브라우저로 다시 열어 같은 단계를 한 번 더 한다
+  async revive(fn, what) {
+    const base = this.isWorker ? Object.getPrototypeOf(this) : this;
+    base.busyCount = (base.busyCount || 0) + 1;
+    try {
+      this.submitted = false;
+      try { return await fn(); }
+      catch (e) {
+        const lost = /Target closed|closed|No target|Session with given id|not found|ECONNREFUSED|WebSocket|connect|브라우저를 열었지만/i.test(String(e && e.message || e)) || !(await this.alive());
+        if (!lost) throw e;
+        // 이미 생성 요청을 보낸 뒤에 닫혔으면 다시 보내지 않는다 (크레딧 두 번 쓰지 않게) — 결과는 Flow 프로젝트에 남아 있다
+        if (this.submitted) throw new Error("작업 중에 Flow 창이 닫혀 결과를 받아 오지 못했어요. 생성은 이미 요청돼서 Flow 프로젝트에 결과가 남아 있어요 — '상태 새로고침'으로 가져오거나 다시 실행해 주세요.");
+        this.log("· Flow 창이 닫혔어요. " + (base.windowMode === "back" ? "숨은 창으로 다시 열어" : "다시 열어") + " 이어서 진행해요" + (what ? " (" + what + ")" : ""));
+        this.session = null; this.targetId = null; base.cdp = null; base.session = null; base.targetId = null;
+        if (!(await this.alive())) await base.launch(this.pinnedUrl || base.pinnedUrl || FLOW_HOME, { quiet: true });
+        return await fn();
+      }
+    } finally { base.busyCount = Math.max(0, (base.busyCount || 1) - 1); }
+  }
   async connect() {
     if (this.cdp && !this.cdp.closed) return this.cdp;
     this.cdp = await CDP.connect(PORT);
+    if (this.headless) { try { const v = await this.cdp.send("Browser.getVersion"); this.ua = String(v.userAgent || "").replace(/HeadlessChrome/g, "Chrome"); } catch {} }
     this.session = null; this.targetId = null;
     this.cdp.on("close", () => { this.cdp = null; this.session = null; });
     this.cdp.on("Target.detachedFromTarget", (p) => { if (p.sessionId === this.session) this.session = null; });
@@ -140,8 +173,16 @@ class Flow {
     return this.cdp;
   }
   // 작업 창 보기 방식: show = 내 화면에 띄워 보면서(직접 이어받기 가능) · back = 최소화해 두고 뒤에서 (화면을 가리지 않음)
-  async setWindowMode(mode) { this.windowMode = mode === "back" ? "back" : "show"; if (await this.alive()) { await this.connect(); await this.applyWindowMode(true); } return this.windowMode; }
+  async setWindowMode(mode) {
+    this.windowMode = mode === "back" ? "back" : "show";
+    if (await this.alive()) {
+      if (!(this.busyCount > 0) && this.headless !== (this.windowMode === "back")) { const u = this.pinnedUrl; await this.shutdown(); await this.launch(u || FLOW_HOME, { quiet: true }).catch(() => {}); } // 쉬는 중이면 바로 바꿔 연다
+      else { await this.connect(); await this.applyWindowMode(true); }
+    }
+    return this.windowMode;
+  }
   async applyWindowMode(force) {
+    if (this.headless) return; // 숨은 브라우저는 창이 없다
     if (!this.cdp || !this.targetId) { if (!force) return; }
     const { targetInfos } = await this.cdp.send("Target.getTargets");
     const tid = this.targetId || (targetInfos.find((x) => x.type === "page") || {}).targetId; if (!tid) return;
@@ -171,6 +212,7 @@ class Flow {
       this.session = sessionId; this.cdpRef = cdp;
       cdp.on("Target.detachedFromTarget", (p) => { if (p.sessionId === this.session) this.session = null; });
       await this.send("Page.enable"); await this.send("Runtime.enable"); await this.send("DOM.enable");
+      if (base.headless && base.ua) await this.send("Network.setUserAgentOverride", { userAgent: base.ua }).catch(() => {});
       await this.send("Emulation.setFocusEmulationEnabled", { enabled: true }).catch(() => {});
       return sessionId;
     };
@@ -189,6 +231,7 @@ class Flow {
     const { sessionId } = await this.cdp.send("Target.attachToTarget", { targetId: t.targetId, flatten: true });
     this.session = sessionId; this.targetId = t.targetId;
     await this.send("Page.enable"); await this.send("Runtime.enable"); await this.send("DOM.enable");
+    if (this.headless && this.ua) await this.send("Network.setUserAgentOverride", { userAgent: this.ua }).catch(() => {});
     if (this.windowMode !== "back") await this.cdp.send("Target.activateTarget", { targetId: t.targetId }).catch(() => {});
     await this.applyWindowMode().catch(() => {});
     return sessionId;
@@ -407,7 +450,8 @@ class Flow {
     const ok = await this.waitUntil("return !!__box();", 30000);
     if (!ok) {
       const st = await this.status();
-      if (st.signIn && this.windowMode === "back") { this.windowMode = "show"; await this.applyWindowMode(true).catch(() => {}); this.windowMode = "back"; } // 로그인은 사람이 해야 하니 창을 띄운다
+      if (st.signIn && (this.headless || (Object.getPrototypeOf(this) || {}).headless)) { const b = this.isWorker ? Object.getPrototypeOf(this) : this; b.needLogin = true; await b.shutdown(); await b.launch(url); b.needLogin = false; } // 로그인은 사람이 해야 하니 보이는 창으로
+      else if (st.signIn && this.windowMode === "back") { this.windowMode = "show"; await this.applyWindowMode(true).catch(() => {}); this.windowMode = "back"; }
       if (st.signIn) throw new Error("Flow 창에서 구글 로그인이 필요합니다. 열린 창에서 로그인한 뒤 다시 실행하세요.");
       throw new Error("Flow 프로젝트 화면이 열리지 않았습니다. 연결된 Flow 프로젝트 주소를 확인하세요.");
     }
@@ -548,7 +592,8 @@ class Flow {
 
   // ---------- generate ----------
   // refs: [{file} | {mediaId}] ; returns the new media ids
-  async generate({ url, prompt, refs, timeoutMs, model, ratio, res, think }) {
+  async generate(o) { return this.revive(() => this._generate(o), "이미지 생성"); }
+  async _generate({ url, prompt, refs, timeoutMs, model, ratio, res, think }) {
     await this.ensureProject(url);
     await this.closeDialogs();
     await this.ensureModel(model);
@@ -579,6 +624,7 @@ class Flow {
     const enabled = await this.waitUntil("const b = __btn('생성 시작'); return !!b && !b.disabled && b.getAttribute('aria-disabled') !== 'true';", 6000);
     if (!enabled) throw new Error("Flow의 생성 버튼이 눌리지 않는 상태입니다(비활성). 프롬프트·레퍼런스 업로드가 끝났는지 Flow 창을 확인하세요.");
     const started = await this.clickStart(async () => (await this.mediaIds()).some((x) => !before.has(x)));
+    if (started) this.submitted = true;
     if (!started) throw new Error("생성 버튼을 눌렀지만 Flow가 생성을 시작하지 않았습니다.");
     this.step = "결과 기다리기";
     this.log("생성 요청을 보냈습니다. 결과를 기다리는 중…");
@@ -678,7 +724,8 @@ class Flow {
   }
   // action: edit(그림 전체를 말로 고치기) · object(특정 물체만 고치기) · extract(물체를 투명 배경 컷으로) · color(물체 색을 hex로) · remove(물체 지우기)
   //  text(글자만 바꾸기)는 글자 물체가 있으면 object, 없으면 edit로 처리한다. 결과는 새 미디어로 프로젝트에 생긴다
-  async editMedia(mediaId, { action, object, prompt, hex, model, timeoutMs } = {}) {
+  async editMedia(mediaId, o) { return this.revive(() => this._editMedia(mediaId, o), "편집"); }
+  async _editMedia(mediaId, { action, object, prompt, hex, model, timeoutMs } = {}) {
     const base = await this.openEditor(mediaId);
     const before = new Set(await this.mediaIds().catch(() => []));
     this.step = "Flow 편집: " + action + (object ? " · " + object : "");
@@ -704,6 +751,7 @@ class Flow {
       apply.click(); return '';
     `, 30000);
     if (res) throw new Error("Flow 편집을 시작하지 못했습니다: " + res);
+    this.submitted = true;
     this.log("편집 요청을 보냈습니다. 결과를 기다리는 중…");
     const end = Date.now() + (timeoutMs || 240000);
     let fresh = [];
@@ -749,7 +797,8 @@ class Flow {
     if (!ok) throw new Error("Flow 이미지 메뉴가 열리지 않았습니다.");
   }
 
-  async heart(mediaId) {
+  async heart(mediaId) { return this.revive(() => this._heart(mediaId), "하트"); }
+  async _heart(mediaId) {
     return this.run(`
       const t = __tile(${JSON.stringify(mediaId)}); if (!t) throw new Error('결과 이미지를 Flow 화면에서 찾지 못했습니다');
       if (__qa('button', t).find((b) => b.getAttribute('aria-label') === '즐겨찾기 삭제')) return 'already';
@@ -758,7 +807,8 @@ class Flow {
   }
 
   // Flow's own download: size "1K" | "2K" (4K needs a paid plan). One at a time, waits for the file.
-  async download(mediaId, size) {
+  async download(mediaId, size) { return this.revive(() => this._download(mediaId, size), "다운로드"); }
+  async _download(mediaId, size) {
     size = size || "2K";
     await this.closeDialogs();
     await this.tileMenu(mediaId);
@@ -826,6 +876,8 @@ class Flow {
   }
   // shows a "이 창에서 생성하기" button on top of every tab of the Flow window
   async armPick() {
+    // 숨은 브라우저(사일런트)에서는 고를 창을 보여 줄 수 없으니, 잠깐 보이는 창으로 다시 연다
+    if (this.headless && !(this.busyCount > 0)) { const u = this.pinnedUrl; this.needLogin = true; await this.shutdown(); await this.launch(u || FLOW_HOME); this.needLogin = false; await sleep(2500); }
     const { running, tabs } = await this.listTabs();
     if (!running) throw new Error("Flow 창이 열려 있지 않습니다. 먼저 'Flow 열기'를 누르세요.");
     // 고를 때는 창이 보여야 하니 사일런트 모드여도 잠깐 띄운다
@@ -999,7 +1051,8 @@ class Flow {
   }
 
   // 시작 프레임(레퍼런스)을 붙여 Veo로 영상 한 번 생성 → 새 영상 키 목록
-  async generateVideo({ url, prompt, refs, model, timeoutMs, ratio }) {
+  async generateVideo(o) { return this.revive(() => this._generateVideo(o), "영상 생성"); }
+  async _generateVideo({ url, prompt, refs, model, timeoutMs, ratio }) {
     await this.ensureProject(url);
     await this.closeDialogs();
     await this.ensureVideoModel(model || DEFAULT_VIDEO_MODEL);
@@ -1020,6 +1073,7 @@ class Flow {
     const enabled = await this.waitUntil("const b = __btn('생성 시작'); return !!b && !b.disabled && b.getAttribute('aria-disabled') !== 'true';", 8000);
     if (!enabled) throw new Error("Flow의 생성 버튼이 비활성 상태입니다. 프롬프트·시작 이미지 업로드가 끝났는지 Flow 창을 확인하세요.");
     const started = await this.clickStart(async () => (await this.videoKeys()).some((x) => !before.has(x.key)));
+    if (started) this.submitted = true;
     if (!started) throw new Error("생성 버튼을 눌렀지만 Flow가 영상 생성을 시작하지 않았습니다.");
     this.step = "영상 결과 기다리기";
     this.log("영상 생성 요청을 보냈습니다. 보통 1~4분 걸립니다…");
