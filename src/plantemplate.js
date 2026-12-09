@@ -95,7 +95,7 @@ async function renderTemplatePptx(pages, o, templatePath, out) {
   const contain = (im, x, y, w, h) => { const r = Math.min(w / im.w, h / im.h), pw = im.w * r, ph = im.h * r; return [x + (w - pw) / 2, y + (h - ph) / 2, pw, ph]; };
   for (const sd of slidesFor(pages, o)) {
     if (sd.kind === "cover") { let xml = base.s[1]; xml = setTextAt(xml, 3.33, 3.03, sd.event); xml = setTextAt(xml, 1.67, 3.46, sd.title); xml = setTextAt(xml, 3.48, 4.16, sd.sub); xml = setTextAt(xml, 3.48, 4.40, sd.date); out_.push({ xml, rels: relsOf(1), notes: "" }); continue; }
-    if (sd.kind === "end") { out_.push({ xml: base.s[4], rels: relsOf(4), notes: "" }); continue; }
+    if (sd.kind === "end") { out_.push({ xml: base.s[4], rels: base.r[4].replace(/<Relationship[^>]*notesSlide[^>]*\/>/, ""), notes: "" }); continue; }
     if (sd.kind === "preview") { let xml = setTextAt(base.s[3], 0.48, 0.83, sd.title); const rels = []; const f = sd.img && sd.img.file; if (f && fs.existsSync(f)) { const im = addImg(f, rels, 1); const [x, y, w, h] = contain(im, 0, 0, W, H); xml = xml.replace(/(<p:spTree>[\s\S]*?<\/p:grpSpPr>)/, "$1" + picXml(im.rId, x, y, w, h, "장면 화면")); } out_.push({ xml, rels: relsOf(3, rels), notes: sd.notes }); continue; }
     let xml = dropPictures(base.s[2]); const rels = [];
     xml = setTextAt(xml, 2.93, 0.30, sd.heading); xml = setTextAt(xml, 0.48, 1.26, sd.program || ""); xml = setTextAt(xml, 0.48, 1.72, sd.desc || "");
