@@ -35,9 +35,10 @@
   };
   // 페이퍼 미리보기 — 서버가 만든 디자인 페이지(프리텐다드 · 표지 · 목차 · 문장 · 표 · 타임라인 · 예산 · 스토리보드)를 그대로 보여준다
   function paper(d) {
-    const key = S.cur.id + "|" + PL.orient + "|" + JSON.stringify(d.picks || {}) + "|" + (d.updatedAt || "") + "|" + Object.keys(d.plans || {}).map((k) => (d.plans[k] && d.plans[k].at) || "").join(",");
-    if (PL.htmlKey !== key) { PL.htmlKey = key; PL.html = ""; call("plan2:paper", { id: S.cur.id, orient: PL.orient, company: (S.settings && S.settings.company) || "", fontUrl: location.origin + "/fonts/PretendardVariable.woff2" }).then((r) => { PL.html = r.html; const f = document.getElementById("plFrame"); if (f) f.srcdoc = r.html; }).catch(() => {}); }
-    return '<div class="pl-paper pl-fr">' + (PL.html ? "" : '<div class="pl-wait">페이퍼를 그리는 중…</div>') + '<iframe id="plFrame" title="기획서 페이퍼 미리보기" sandbox="allow-same-origin"' + (PL.html ? ' srcdoc="' + esc(PL.html) + '"' : "") + "></iframe></div>";
+    const key = [S.cur.id, PL.orient, JSON.stringify(d.picks || {}), Object.keys(d.plans || {}).map((k) => (d.plans[k] && d.plans[k].at) || "").join(",")].join("|");
+    if (PL.htmlKey !== key) { PL.htmlKey = key; PL.ver = Date.now(); }
+    const src = "/paper?id=" + encodeURIComponent(S.cur.id) + "&o=" + PL.orient + "&c=" + encodeURIComponent((S.settings && S.settings.company) || "") + "&v=" + PL.ver;
+    return '<div class="pl-paper pl-fr"><iframe id="plFrame" title="기획서 페이퍼 미리보기" src="' + esc(src) + '"></iframe></div>';
   }
   Object.assign(ACT, {
     plView(d) { PL.view = d.v; render(); },
