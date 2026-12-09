@@ -58,7 +58,8 @@ module.exports = function register({ handle, workspace, progress, settings, invo
   const vtrack = []; // 영상 한 개씩 기록 (순서·남은 시간 표시용)
   const pname = (id) => { try { return readJson(path.join(projDir(id), "project.json"), {}).name || id; } catch { return id; } };
   let chain = Promise.resolve(); // every Flow action waits its turn: never two at once
-  const queue = (fn) => { const p = chain.then(fn, fn); chain = p.catch(() => {}); return p; };
+  let qDepth = 0; // 대기열에 걸린 작업 수 (생성 중이면 1 이상)
+  const queue = (fn) => { qDepth++; const run = () => Promise.resolve().then(fn).finally(() => { qDepth--; }); const p = chain.then(run, run); chain = p.catch(() => {}); return p; };
 
   function event(e) {
     // 화면을 새로 열어도 진행 정도가 보이게 서버에도 기억해 둔다
@@ -359,7 +360,7 @@ module.exports = function register({ handle, workspace, progress, settings, invo
   });
 
   // ---------- planner (Claude Code on this PC) ----------
-  handle("planner:status", ({ force } = {}) => Object.assign(planner.status(!!force), { engine: engine(), codex: codex.status(!!force), gemini: geminiState() }));
+  handle("planner:status", ({ force } = {}) => Object.assign(planner.status(!!force), { engine: engine(), adEngine: adEngine(), codex: codex.status(!!force), gemini: geminiState() }));
   handle("codex:login", async () => {
     let opened = false, timer = null;
     const st = await codex.login({
@@ -788,12 +789,17 @@ module.exports = function register({ handle, workspace, progress, settings, invo
   // 작업 창: 보면서(직접) / 뒤에서(백그라운드) — 설정에 기억
   try { flow.windowMode = (settings && settings.publicView().workWindow) || "show"; } catch {}
   handle("flow:windowMode", async ({ mode }) => { const m = await flow.setWindowMode(mode).catch(() => (flow.windowMode = mode === "back" ? "back" : "show")); try { settings.update({ workWindow: m }); } catch {} return m; });
-  handle("flow:pin", ({ id, targetId }) => queue(async () => {
-    const info = await flow.pin(targetId);
-    if (id && info.project) { const job = read(id); job.flowUrl = info.url; write(id, job); }
-    event({ log: "생성 위치 지정: " + (info.title || info.url) + (info.project ? "" : " (아직 Flow 프로젝트 화면이 아닙니다 — 그 탭에서 프로젝트를 열어 주세요)"), changed: true });
-    return info;
-  }));
+  handle("flow:pin", ({ id, targetId }) => {
+    const doPin = async () => {
+      const info = await flow.pin(targetId);
+      if (id && info.project) { const job = read(id); job.flowUrl = info.url; write(id, job); }
+      event({ log: "생성 위치 지정: " + (info.title || info.url) + (info.project ? "" : " (아직 Flow 프로젝트 화면이 아닙니다 — 그 탭에서 프로젝트를 열어 주세요)"), changed: true });
+      return info;
+    };
+    // 생성 중이면 지금 장면이 끝난 뒤에 바꾼다 — 버튼이 대답 없이 멈춰 있던 문제 (예전엔 생성이 다 끝날 때까지 기다렸음)
+    if (qDepth > 0) { queue(doPin).catch((e) => event({ log: "생성 위치를 바꾸지 못했어요: " + (e.message || e), error: true })); return { pending: true }; }
+    return queue(doPin);
+  });
   handle("flow:unpin", async () => { await flow.unpin(); return true; });
 
   // ---------- Flow window ----------
@@ -964,8 +970,11 @@ module.exports = function register({ handle, workspace, progress, settings, invo
     if (eng === "gemini") return { engine: eng, text: await gemini.ask(R + prompt, { images: imgs }) };
     return { engine: eng, text: await planner.runPrompt(prompt, { cwd, rules: rules || "", timeoutMs: 300000 }) };
   };
-  handle("planner:ask", async ({ id, prompt, rules, images }) => {
-    const eng = engine(), cwd = id ? projDir(id) : os.tmpdir(), imgs = Array.isArray(images) ? images : [];
+  // AD 채팅 담당: 따로 고를 수 있다 (비워 두면 기획 담당과 같음)
+  const adEngine = () => { const e = settings && settings.publicView().adEngine; return e === "codex" || e === "gemini" || e === "claude" ? e : engine(); };
+  handle("planner:setAdEngine", ({ engine: e }) => { settings.update({ adEngine: e === "codex" || e === "gemini" || e === "claude" ? e : "" }); return adEngine(); });
+  handle("planner:ask", async ({ id, prompt, rules, images, role }) => {
+    const eng = role === "ad" ? adEngine() : engine(), cwd = id ? projDir(id) : os.tmpdir(), imgs = Array.isArray(images) ? images : [];
     const R = (rules ? rules + "\n\n" : "") + require("./house").HOUSE + "\n\n";
     if (eng === "codex") return { engine: eng, text: await codex.exec(R + prompt, { cwd, images: imgs }) };
     if (eng === "gemini") return { engine: eng, text: await gemini.ask(R + prompt, { images: imgs }) };

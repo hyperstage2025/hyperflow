@@ -253,7 +253,7 @@ module.exports = function ({ handle, invoke, workspace, progress, settings }) {
     const g = await invoke("gen:read", { id });
     const items = g.items || [];
     const list = items.map((it, i) => (i + 1) + ". " + it.title + " — " + String(it.desc || "").slice(0, 120) + " | prompt: " + String(it.prompt || "").slice(0, 160) + " | 결과 " + it.results.length + "장, 좋음 " + it.results.filter((r) => r.liked).length + ", 채택 " + it.results.filter((r) => r.aFile).length).join("\n");
-    const r = await invoke("planner:ask", { id, rules: SYNC_RULES, prompt: context(id, g) + "\n\n## 지금 장면 (번호)\n" + (list || "없음") + "\n\n## 바뀐 내용\n" + note });
+    const r = await invoke("planner:ask", { id, role: "ad", rules: SYNC_RULES, prompt: context(id, g) + "\n\n## 지금 장면 (번호)\n" + (list || "없음") + "\n\n## 바뀐 내용\n" + note });
     const j = parseJson(r.text);
     const at = (n) => items[Number(n) - 1];
     const rm = [...new Set((j.remove || []).map(at).filter(Boolean))];
@@ -436,7 +436,7 @@ module.exports = function ({ handle, invoke, workspace, progress, settings }) {
         if (/(골라|고르|선별|검수|추천|채택)/.test(text) && /(a\s*컷|컷|이미지|결과|후보|사진)/i.test(text) && (g.items || []).some((x) => x.results.length)) {
           plan = { reply: "결과를 직접 보고 장면마다 가장 좋은 컷을 골라 볼게요.", direction: "", bible: "keep", scenes: { add: 0 }, rewrite: false, draw: "none", ops: [{ op: "review", scene: "*", confirm: /(채택|확정|받아|2k|다운)/i.test(text) }], plan: ["검수 담당: 장면마다 결과를 보고 추천 컷 고르기"] };
         } else {
-          const r = await invoke("planner:ask", { id, rules: RULES, prompt: context(id, g) + (global.HF_CAPS ? "\n\n" + global.HF_CAPS.textFor() : "") + "\n\n## 사용자의 지시\n" + text });
+          const r = await invoke("planner:ask", { id, role: "ad", rules: RULES, prompt: context(id, g) + (global.HF_CAPS ? "\n\n" + global.HF_CAPS.textFor() : "") + "\n\n## 사용자의 지시\n" + text });
           plan = parseJson(r.text);
         }
         const items = g.items || [], b = g.bible || {};

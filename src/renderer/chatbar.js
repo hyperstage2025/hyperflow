@@ -1,7 +1,11 @@
 /* 명령창 — 오른쪽 패널에서 말로 지시·질문·파일 찾기 (첨부: 붙여넣기·끌어다 놓기·여러 파일). 진행·보고·승인 요청이 대화로 돌아온다. */
 /* global S, HM, GEN, ACT, esc, ico, call, toast, render, openProject, mdLite, runAction */
 (function () {
-  const CH = (window.CH = { open: false, msgs: [], busy: false, orders: {}, target: "auto", loaded: false, att: [] });
+  // AD 채팅 담당 AI (Claude · ChatGPT · Gemini) — 설정에서 처음 정하고, 채팅창에서 바로 바꿀 수 있다
+const AD_ENG = { claude: "Claude", codex: "ChatGPT", gemini: "Gemini" };
+const adEngNow = () => { const s = typeof S !== "undefined" && S.settings; const e = (s && s.adEngine) || (s && s.plannerEngine) || "claude"; return AD_ENG[e] ? e : "claude"; };
+const adEngSel = () => '<span class="wceng" role="group" aria-label="AD 채팅 AI">' + Object.entries(AD_ENG).map(([k, l]) => '<button class="' + (adEngNow() === k ? "on" : "") + '" data-act="wcEngine" data-e="' + k + '" title="AD 채팅을 ' + l + '로 진행">' + l + "</button>").join("") + "</span>";
+const CH = (window.CH = { open: false, msgs: [], busy: false, orders: {}, target: "auto", loaded: false, att: [] });
   const ST = { "완료": "ok", "순서 대기": "run", "진행 중": "run", "정리 중": "run", "그리는 중": "run", "승인 대기": "warn", "멈춤": "err", "오류": "err" };
   const ROLE = { direction: "AI 디렉터", planning: "기획", generate: "생성", review: "검수" };
   const el = document.createElement("aside"); el.id = "wchat"; document.body.appendChild(el);
@@ -106,14 +110,14 @@
   function workBody() {
     const ex = kickoffPending() ? ["이 자료로 기획부터 영상까지 쭉 가 줘", "30초 · 16:9로 만들 거야", "기획만 먼저 정리해 줘"] : curPid() ? ["이대로 이어서 진행해줘", "좋음·채택 아닌 이미지 다 지워줘", "기획 바뀌었어, 장면 새 기획에 맞게 정리해줘", "2번 장면 맨 앞으로 옮겨줘", "비율 9:16으로 바꿔줘", "지금 어디까지 됐어?"] : ["오프닝 영상 시안 만들어줘", "share에서 무대 도면 찾아줘", "자료 분석해서 산출물 목록 만들어줘"];
     return '<div class="wctg">' + targetSel() + "</div>" +
-      '<div class="wcmsgs" id="wcMsgs">' + (threadMsgs().length ? threadHtml() : '<div class="wcempty"><b>말로 지시하세요</b><p>일을 맡기면 AI 디렉터가 나눠서 진행하고, 진행 상황과 승인 요청이 여기로 돌아와요. 질문·파일 찾기도 여기서 해요. 파일은 끌어다 놓거나 Ctrl+V로 붙여넣으면 함께 보내져요.</p></div>') +
+      '<div class="wcmsgs" id="wcMsgs">' + (threadMsgs().length ? threadHtml() : '<div class="wcempty"><b>무엇을 만들까요?</b><p>하고 싶은 작업을 편하게 적어 주세요. AD가 단계를 나눠 진행하고, 진행 상황과 확인할 것을 이 창에 알려 드려요. 자료 파일은 끌어다 놓거나 Ctrl+V로 함께 보낼 수 있어요.</p></div>') +
       (CH.busy ? '<div class="wcm ai"><div class="wcb typing"><span></span><span></span><span></span></div></div>' : "") + "</div>" +
       (kickoffPending() ? '<button class="wcdrop" data-act="wcAttach">' + ico("clip") + "<span><b>파일을 여기로 끌어다 놓기</b><em>Ctrl+V 붙여넣기 · PDF · 한글 · 워드 · PPT · 이미지 · 영상 · 도면</em></span></button>" : "") +
       '<div class="wcex">' + ex.map((t) => '<button data-act="wcEx" data-t="' + esc(t) + '">' + esc(t) + "</button>").join("") + "</div>" +
       '<div class="wccomp" id="wcComp">' + attHtml() +
       '<textarea id="wcText" rows="2" placeholder="' + (curPid() ? esc(pname(curPid())) + "에 보낼 말을 적어 주세요" : "보낼 말을 적어 주세요 — 예: 오늘 마감 리스트 정리해서 팀에 공유") + '">' + esc(CH.draft || "") + "</textarea>" +
       '<div class="wccr"><button class="ib wcattb" data-act="wcAttach" title="파일 첨부 (여러 개 선택 가능)" aria-label="파일 첨부">' + ico("clip") + "</button>" +
-      '<span class="wchint">Ctrl+V 붙여넣기 · 끌어다 놓기<br>여러 파일 한 번에 · 최대 20개</span>' +
+      adEngSel() + '<span class="wchint">Ctrl+V · 끌어다 놓기</span>' +
       '<button class="btn primary small wcsend" data-act="wcSend" title="전송 (Enter)" aria-label="전송"' + (CH.busy ? " disabled" : "") + ">" + ico("send") + "</button></div></div>";
   }
   function attHtml() {
@@ -195,7 +199,7 @@
       }
       return;
     }
-    const tabs = '<div class="wch"><div class="wctabs"><button class="' + (CH.tab === "work" ? "on" : "") + '" data-act="wcTab" data-t="work"><span class="wcav">AD</span><span class="wcti"><b>AD · 채팅</b><small>● 연결됨</small></span>' + (sm.wait ? ' <i class="warn">' + sm.wait + "</i>" : "") + "</button>" +
+    const tabs = '<div class="wch"><div class="wctabs"><button class="' + (CH.tab === "work" ? "on" : "") + '" data-act="wcTab" data-t="work"><span class="wcav">AD</span><span class="wcti"><b>AD · 채팅</b><small>● ' + AD_ENG[adEngNow()] + '</small></span>' + (sm.wait ? ' <i class="warn">' + sm.wait + "</i>" : "") + "</button>" +
       '<button class="' + (CH.tab === "msg" ? "on" : "") + '" data-act="wcTab" data-t="msg">팀 메신저' + (un ? " <i>" + un + "</i>" : "") + "</button></div>" +
       '<button class="ib wcdock" data-act="wcDock" title="' + (CH.dock === "bottom" ? "오른쪽 옆으로 보기" : "화면 아래에 크게 보기") + '">' + (CH.dock === "bottom" ? '<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M15 4v16"/></svg>' : '<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M3 12h18"/></svg>') + "</button>" +
       '<button class="ib" data-act="dropOpen" title="상자 보내기 (팀원에게 파일을 선물 상자로)">' + ico("drop") + "</button>" + '<button class="ib' + (CH.pin ? " on" : "") + '" data-act="wcPin" title="' + (CH.pin ? "고정 풀기 (쓰지 않으면 저절로 접혀요)" : "펼친 채로 고정") + '">' + ico("pin") + "</button>" +
@@ -226,7 +230,7 @@
     const box = el.querySelector("#wcMsgs"); if (!box) return paint();
     box.innerHTML = threadMsgs().length || CH.busy ? threadHtml() + (CH.busy ? '<div class="wcm ai"><div class="wcb typing"><span></span><span></span><span></span></div></div>' : "") : box.innerHTML;
     box.scrollTop = box.scrollHeight;
-    const w = el.querySelector('.wctabs [data-t="work"]'), sm = summary(); if (w) w.innerHTML = '<span class="wcav">AD</span><span class="wcti"><b>AD · 채팅</b><small>● 연결됨</small></span>' + (sm.wait ? ' <i class="warn">' + sm.wait + "</i>" : "");
+    const w = el.querySelector('.wctabs [data-t="work"]'), sm = summary(); if (w) w.innerHTML = '<span class="wcav">AD</span><span class="wcti"><b>AD · 채팅</b><small>● ' + AD_ENG[adEngNow()] + '</small></span>' + (sm.wait ? ' <i class="warn">' + sm.wait + "</i>" : "");
   }
   window.wchatPaint = paint;
 
@@ -247,6 +251,13 @@
     wcAttach() { const i = document.createElement("input"); i.type = "file"; i.multiple = true; i.onchange = () => addAtt(i.files); i.click(); },
     wcAttRm(d) { const a = CH.att.splice(Number(d.i), 1)[0]; if (a && a.thumb) try { URL.revokeObjectURL(a.thumb); } catch {} paint(); },
     async wcClear() { if (!confirm("명령 기록을 모두 지울까요? (팀 작업 기록은 프로덕션에 그대로 남아요)")) return; CH.msgs = await call("work:clear"); paint(); },
+    async wcEngine(d) {
+      const e = d && d.e; if (!e) return;
+      const r = await call("planner:setAdEngine", { engine: e }).catch((x) => { toast("바꾸지 못했어요: " + (x.message || x), true); return null; });
+      if (!r) return; S.settings = Object.assign(S.settings || {}, { adEngine: e }); paint();
+      if (typeof GEN !== "undefined") { GEN.planner = await call("planner:status").catch(() => GEN.planner); if (typeof render === "function") render(); }
+      toast("AD 채팅을 " + AD_ENG[r] + "로 진행해요." + (r === "codex" ? " (ChatGPT Codex 로그인이 필요해요)" : r === "gemini" ? " (Gemini 로그인이 필요해요)" : ""));
+    },
     async wcSend() {
       const t = el.querySelector("#wcText"); const text = (t ? t.value : "").trim(); if ((!text && !CH.att.length) || CH.busy) return;
       const pid = targetPid();

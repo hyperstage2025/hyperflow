@@ -652,3 +652,8 @@ html.app-factory #chatGrip, body.ob-on #chatGrip { display: none !important; }
 .dialog { background: #151933; }
 html.theme-black .dialog { background: #141417; }
 #modal { background: rgba(4, 5, 10, 0.82); backdrop-filter: blur(6px); }
+/* 드롭다운 목록: 흰 바탕에 흰 글자로 안 보이던 문제 — 어두운 바탕·밝은 글자로 고정 */
+select { color-scheme: dark; }
+select option, select optgroup { background: #1a1d36; color: #e9ebff; }
+select option:disabled { color: #7d82a8; }
+html.theme-black select option { background: #1c1c21; }

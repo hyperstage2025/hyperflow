@@ -112,9 +112,12 @@ function tabRows(tabs) {
 async function pinTab(targetId) {
   stopPickPoll();
   call("flow:disarm").catch(() => {});
-  const info = await call("flow:pin", { id: S.cur.id, targetId });
+  let info;
+  try { info = await call("flow:pin", { id: S.cur ? S.cur.id : null, targetId }); }
+  catch (e) { return toast("이 탭으로 지정하지 못했어요: " + (e.message || e), true); }
   closeDialog();
-  if (info.project) { G().flowUrl = info.url; toast("이 탭에서 생성합니다: " + (info.title || "Flow 프로젝트")); }
+  if (info.pending) { toast("지금 생성 중이라, 진행 중인 장면이 끝나면 이 탭으로 바꿔요."); GEN.flow = await call("flow:status").catch(() => GEN.flow); return render(); }
+  if (info.project) { if (S.cur) G().flowUrl = info.url; toast("이 탭에서 생성합니다: " + (info.title || "Flow 프로젝트")); }
   else toast("지정했습니다. 그 탭에서 사용할 Flow 프로젝트를 열어 주세요 — 열린 프로젝트에서 생성합니다.", true);
   GEN.flow = await call("flow:status").catch(() => GEN.flow);
   render();

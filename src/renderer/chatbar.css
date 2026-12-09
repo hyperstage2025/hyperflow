@@ -190,3 +190,7 @@ body.wc-bottom .setupgo { position: static !important; }
 .fxad { height: 100%; display: flex; }
 .fxad #wchat.wcd.open { position: static !important; width: 100% !important; height: 100% !important; padding: 8px !important; border: 0; background: transparent; }
 .fxad #wchat .wcdock, .fxad #wchat [data-act="wcFold"], .fxad #wchat [data-act="wcPin"], .fxad #wchat [data-t="msg"], .fxad #wchat .wcres { display: none !important; }
+/* AD 채팅 담당 AI 고르기 */
+.wceng { display: inline-flex; gap: 2px; padding: 2px; border-radius: 999px; background: rgba(255,255,255,.05); border: 1px solid rgba(255,255,255,.08); flex: none; }
+.wceng button { border: 0; background: transparent; color: var(--dim, #9aa3c8); font-size: 11px; padding: 3px 8px; border-radius: 999px; cursor: pointer; font-family: inherit; }
+.wceng button.on { background: rgba(143,155,255,.22); color: #e9ebff; font-weight: 600; }

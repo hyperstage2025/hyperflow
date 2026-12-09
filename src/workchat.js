@@ -59,7 +59,7 @@ module.exports = function ({ handle, invoke, progress, workspace }) {
   async function newProjectFor(text) {
     let name = "", mode = "";
     try {
-      const r = await invoke("planner:ask", { id: null, rules: "너는 프로젝트 이름을 짓는다. JSON 한 줄만 답한다: {\"name\":\"짧은 한국어 이름(공백 대신 밑줄 가능, 20자 이내)\",\"mode\":\"image|video|stage3d|plan\"}", prompt: "사용자 지시: " + text });
+      const r = await invoke("planner:ask", { id: null, role: "ad", rules: "너는 프로젝트 이름을 짓는다. JSON 한 줄만 답한다: {\"name\":\"짧은 한국어 이름(공백 대신 밑줄 가능, 20자 이내)\",\"mode\":\"image|video|stage3d|plan\"}", prompt: "사용자 지시: " + text });
       const m = /\{[\s\S]*\}/.exec(r.text || ""); if (m) { const j = JSON.parse(m[0]); name = String(j.name || "").trim(); mode = j.mode; }
     } catch {}
     if (!name) name = text.replace(/[^\w가-힣\s]/g, " ").trim().split(/\s+/).slice(0, 3).join("_").slice(0, 20) || "새 작업";
@@ -87,7 +87,7 @@ module.exports = function ({ handle, invoke, progress, workspace }) {
     const cur = await invoke("project:read", { id: pid }).then((d) => d.project || {}).catch(() => ({}));
     let j = {};
     try {
-      const r = await invoke("planner:ask", { id: pid, rules: "너는 영상 제작 프로덕션의 작업 설명을 정리한다. 사용자의 말에 있는 것만 JSON 한 줄로 답한다. 없는 값은 빈 문자열. {\"purpose\":\"무엇을 만드는지 한 줄\",\"intent\":\"기획 의도·내용 2~3문장\",\"screen\":\"화면 크기나 장치 (예: 13680x540 LED)\",\"ratio\":\"16:9|21:9|9:16|1:1|4:3 또는 빈값\",\"seconds\":\"길이(초, 숫자만)\",\"due\":\"마감일\",\"must\":\"꼭 들어갈 것\",\"avoid\":\"피할 것\",\"questions\":[\"빠진 중요한 정보에 대한 짧은 질문 최대 3개\"]}", prompt: "기존 정보: " + JSON.stringify({ purpose: cur.purpose, intent: cur.intent, screen: cur.screen, ratio: cur.ratio, seconds: cur.seconds, due: cur.due, must: cur.must, avoid: cur.avoid }) + "\n\n사용자의 말: " + text });
+      const r = await invoke("planner:ask", { id: pid, role: "ad", rules: "너는 영상 제작 프로덕션의 작업 설명을 정리한다. 사용자의 말에 있는 것만 JSON 한 줄로 답한다. 없는 값은 빈 문자열. {\"purpose\":\"무엇을 만드는지 한 줄\",\"intent\":\"기획 의도·내용 2~3문장\",\"screen\":\"화면 크기나 장치 (예: 13680x540 LED)\",\"ratio\":\"16:9|21:9|9:16|1:1|4:3 또는 빈값\",\"seconds\":\"길이(초, 숫자만)\",\"due\":\"마감일\",\"must\":\"꼭 들어갈 것\",\"avoid\":\"피할 것\",\"questions\":[\"빠진 중요한 정보에 대한 짧은 질문 최대 3개\"]}", prompt: "기존 정보: " + JSON.stringify({ purpose: cur.purpose, intent: cur.intent, screen: cur.screen, ratio: cur.ratio, seconds: cur.seconds, due: cur.due, must: cur.must, avoid: cur.avoid }) + "\n\n사용자의 말: " + text });
       const m = /\{[\s\S]*\}/.exec(r.text || ""); if (m) j = JSON.parse(m[0]);
     } catch {}
     const next = Object.assign({}, cur);

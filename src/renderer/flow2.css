@@ -634,3 +634,7 @@ html.shell-win.app-factory .fxtop { padding-right: 132px !important; }
 .abtrail img { width: 64px; height: 36px; object-fit: cover; border-radius: 6px; opacity: .7; cursor: zoom-in; border: 1px solid transparent; }
 .abtrail img.lk { opacity: 1; border-color: rgba(143,151,255,.6); }
 @media (max-width: 900px) { .abrow { grid-template-columns: 28px 1fr; } .abinfo { grid-column: 2; } }
+.engcard { margin-bottom: 12px; display: flex; flex-direction: column; gap: 10px; }
+.engrow { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
+.engrow > div:first-child { flex: 1; min-width: 180px; display: flex; flex-direction: column; gap: 2px; }
+.engrow .muted { font-size: 12px; }
