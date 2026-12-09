@@ -34,7 +34,7 @@ const MANUAL_FLOW_TOOLS = [
 ];
 const DEFAULT = {
   tools: {
-    flow: { name: "Google Flow", imageModels: ["Nano Banana 2.1", "Nano Banana 3", "Nano Banana 2 Lite"], videoModels: ["Veo 3.1 Lite", "Veo 3.1 Fast", "Veo 3.1 Quality"], options: ["1K", "2K", "낮음", "보통", "높음", "매우 철저함"] },
+    flow: { name: "Google Flow", imageModels: ["Nano Banana 2.1", "Nano Banana 3", "Nano Banana 2 Lite"], videoModels: ["Veo 3.1 Lite", "Omni 1.2 Flash"], options: ["1K", "2K", "낮음", "보통", "높음", "매우 철저함"] },
     runway: { name: "Runway", note: "Unlimited 모드만 사용" },
     higgsfield: { name: "Higgsfield", note: "영상만 · 생성 전 크레딧 고지" },
     chatgpt: { name: "ChatGPT 이미지" },

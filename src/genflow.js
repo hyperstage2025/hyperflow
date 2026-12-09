@@ -1164,7 +1164,7 @@ module.exports = function register({ handle, workspace, progress, settings, invo
     return f;
   }
   // 영상 한 개 만들기 (승인 후에만 호출) → 저장한 기록
-  async function makeVideo(id, itemId, { tool, model, prompt, mediaId, source, hfCost, ratio, duration }, onWorker) {
+  async function makeVideo(id, itemId, { tool, model, prompt, mediaId, source, hfCost, ratio, duration, count }, onWorker) {
     const job = read(id), it = job.items.find((x) => x.id === itemId);
     if (!it) throw new Error("장면을 찾을 수 없습니다.");
     let r = mediaId ? it.results.find((x) => x.mediaId === mediaId) : null;
@@ -1210,25 +1210,31 @@ module.exports = function register({ handle, workspace, progress, settings, invo
       const F = flow.worker("vid:" + itemId);
       if (onWorker) onWorker(F);
       try {
-        const keys = await F.generateVideo({ url: job.flowUrl || flow.pinnedUrl, prompt: pr, refs, model: vm, ratio: ratio || projRatio(id) });
+        const keys = await F.generateVideo({ url: job.flowUrl || flow.pinnedUrl, prompt: pr, refs, model: vm, ratio: ratio || projRatio(id), count });
         vkey = keys[0];
         out = await F.fetchVideo(vkey);
-        var extra = keys.length;
+        // 장면당 여러 개(x2·x4)를 골랐으면 나머지도 모두 받아 같은 장면 영상으로 저장한다
+        var more = [];
+        for (const k of keys.slice(1)) { try { more.push({ key: k, out: await F.fetchVideo(k) }); } catch (e) { event({ log: (it.title || "장면") + ": 영상 하나를 받지 못했어요 (" + e.message + ") — Flow 창에 있어요." }); } }
       } catch (e) { const b = await F.snapshot(diagDir(id), "영상실패", e); if (b) event({ log: "진단 기록 저장: 04_생성/_진단/" + b, diag: true }); throw e; } finally { F.close(); }
-      if (extra > 1) event({ log: "Flow가 영상 " + extra + "개를 만들었습니다. 첫 번째만 받았습니다 (나머지는 Flow 창에 있습니다)." });
     }
-    const name = unique(vidDir(id, true), safe(it.title) + "_" + (tool === "runway" ? "RW" : tool === "higgsfield" ? "HF" : "Veo") + "_" + newId(), out.ext && VIDEO_EXT.test(out.ext) ? out.ext : ".mp4");
-    fs.writeFileSync(path.join(vidDir(id), name), out.buffer);
-    const rec = { id: newId(), key: vkey, tool: tool === "runway" || tool === "higgsfield" ? tool : "flow", model: usedModel, prompt: pr, source: rel, fromMedia: mediaId || "", file: name, at: now(), liked: false };
+    const tag = tool === "runway" ? "RW" : tool === "higgsfield" ? "HF" : /^Omni/i.test(usedModel.replace(/^Flow · /, "")) ? "Omni" : "Veo";
+    const all = [{ key: vkey, out }].concat(typeof more !== "undefined" ? more : []);
+    const recs = [];
+    for (const v of all) {
+      const name = unique(vidDir(id, true), safe(it.title) + "_" + tag + "_" + newId(), v.out.ext && VIDEO_EXT.test(v.out.ext) ? v.out.ext : ".mp4");
+      fs.writeFileSync(path.join(vidDir(id), name), v.out.buffer);
+      recs.push({ id: newId(), key: v.key, tool: tool === "runway" || tool === "higgsfield" ? tool : "flow", model: usedModel, prompt: pr, source: rel, fromMedia: mediaId || "", file: name, at: now(), liked: false });
+    }
     const j2 = read(id), t2 = j2.items.find((x) => x.id === itemId);
-    t2.videos.push(rec); write(id, j2);
+    t2.videos.push(...recs); write(id, j2);
     // 영상리스트.json: 사람이 보기 쉬운 기록
     const lf = path.join(vidDir(id), VID_LIST), log = readJson(lf, []);
-    log.push(Object.assign({ scene: t2.title, sceneId: itemId }, rec));
+    for (const rec of recs) log.push(Object.assign({ scene: t2.title, sceneId: itemId }, rec));
     fs.writeFileSync(lf, JSON.stringify(log, null, 2), "utf8");
-    usage.inc(tool === "runway" ? "runwayVideos" : tool === "higgsfield" ? "hfVideos" : "flowVideos", 1);
-    event({ log: (it.title || "장면") + ": 영상 저장 — " + VID_DIR + "/" + name, changed: true });
-    return rec;
+    usage.inc(tool === "runway" ? "runwayVideos" : tool === "higgsfield" ? "hfVideos" : "flowVideos", recs.length);
+    event({ log: (it.title || "장면") + ": 영상 " + (recs.length > 1 ? recs.length + "개 " : "") + "저장 — " + VID_DIR + "/" + recs.map((r) => r.file).join(", "), changed: true });
+    return recs[0];
   }
   // 여러 개를 차례로 (중지 가능)
   handle("vid:run", ({ id, jobs, approved }) => {

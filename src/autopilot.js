@@ -48,6 +48,8 @@ function readMode(t) {
 module.exports = function ({ handle, invoke, workspace, settings, read, write, update, report, step, ping, parseJson, context, busy, enqueue, kick, now, newId }) {
   const projDir = (id) => workspace().projDir(id);
   const pj = (id) => { try { return JSON.parse(fs.readFileSync(path.join(projDir(id), "project.json"), "utf8")); } catch { return {}; } };
+  const vidPreset = () => { let s = {}; try { s = settings.publicView() || {}; } catch {} return { model: /^(Veo|Omni)/i.test(s.videoModel || "") ? s.videoModel : VID_MODEL, count: [1, 2, 4].includes(Number(s.videoCount)) ? Number(s.videoCount) : 1 }; };
+  const vidLabel = () => { const v = vidPreset(); return v.model + (v.count > 1 ? " · 장면당 " + v.count + "개" : ""); };
   const learned = () => { try { return settings.publicView().autopilot || {}; } catch { return {}; } };
   const learn = (o) => { try { settings.update({ autopilot: Object.assign({}, learned(), o) }); } catch {} };
 
@@ -286,7 +288,7 @@ module.exports = function ({ handle, invoke, workspace, settings, read, write, u
       if (o.approved && o.approved.images) return;
       const g = await invoke("gen:read", { id });
       const imgs = g.items.reduce((n, it) => n + (it.stage === "탐색" && (it.variants || []).some((v) => v.on) ? it.variants.filter((v) => v.on).length : 1), 0);
-      waitGate(id, o.id, "plan", "계획이 준비됐어요. 장면 " + g.items.length + "개 · 이미지 " + imgs + "장(Flow · " + IMG_MODEL + ")" + (o.want.video ? " · 영상 " + g.items.length + "개(Flow · " + VID_MODEL + ")" : "") +
+      waitGate(id, o.id, "plan", "계획이 준비됐어요. 장면 " + g.items.length + "개 · 이미지 " + imgs + "장(Flow · " + IMG_MODEL + ")" + (o.want.video ? " · 영상 " + g.items.length * vidPreset().count + "개(Flow · " + vidLabel() + ")" : "") +
         ". '계획 보고 승인'을 눌러 장면 설명·프롬프트와 진행 방식을 확인해 주세요." + (g.flowUrl ? "" : "\n※ 이 프로덕션에 연결된 Flow 창이 아직 없어요. 승인 전에 생성 탭에서 'Flow 열기 → 생성할 창 지정'을 해 주세요."), "계획을 확인하고 승인해 주세요.");
       return "wait";
     },
@@ -332,7 +334,7 @@ module.exports = function ({ handle, invoke, workspace, settings, read, write, u
       if (o.approved && o.approved.video) return;
       const g = await invoke("gen:read", { id });
       const n = g.items.filter((it) => it.results.some((r) => r.aFile || r.aPick)).length;
-      waitGate(id, o.id, "video", "A컷 " + n + "개로 영상 " + n + "개를 만들 차례예요 (Flow · " + VID_MODEL + "). '영상 승인'을 누르면 시작해요.", "영상 만들기를 승인해 주세요.");
+      waitGate(id, o.id, "video", "A컷 " + n + "개로 영상 " + n * vidPreset().count + "개를 만들 차례예요 (Flow · " + vidLabel() + "). '영상 승인'을 누르면 시작해요.", "영상 만들기를 승인해 주세요.");
       return "wait";
     },
     async video(id, o) {
@@ -342,7 +344,7 @@ module.exports = function ({ handle, invoke, workspace, settings, read, write, u
       for (const it of g.items) {
         const a = it.results.slice().reverse().find((r) => r.aFile || r.aPick);
         if (!a || (it.videos || []).some((v) => v.fromMedia === a.mediaId)) continue;
-        jobs.push({ itemId: it.id, tool: "flow", model: VID_MODEL, mediaId: a.mediaId, prompt: it.motion || motionOf(it) });
+        jobs.push({ itemId: it.id, tool: "flow", model: vidPreset().model, count: vidPreset().count, mediaId: a.mediaId, prompt: it.motion || motionOf(it) });
       }
       if (jobs.length) {
         const base = g.items.reduce((n, it) => n + (it.videos || []).length, 0);

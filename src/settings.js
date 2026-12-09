@@ -57,6 +57,7 @@ function publicView() {
     tourProject5: !!s.tourProject5,
     flowModel: s.flowModel || "Nano Banana 2.1",
     videoModel: s.videoModel || "Veo 3.1 Lite",
+    videoCount: [1, 2, 4].includes(Number(s.videoCount)) ? Number(s.videoCount) : 1,
     runwayModel: s.runwayModel || "",
     runwayImageModel: s.runwayImageModel || "",
     runwaySession: s.runwaySession && typeof s.runwaySession === "object" ? s.runwaySession : {},
@@ -84,7 +85,7 @@ function publicView() {
 
 function update(patch) {
   const s = load();
-  for (const k of ["workspace", "imageTool", "videoTool", "textTool", "plannerEngine", "adEngine", "adModel", "downloadDir", "setupDone", "flowSignedIn", "tourApp2", "tourProject5", "teamRoles", "flowModel", "videoModel", "runwayModel", "runwayImageModel", "runwaySession", "gptModel", "imgTool", "vidTool", "hfImageModel", "hfVideoModel", "hfVideoDur", "roles", "plugins", "rolesDone", "company", "suggestLevel", "shareRoots", "teamRoot", "autopilot", "workWindow"]) if (patch[k] !== undefined) s[k] = patch[k];
+  for (const k of ["workspace", "imageTool", "videoTool", "textTool", "plannerEngine", "adEngine", "adModel", "downloadDir", "setupDone", "flowSignedIn", "tourApp2", "tourProject5", "teamRoles", "flowModel", "videoModel", "videoCount", "runwayModel", "runwayImageModel", "runwaySession", "gptModel", "imgTool", "vidTool", "hfImageModel", "hfVideoModel", "hfVideoDur", "roles", "plugins", "rolesDone", "company", "suggestLevel", "shareRoots", "teamRoot", "autopilot", "workWindow"]) if (patch[k] !== undefined) s[k] = patch[k];
   save(s);
   return publicView();
 }

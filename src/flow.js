@@ -6,6 +6,7 @@ const FLOW_MODELS = ["Nano Banana 2.1", "Nano Banana 3", "Nano Banana 2 Lite"]; 
 // 영상 모델: 기본은 Veo 3.1 Lite (Flow 메뉴 이름이 'Veo 3.1 - Lite'처럼 조금씩 달라서 패턴으로 찾는다)
 const VIDEO_MODELS = [
   { id: "Veo 3.1 Lite", re: /Veo\s*3\.1\W*Lite/i },
+  { id: "Omni 1.2 Flash", re: /Omni\s*1\.2\W*Flash/i },
   { id: "Veo 3.1 Fast", re: /Veo\s*3\.1\W*Fast/i },
   { id: "Veo 3.1 Quality", re: /Veo\s*3\.1\W*(Quality|품질)/i },
 ];
@@ -1049,7 +1050,8 @@ class Flow {
 
   // ================= 영상 (Flow · Veo) =================
   // 설정 패널에서 동영상 모드 + 원하는 Veo 모델로 맞춘다
-  async ensureVideoModel(model) {
+  async ensureVideoModel(model, count) {
+    const nWant = [1, 2, 3, 4].includes(Number(count)) ? Number(count) : 1;
     // 자동 업데이트로 알게 된 새 영상 모델(Veo·Omni 새 버전)도 이름 그대로 고른다
     let want = VIDEO_MODELS.find((x) => x.id === model);
     if (!want && /^(Veo|Omni|Gemini Omni)\b/i.test(String(model || ""))) { want = { id: String(model), re: new RegExp(String(model).replace(/[.*+?^${}()|[\]\\]/g, "\\$&").replace(/\s+/g, "\\W*"), "i") }; VIDEO_MODELS.unshift(want); }
@@ -1093,8 +1095,8 @@ class Flow {
         if (!it) { const names = [...document.querySelectorAll('[role=menuitem], [role=menuitemradio], [role=option]')].map((e) => e.innerText.replace(/\\s+/g, ' ').trim()).filter(Boolean).slice(0, 8).join(' / '); document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })); return '모델 목록에 없습니다 (목록: ' + names + ')'; }
         it.click(); await S(800);
       }
-      // 채택 컷을 첫 장면 그대로 쓰도록 '프레임'(시작 프레임) 방식, 장면마다 영상 1개(x1)
-      for (const re of [/프레임/, /^x1$/]) { const r = [...ov().querySelectorAll('[role=radio]')].find((b) => re.test((b.innerText || '').replace(/crop_free|\\s+/g, ' ').trim())); if (r && r.getAttribute('aria-checked') !== 'true') { r.click(); await S(600); } }
+      // 채택 컷을 첫 장면 그대로 쓰도록 '프레임'(시작 프레임) 방식, 장면마다 고른 개수(x1·x2·x4)
+      for (const re of [/프레임/, /^x${nWant}$/]) { const r = [...ov().querySelectorAll('[role=radio]')].find((b) => re.test((b.innerText || '').replace(/crop_free|\\s+/g, ' ').trim())); if (r && r.getAttribute('aria-checked') !== 'true') { r.click(); await S(600); } }
       document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
       await S(300);
       if (findBtn((b) => b.getAttribute('aria-label') === '모델 제품군 선택')) { trig.click(); await S(300); }
@@ -1115,10 +1117,10 @@ class Flow {
 
   // 시작 프레임(레퍼런스)을 붙여 Veo로 영상 한 번 생성 → 새 영상 키 목록
   async generateVideo(o) { return this.revive(() => this._generateVideo(o), "영상 생성"); }
-  async _generateVideo({ url, prompt, refs, model, timeoutMs, ratio }) {
+  async _generateVideo({ url, prompt, refs, model, timeoutMs, ratio, count }) {
     await this.ensureProject(url);
     await this.closeDialogs();
-    await this.ensureVideoModel(model || DEFAULT_VIDEO_MODEL);
+    await this.ensureVideoModel(model || DEFAULT_VIDEO_MODEL, count);
     await this.ensureRatio(ratio);
     this.step = "프롬프트 비우기";
     await this.clearPrompt();
@@ -1146,7 +1148,9 @@ class Flow {
       await sleep(4000);
       const fresh = (await this.videoKeys()).filter((x) => !before.has(x.key));
       if (fresh.length !== found.length) { found = fresh; stableSince = Date.now(); }
-      if (found.length && Date.now() - stableSince > 12000) break;
+      const nWant = [1, 2, 3, 4].includes(Number(count)) ? Number(count) : 1;
+      if (found.length >= nWant && Date.now() - stableSince > 6000) break;
+      if (found.length && Date.now() - stableSince > 45000) break; // 일부만 나오고 멈춘 경우
       const err = await this.run("const t = __qa('[role=alert], .mat-mdc-snack-bar-label, simple-snack-bar').map((e) => e.innerText.trim()).filter(Boolean).join(' / '); return /(실패|오류|정책|위반|할당량|한도|크레딧이 부족|failed|error|policy|quota|insufficient)/i.test(t) ? t : '';");
       if (err && !found.length) throw new Error("Flow: " + err);
     }

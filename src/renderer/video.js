@@ -2,9 +2,8 @@
 // 후보·채택 이미지를 시작 컷으로 영상 클립을 만든다. 생성은 확인창에서 승인해야만 시작된다 (한 번에 하나씩).
 // 결과는 프로젝트의 03_영상 폴더에 저장되고 채택 컷 화면 아래 '영상'에 모인다.
 const VID_MODELS = [
-  { id: "Veo 3.1 Lite", desc: "기본 · 빠르고 크레딧 적게", def: true },
-  { id: "Veo 3.1 Fast", desc: "더 선명 · 크레딧 더 씀" },
-  { id: "Veo 3.1 Quality", desc: "최고 품질 · 크레딧 많이 씀" },
+  { id: "Veo 3.1 Lite", desc: "기본 · 8초 · 크레딧 적게", def: true },
+  { id: "Omni 1.2 Flash", desc: "Gemini Omni · 4초 · 빠름" },
 ];
 const allVideos = () => G().items.flatMap((it) => (it.videos || []).map((v) => ({ it, v })));
 const vidRunning = () => !!(G().video && G().video.running);
@@ -83,13 +82,14 @@ function genVideoDialog(targets, opts) {
   return new Promise((resolve) => {
     let tool = opts.tool || (S.settings && S.settings.vidTool) || "flow";
     let model = VID_MODELS.some((x) => x.id === (S.settings && S.settings.videoModel)) ? S.settings.videoModel : VID_MODELS[0].id;
+    let vcount = [1, 2, 4].includes(Number(S.settings && S.settings.videoCount)) ? Number(S.settings.videoCount) : 1;
     const rwModel = (GEN.sites && GEN.sites.runwayModel) || "";
     const shared = targets.length === 1 ? (targets[0].prompt || "") : "";
     const rows = targets.map((t, i) => '<div class="vrow">' + (t.img ? '<img src="' + esc(t.img) + '" alt="">' : "") + '<div class="vrowb"><div class="vrowt"><span class="muted">' + String(i + 1).padStart(2, "0") + "</span> <b>" + esc(t.title || "컷") + "</b></div>" +
       (targets.length > 1 ? '<textarea class="vpEach" data-i="' + i + '" rows="2" placeholder="움직임 프롬프트(영어) — 비우면 아래 공통 프롬프트">' + esc(t.prompt || "") + "</textarea>" : "") + "</div></div>").join("");
     const m = dialogBox("<h2>영상을 만들까요?</h2>" +
       '<div class="tsum" id="vSum"></div><div class="tsel" id="vSel">' +
-      '<div class="toolpick"><button class="tp' + (tool === "flow" ? " on" : "") + '" data-tool="flow"><b>Google Flow</b><span id="vFlowSub">' + esc(model) + "</span></button>" +
+      '<div class="toolpick"><button class="tp' + (tool === "flow" ? " on" : "") + '" data-tool="flow"><b>Google Flow</b><span id="vFlowSub">' + esc(model + (vcount > 1 ? " · 장면당 " + vcount + "개" : "")) + "</span></button>" +
       '<button class="tp' + (tool === "runway" ? " on" : "") + '" data-tool="runway"><b>Runway</b><span id="vRwSub">Unlimited 모드 · ' + esc(rwModel || "화면 설정 모델") + "</span></button>" +
       '<button class="tp' + (tool === "higgsfield" ? " on" : "") + '" data-tool="higgsfield"><b>Higgsfield</b><span>웹 구독 크레딧 · 모든 모델</span></button></div>' +
       '<div class="hfdur hidden" id="vDurRow"><span class="mdlh">길이</span><select id="vDur"><option value="">화면 설정</option><option>3</option><option>4</option><option>5</option><option>6</option><option>8</option><option>10</option><option>12</option><option>15</option></select><span class="muted small">초 · 모델이 지원하는 길이만 맞춰져요</span></div>' +
@@ -104,7 +104,7 @@ function genVideoDialog(targets, opts) {
       if (!y.dataset.base) y.dataset.base = y.innerHTML;
       y.innerHTML = isHf && hfp && hfp.model ? (est && est.ok ? "승인 · 총 " + Number(est.total).toLocaleString() + " 크레딧으로 생성" : hfp.busy ? "크레딧 확인 중…" : "예상 크레딧 확인") : y.dataset.base; };
     const TN = { flow: "Google Flow", runway: "Runway · Unlimited", higgsfield: "Higgsfield" };
-    const summary = () => { const md = tool === "flow" ? model : tool === "runway" ? rwPick || "화면 설정 모델" : (hfp && hfp.model) || (S.settings && S.settings.hfVideoModel) || "모델 미정";
+    const summary = () => { const md = tool === "flow" ? model + (vcount > 1 ? " · 장면당 " + vcount + "개" : "") : tool === "runway" ? rwPick || "화면 설정 모델" : (hfp && hfp.model) || (S.settings && S.settings.hfVideoModel) || "모델 미정";
       const open = !$("#vSel", m).classList.contains("collapsed");
       $("#vSum", m).innerHTML = '<span class="muted">도구 · 모델</span><b>' + esc(TN[tool] + " · " + md + (tool === "higgsfield" && $("#vDur", m).value ? " · " + $("#vDur", m).value + "초" : "")) + '</b><button class="btn small ghost" id="vSw">' + (open ? "접기" : "바꾸기") + "</button>";
       $("#vSw", m).onclick = () => { $("#vSel", m).classList.toggle("collapsed"); summary(); }; };
@@ -115,12 +115,13 @@ function genVideoDialog(targets, opts) {
       if (tool === "runway") { rwp = modelPicker($("#vModels", m), { site: "runway", kind: "video", model: rwPick, onPick: (x) => { rwPick = x; $("#vRwSub", m).textContent = "Unlimited 모드 · " + (x || "화면 설정 모델"); note(); } }); yesState(); return; }
       yesState();
       $("#vModels", m).innerHTML = tool === "flow" ? '<span class="mdlh">모델</span>' + VID_MODELS.map((x) => '<button class="mdl' + (x.id === model ? " on" : "") + '" data-model="' + esc(x.id) + '"><b>' + esc(x.id) + (x.def ? " <em>기본</em>" : "") + "</b><span>" + esc(x.desc) + "</span></button>").join("") +
-        (model !== VID_MODELS[0].id ? '<span class="mdlnote warn">기본(Veo 3.1 Lite)이 아닌 모델이에요. 크레딧을 더 씁니다.</span>' : "") : "";
-      m.querySelectorAll(".mdl").forEach((b) => (b.onclick = () => { model = b.dataset.model; $("#vFlowSub", m).textContent = model; models(); note(); }));
+        '<span class="mdlh">장면당 영상</span>' + [1, 2, 4].map((n) => '<button class="mdl vcnt' + (n === vcount ? " on" : "") + '" data-cnt="' + n + '"><b>' + n + "개</b><span>" + (n === 1 ? "기본" : "골라 쓰기 · 크레딧 " + n + "배") + "</span></button>").join("") : "";
+      m.querySelectorAll(".mdl[data-model]").forEach((b) => (b.onclick = () => { model = b.dataset.model; $("#vFlowSub", m).textContent = model + (vcount > 1 ? " · 장면당 " + vcount + "개" : ""); models(); note(); }));
+      m.querySelectorAll(".mdl[data-cnt]").forEach((b) => (b.onclick = () => { vcount = Number(b.dataset.cnt); $("#vFlowSub", m).textContent = model + (vcount > 1 ? " · 장면당 " + vcount + "개" : ""); models(); note(); }));
     };
     const note = () => {
       $("#vNote", m).textContent = tool === "flow"
-        ? "Google Flow · " + model + " · 이미지를 시작 컷으로 한 개씩 순서대로 · 총 " + targets.length + "개 · 크레딧은 Flow 화면 표시 기준입니다. 결과는 03_영상에 저장됩니다."
+        ? "Google Flow · " + model + " · 채택 컷을 시작 프레임으로 · 장면 " + targets.length + "개 × " + vcount + " = 영상 " + targets.length * vcount + "개 · 크레딧은 Flow 화면 표시 기준입니다. 결과는 03_영상에 저장됩니다."
         : tool === "higgsfield" ? "Higgsfield · 웹 구독 크레딧 · 총 " + targets.length + "개, 한 개씩 순서대로 · 생성 직전에 화면의 크레딧을 다시 읽어, 확인한 금액보다 비싸거나 잔액이 모자라면 멈춥니다. 결과는 03_영상에 저장됩니다."
         : "Runway · Unlimited(Explore) 모드 전용 · 총 " + targets.length + "개 · 크레딧 모드로 보이면 생성하지 않고 멈춥니다. 모델: " + (rwPick ? rwPick + " (Runway 창에서 이 모델로 바꿔서 만들어요)" : "Runway 화면 설정 그대로") + " · 대기열에 따라 오래 걸릴 수 있습니다.";
     };
@@ -140,10 +141,10 @@ function genVideoDialog(targets, opts) {
         if (!hfp.est.ok) return toast("Higgsfield 잔액이 모자라서 생성할 수 없어요.", true);
       }
       closeDialog();
-      if (S.settings && tool === "flow") S.settings.videoModel = model;
+      if (S.settings && tool === "flow") { S.settings.videoModel = model; S.settings.videoCount = vcount; call("settings:update", { videoModel: model, videoCount: vcount }).catch(() => {}); }
       if (S.settings && tool === "higgsfield") S.settings.hfVideoModel = hfp.model;
       if (tool === "runway" && rwPick !== rwModel) { call("runway:setModel", { model: rwPick }).catch(() => {}); if (GEN.sites) GEN.sites.runwayModel = rwPick; }
-      resolve({ tool, model: tool === "flow" ? model : tool === "higgsfield" ? hfp.model : rwPick, prompts: each, hfCost: tool === "higgsfield" ? hfp.est.cost : undefined, duration: tool === "higgsfield" ? $("#vDur", m).value : undefined });
+      resolve({ tool, model: tool === "flow" ? model : tool === "higgsfield" ? hfp.model : rwPick, count: tool === "flow" ? vcount : 1, prompts: each, hfCost: tool === "higgsfield" ? hfp.est.cost : undefined, duration: tool === "higgsfield" ? $("#vDur", m).value : undefined });
     };
   });
 }
@@ -156,7 +157,7 @@ async function startVideos(targets, opts) {
   // 쓴 프롬프트는 컷에 기억해 둔다 (다음에 다시 쓸 때 채워짐)
   targets.forEach((t, i) => { const it = G().items.find((x) => x.id === t.itemId); if (it && pick.prompts[i]) it.videoPrompt = pick.prompts[i]; });
   await saveGen();
-  const r = await call("vid:run", { id: S.cur.id, approved: true, jobs: targets.map((t, i) => ({ itemId: t.itemId, mediaId: t.mediaId || "", source: t.source || "", tool: pick.tool, model: pick.model, prompt: pick.prompts[i], hfCost: pick.hfCost, duration: pick.duration })) });
+  const r = await call("vid:run", { id: S.cur.id, approved: true, jobs: targets.map((t, i) => ({ itemId: t.itemId, mediaId: t.mediaId || "", source: t.source || "", tool: pick.tool, model: pick.model, count: pick.count, prompt: pick.prompts[i], hfCost: pick.hfCost, duration: pick.duration })) });
   if (r && r.queued) { G().video = { queued: r.queued }; S.tab = "videos"; try { VQ.q = await call("vid:queue"); } catch {} render(); return toast("다른 영상을 만드는 중이라 " + r.queued + "번째로 기다려요. 이 화면에서 순서와 남은 시간을 볼 수 있어요."); }
   G().video = { running: true }; S.tab = "videos"; try { VQ.q = await call("vid:queue"); } catch {} render();
   const waitN = targets.filter((t) => { const it = G().items.find((x) => x.id === t.itemId), r = it && it.results.find((x) => x.mediaId === t.mediaId); return r && r.aPick && !r.aFile; }).length;
