@@ -437,6 +437,8 @@ require("./workchat")({ handle, invoke, progress, workspace });
 require("./share")({ handle, workspace, progress });
 require("./collab")({ handle, progress, workspace, settings, platform });
 require("./edit")({ handle, workspace, progress, invoke });
+require("./feedback")({ handle, progress });
+require("./license")({ handle });
 // 데스크톱 앱 창 조작: 다른 앱(hyperflow ↔ hyperfactory) 열기 · 작게 보기 · 항상 위
 handle("app:win", ({ cmd }) => new Promise((ok, bad) => {
   if (!process.listenerCount("hs-win")) return bad(new Error("이 기능은 PC 앱에서만 쓸 수 있어요."));

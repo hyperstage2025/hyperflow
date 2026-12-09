@@ -80,7 +80,7 @@ module.exports = function register({ handle, workspace, progress, planner, codex
   }
   // 덱 재료: 기획안 + 제작 리스트(개요 · 제작물 · 확인할 것) + 스토리보드 콘티(스토리보드 탭 → 없으면 생성 리스트의 A컷)
   const DESIGN = require("./plandesign");
-  function deckFor(id, title, local) {
+  function deckFor(id, title, local, orient) {
     const doc = merged(id, title), pd = workspace().projDir(id);
     const rj = (f, d) => { try { return JSON.parse(fs.readFileSync(f, "utf8")); } catch { return d; } };
     const plan = rj(path.join(pd, "제작리스트.json"), {}) || {};
@@ -96,14 +96,14 @@ module.exports = function register({ handle, workspace, progress, planner, codex
       }
     }
     if (!cuts.length) cuts = boardCuts(id, local).map((c) => Object.assign(c, { img: c.file ? url(c.file) : "" }));
-    const ex = { project: pname(id), cuts, items: plan.items || [], overview: plan.overview || {}, questions: plan.questions || [] };
+    const ex = { orient, project: pname(id), cuts, items: plan.items || [], overview: plan.overview || {}, questions: plan.questions || [] };
     return { doc, ex, pages: DESIGN.buildDeck(doc, ex) };
   }
   const clean = (t) => String(t == null ? "" : t).trim();
   const pname = (id) => { try { return workspace().readProjectMeta(id).name || id; } catch { return id; } };
   handle("plan2:paper", ({ id, orient, company, fontUrl, title }) => {
     const doc = merged(id, title);
-    const dk = deckFor(id, title, false);
+    const dk = deckFor(id, title, false, orient);
     return { html: DESIGN.renderHtml(dk.pages, { orient, company, project: dk.ex.project, fontFace: fontFace(fontUrl), kk }) };
   });
   handle("plan2:export", async ({ id, format, title, company, orient }) => {
@@ -143,7 +143,7 @@ module.exports = function register({ handle, workspace, progress, planner, codex
       const out = path.join(d, unique(d, base, ".docx")); fs.writeFileSync(out, buf); return { path: out, name: path.basename(out) };
     }
     if (format === "pptx" || format === "pdf") {
-      const dk = deckFor(id, title, true), o = { orient: L ? "landscape" : "portrait", company, project: dk.ex.project, kk };
+      const dk = deckFor(id, title, true, L ? "landscape" : "portrait"), o = { orient: L ? "landscape" : "portrait", company, project: dk.ex.project, kk };
       if (format === "pptx") { const out = path.join(d, unique(d, base, ".pptx")); await DESIGN.renderPptx(dk.pages, o, require("pptxgenjs"), out); return { path: out, name: path.basename(out) }; }
       let electron = null; try { electron = require("electron"); } catch {}
       if (!electron || !electron.BrowserWindow) throw new Error("PDF 저장은 설치한 앱에서만 됩니다");
