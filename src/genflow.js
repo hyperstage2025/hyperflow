@@ -1145,7 +1145,13 @@ module.exports = function register({ handle, workspace, progress, settings, invo
   async function makeVideo(id, itemId, { tool, model, prompt, mediaId, source, hfCost, ratio, duration }, onWorker) {
     const job = read(id), it = job.items.find((x) => x.id === itemId);
     if (!it) throw new Error("장면을 찾을 수 없습니다.");
-    const r = mediaId ? it.results.find((x) => x.mediaId === mediaId) : null;
+    let r = mediaId ? it.results.find((x) => x.mediaId === mediaId) : null;
+    // 채택 표시만 된 컷이면 영상으로 넘어가기 전에 원본(하트·2K/4K)을 받아 01_시안에 정리한다 (한 장씩 차례로)
+    if (r && r.aPick && !r.aFile && !source) {
+      event({ log: (it.title || "장면") + " — 영상 전에 채택 컷 원본을 받는 중", project: id });
+      try { await finalizeOne(id, itemId, mediaId); } catch (e) { event({ log: (it.title || "장면") + ": 원본을 받지 못해 후보 이미지로 진행해요 (" + (e.message || e) + ")", project: id }); }
+      r = (read(id).items.find((x) => x.id === itemId) || it).results.find((x) => x.mediaId === mediaId) || r;
+    }
     const src = source ? path.join(projDir(id), source) : r ? sourceOf(id, it, r) : null;
     if (src && !fs.existsSync(src)) throw new Error("시작 이미지 파일이 없습니다: " + source);
     const rel = src ? path.relative(projDir(id), src) : "";
@@ -1506,11 +1512,28 @@ module.exports = function register({ handle, workspace, progress, settings, invo
   });
 
   // ---------- 확정: A-cut = heart in Flow + 2K download → 01_시안 ----------
+  // 채택(표시만): 후보에서 고른 것을 '채택 컷' 보드에 모아 과정을 보여 준다. 원본(하트·2K/4K 다운로드)은 영상으로 넘어갈 때 받는다
+  handle("gen:choose", ({ id, itemId, mediaId, on }) => {
+    const job = read(id), it = job.items.find((x) => x.id === itemId), r = it && it.results.find((x) => x.mediaId === mediaId);
+    if (!r) throw new Error("결과를 찾을 수 없습니다.");
+    r.aPick = on !== false; if (r.aPick) r.aPickAt = now(); else delete r.aPickAt;
+    write(id, job); event({ changed: true, project: id });
+    return view(id);
+  });
+  // 채택 표시만 된 컷의 원본을 받는다 (하트 + 2K/4K, 한 장씩 차례로) — 영상으로 넘어갈 때 · '원본 받기'를 눌렀을 때
+  let finChain = Promise.resolve();
+  const finalizeOne = (id, itemId, mediaId) => (finChain = finChain.catch(() => {}).then(() => invoke("gen:pick", { id, itemId, mediaId })));
+  handle("gen:finalizeA", async ({ id, itemIds }) => {
+    const job = read(id), want = itemIds && itemIds.length ? new Set(itemIds) : null; let n = 0, fail = [];
+    for (const it of job.items) { if (want && !want.has(it.id)) continue; for (const r of it.results) if (r.aPick && !r.aFile) { try { event({ log: (it.title || "장면") + " — 채택 컷 원본 받는 중", project: id }); await finalizeOne(id, it.id, r.mediaId); n++; } catch (e) { fail.push((it.title || "장면") + ": " + (e.message || e)); } } }
+    return Object.assign(view(id), { finalized: n, failed: fail });
+  });
   handle("gen:pick", ({ id, itemId, mediaId }) => queue(async () => {
     const job = read(id);
     const it = job.items.find((x) => x.id === itemId);
     const r = it && it.results.find((x) => x.mediaId === mediaId);
     if (!r) throw new Error("결과를 찾을 수 없습니다.");
+    r.aPick = true;
     if (r.aFile && fs.existsSync(path.join(projDir(id), "01_시안", r.aFile))) return view(id);
     if (/^(ChatGPT|Gemini|Higgsfield|가져온)/.test(String(r.model || ""))) {
       // ChatGPT images are already full size on this PC: copy as the A-cut (no Flow heart/2K)

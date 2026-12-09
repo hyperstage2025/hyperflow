@@ -36,6 +36,34 @@ module.exports = function register({ handle, workspace, progress, invoke }) {
     fs.writeFileSync(f, JSON.stringify(model), "utf8");
     return { ok: true, at: Date.now() };
   });
+  // 저장(버전): 자동 저장과 별개로, 사용자가 '저장'을 누르면 이름 붙은 버전으로 남긴다 → 언제든 그 시점으로 돌아가기
+  const vdir = (id) => dir(id, "저장_버전");
+  const vstamp = () => { const d = new Date(), t = (x) => String(x).padStart(2, "0"); return String(d.getFullYear()).slice(2) + t(d.getMonth() + 1) + t(d.getDate()) + "_" + t(d.getHours()) + t(d.getMinutes()) + t(d.getSeconds()); };
+  handle("cad:saveVersion", ({ id, model, name }) => {
+    if (!model || !Array.isArray(model.ents)) throw new Error("저장할 모델이 없습니다.");
+    fs.writeFileSync(file(id), JSON.stringify(model), "utf8");
+    const nm = String(name || "").replace(/[\\/:*?"<>|\n]/g, " ").trim().slice(0, 40);
+    const f = path.join(vdir(id), vstamp() + (nm ? "_" + nm : "") + ".hfcad.json");
+    fs.writeFileSync(f, JSON.stringify(Object.assign({}, model, { savedName: nm, savedAt: Date.now() })), "utf8");
+    return { file: path.basename(f), at: Date.now() };
+  });
+  handle("cad:versions", ({ id }) => {
+    const d = vdir(id);
+    return fs.readdirSync(d).filter((f) => /\.hfcad\.json$/.test(f)).sort().reverse().map((f) => {
+      let n = 0, nm = ""; try { const j = JSON.parse(fs.readFileSync(path.join(d, f), "utf8")); n = (j.ents || []).length; nm = j.savedName || ""; } catch {}
+      const m = /^(\d{2})(\d{2})(\d{2})_(\d{2})(\d{2})/.exec(f);
+      return { file: f, name: nm, ents: n, when: m ? "20" + m[1] + "." + m[2] + "." + m[3] + " " + m[4] + ":" + m[5] : "" };
+    });
+  });
+  handle("cad:loadVersion", ({ id, file: f }) => {
+    const p2 = path.join(vdir(id), path.basename(String(f || "")));
+    if (!fs.existsSync(p2)) throw new Error("저장한 버전을 찾지 못했어요.");
+    const model = JSON.parse(fs.readFileSync(p2, "utf8")); delete model.savedName; delete model.savedAt;
+    // 지금 모델은 덮이기 전에 자동으로 한 번 남겨 둔다
+    try { if (fs.existsSync(file(id))) fs.copyFileSync(file(id), path.join(vdir(id), vstamp() + "_불러오기 전 자동 보관.hfcad.json")); } catch {}
+    fs.writeFileSync(file(id), JSON.stringify(model), "utf8");
+    return { model };
+  });
   // 내보내기: text(OBJ·DXF·SVG) 또는 dataUrl(PNG)
   handle("cad:saveFile", ({ id, name, text, dataUrl }) => {
     const d = dir(id, "내보내기"), ext = path.extname(String(name || "모델.txt")), base = path.basename(String(name || "모델"), ext).replace(/[\\/:*?"<>|]/g, "_");

@@ -60,11 +60,13 @@
       stageSteps(2, '<div class="cad-seg stg small" role="tablist"><button class="' + (v !== "sheet" ? "on" : "") + '" data-act="stageGo" data-v="model">모델링</button><button class="' + (v === "sheet" ? "on" : "") + '" data-act="stageGo" data-v="sheet">도면 (2D)</button></div>') +
       '<span class="cad-save" id="cadSave"></span>' +
       '<div class="cad-hbtn">' +
+      '<button class="btn" data-act="cadSaveVer" title="지금 모델을 이름 붙여 저장 (Ctrl+S) — 자동 저장과 별개로 이 시점으로 돌아올 수 있어요">' + svg('<path d="M3 3h9l3 3v9H3z"/><path d="M6 3v4h6V3M6 15v-5h6v5"/>', 15) + "저장</button>" +
+      '<button class="btn" data-act="cadVersions" title="저장한 버전 보기 · 불러오기">' + svg('<circle cx="9" cy="9" r="6.5"/><path d="M9 5.5V9l2.5 1.5"/>', 15) + "버전</button>" +
       '<button class="btn primary cad-aibtn" data-act="cadAi" title="말로 설명하면 AI가 3D 부재를 만들고 고쳐요">' + svg('<path d="M9 2.5l1.4 3.6L14 7.5l-3.6 1.4L9 12.5 7.6 8.9 4 7.5l3.6-1.4z"/><path d="M14 12l.6 1.4L16 14l-1.4.6L14 16l-.6-1.4L12 14l1.4-.6z"/>', 15) + "AI 모델링</button>" +
       '<button class="btn" data-act="cadMenu" data-m="in">' + svg('<path d="M9 13V3M5 9l4 4 4-4M3 15h12"/>', 15) + "가져오기</button>" +
       '<button class="btn" data-act="cadMenu" data-m="out">' + svg('<path d="M9 3v10M5 7l4-4 4 4M3 15h12"/>', 15) + "내보내기</button>" +
       '<button class="btn" data-act="cadMenu" data-m="app">' + svg('<rect x="2.5" y="3" width="13" height="10" rx="2"/><path d="M6 16h6"/>', 15) + "외부 앱</button>" +
-      (v === "model" ? '<button class="btn" data-act="cadFs" title="전체화면 (F11)">' + svg('<path d="M3 7V3h4M15 7V3h-4M3 11v4h4M15 11v4h-4"/>', 15) + '전체화면</button><button class="btn primary" data-act="cadView" data-v="sheet">도면 만들기</button>' : '<button class="btn primary" data-act="cadPrint">PDF로 저장 · 인쇄</button>') + "</div></div>" +
+      (v === "model" ? '<button class="btn" data-act="cadFs" title="전체화면 (F11)">' + svg('<path d="M3 7V3h4M15 7V3h-4M3 11v4h4M15 11v4h-4"/>', 15) + '전체화면</button>' : '<button class="btn primary" data-act="cadPrint">PDF로 저장 · 인쇄</button>') + "</div></div>" +
       (v === "sheet" ? sheetHtml() :
       '<div class="cad-body">' +
         '<div class="cad-tools" role="toolbar" aria-label="모델링 도구">' + TOOLS.map(([k, l, key, d]) => '<button class="cad-tb" data-act="cadTool" data-t="' + k + '" title="' + l + " (" + key + ')" aria-label="' + l + '">' + svg(d) + "</button>").join("") +
@@ -138,7 +140,7 @@
   }
   function paintSide() { const el = $("#cadSide"); if (el && CU.ed && CU.view === "model") { el.innerHTML = sideHtml(); el.querySelectorAll("[data-bg]").forEach((x) => { x.style.background = x.dataset.bg; if (x.dataset.img) { x.style.backgroundImage = "url(\"" + x.dataset.img + "\")"; x.style.backgroundSize = "cover"; } }); } }
   function paintTool(t) { document.querySelectorAll(".cad-tb[data-t]").forEach((b) => b.classList.toggle("on", b.dataset.t === t)); }
-  function paintSave(txt) { const el = $("#cadSave"); if (el) el.textContent = txt || (CU.dirty ? "저장 중…" : CU.savedAt ? "저장됨 " + new Date(CU.savedAt).toLocaleTimeString("ko-KR", { hour: "2-digit", minute: "2-digit" }) : ""); }
+  function paintSave(txt) { const el = $("#cadSave"); if (el) el.textContent = txt || (CU.dirty ? "자동 저장 중…" : CU.savedAt ? "자동 저장됨 " + new Date(CU.savedAt).toLocaleTimeString("ko-KR", { hour: "2-digit", minute: "2-digit" }) : ""); }
 
   // ---------- 편집기 붙이기 (render 뒤) ----------
   async function mount() {
@@ -265,6 +267,8 @@
   }
   window.cadFs = cadFs;
   document.addEventListener("fullscreenchange", () => { if (!document.fullscreenElement && document.querySelector(".cadw.fs")) cadFs(false); });
+  // Ctrl+S: 3D 모델링 화면에서 바로 저장(버전)
+  document.addEventListener("keydown", (e) => { if ((e.ctrlKey || e.metaKey) && !e.shiftKey && !e.altKey && (e.key === "s" || e.key === "S" || e.code === "KeyS") && S.view === "project" && (S.tab === "cad" || (S.tab === "stage3d" && CU.ed && CU.host && CU.host.isConnected)) && CU.ed) { e.preventDefault(); e.stopPropagation(); ACT.cadSaveVer(); } }, true);
   document.addEventListener("keydown", (e) => { if (e.key === "F11" && S.view === "project" && (S.tab === "cad" || S.tab === "stage3d") && CU.view === "model") { e.preventDefault(); cadFs(); } }, true);
   function moreMenu(anchor) {
     const ed = CU.ed, host = CU.host; const old = host.querySelector(".cad-addm"); if (old) { old.remove(); return; }
@@ -398,6 +402,26 @@
       };
     },
     cadDel() { CU.ed && CU.ed.del(); },
+    async cadSaveVer() {
+      if (!CU.ed) return;
+      const name = await askText("이 버전의 이름 (비워 둬도 돼요)", "");
+      if (name === null || name === undefined) return;
+      clearTimeout(CU.saveT);
+      try { const r = await call("cad:saveVersion", { id: CU.pid, model: CU.ed.m, name }); CU.dirty = false; CU.savedAt = Date.now(); paintSave(); toast("저장했어요" + (name ? " — " + name : "") + ". '버전'에서 언제든 이 시점으로 돌아올 수 있어요."); }
+      catch (e) { toast("저장하지 못했어요: " + (e.message || e), true); }
+    },
+    async cadVersions() {
+      const list = await call("cad:versions", { id: CU.pid }).catch(() => []);
+      const m = dialogBox('<h3>저장한 버전</h3><p class="muted">자동 저장은 계속 되고, 여기엔 \'저장\'(Ctrl+S)으로 남긴 시점이 쌓여요. 불러오면 지금 모델도 자동으로 한 번 남겨 둬요.</p>' +
+        (list.length ? '<div class="cad-vlist">' + list.map((v) => '<div class="cad-vit"><div><b>' + esc(v.name || "이름 없음") + '</b><span class="muted">' + esc(v.when) + " · 부재 " + v.ents + '개</span></div><button class="btn small" data-vf="' + esc(v.file) + '">불러오기</button></div>').join("") + "</div>"
+          : '<div class="card muted">아직 저장한 버전이 없어요. 위쪽 \'저장\' 버튼이나 Ctrl+S를 눌러 보세요.</div>') +
+        '<div class="row end"><button class="btn" id="cvNo">닫기</button></div>');
+      $("#cvNo", m).onclick = closeDialog;
+      m.querySelectorAll("[data-vf]").forEach((b) => (b.onclick = async () => {
+        try { const r = await call("cad:loadVersion", { id: CU.pid, file: b.dataset.vf }); closeDialog(); CU.ed.push(); CU.ed.m = r.model; CU.ed.sel = new Set(); CU.ed.changed(); if (CU.ed.zoomExtents) CU.ed.zoomExtents(); paintSide(); toast("그 버전을 불러왔어요. (Ctrl+Z로 되돌릴 수 있어요)"); }
+        catch (e) { toast("불러오지 못했어요: " + (e.message || e), true); }
+      }));
+    },
     cadDup() { if (!CU.ed) return; CU.ed.copySel(); CU.ed.paste(); },
     cadScreen() {
       const ed = CU.ed; if (!ed) return; const e = CU.sel.length === 1 ? ed.ent(CU.sel[0].id) : null; if (!e) return;

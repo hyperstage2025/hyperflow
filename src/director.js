@@ -130,7 +130,7 @@ module.exports = function ({ handle, invoke, workspace, progress, settings }) {
   }
   const latest = (it) => it.results.reduce((m, r) => Math.max(m, r.round || 1), 0);
   function whichResults(it, which) {
-    const keep = (r) => r.liked || r.aFile;
+    const keep = (r) => r.liked || r.aFile || r.aPick;
     if (which === "unliked") return it.results.filter((r) => !keep(r));
     if (which === "old") { const L = latest(it); return it.results.filter((r) => (r.round || 1) < L && !keep(r)); }
     if (which === "failed") return it.results.filter((r) => !r.file && !r.url);
@@ -149,7 +149,7 @@ module.exports = function ({ handle, invoke, workspace, progress, settings }) {
   // AI 검수: 장면마다 결과를 직접 보고 가장 좋은 한 장을 'AI 추천'으로 (confirm이면 A컷 확정까지)
   async function reviewPick(id, op) {
     const g = await invoke("gen:read", { id });
-    const its = pickScenes(g.items || [], op).filter((it) => it.results.some((r) => r.file) && (op.confirm ? !it.results.some((r) => r.aFile) : true));
+    const its = pickScenes(g.items || [], op).filter((it) => it.results.some((r) => r.file) && (op.confirm ? !it.results.some((r) => r.aFile || r.aPick) : true));
     if (!its.length) return [op.confirm ? "모든 장면에 이미 채택 컷이 있어요 — 고르기 화면의 채택 컷에서 볼 수 있어요" : "검수할 결과가 없어요"];
     const dir = workspace().projDir(id), picks = [], lines = [];
     const one = async (it) => {
@@ -162,10 +162,10 @@ module.exports = function ({ handle, invoke, workspace, progress, settings }) {
     for (let i = 0; i < its.length; i += 3) await Promise.all(its.slice(i, i + 3).map(one));
     await invoke("gen:aiPick", { id, picks });
     if (op.confirm) {
-      for (const p of picks.filter((x) => x.mediaId)) { try { await invoke("gen:pick", { id, itemId: p.itemId, mediaId: p.mediaId }); } catch (e) { lines.push("A컷 확정 실패: " + (e.message || e)); } }
-      return ["장면 " + picks.filter((x) => x.mediaId).length + "개의 A컷을 골라 확정했어요 (01_시안에 2K)" + (picks.some((x) => !x.mediaId) ? " · " + picks.filter((x) => !x.mediaId).length + "개 장면은 디렉션에 맞는 결과가 없어 고르지 않았어요" : "")].concat(lines.map((l) => "  - " + l));
+      for (const p of picks.filter((x) => x.mediaId)) { try { await invoke("gen:choose", { id, itemId: p.itemId, mediaId: p.mediaId, on: true }); } catch (e) { lines.push("채택 실패: " + (e.message || e)); } }
+      return ["장면 " + picks.filter((x) => x.mediaId).length + "개의 A컷을 골라 채택 컷에 모았어요 (원본은 영상으로 넘어갈 때 받아요)" + (picks.some((x) => !x.mediaId) ? " · " + picks.filter((x) => !x.mediaId).length + "개 장면은 디렉션에 맞는 결과가 없어 고르지 않았어요" : "")].concat(lines.map((l) => "  - " + l));
     }
-    return ["장면 " + picks.length + "개를 검수해서 'AI 추천' 컷을 골랐어요. 고르기 화면에서 확인하고 [AI 추천 모두 A컷으로]를 누르면 확정돼요"].concat(lines.map((l) => "  - " + l));
+    return ["장면 " + picks.length + "개를 검수해서 'AI 추천' 컷을 골랐어요. 고르기 화면에서 확인하고 [AI 추천 모두 채택 컷으로]를 누르면 채택 컷에 모여요"].concat(lines.map((l) => "  - " + l));
   }
   const BRIEF_FIELDS = ["intent", "ratio", "seconds", "screen", "must", "avoid", "due", "purpose", "name"];
   async function applyOps(id, ops) {
@@ -235,7 +235,7 @@ module.exports = function ({ handle, invoke, workspace, progress, settings }) {
         // 편집 대상 한 장 고르기: 채택 컷 → AI 추천·좋음 → 최신
         for (const it of pickScenes(items, op)) {
           const rs = (it.results || []).filter((r) => r.file && !/^(gpt-|gem-|hf-)/.test(r.mediaId || ""));
-          const pickR = (op.which === "latest" ? null : rs.find((r) => r.aFile)) || rs.find((r) => r.aiPick || r.liked) || rs[rs.length - 1];
+          const pickR = (op.which === "latest" ? null : rs.find((r) => r.aFile || r.aPick)) || rs.find((r) => r.aiPick || r.liked) || rs[rs.length - 1];
           if (!pickR) { done.push("'" + it.title + "'에 Flow로 만든 이미지가 없어 편집하지 못했어요"); continue; }
           edits.push({ itemId: it.id, title: it.title, mediaId: pickR.mediaId, file: pickR.file, action: String(op.action || "edit"), object: String(op.object || ""), prompt: String(op.prompt || ""), hex: String(op.hex || ""), why: String(op.why || "") });
         }

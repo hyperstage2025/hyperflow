@@ -159,7 +159,8 @@ async function startVideos(targets, opts) {
   const r = await call("vid:run", { id: S.cur.id, approved: true, jobs: targets.map((t, i) => ({ itemId: t.itemId, mediaId: t.mediaId || "", source: t.source || "", tool: pick.tool, model: pick.model, prompt: pick.prompts[i], hfCost: pick.hfCost, duration: pick.duration })) });
   if (r && r.queued) { G().video = { queued: r.queued }; S.tab = "videos"; try { VQ.q = await call("vid:queue"); } catch {} render(); return toast("다른 영상을 만드는 중이라 " + r.queued + "번째로 기다려요. 이 화면에서 순서와 남은 시간을 볼 수 있어요."); }
   G().video = { running: true }; S.tab = "videos"; try { VQ.q = await call("vid:queue"); } catch {} render();
-  toast("영상 생성을 시작했습니다. 이 화면에서 만드는 과정과 완성 영상을 볼 수 있어요.");
+  const waitN = targets.filter((t) => { const it = G().items.find((x) => x.id === t.itemId), r = it && it.results.find((x) => x.mediaId === t.mediaId); return r && r.aPick && !r.aFile; }).length;
+  toast("영상 생성을 시작했습니다." + (waitN ? " 먼저 채택 컷 원본 " + waitN + "장을 한 장씩 받아 01_시안에 정리한 뒤 영상을 만들어요." : " 이 화면에서 만드는 과정과 완성 영상을 볼 수 있어요."));
 }
 
 Object.assign(ACT, {
@@ -247,7 +248,7 @@ Object.assign(ACT, {
     const making = new Set(((VQ.q && VQ.q.rows) || []).filter((r) => S.cur && r.id === S.cur.id).map((r) => r.itemId));
     for (const it of G().items) {
       if ((it.videos || []).length || making.has(it.id)) continue;
-      const r = it.results.filter((x) => x.aFile).pop();
+      const r = it.results.filter((x) => x.aFile || x.aPick).pop();
       if (r) targets.push({ itemId: it.id, mediaId: r.mediaId, title: it.title, img: r.fitUrl || r.aUrl || r.url, prompt: it.videoPrompt || "" });
     }
     if (!targets.length) return toast(making.size ? "남은 채택 컷은 모두 지금 만드는 중이에요." : "영상이 없는 채택 컷이 없습니다.", true);
@@ -284,7 +285,7 @@ const fmtMin = (ms) => { const s = Math.max(0, Math.round(ms / 1000)); return s 
 const TOOL_KO = { flow: "Flow", runway: "Runway", higgsfield: "Higgsfield" };
 function vpThumb(row) {
   const it = G().items.find((x) => x.id === row.itemId); if (!it) return "";
-  const r = (row.mediaId && it.results.find((x) => x.mediaId === row.mediaId)) || it.results.slice().reverse().find((x) => x.aFile) || it.results[it.results.length - 1];
+  const r = (row.mediaId && it.results.find((x) => x.mediaId === row.mediaId)) || it.results.slice().reverse().find((x) => x.aFile || x.aPick) || it.results[it.results.length - 1];
   return r ? r.aUrl || r.fitUrl || r.url || "" : "";
 }
 function vpLive() {

@@ -108,11 +108,11 @@ document.addEventListener("toggle", (e) => {
 function tabPick() {
   const g = G();
   const res = (g.items || []).reduce((n, it) => n + it.results.length, 0);
-  const a = (g.items || []).reduce((n, it) => n + it.results.filter((r) => r.aFile).length, 0);
+  const a = (g.items || []).reduce((n, it) => n + it.results.filter(isA).length, 0);
   const sub = GEN.pickSub === "acuts" ? "acuts" : "cands";
   const seg = '<div class="seg"><button class="' + (sub === "cands" ? "on" : "") + '" data-act="pickSub" data-s="cands">후보 <em>' + res + "</em></button>" +
     '<button class="' + (sub === "acuts" ? "on" : "") + '" data-act="pickSub" data-s="acuts">채택 컷 <em>' + a + "</em></button>" +
-    '<span class="muted seghint">' + (sub === "cands" ? "좋음 = 다음 생성 참고 · 채택 컷 = 최종 확정(2K 저장) · 🗑 = 휴지통" : "확정한 컷은 01_시안 폴더에 저장돼 있어요.") + "</span></div>";
+    '<span class="muted seghint">' + (sub === "cands" ? "좋음 = 다음 생성 참고 · 하트 = 채택 컷에 모으기 · 🗑 = 휴지통" : "채택한 컷과 고른 과정이에요. 원본(하트·고화질)은 영상으로 넘어갈 때 받아 01_시안에 정리해요.") + "</span></div>";
   return seg + (sub === "acuts" ? tabAcuts() : tabCands());
 }
 

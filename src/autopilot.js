@@ -258,7 +258,7 @@ module.exports = function ({ handle, invoke, workspace, settings, read, write, u
     async images(id, o) {
       if (!(o.approved && o.approved.images)) throw new Error("이미지 생성 승인이 없어요.");
       let g = await invoke("gen:read", { id });
-      const todo = g.items.filter((it) => !it.results.some((r) => r.aFile) && !(o.made || {})[it.id]);
+      const todo = g.items.filter((it) => !it.results.some((r) => r.aFile || r.aPick) && !(o.made || {})[it.id]);
       if (todo.length) {
         const base = Object.fromEntries(g.items.map((it) => [it.id, it.results.length]));
         await invoke("gen:run", { id, itemIds: todo.map((x) => x.id), approved: true, tool: "flow", model: IMG_MODEL });
@@ -272,7 +272,7 @@ module.exports = function ({ handle, invoke, workspace, settings, read, write, u
     },
     async pick(id, o) {
       let g = await invoke("gen:read", { id });
-      const need = g.items.filter((it) => it.results.length && !it.results.some((r) => r.aFile));
+      const need = g.items.filter((it) => it.results.length && !it.results.some((r) => r.aFile || r.aPick));
       if (!need.length) return;
       if ((o.mode && o.mode.pick) !== "ai") {
         if (o.pickAsked) return update(id, o.id, (x) => report(x, "review", "고른 A컷으로 이어서 진행해요." + (need.length ? " (A컷이 없는 " + need.length + "개 장면은 빼고)" : "")));
@@ -286,15 +286,17 @@ module.exports = function ({ handle, invoke, workspace, settings, read, write, u
         const rv = await invoke("gen:reviewPick", { id, itemId: it.id }).catch((e) => ({ mediaId: null, why: "검수 실패: " + (e.message || e) }));
         if (!rv.mediaId) { why.push("· " + it.title + ": " + rv.why); continue; }
         const best = { mediaId: rv.mediaId }, reason = rv.why + ((rv.rejected || []).length ? " (디렉션 위반 " + rv.rejected.length + "장 제외)" : "");
-        await invoke("gen:pick", { id, itemId: it.id, mediaId: best.mediaId }); // Flow 하트 + 2K, 한 번에 한 장씩
+        await invoke("gen:choose", { id, itemId: it.id, mediaId: best.mediaId, on: true }); // 채택 컷에 모으기 (원본은 영상 전에 받음)
         why.push("· " + it.title + ": " + reason);
       }
-      update(id, o.id, (x) => report(x, "review", "A컷을 골랐어요 (01_시안에 2K 저장).\n" + why.join("\n")));
+      // 영상 없이 이미지로 끝나는 작업이면 여기서 원본(하트·고화질)을 받아 정리한다. 영상이 있으면 영상으로 넘어갈 때 받는다
+      if (!o.want.video) await invoke("gen:finalizeA", { id }).catch(() => {});
+      update(id, o.id, (x) => report(x, "review", "A컷을 골라 채택 컷에 모았어요." + (o.want.video ? " 원본은 영상으로 넘어갈 때 받아요." : " 원본을 01_시안에 받았어요.") + "\n" + why.join("\n")));
     },
     async vgate(id, o) {
       if (o.approved && o.approved.video) return;
       const g = await invoke("gen:read", { id });
-      const n = g.items.filter((it) => it.results.some((r) => r.aFile)).length;
+      const n = g.items.filter((it) => it.results.some((r) => r.aFile || r.aPick)).length;
       waitGate(id, o.id, "video", "A컷 " + n + "개로 영상 " + n + "개를 만들 차례예요 (Flow · " + VID_MODEL + "). '영상 승인'을 누르면 시작해요.", "영상 만들기를 승인해 주세요.");
       return "wait";
     },
@@ -303,7 +305,7 @@ module.exports = function ({ handle, invoke, workspace, settings, read, write, u
       let g = await invoke("gen:read", { id });
       const jobs = [];
       for (const it of g.items) {
-        const a = it.results.slice().reverse().find((r) => r.aFile);
+        const a = it.results.slice().reverse().find((r) => r.aFile || r.aPick);
         if (!a || (it.videos || []).some((v) => v.fromMedia === a.mediaId)) continue;
         jobs.push({ itemId: it.id, tool: "flow", model: VID_MODEL, mediaId: a.mediaId, prompt: it.motion || motionOf(it) });
       }

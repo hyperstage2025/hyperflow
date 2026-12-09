@@ -299,6 +299,8 @@ module.exports = function ({ handle, workspace, invoke, progress }) {
   handle("edit:psd", async ({ id, keys, size }) => {
     const ps = findApp("ps"); if (!ps) throw new Error("이 PC에서 포토샵을 찾지 못했습니다.");
     if (isWin && !psWarnOff()) throw new Error("[PS_WARN] 포토샵이 스크립트마다 확인창을 띄워서 자동 작업이 멈춰요. 확인창 끄기를 허락해 주세요.");
+    // 채택만 해 두고 원본을 아직 안 받은 컷이 있으면 먼저 받는다 (한 장씩)
+    try { const g0 = await invoke("gen:read", { id }); if ((g0.items || []).some((it) => it.results.some((r) => r.aPick && !r.aFile))) { progress("포토샵 전에 채택 컷 원본을 받는 중…"); await invoke("gen:finalizeA", { id }); } } catch {}
     const src = (await sources(id)).filter((x) => x.kind === "image" && (!keys || keys.includes(x.key)));
     if (!src.length) throw new Error("레이어로 나눌 A컷 이미지를 골라 주세요.");
     const od = outDir(id), jobs = src.map((x) => ({ src: x.file, layers: x.layers || [], out: path.join(od, unique(od, safe(x.scene) + "_레이어", ".psd")) }));
