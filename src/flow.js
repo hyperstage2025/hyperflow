@@ -452,9 +452,9 @@ class Flow {
   async quotaHit() {
     const t = await this.run(`
       const vis = (e) => e.offsetParent !== null;
-      const re = /(사용량\s*한도|한도에\s*도달|할당량을?\s*(모두|초과)|usage\s*limit|reached\s*(your|the)\s*(daily\s*)?limit|quota\s*(exceeded|reached)|out of credits|크레딧이\s*부족)/i;
+      const re = /(사용량\\s*한도[^.]{0,20}(도달|초과)|한도에\\s*도달|할당량을?\\s*(모두|초과)|usage\\s*limit|reached\\s*(your|the)\\s*(daily\\s*)?limit|quota\\s*(exceeded|reached)|out of credits|크레딧이\\s*부족)/i;
       const hit = __qa('[role=alert], [role=dialog], .mat-mdc-snack-bar-label, simple-snack-bar, div, p, span').filter((e) => vis(e) && e.childElementCount < 6 && re.test(e.innerText || '')).sort((a, b) => (a.innerText || '').length - (b.innerText || '').length)[0];
-      return hit ? (hit.innerText || '').trim().replace(/\s+/g, ' ').slice(0, 140) : '';
+      return hit ? (hit.innerText || '').trim().replace(/\\s+/g, ' ').slice(0, 140) : '';
     `).catch(() => "");
     return t || "";
   }
