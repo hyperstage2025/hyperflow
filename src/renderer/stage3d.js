@@ -874,7 +874,7 @@ function s3LedPanel() {
   const N = (k, l, u, st) => s3Nf("s3lf", k, l, f[k], u, st, 100);
   return '<div class="s3panel" id="s3LedP"><div class="s3ph"><b>LED</b><span class="muted">화면 ' + n + "면 · 이름을 좌우로 끌거나 숫자를 입력하세요</span>" +
     '<button class="s3tb" data-act="s3LedFit" data-v="native">원본 비율</button><button class="s3tb" data-act="s3LedFit" data-v="fill">화면 채우기</button><button class="s3tb" data-act="s3LedFxReset">처음대로</button></div>' +
-    '<div class="nfsec"><h5>화면</h5><div class="nfrow">' + N("bright", "밝기", "%", 1) + N("glow", "주변 반사광", "%", 1) + '</div><p class="nfhint">주변 반사광: 화면의 빛이 바닥·구조물·오브제에 비치는 정도 (화면이 번져 보이는 효과 아님)</p></div>' +
+    '<div class="nfsec"><h5>화면</h5><div class="nfrow">' + N("bright", "밝기", "%", 1) + N("glow", "주변 반사광", "%", 1) + '</div><p class="nfhint">밝기는 400%까지 · 주변 반사광은 LED 화면 면 전체가 화면 그림의 색으로 앞쪽 바닥·구조물·오브제를 비추는 정도 (점광원 없음)</p></div>' +
     '<div class="nfsec"><h5>그림 크기 · 위치</h5><div class="nfrow">' + N("sx", "가로", "%", 1) + s3LockBtn("ledLock", "가로·세로 비율 묶기") + N("sy", "세로", "%", 1) + N("ox", "좌우", "%", 0.5) + N("oy", "위아래", "%", 0.5) + "</div></div>" +
     '<div class="nfsec"><h5>그림 자르기 (크롭)</h5><div class="nfrow">' + N("cl", "왼쪽", "%", 0.5) + N("cr", "오른쪽", "%", 0.5) + N("ct", "위", "%", 0.5) + N("cb", "아래", "%", 0.5) + "</div></div></div>";
 }
@@ -931,7 +931,9 @@ document.addEventListener("input", (e) => {
   }
   if (t.classList.contains("s3lf") && window.S3D_VIEW) {
     s3Begin();
-    const v = Number(t.value) / (Number(t.dataset.sc) || 1); if (!Number.isFinite(v)) return; const k0 = t.dataset.k;
+    let v = Number(t.value) / (Number(t.dataset.sc) || 1); if (!Number.isFinite(v)) return; const k0 = t.dataset.k;
+    // 밝기 0~400% · 주변 반사광 0~300% (음수는 없음)
+    if (k0 === "bright" || k0 === "glow") { const mx = k0 === "bright" ? 4 : 3; if (v < 0 || v > mx) { v = Math.max(0, Math.min(mx, v)); t.value = Math.round(v * 100); } }
     const F0 = Object.assign({ sx: 1, sy: 1 }, S3.ledFx || {}); if (S3.ledFx && S3.ledFx.zoom != null && S3.ledFx.sx == null) F0.sx = F0.sy = S3.ledFx.zoom;
     const add = { [k0]: v };
     if ((k0 === "sx" || k0 === "sy") && S3.ledLock !== false && F0[k0] > 0) { const o2 = k0 === "sx" ? "sy" : "sx"; add[o2] = +(F0[o2] * v / F0[k0]).toFixed(4); const oi = document.querySelector('.s3lf[data-k="' + o2 + '"]'); if (oi) oi.value = Math.round(add[o2] * 100 * 1000) / 1000; }

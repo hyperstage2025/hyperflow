@@ -8,6 +8,8 @@ import { installNav, NAV_HELP } from "./navkit.js";
 import { TransformControls, RoomEnvironment, EffectComposer, RenderPass, UnrealBloomPass, OutputPass } from "./vendor/fx.bundle.js";
 import { makeDrape } from "./drape3d.js";
 import { Reflector } from "./vendor/Reflector.js";
+import { RectAreaLightUniformsLib } from "./vendor/RectAreaLightUniformsLib.js";
+RectAreaLightUniformsLib.init(); // LED 화면 자체가 넓은 면광원으로 주변을 비춘다 (점광원·스포트 아님)
 
 const D2R = Math.PI / 180;
 const dec = (b64, T) => {
@@ -843,7 +845,7 @@ function setLedMedia(url) {
 // ---------- LED 표현: 밝기 · 주변 발광 · 이미지 위치(LED는 그대로, 화면 안의 그림만 옮김) ----------
 const LEDFX0 = { bright: 1, glow: 0.5, ox: 0, oy: 0, sx: 1, sy: 1, cl: 0, cr: 0, ct: 0, cb: 0 };
 function avgColor(im) {
-  try { const cv = document.createElement("canvas"); cv.width = 16; cv.height = 8; const g = cv.getContext("2d"); g.drawImage(im, 0, 0, 16, 8); const d = g.getImageData(0, 0, 16, 8).data; let r = 0, gg = 0, b = 0; for (let i = 0; i < d.length; i += 4) { r += d[i]; gg += d[i + 1]; b += d[i + 2]; } const n = d.length / 4; return new THREE.Color(r / n / 255, gg / n / 255, b / n / 255); } catch { return null; }
+  try { const cv = document.createElement("canvas"); cv.width = 16; cv.height = 8; const g = cv.getContext("2d"); g.drawImage(im, 0, 0, 16, 8); const d = g.getImageData(0, 0, 16, 8).data; let r = 0, gg = 0, b = 0; for (let i = 0; i < d.length; i += 4) { r += d[i]; gg += d[i + 1]; b += d[i + 2]; } const n = d.length / 4; return new THREE.Color().setRGB(r / n / 255, gg / n / 255, b / n / 255, THREE.SRGBColorSpace); } catch { return null; }
 }
 // 화면이 바라보는 쪽(바깥 법선) — 곡면이면 평균, 못 구하면 객석 쪽(-Y)
 function scrNormal(scr) {
@@ -857,8 +859,8 @@ function applyLedFx(c) {
   if (!c) return;
   const f = Object.assign({}, LEDFX0, c.ledFx || {});
   if (f.zoom != null && c.ledFx && c.ledFx.sx == null) { f.sx = f.sy = f.zoom; }
-  // 밝기: 화면 자체 밝기 (1이 최대 — 더 올려도 하얗게 뿜지 않는다)
-  for (const Lx of c.leds || []) (Lx.mat || Lx.scr.material).color.setScalar(Math.max(0.03, Math.min(1, f.bright)));
+  // 밝기: 화면 자체 밝기 (100% = 기본 · 최대 400%까지 더 밝게)
+  for (const Lx of c.leds || []) (Lx.mat || Lx.scr.material).color.setScalar(Math.max(0, Math.min(4, f.bright)));
   // 그림: 크롭(좌·우·위·아래) → 가로·세로 크기 → 위치. 크롭 바깥은 검게(늘어나지 않음)
   const t = c.media && c.media.tex;
   c.ledCrop = c.ledCrop || { value: new THREE.Vector4(-9, -9, 9, 9) };
@@ -869,22 +871,26 @@ function applyLedFx(c) {
     t.offset.set(cl + cw * (0.5 - (0.5 + f.ox) / sx), cb + ch * (0.5 - (0.5 + f.oy) / sy)); t.needsUpdate = true;
     c.ledCrop.value.set(cl, cb, 1 - cr, 1 - ct);
   } else c.ledCrop.value.set(-9, -9, 9, 9);
-  // 주변 반사광: 화면의 빛이 앞쪽 바닥·구조물·오브제에 비쳐 번지는 것 (화면이 빛을 뿜는 효과가 아님)
+  // 주변 반사광: LED 화면 자체가 '그 크기 그대로의 면광원'이 되어, 화면에 나오는 그림의 색으로 앞쪽 바닥·구조물·오브제를 비춘다
+  //  (점광원·스포트라이트를 쓰지 않음 — 화면 면 전체에서 나오는 빛이라 가장자리까지 부드럽게 퍼진다)
   if (!c.ledLights) c.ledLights = [];
-  const want = (c.leds || []).length && f.glow > 0.001 ? c.leds.length : 0;
-  while (c.ledLights.length > want) { const L = c.ledLights.pop(); c.scene.remove(L); c.scene.remove(L.target); L.dispose && L.dispose(); }
+  const glow = Math.max(0, f.glow), want = (c.leds || []).length && glow > 0.001 ? c.leds.length : 0;
+  while (c.ledLights.length > want) { const L = c.ledLights.pop(); c.scene.remove(L); L.dispose && L.dispose(); }
   const col = (c.media && c.ledAvg) || new THREE.Color(0.55, 0.62, 1);
   c.leds.slice(0, want).forEach((Lx, i) => {
     let L = c.ledLights[i];
-    if (!L) { L = new THREE.SpotLight(0xffffff, 0, 0, THREE.MathUtils.degToRad(80), 1, 2); L.castShadow = false; c.ledLights[i] = L; c.scene.add(L); c.scene.add(L.target); }
+    if (L && !L.isRectAreaLight) { c.scene.remove(L); if (L.target) c.scene.remove(L.target); L = null; }
+    if (!L) { L = new THREE.RectAreaLight(0xffffff, 0, 1, 1); c.ledLights[i] = L; c.scene.add(L); }
     const bb = new THREE.Box3().setFromObject(Lx.scr), ctr = bb.getCenter(new THREE.Vector3()), sz = bb.getSize(new THREE.Vector3());
-    const nrm = Lx.nrm || (Lx.nrm = scrNormal(Lx.scr)), wsz = Math.max(sz.x, sz.y), hsz = Math.max(0.5, sz.z);
-    // 넓은 면에서 나오는 빛처럼: 화면 뒤쪽 가상 점에서 화면을 지나 앞으로 퍼진다
-    const back = Math.max(0.5, wsz * 0.35);
-    L.position.copy(ctr).addScaledVector(nrm, -back); L.target.position.copy(ctr).addScaledVector(nrm, 10);
-    const area = Math.max(1, wsz * hsz);
-    L.color.copy(col); L.intensity = f.glow * Math.min(1, f.bright) * area * 6; L.distance = back + Math.max(8, Math.sqrt(area) * 5);
+    const nrm = Lx.nrm || (Lx.nrm = scrNormal(Lx.scr)), wsz = Math.max(0.2, sz.x, sz.y), hsz = Math.max(0.2, sz.z);
+    L.width = wsz; L.height = hsz;
+    L.position.copy(ctr).addScaledVector(nrm, 0.03); // 화면 바로 앞 (화면 자신은 비추지 않게)
+    L.lookAt(ctr.clone().addScaledVector(nrm, 10));
+    L.color.copy(col); L.intensity = glow * Math.max(0, Math.min(4, f.bright)) * 9;
   });
+  // 영상이면 지금 나오는 장면의 색을 계속 따라간다
+  if (c.ledAvgTimer && !(c.media && c.media.video)) { clearInterval(c.ledAvgTimer); c.ledAvgTimer = null; }
+  if (c.media && c.media.video && !c.ledAvgTimer && want) c.ledAvgTimer = setInterval(() => { const v = c.media && c.media.video; if (!v || !c.ledLights.length) return; if (v.readyState >= 2) { const a = avgColor(v); if (a) { c.ledAvg = a; for (const L of c.ledLights) L.color.copy(a); } } }, 300);
 }
 function ledInfo() {
   const c = cur; if (!c) return null; const t = c.media && c.media.tex, im = t && (t.image || {});
