@@ -13,7 +13,8 @@ const PLAN_RULES = [
   "너는 영상 제작팀의 기획 담당이다. 이미지를 만들기 전에 글로 된 기획안을 먼저 정리한다.",
   "사용자의 지시와 프로젝트 폴더의 자료(00_자료·레퍼런스·brief.md)를 읽고, 자료에 없는 사실은 지어내지 말고 questions에 올린다.",
   "답은 JSON 하나만: {\"title\":\"작품 제목(한국어)\",\"logline\":\"한 문장 요약\",\"concept\":\"콘셉트 2~3문장\",\"tone\":\"색·질감·분위기 한 문장\",",
-  " \"scenes\":[{\"title\":\"장면 제목\",\"seconds\":초,\"content\":\"이 장면에서 전달할 내용 1~2문장\",\"visual\":\"그릴 이미지(구도·피사체·빛) 한 문장\",\"motion\":\"영상 움직임 한국어 한 문장\",\"motionPrompt\":\"same motion in short English for a video model\"}],",
+  " \"acts\":[{\"name\":\"1막 제목(짧게)\",\"from\":0,\"to\":13}],",
+  " \"scenes\":[{\"act\":1,\"title\":\"장면 제목(짧게, 화면에 크게 들어갈 한 줄)\",\"seconds\":초,\"place\":\"장소·소재(짧게)\",\"content\":\"이 장면에서 전달할 내용 1~2문장\",\"visual\":\"그릴 이미지(구도·피사체·빛) 한 문장\",\"caption\":\"화면 자막(없으면 빈칸)\",\"narration\":\"내레이션(없으면 빈칸)\",\"sound\":\"음향·음악 짧게\",\"motion\":\"영상 움직임 한국어 한 문장\",\"motionPrompt\":\"same motion in short English for a video model\"}],",
   " \"trends\":[\"반영한 최근 트렌드 (출처가 있으면 함께) 최대 3개 — 기록용\"],",
   " \"questions\":[\"클라이언트·사용자에게 확인할 것 최대 3개\"]}",
   "웹 검색을 쓸 수 있으면 이 분야의 최근 영상 트렌드(색·구도·편집 리듬·인기 연출)를 먼저 찾아보고, 작업 의도에 맞는 것만 반영한다.",
@@ -129,6 +130,13 @@ module.exports = function ({ handle, invoke, workspace, settings, read, write, u
   });
 
   // 확인 카드에서 누른 것: 계획 승인(진행 방식·A컷 방식 포함) / 영상 승인 / 고르기 끝 / 이번엔 안 함
+  // 콘티(기획안) 데이터: 마지막 기획안 → 없으면 지시 기록의 기획안 → 없으면 지금 장면 리스트로
+  handle("ad:conti", ({ id }) => {
+    let c = null;
+    try { c = JSON.parse(fs.readFileSync(path.join(projDir(id), "00_기획", "콘티.json"), "utf8")); } catch {}
+    if (!c) { const o = read(id).orders.slice().reverse().find((x) => x.planDoc && (x.planDoc.scenes || []).length); if (o) c = Object.assign({}, o.planDoc); }
+    return c;
+  });
   handle("ad:readRep", ({ id }) => {
     let j; try { j = JSON.parse(fs.readFileSync(path.join(projDir(id), "00_기획", "자료확인.json"), "utf8")); } catch { return null; }
     j.imageUrls = (j.images || []).map((rel) => path.join(projDir(id), rel)).filter((f) => fs.existsSync(f)).map((f) => "/file?p=" + encodeURIComponent(f));
@@ -274,7 +282,9 @@ module.exports = function ({ handle, invoke, workspace, settings, read, write, u
         (j.conflicts || []).length ? "**자료끼리 다른 점**\n" + j.conflicts.map((x) => "· " + x).join("\n") : "", (j.unknown || []).length ? "**확인이 필요한 것**\n" + j.unknown.map((x) => "· " + x).join("\n") : "", "",
         "**작업 방향 제안**", ...dirs.map((d, i) => (i + 1) + "안 「" + (d.title || "") + "」 — " + (d.idea || "") + (d.why ? "\n   근거: " + d.why : "") + (d.look ? "\n   느낌: " + d.look : "")),
         filled.length ? "\n(작업 설명의 빈칸 " + filled.length + "개를 자료 내용으로 채웠어요)" : ""].filter((x) => x !== "").join("\n");
-      update(id, o.id, (x) => { x.readDone = true; x.readRep = { summary: j.summary || "", directions: dirs }; report(x, "direction", md); });
+      // 채팅에는 짧게: 몇 개를 읽었고 방향이 몇 안인지 — 자세한 건 개요·기획안 문서에서
+      void md;
+      update(id, o.id, (x) => { x.readDone = true; x.readRep = { summary: j.summary || "", directions: dirs }; report(x, "direction", "올린 자료 " + (j.files || []).filter((y) => y.read !== false).length + "개를 읽었어요" + ((j.unknown || []).length ? " · 확인할 것 " + j.unknown.length + "개" : "") + ((j.conflicts || []).length ? " · 자료끼리 다른 점 " + j.conflicts.length + "개" : "") + ". 작업 방향 " + dirs.length + "안을 개요와 [기획안 보기]에 정리해 두었어요."); });
       if (!dirs.length) return;
       waitGate(id, o.id, "read", "자료를 확인했어요. 위의 방향 중 하나를 고르시면 그 방향으로 기획을 시작해요. 고칠 점이 있으면 채팅으로 말해 주세요.", "자료 확인 · 방향을 골라 주세요");
       return "wait";
@@ -296,13 +306,16 @@ module.exports = function ({ handle, invoke, workspace, settings, read, write, u
       fs.mkdirSync(dir, { recursive: true });
       let name = "기획안_" + stamp + ".md", k = 1; while (fs.existsSync(path.join(dir, name))) name = "기획안_" + stamp + "_v" + ++k + ".md";
       fs.writeFileSync(path.join(dir, name), md, "utf8");
+      try { fs.writeFileSync(path.join(dir, "콘티.json"), JSON.stringify({ at: Date.now(), file: name, title: j.title || "", logline: j.logline || "", concept: j.concept || "", tone: j.tone || "", acts: j.acts || [], scenes: sc, questions: j.questions || [], trends: j.trends || [] }, null, 2), "utf8"); } catch {}
       if (global.HF_TO_WORK) global.HF_TO_WORK(id, path.join(dir, name), "기획");
       name = "00_기획/" + name;
       update(id, o.id, (x) => {
         x.planDoc = { file: name, title: j.title || "", logline: j.logline || "", concept: j.concept || "", tone: j.tone || "", questions: (j.questions || []).slice(0, 8), scenes: sc, video: !!o.want.video };
-        report(x, "planning", "기획안을 정리했어요 (" + name + ")\n" + (j.title ? "「" + j.title + "」 " : "") + (j.logline || "") + "\n" +
-          sc.map((y, i) => (i + 1) + ". " + (y.title || "") + (y.seconds ? " · " + y.seconds + "초" : "") + " — " + String(y.content || "").slice(0, 70)).join("\n") +
-          ((j.questions || []).length ? "\n확인할 것: " + j.questions.slice(0, 3).join(" / ") : ""));
+        x.planDoc.acts = Array.isArray(j.acts) ? j.acts.slice(0, 5) : [];
+        x.planDoc.at = Date.now();
+        // 채팅에는 짧게만 — 자세한 내용은 콘티 문서로 (긴 글을 채팅에 늘어놓지 않는다)
+        const secs = sc.reduce((n, y) => n + (Number(y.seconds) || 0), 0);
+        report(x, "planning", "기획안(콘티)을 정리했어요 — " + (j.title ? "「" + j.title + "」 · " : "") + "장면 " + sc.length + "개" + (secs ? " · " + secs + "초" : "") + ((j.questions || []).length ? " · 확인할 것 " + j.questions.length + "개" : "") + ". [기획안 보기]에서 한눈에 볼 수 있어요.");
       });
     },
     async tgate(id, o) {

@@ -170,13 +170,14 @@ function readSummary() {
   const pid = S.cur && S.cur.id; if (!pid) return "";
   if (RS.pid !== pid || Date.now() - RS.at > 15000) { if (RS.pid !== pid) RS.rep = null; RS.pid = pid; RS.at = Date.now(); call("ad:readRep", { id: pid }).then((r) => { const ch = JSON.stringify(r) !== JSON.stringify(RS.rep); RS.rep = r; if (ch && S.tab === "home") render(); }).catch(() => {}); }
   const j = RS.rep; if (!j) return "";
-  const ds = (j.directions || []).slice(0, 3), imgs = (j.imageUrls || []).slice(0, 8), facts = (j.facts || []).slice(0, 8);
-  return '<section class="rsm"><div class="psm-h"><span class="psm-tag">자료 확인</span><b>올린 자료를 읽고 정리한 작업 방향</b><span class="sp"></span><button class="btn small" data-act="planDocOpen" data-pid="' + esc(pid) + '">문서로 보기</button></div>' +
+  const ds = (j.directions || []).slice(0, 3), imgs = (j.imageUrls || []).slice(0, 6), facts = (j.facts || []).slice(0, 6);
+  const cut = (t, n) => { t = String(t || ""); return t.length > n ? t.slice(0, n - 1) + "…" : t; };
+  return '<section class="rsm"><div class="psm-h"><span class="psm-tag">자료 확인</span><b>올린 자료를 읽고 정리한 작업 방향</b><span class="sp"></span><button class="btn small" data-act="planDocOpen" data-pid="' + esc(pid) + '">기획안(콘티) 보기</button></div>' +
     (j.summary ? '<p class="rsm-sum">' + esc(j.summary) + "</p>" : "") +
     (imgs.length ? '<div class="rsm-imgs">' + imgs.map((u) => '<img src="' + esc(u) + '" alt="" loading="lazy">').join("") + "</div>" : "") +
-    (facts.length ? '<dl class="rsm-facts">' + facts.map((x) => "<dt>" + esc(x.k) + "</dt><dd>" + esc(x.v) + (x.src ? "<small>" + esc(x.src) + "</small>" : "") + "</dd>").join("") + "</dl>" : "") +
-    ((j.unknown || []).length || (j.conflicts || []).length ? '<p class="rsm-need">' + (j.conflicts || []).map((x) => '<em class="bad">' + esc(x) + "</em>").join("") + (j.unknown || []).slice(0, 4).map((x) => "<em>확인 필요 · " + esc(x) + "</em>").join("") + "</p>" : "") +
-    (ds.length ? '<div class="rsm-dirs">' + ds.map((d, k) => '<div class="' + (j.chosen === k ? "on" : "") + '"><i>' + (k + 1) + "안" + (j.chosen === k ? " · 선택함" : "") + "</i><b>" + esc(d.title) + "</b><p>" + esc(d.idea) + "</p>" + (d.why ? '<p class="why">근거: ' + esc(d.why) + "</p>" : "") + (d.look ? '<p class="why">느낌: ' + esc(d.look) + "</p>" : "") +
+    (facts.length ? '<dl class="rsm-facts">' + facts.map((x) => "<dt>" + esc(x.k) + "</dt><dd title=\"" + esc(x.v + (x.src ? " — " + x.src : "")) + "\">" + esc(cut(x.v, 70)) + "</dd>").join("") + "</dl>" : "") +
+    ((j.unknown || []).length || (j.conflicts || []).length ? '<details class="rsm-need"><summary>' + ((j.unknown || []).length ? "<em>확인할 것 " + j.unknown.length + "개</em>" : "") + ((j.conflicts || []).length ? '<em class="bad">자료끼리 다른 점 ' + j.conflicts.length + "개</em>" : "") + '<span>눌러서 보기</span></summary><ul>' + (j.conflicts || []).map((x) => '<li class="bad">' + esc(x) + "</li>").join("") + (j.unknown || []).map((x) => "<li>" + esc(x) + "</li>").join("") + "</ul></details>" : "") +
+    (ds.length ? '<div class="rsm-dirs">' + ds.map((d, k) => '<div class="' + (j.chosen === k ? "on" : "") + '"><i>' + (k + 1) + "안" + (j.chosen === k ? " · 선택함" : "") + "</i><b>" + esc(d.title) + '</b><p class="idea">' + esc(d.idea) + "</p>" + (d.look ? '<p class="look">' + esc(cut(d.look, 60)) + "</p>" : "") + (d.why ? '<details class="why"><summary>근거 보기</summary><p>' + esc(d.why) + "</p></details>" : "") +
       '<div class="row">' + (j.waiting ? '<button class="btn small primary" data-act="wcReadPick" data-pid="' + esc(pid) + '" data-order="' + esc(j.orderId) + '" data-k="' + k + '">이 방향으로 기획</button>' : "") + '<button class="btn small" data-act="rsSketch" data-k="' + k + '" title="생성 전에 승인을 받아요">시안 이미지로 보기</button></div></div>').join("") + "</div>" : "") +
     "</section>";
 }

@@ -746,3 +746,13 @@ html.shell-win.app-factory .fxtop { padding-right: 132px !important; }
 .fwin-t span { flex: 1; min-width: 0; display: flex; flex-direction: column; } .fwin-t small { opacity: .55; font-size: 11.5px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .fwin-t em { font-style: normal; font-size: 12px; opacity: .6; }
 .fwin-p { display: flex; gap: 6px; } .fwin-p input { flex: 1; min-width: 0; }
+
+/* 개요 자료 확인: 짧게 정리 (긴 글은 기획안 문서에서) */
+.rsm-sum { display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; font-size: 14px !important; }
+.rsm-facts { grid-template-columns: 96px 1fr !important; } .rsm-facts dd { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+details.rsm-need { display: block; margin: 0 0 12px; } details.rsm-need summary { display: flex; gap: 6px; align-items: center; cursor: pointer; list-style: none; }
+details.rsm-need summary::-webkit-details-marker { display: none; } details.rsm-need summary span { font-size: 12px; opacity: .55; margin-left: 4px; }
+details.rsm-need ul { margin: 10px 0 0; padding-left: 18px; font-size: 13px; line-height: 1.7; } details.rsm-need li.bad { color: #ffb39c; }
+.rsm-dirs p.idea { display: -webkit-box; -webkit-line-clamp: 4; -webkit-box-orient: vertical; overflow: hidden; }
+.rsm-dirs p.look { font-size: 12px; opacity: .6; }
+.rsm-dirs details.why summary { font-size: 12px; opacity: .55; cursor: pointer; } .rsm-dirs details.why p { font-size: 12px; opacity: .7; margin-top: 4px; }

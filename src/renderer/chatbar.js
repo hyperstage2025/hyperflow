@@ -40,7 +40,11 @@ const CH = (window.CH = { open: false, msgs: [], busy: false, orders: {}, target
     const o = (CH.orders[pid] || []).find((x) => x.id === oid);
     if (!o) return '<div class="wco muted">팀 작업을 불러오는 중…</div>';
     const steps = '<div class="wcsteps">' + o.steps.map((s) => '<i class="' + (ST[s.status] || "") + '" title="' + esc((ROLE[s.role] || "") + " · " + s.title + " · " + s.status) + '"></i>').join("") + "</div>";
-    const reps = o.reports.slice(-3).map((r) => '<div class="wcrep' + (r.kind === "error" ? " err" : "") + '"><b>' + esc(ROLE[r.role] || "팀") + "</b> " + esc(r.text).replace(/\n/g, "<br>") + "</div>").join("");
+    // 채팅에는 짧게: 긴 보고는 첫 줄만 (전체는 기획안 문서에서)
+    const short = (t) => { t = String(t || ""); const first = t.split(/\n/)[0].replace(/^#+\s*/, "").replace(/\*\*/g, ""); return first.length > 130 ? first.slice(0, 128) + "…" : first + (t.indexOf("\n") > 0 ? " …" : ""); };
+    const long = o.reports.some((r) => String(r.text || "").length > 140 || /\n/.test(r.text || "")) || o.planDoc || o.readRep;
+    const reps = o.reports.slice(-3).map((r) => '<div class="wcrep' + (r.kind === "error" ? " err" : "") + '"><b>' + esc(ROLE[r.role] || "팀") + "</b> " + esc(r.kind === "error" ? String(r.text || "").replace(/\n/g, " ") : short(r.text)) + "</div>").join("") +
+      (long ? '<button class="wcdoc" data-act="planDocOpen" data-pid="' + esc(pid) + '">' + ico("doc") + (o.planDoc ? "기획안(콘티) 보기" : "자세히 보기 · 기획안") + "</button>" : "");
     const A = (act, label, cls, ic, extra) => '<button class="btn small ' + (cls || "") + '" data-act="' + act + '" data-pid="' + esc(pid) + '" data-order="' + esc(o.id) + '"' + (extra || "") + ">" + (ic ? ico(ic) : "") + label + "</button>";
     const acts = o.auto && o.status === "승인 대기"
       ? (o.gate === "read" ? ((o.readRep && o.readRep.directions) || []).map((d, k) => A("wcReadPick", esc((k + 1) + "안으로 · " + String(d.title || "").slice(0, 18)), k === 0 ? "primary" : "", "arrow", ' data-k="' + k + '"')).join("") + A("wcGateStop", "여기서 멈추기", "ghost")
@@ -79,7 +83,8 @@ const CH = (window.CH = { open: false, msgs: [], busy: false, orders: {}, target
     if (m.role === "user") return '<div class="wcm me">' + (m.files && m.files.length ? '<div class="wcatt sent">' + m.files.slice(0, 8).map((f) => '<span class="wcchip">' + ico("clip") + esc(f.name) + "</span>").join("") + (m.files.length > 8 ? '<span class="wcchip">+' + (m.files.length - 8) + "</span>" : "") + "</div>" : "") + '<div class="wcb">' + esc(m.text).replace(/\n/g, "<br>") + "</div>" + (m.queued ? '<div class="wctag">지금 답이 끝나면 이어서 전달돼요</div>' : m.pid ? '<div class="wctag">' + esc(pname(m.pid)) + "</div>" : "") + "</div>";
     const acts = m.actions && m.actions.length ? '<div class="wcacts">' + m.actions.map((a, k) => '<button class="btn small' + (a.primary ? " primary" : "") + '" data-act="wcAction" data-i="' + i + '" data-k="' + k + '">' + esc(a.label || "열기") + "</button>").join("") + "</div>" : "";
     const docBtn = m.pid && (m.card || (m.text && m.text.length > 280)) ? '<button class="wcdoc" data-act="planDocOpen" data-pid="' + esc(m.pid) + '" title="기획 내용을 읽기 좋은 문서로 보고 바로 고쳐요">' + ico("doc") + '기획안으로 보기</button>' : "";
-    return '<div class="wcm ai">' + (m.card ? cardHtml(m.card) : "") + (m.text ? '<div class="wcb">' + (typeof mdLite === "function" ? mdLite(m.text) : esc(m.text)) + "</div>" : "") + acts + docBtn + fileList(m.files) + (m.order ? orderCard(m.pid, m.order) : "") + "</div>";
+    const isLong = m.text && (m.text.length > 280 || (m.text.match(/\n/g) || []).length > 5);
+    return '<div class="wcm ai">' + (m.card ? cardHtml(m.card) : "") + (m.text ? '<div class="wcb' + (isLong ? " clamp" : "") + '">' + (typeof mdLite === "function" ? mdLite(m.text) : esc(m.text)) + "</div>" + (isLong ? '<button class="wcmore" data-act="wcMore">펼치기</button>' : "") : "") + acts + docBtn + fileList(m.files) + (m.order ? orderCard(m.pid, m.order) : "") + "</div>";
   }
   // 프로젝트마다 대화를 따로: 지금 지시를 받는 곳(프로젝트 또는 전체)의 대화만 보여 준다
   const threadOf = (m) => m.pid || null;
@@ -317,6 +322,7 @@ const CH = (window.CH = { open: false, msgs: [], busy: false, orders: {}, target
       delete CH.inflight[key]; CH.busy = Object.keys(CH.inflight).length > 0; CH.open = true; paint(); if (!CH.busy) armIdle();
       const n = el.querySelector("#wcText"); if (n && !typing()) n.focus();
     },
+    wcMore(d, el) { const b = (el || (window.event && window.event.target)); const btn = b && b.closest ? b.closest(".wcmore") : null; const box = btn && btn.previousElementSibling; if (!box) return; const on = box.classList.toggle("clamp"); btn.textContent = on ? "펼치기" : "접기"; },
     async wcOpen(d) { await openProject(d.pid); },
     async wcDraw(d) { await useProject(d.pid); await ACT.adDraw({ order: d.order }); CH.orders[d.pid] = HM.orders; paint(); },
     // 막힘 해결: 허락하면 앱이 고치고 막힌 단계부터 이어서 한다

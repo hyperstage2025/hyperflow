@@ -76,3 +76,54 @@
 .pd-dirs2 b { display: block; font-size: 16px; margin: 4px 0 6px; }
 .pd-dirs2 p { margin: 0 0 6px; font-size: 14px; line-height: 1.65; }
 .pd-dirs2 .why { font-size: 12.5px; opacity: .65; }
+
+/* ===== 콘티 (스토리보드 형식) — 종이처럼 밝은 문서, 장면마다 그림 | 정보 ===== */
+#plandoc .pd-top { gap: 14px; }
+.cn-tabs { display: flex; gap: 4px; padding: 3px; border-radius: 99px; background: rgba(255,255,255,.06); }
+.cn-tabs button { border: 0; background: none; color: #c9cde0; font: inherit; font-size: 13px; font-weight: 600; padding: 7px 16px; border-radius: 99px; cursor: pointer; }
+.cn-tabs button.on { background: #fff; color: #15172a; }
+.cn-doc { background: #fbfaf7; color: #1c1d22; border-radius: 22px; padding: 56px 60px 48px; box-shadow: 0 30px 80px rgba(0,0,0,.45); }
+.cn-empty { text-align: center; padding: 60px 0; } .cn-empty b { font-size: 20px; } .cn-empty p { color: #6b6e78; }
+.cn-cover { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.15fr); gap: 40px; align-items: center; padding-bottom: 44px; border-bottom: 1px solid #e6e3dc; }
+.cn-kick { font-size: 12.5px; font-weight: 700; color: #e8590c; letter-spacing: .04em; margin-bottom: 14px; }
+.cn-cover h1 { font-size: 38px; line-height: 1.18; letter-spacing: -.025em; font-weight: 800; margin: 0 0 14px; word-break: keep-all; }
+.cn-log { font-size: 17px; line-height: 1.6; color: #34363f; margin: 0 0 12px; word-break: keep-all; }
+.cn-con { font-size: 14px; line-height: 1.75; color: #5b5e69; margin: 0 0 22px; word-break: keep-all; }
+.cn-stats { display: flex; gap: 0; border-top: 1px solid #e6e3dc; border-bottom: 1px solid #e6e3dc; }
+.cn-stats div { flex: 1; padding: 12px 0; } .cn-stats div + div { padding-left: 16px; border-left: 1px solid #e6e3dc; }
+.cn-stats b { display: block; font-size: 20px; font-weight: 800; letter-spacing: -.01em; } .cn-stats span { font-size: 11.5px; color: #8a8d97; }
+.cn-tone { margin: 14px 0 0; font-size: 13px; color: #5b5e69; line-height: 1.6; } .cn-tone span { font-weight: 700; color: #1c1d22; margin-right: 8px; }
+.cn-img { position: relative; aspect-ratio: 16 / 9; border-radius: 12px; overflow: hidden; background: linear-gradient(135deg, #2a2f45, #121421); }
+.cn-img img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.cn-img.empty::before { content: ""; position: absolute; inset: 0; background: repeating-linear-gradient(135deg, rgba(255,255,255,.03) 0 12px, transparent 12px 24px); }
+.cn-ov { position: absolute; left: 0; right: 0; bottom: 0; padding: 40px 18px 14px; background: linear-gradient(transparent, rgba(0,0,0,.62)); }
+.cn-ov b { color: #fff; font-size: 19px; font-weight: 800; letter-spacing: -.01em; text-shadow: 0 2px 10px rgba(0,0,0,.4); word-break: keep-all; }
+.cn-badge { position: absolute; right: 10px; top: 10px; font-size: 11px; font-weight: 700; padding: 3px 9px; border-radius: 99px; background: rgba(255,255,255,.92); color: #1c1d22; }
+.cn-badge.dim { background: rgba(255,255,255,.14); color: #d8dbe8; }
+.cn-act { margin-top: 46px; }
+.cn-act h2 { display: flex; align-items: baseline; gap: 10px; font-size: 22px; font-weight: 800; letter-spacing: -.02em; margin: 0 0 22px; padding-bottom: 10px; border-bottom: 2px solid var(--ac); }
+.cn-act h2 b { color: var(--ac); } .cn-act h2 small { margin-left: auto; font-size: 13px; font-weight: 600; color: #8a8d97; font-variant-numeric: tabular-nums; }
+.cn-row { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 28px; padding: 22px 0; border-bottom: 1px solid #ece9e2; align-items: start; }
+.cn-row:last-child { border-bottom: 0; }
+.cn-no { display: flex; align-items: baseline; gap: 10px; margin-bottom: 6px; }
+.cn-no b { font-size: 22px; font-weight: 800; color: var(--ac); letter-spacing: -.01em; } .cn-no span { font-size: 12.5px; color: #8a8d97; font-variant-numeric: tabular-nums; }
+.cn-info h3, .cn-info .cn-t { font-size: 18px; font-weight: 750; letter-spacing: -.01em; margin: 0 0 12px; line-height: 1.4; word-break: keep-all; }
+.cn-info .cn-t { outline: none; border-radius: 6px; padding: 2px 4px; margin-left: -4px; } .cn-info .cn-t:focus { background: rgba(232,89,12,.08); }
+.cn-fs { display: flex; flex-direction: column; }
+.cn-f { display: grid; grid-template-columns: 64px minmax(0, 1fr); gap: 10px; padding: 7px 0; border-top: 1px solid #f0ede7; }
+.cn-f span { font-size: 12px; font-weight: 700; color: #8a8d97; padding-top: 2px; } .cn-f p { margin: 0; font-size: 13.5px; line-height: 1.65; color: #2c2e36; word-break: keep-all; }
+.cn-f.q p { color: #1c1d22; font-weight: 600; }
+.cn-sec { margin-top: 50px; } .cn-sec h2 { font-size: 20px; font-weight: 800; letter-spacing: -.02em; margin: 0 0 16px; padding-bottom: 10px; border-bottom: 2px solid #1c1d22; }
+.cn-nar { width: 100%; border-collapse: collapse; font-size: 13.5px; } .cn-nar td { padding: 9px 10px; border-bottom: 1px solid #ece9e2; vertical-align: top; }
+.cn-nar td:first-child { width: 56px; color: #8a8d97; font-variant-numeric: tabular-nums; } .cn-nar td:nth-child(2) { width: 46px; font-weight: 700; color: #e8590c; }
+.cn-qs { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; } .cn-qs div { padding: 14px 16px; border-radius: 12px; background: #f3f0ea; font-size: 13.5px; line-height: 1.6; word-break: keep-all; }
+.cn-src { margin: 30px 0 0; font-size: 11.5px; color: #9a9da6; }
+@media (max-width: 900px) { .cn-cover, .cn-row { grid-template-columns: 1fr; } .cn-doc { padding: 32px 24px; } }
+html.pd-print .cn-doc { box-shadow: none; border-radius: 0; padding: 0; }
+@media print { .cn-row, .cn-cover { break-inside: avoid; } }
+/* 막마다 색 (인라인 스타일이 막혀서 클래스로) */
+.cn-act.ac0 { --ac: #e8590c; }
+.cn-act.ac1 { --ac: #0c8599; }
+.cn-act.ac2 { --ac: #6741d9; }
+.cn-act.ac3 { --ac: #2b8a3e; }
+.cn-act.ac4 { --ac: #c2255c; }
