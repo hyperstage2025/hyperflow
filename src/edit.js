@@ -191,7 +191,8 @@ log.toSource();
 function aeJsx(jobs, aep, secs, fps, errf, target) {
   return `app.beginSuppressDialogs();
 var errs = [];
-var jobs = ${JSON.stringify(jobs.map((j) => ({ psd: j.psd.replace(/\\/g, "/"), name: j.name })))};
+var jobs = ${JSON.stringify(jobs.map((j) => ({ psd: j.psd.replace(/\\/g, "/"), name: j.name, plan: j.plan || null })))};
+var loopLog = [];
 var proj = app.project;
 // 열려 있던 작업은 먼저 저장해 두고(제목 없는 작업은 임시 보관 파일로) 새 프로젝트에서 만든다
 try { if (proj.file !== null && proj.dirty) proj.save(); else if (proj.file === null && proj.numItems > 0) proj.save(File(${jsStr(aep.replace(/\.aep$/i, "_열려있던작업_보관.aep"))})); } catch (e0) { errs.push("keep: " + e0); }
@@ -206,24 +207,65 @@ for (var i = 0; i < jobs.length; i++) {
     if (TG && (TG[0] !== SW || TG[1] !== SH)) { comp.width = TG[0]; comp.height = TG[1]; FIT = Math.max(TG[0] / SW, TG[1] / SH);
       for (var q = 1; q <= comp.numLayers; q++) { var LQ = comp.layer(q); var tp = LQ.property("ADBE Transform Group"); tp.property("ADBE Position").setValue([TG[0] / 2, TG[1] / 2]); tp.property("ADBE Anchor Point").setValue([SW / 2, SH / 2]); } }
     var W = comp.width, H = comp.height;
-    var cam = comp.layers.addCamera("카메라 (천천히 다가가기)", [W / 2, H / 2]);
+    var PL = jobs[i].plan, D = comp.duration;
+    var cam = comp.layers.addCamera("카메라", [W / 2, H / 2]);
     var zoom = cam.property("ADBE Camera Options Group").property("ADBE Camera Zoom").value;
+    comp.motionBlur = true;
+    // 요소 이름으로 계획 찾기 (레이어 이름: "레이어 n · 영어이름")
+    function elOf(nm) { if (!PL || !PL.elements) return null; var low = nm.toLowerCase(); for (var e = 0; e < PL.elements.length; e++) { var en = String(PL.elements[e].name || "").toLowerCase(); if (en && low.indexOf(en) >= 0) return PL.elements[e]; } return null; }
     for (var k = 1; k <= comp.numLayers; k++) {
       var L = comp.layer(k); if (L === cam) continue;
-      L.inPoint = 0; L.outPoint = comp.duration;
+      L.inPoint = 0; L.outPoint = D;
       if (L.name.indexOf("원본") === 0) { L.enabled = false; continue; }
-      L.threeDLayer = true;
-      var ln = /^레이어 (\\d+)/.exec(L.name); // Nano Banana 3 레이어: 번호가 클수록(위에 쌓인 것) 카메라에 조금 더 가깝게
-      var z = L.name.indexOf("배경") === 0 ? zoom * 0.6 : ln ? -zoom * 0.06 * Number(ln[1]) : 0;
-      var p = L.property("ADBE Transform Group").property("ADBE Position"); var v = p.value; p.setValue([v[0], v[1], z]);
-      var s = (100 * (zoom + z) / zoom) * 1.06 * FIT; L.property("ADBE Transform Group").property("ADBE Scale").setValue([s, s, s]);
+      L.threeDLayer = true; L.motionBlur = true;
+      var el = elOf(L.name), ln = /^레이어 (\\d+)/.exec(L.name);
+      // 깊이: 계획이 있으면 계획대로(0 뒤~1 앞), 없으면 쌓인 순서대로. 배경판은 맨 뒤
+      var dep = L.name.indexOf("배경") === 0 ? -0.6 : el ? Number(el.depth) : ln ? 0.06 * Number(ln[1]) : 0;
+      var z = -zoom * 0.45 * dep;
+      var tf = L.property("ADBE Transform Group");
+      var p = tf.property("ADBE Position"); var v = p.value; p.setValue([v[0], v[1], z]);
+      var s = (100 * (zoom + z) / zoom) * 1.08 * FIT; tf.property("ADBE Scale").setValue([s, s, s]);
+      if (!el || el.motion === "none") continue;
+      // 루프가 튀지 않게: 모든 움직임은 D초에 정확히 정수 번 도는 사인으로 (0초 = D초)
+      var A = Math.max(0.1, Math.min(1, Number(el.amp) || 0.5)), cyc = 1 + (k % 2);
+      var amp = Math.round(W * 0.006 * A * (1 + dep) * 100) / 100;
+      var w = "(2*Math.PI*" + cyc + "*time/" + D + ")", ph = (k * 1.7).toFixed(2);
+      if (el.motion === "float") p.expression = "value + [0, " + amp + "*Math.sin(" + w + "+" + ph + "), 0]";
+      else if (el.motion === "drift") p.expression = "value + [" + (amp * 1.6) + "*Math.sin(" + w + "+" + ph + "), " + (amp * 0.4) + "*Math.sin(2*" + w + "), 0]";
+      else if (el.motion === "sway") { tf.property("ADBE Rotate Z").expression = (3 * A).toFixed(2) + "*Math.sin(" + w + "+" + ph + ")"; }
+      else if (el.motion === "rotate") { tf.property("ADBE Rotate Z").expression = "value + " + (360 * (A > 0.6 ? 1 : 0)) + "*time/" + D + " + " + (6 * A).toFixed(2) + "*Math.sin(" + w + ")"; }
+      else if (el.motion === "scale") { tf.property("ADBE Scale").expression = "value * (1 + " + (0.03 * A).toFixed(3) + "*Math.sin(" + w + "+" + ph + "))"; }
+      else if (el.motion === "pulse") { tf.property("ADBE Opacity").expression = "Math.max(0, Math.min(100, value * (0.85 + 0.15*Math.sin(" + w + "+" + ph + "))))"; }
+      if (el.glow) { try { var gl = L.property("ADBE Effect Parade").addProperty("ADBE Glo2"); gl.property("ADBE Glo2-0002").setValue(60); gl.property("ADBE Glo2-0003").setValue(25 + 40 * A); gl.property("ADBE Glo2-0004").setValue(0.6 + 0.6 * A); gl.property("ADBE Glo2-0004").expression = "value * (0.9 + 0.1*Math.sin(" + w + "))"; } catch (eg) { errs.push(L.name + " glow: " + eg); } }
     }
+    // 카메라: 루프 영상이면 제자리로 돌아오는 움직임 (밀었다 당기기·살짝 궤도)
     var cp = cam.property("ADBE Transform Group").property("ADBE Position");
-    cp.setValueAtTime(0, [W / 2, H / 2, -zoom]); cp.setValueAtTime(comp.duration, [W / 2, H / 2, -zoom * 0.9]);
-    var ease = new KeyframeEase(0, 40); cp.setTemporalEaseAtKey(1, [ease], [ease]); cp.setTemporalEaseAtKey(2, [ease], [ease]);
+    var mode = PL && PL.camera ? PL.camera : "push", CW = "(2*Math.PI*time/" + D + ")";
+    cp.setValue([W / 2, H / 2, -zoom]);
+    if (mode === "orbit") cp.expression = "value + [" + (W * 0.03) + "*Math.sin(" + CW + "), " + (H * 0.01) + "*Math.sin(2*" + CW + "), " + (zoom * 0.04) + "*(1-Math.cos(" + CW + "))]";
+    else if (mode === "pan") cp.expression = "value + [" + (W * 0.035) + "*Math.sin(" + CW + "), 0, 0]";
+    else if (mode === "still") cp.expression = "value + [0, 0, " + (zoom * 0.01) + "*(1-Math.cos(" + CW + "))]";
+    else cp.expression = "value + [0, 0, " + (mode === "pull" ? -1 : 1) + "*" + (zoom * 0.06) + "*(1-Math.cos(" + CW + "))/2]";
+    try { var poi = cam.property("ADBE Transform Group").property("ADBE Anchor Point"); poi.expression = "[" + (W / 2) + ", " + (H / 2) + ", 0]"; } catch (ep) {}
+    // 루프 이음새 검사 (렌더 없이): 처음 프레임과 마지막 다음 프레임의 값이 같은지 모든 움직이는 속성을 비교
+    var bad = [], fr = 1 / comp.frameRate;
+    for (var q2 = 1; q2 <= comp.numLayers; q2++) {
+      var LL = comp.layer(q2); if (!LL.enabled) continue;
+      var tg = LL.property("ADBE Transform Group"); if (!tg) continue;
+      var props = ["ADBE Position", "ADBE Scale", "ADBE Rotate Z", "ADBE Opacity"];
+      for (var pi = 0; pi < props.length; pi++) {
+        var pr = tg.property(props[pi]); if (!pr || !(pr.expressionEnabled || pr.numKeys)) continue;
+        var a0 = pr.valueAtTime(0, false), a1 = pr.valueAtTime(D, false), diff = 0;
+        if (a0 instanceof Array) { for (var c = 0; c < a0.length; c++) diff = Math.max(diff, Math.abs(a0[c] - a1[c])); } else diff = Math.abs(a0 - a1);
+        if (props[pi] === "ADBE Rotate Z") { diff = diff % 360; diff = Math.min(diff, 360 - diff); } // 한 바퀴 돈 것은 같은 모습
+        if (diff > 0.5) bad.push(LL.name + " " + props[pi] + " 차이 " + diff.toFixed(2));
+      }
+    }
+    loopLog.push(jobs[i].name + ": " + (bad.length ? "이음새 확인 필요 — " + bad.join(", ") : "루프 이음새 OK (" + (comp.numLayers - 1) + "개 레이어)"));
   } catch (e) { errs.push(jobs[i].name + ": " + e); }
 }
 try { proj.save(File(${jsStr(aep)})); } catch (e4) { errs.push("save: " + e4); }
+try { var lf = File(${jsStr(aep.replace(/\.aep$/i, "_루프검사.txt"))}); lf.encoding = "UTF-8"; lf.open("w"); lf.write(loopLog.join("\\n")); lf.close(); } catch (el2) {}
 if (errs.length) { var ef = File(${jsStr(errf)}); ef.encoding = "UTF-8"; ef.open("w"); ef.write(errs.join("\\n")); ef.close(); }
 app.endSuppressDialogs(false);
 `;
@@ -322,7 +364,10 @@ module.exports = function ({ handle, workspace, invoke, progress }) {
     const list = (psds && psds.length ? psds : listOut(id).filter((x) => x.kind === "ps").map((x) => x.path)).filter((f) => fs.existsSync(f));
     if (!list.length) throw new Error("먼저 포토샵 레이어 PSD를 만들어 주세요.");
     const od = outDir(id), aep = path.join(od, unique(od, "하이퍼플로우_장면", ".aep"));
-    const jobs = list.map((f) => ({ psd: f, name: path.basename(f, ".psd") }));
+    // 레이어 계획(AI가 장면마다 정한 요소별 깊이·움직임)을 PSD 이름(장면 제목)으로 찾아 붙인다
+    let lp = {}; try { lp = JSON.parse(fs.readFileSync(path.join(projDir(id), "04_생성", "레이어계획.json"), "utf8")); } catch {}
+    const planFor = (nm) => { const v = Object.values(lp).find((x) => x && x.scene && nm.indexOf(safe(x.scene)) === 0); return v ? { camera: v.camera, elements: v.elements || [] } : null; };
+    const jobs = list.map((f) => ({ psd: f, name: path.basename(f, ".psd"), plan: planFor(path.basename(f, ".psd")) }));
     progress("애프터 이펙트에서 컴프를 만드는 중입니다… (렌더는 하지 않아요)");
     const errf = path.join(tmpDir(), "ae_err_" + Date.now() + ".txt");
     const dflt = await editDefaults(id, await sources(id));

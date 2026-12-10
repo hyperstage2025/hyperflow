@@ -38,7 +38,8 @@ const RULES = [
   " {\"op\":\"review\",\"scene\":\"*\",\"confirm\":false} — 팀(AI)이 만든 결과를 직접 보고 검수해서 장면마다 가장 좋은 컷을 'AI 추천'으로 골라 이유와 함께 보여 주기. confirm:true면 A컷으로 확정(Flow 하트 + 2K)까지",
   "포토샵·애프터 이펙트·프리미어·컷편집 이야기가 나오면 psd·ae·premiere·cut op로 직접 처리한다 (애프터 이펙트 렌더는 사용자가 '렌더'를 지시했을 때만 aerender op로 — AI 검수를 통과해야 렌더된다).",
   "사용자가 '골라줘', '선별해', '검수해', 'A컷 골라 보여줘', '니가 알아서 골라'처럼 말하면 반드시 review op를 쓴다 (화면만 열고 끝내지 않는다). '확정까지', '받아줘', '바로 A컷으로'가 있으면 confirm:true.",
-  " {\"op\":\"psd\"} — A컷 이미지를 포토샵에서 피사체·배경 레이어(마스크)로 나눈 PSD 만들기",
+  " {\"op\":\"layers\",\"scene\":\"*\"} — 채택 컷 속 요소를 AI가 모두 찾아 요소마다 투명 레이어로 분리(승인 한 번) → 이어서 psd·ae에 자동으로 쓰임. '레이어 분리', '레이어로 나눠'는 무조건 이것",
+ " {\"op\":\"psd\"} — A컷 이미지를 포토샵에서 피사체·배경 레이어(마스크)로 나눈 PSD 만들기",
   " {\"op\":\"ae\"} — 레이어 PSD를 애프터 이펙트 컴프(2.5D 카메라 움직임)로 만들기 (렌더는 걸지 않음)",
   " {\"op\":\"cut\",\"seconds\":장면당초} — 만든 영상을 장면 순서대로 잘라 이어 붙인 mp4 + 프리미어 시퀀스",
   " {\"op\":\"aerender\"} — 애프터 이펙트 컴프를 AI가 프레임으로 검수하고, 문제가 없을 때만 렌더 (사용자가 렌더를 지시했을 때만)",
@@ -55,6 +56,15 @@ const RULES = [
   "장면이 하나도 없는데 그림을 원하면 scenes.add를 3~6으로 잡는다. 스타일 가이드이 고정되지 않았고 그림을 원하면 bible을 make로 한다.",
 ].join("\n");
 
+// 지시에서 "실제로 해야 하는 일"을 뽑는다 — 끝났다고 말하기 전에 이걸 다 했는지 확인한다
+function intentsOf(t) {
+  t = String(t || "");
+  const layer = /(레이어|psd|PSD|누끼|분리)/.test(t);
+  const ae = /(애프터|애팩|에펙|after\s*effects|\bae\b|aep)/i.test(t);
+  const premiere = /(프리미어|premiere)/i.test(t);
+  const video = /(영상화|영상\s*(으로|작업|제작|만들|화)|영상을?\s*만들|비디오|움직이게|모션|애니메이션)/.test(t) && !/영상\s*(은|는)\s*(빼|말고)/.test(t);
+  return { layer, ae, premiere, video };
+}
 module.exports = function ({ handle, invoke, workspace, progress, settings }) {
   const fileOf = (id, make) => { const d = path.join(workspace().projDir(id), "04_생성"); if (make) fs.mkdirSync(d, { recursive: true }); return path.join(d, FILE); };
   const read = (id) => { try { const j = JSON.parse(fs.readFileSync(fileOf(id), "utf8")); j.orders = j.orders || []; return j; } catch { return { orders: [] }; } };
@@ -171,7 +181,7 @@ module.exports = function ({ handle, invoke, workspace, progress, settings }) {
   async function applyOps(id, ops) {
     const done = [], edits = [], after = [];
     let open = "";
-    const hasEdit = (ops || []).some((x) => x && x.op === "edit");
+    const hasEdit = (ops || []).some((x) => x && (x.op === "edit" || x.op === "layers"));
     for (const op of (ops || []).slice(0, 30)) {
       // 편집(승인 대기)과 같이 온 포토샵·AE·프리미어 작업은 편집이 끝난 뒤에 — 추출 컷이 레이어로 들어가게
       if (hasEdit && op && ["psd", "ae", "premiere", "cut"].includes(op.op)) { after.push(op); continue; }
@@ -227,6 +237,30 @@ module.exports = function ({ handle, invoke, workspace, progress, settings }) {
         done.push((r.ok ? "AI 검수 통과: " : "AI 검수에서 문제를 찾았어요: ") + (r.note || "") + ((r.issues || []).length ? " — " + r.issues.join(" / ") : ""));
       } else if (op.op === "premiere") {
         const r = await invoke("edit:premiere", { id }); done.push("프리미어 시퀀스를 만들었어요: " + path.basename(r.xml) + " (" + r.clips + "개 · " + r.total + "초)");
+      } else if (op.op === "layers") {
+        // 레이어 전체 분리: 채택 컷을 AI가 직접 보고 그림 속 요소를 모두 찾아, 요소마다 투명 컷을 뽑고(Flow · 승인 한 번)
+        // 장면마다 'AE 직접 모션'이 나은지 'AI 영상'이 나은지 판단해 기록한다 → PSD·AE가 이 계획대로 움직임을 붙인다
+        const planF = path.join(workspace().projDir(id), "04_생성", "레이어계획.json");
+        let lp = {}; try { lp = JSON.parse(fs.readFileSync(planF, "utf8")); } catch {}
+        const LR = "너는 공연 영상 모션 디자이너다. 그림을 직접 열어 보고, 이 장면을 영상으로 만들 때 따로 움직여야 할 요소를 빠짐없이 레이어로 나눈다.\n" +
+          "규칙: 화면에 보이는 독립된 물체·무리·빛·하늘/배경 요소를 모두 적는다(보통 4~10개). 비슷한 작은 것들이 모여 있으면 한 무리로 묶는다. 맨 뒤 배경은 적지 않는다(빈 자리 채운 배경판은 따로 만든다).\n" +
+          "depth는 0(맨 뒤)~1(맨 앞). motion은 float(둥실)·drift(옆으로 흐름)·sway(흔들림)·rotate(회전)·pulse(빛 맥동)·scale(숨쉬듯 커짐)·none 중 하나, amp는 0.2~1.\n" +
+          "glow는 스스로 빛나는 요소면 true. method: 레이어를 움직이는 것(패럴랙스·둥실·회전·빛)으로 충분하면 \"ae\", 물·연기·불·천·형태가 바뀌는 복잡한 움직임이 핵심이면 \"ai\"(AI 영상).\n" +
+          "JSON만: {\"method\":\"ae|ai\",\"why\":\"한국어 한 줄\",\"elements\":[{\"name\":\"영어 물체 이름(추출용, 짧게)\",\"ko\":\"한국어 이름\",\"depth\":0.5,\"motion\":\"float\",\"amp\":0.5,\"glow\":false}],\"camera\":\"push|pull|pan|orbit|still\"}";
+        const lines2 = [];
+        for (const it of pickScenes(items, op.scene ? op : { scene: "*" })) {
+          const a = (it.results || []).find((r) => r.aFile || r.aPick);
+          if (!a || !a.file) { lines2.push("'" + it.title + "': 채택 컷이 없어 건너뛰었어요"); continue; }
+          const img = path.join(workspace().projDir(id), "04_생성", a.file);
+          let pl = null;
+          try { const rr = await invoke("planner:ask", { id, images: [img], rules: LR, prompt: "장면: " + it.title + " — " + (it.desc || "") + "\n그림 파일(프로젝트 폴더 기준): 04_생성/" + a.file + "\n이 그림을 직접 열어 보고 답해라." }); pl = (typeof parseJsonLoose === "function" ? parseJsonLoose : JSON.parse)(String(rr.text || "").replace(/^[\s\S]*?(\{[\s\S]*\})[\s\S]*$/, "$1")); } catch (e) { lines2.push("'" + it.title + "': 그림 속 요소를 읽지 못했어요 (" + (e.message || e) + ")"); continue; }
+          const els = (pl.elements || []).filter((x) => x && x.name).slice(0, 10);
+          lp[it.id] = { scene: it.title, mediaId: a.mediaId, method: pl.method === "ai" ? "ai" : "ae", why: String(pl.why || ""), camera: String(pl.camera || "push"), elements: els.map((x) => ({ name: String(x.name).slice(0, 60), ko: String(x.ko || x.name).slice(0, 40), depth: Math.max(0, Math.min(1, Number(x.depth) || 0.5)), motion: String(x.motion || "float"), amp: Math.max(0.1, Math.min(1, Number(x.amp) || 0.5)), glow: !!x.glow })), at: now() };
+          for (const e of lp[it.id].elements) edits.push({ itemId: it.id, title: it.title, mediaId: a.mediaId, file: a.file, action: "extract", object: e.name, prompt: "", hex: "", why: "레이어 " + e.ko + " (깊이 " + e.depth + " · " + e.motion + ")" });
+          lines2.push("'" + it.title + "': 요소 " + els.length + "개 — " + els.map((x) => x.ko || x.name).join(", ") + " · " + (lp[it.id].method === "ai" ? "AI 영상이 더 맞아요" : "AE 레이어 모션으로 만들어요") + (pl.why ? " (" + pl.why + ")" : ""));
+        }
+        try { fs.mkdirSync(path.dirname(planF), { recursive: true }); fs.writeFileSync(planF, JSON.stringify(lp, null, 2), "utf8"); } catch {}
+        done.push("레이어 분리 계획:\n" + lines2.map((l) => "  - " + l).join("\n"));
       } else if (op.op === "review") {
         const r = await reviewPick(id, op);
         done.push(...r); open = "pick";
@@ -299,6 +333,8 @@ module.exports = function ({ handle, invoke, workspace, progress, settings }) {
         try {
           if (s.key === "ops") {
             const r = await applyOps(id, plan.ops);
+            // 승인할 편집이 없으면 미뤄 둔 포토샵·AE·프리미어 작업을 바로 이어서 (버려지지 않게)
+            if (!r.edits.length && r.after.length) { try { const r2 = await applyOps(id, r.after); r.done.push(...r2.done); } catch (e) { r.done.push("이어서 하려던 작업 실패: " + (e.message || e)); update(id, orderId, (x) => report(x, "planning", "포토샵·애프터 이펙트 작업 실패: " + (e.message || e), "error")); } }
             update(id, orderId, (x) => { step(x, "ops").status = "완료"; if (r.open) x.open = r.open; if (r.done.length || !r.edits.length) report(x, "planning", r.done.length ? r.done.map((t) => "· " + t).join("\n") : "정리할 게 없었어요."); });
             ping(id, null, { refresh: true, open: r.open || "" });
             if (r.edits.length) {
@@ -370,8 +406,22 @@ module.exports = function ({ handle, invoke, workspace, progress, settings }) {
           ping(id, { title: "하이퍼 플로우 · 생성 담당", body: "장면 " + ids.length + "개를 그릴 준비가 됐어요. 승인해 주세요." });
         }
       } else if (!d) {
-        update(id, orderId, (x) => { x.status = "완료"; report(x, "direction", "지시하신 일을 마쳤어요.", "done"); });
-        ping(id, { title: "하이퍼 플로우 · AI 디렉터", body: "지시하신 일을 마쳤어요." });
+        // 끝났다고 말하기 전에: 지시에 있던 일을 실제로 했는지 확인 — 안 한 일이 있으면 '마쳤어요'라고 하지 않는다
+        const o2 = (read(id).orders || []).find((x) => x.id === orderId) || {};
+        const W = o2.want || intentsOf(o2.text), did = ((o2.plan && o2.plan.ops) || []).map((x) => x && x.op);
+        const miss = [];
+        if (W.layer && !did.some((k) => ["layers", "psd"].includes(k))) miss.push("레이어 분리");
+        if (W.ae && !did.includes("ae")) miss.push("애프터 이펙트 장면 만들기");
+        if (W.premiere && !did.some((k) => ["premiere", "cut"].includes(k))) miss.push("프리미어 시퀀스");
+        if (W.video && !did.some((k) => ["ae", "cut"].includes(k)) && !(o2.plan && o2.plan.video)) miss.push("영상화");
+        const errs = (o2.reports || []).filter((r) => r.kind === "error" || (r.role !== "direction" && /(읽지 못했어요|하지 못했어요|실패|찾지 못했)/.test(r.text || ""))).length;
+        if (miss.length || errs) {
+          update(id, orderId, (x) => { x.status = "일부만 완료"; report(x, "direction", "아직 다 하지 못했어요." + (miss.length ? " 하지 못한 일: " + miss.join(", ") + "." : "") + (errs ? " 중간에 오류가 " + errs + "번 났어요 — 위 기록을 확인해 주세요." : "") + " 같은 지시를 다시 보내면 남은 일부터 이어서 할게요.", "error"); });
+          ping(id, { title: "하이퍼 플로우 · AI 디렉터", body: "일부만 끝났어요: " + (miss.join(", ") || "오류 확인 필요") });
+        } else {
+          update(id, orderId, (x) => { x.status = "완료"; report(x, "direction", "지시하신 일을 마쳤어요.", "done"); });
+          ping(id, { title: "하이퍼 플로우 · AI 디렉터", body: "지시하신 일을 마쳤어요." });
+        }
       }
     } finally {
       busy.delete(bk);
@@ -433,12 +483,23 @@ module.exports = function ({ handle, invoke, workspace, progress, settings }) {
       try {
         const g = await invoke("gen:read", { id });
         // "골라줘·선별·검수" + 컷/이미지 → 해석 없이 바로 AI 검수 (화면만 열고 끝나지 않게)
-        if (/(골라|고르|선별|검수|추천|채택)/.test(text) && /(a\s*컷|컷|이미지|결과|후보|사진)/i.test(text) && (g.items || []).some((x) => x.results.length)) {
+        const I = intentsOf(text);
+        const hasA = (g.items || []).some((it) => (it.results || []).some((r) => r.aFile || r.aPick));
+        if ((I.video || I.layer || I.ae || I.premiere) && hasA) {
+          // 채택 컷으로 만드는 작업(레이어 분리·AE·프리미어·영상화)은 '골라 보기'로 새지 않게 제작 흐름으로 바로 넘긴다
+          const ops = [];
+          if (I.layer || I.ae) ops.push({ op: "layers", scene: "*" });
+          if (I.ae || (I.layer && I.video)) ops.push({ op: "ae" });
+          if (I.premiere) ops.push({ op: "premiere" });
+          const aiVideo = I.video && !I.layer && !I.ae;
+          plan = { reply: (I.layer ? "채택 컷을 하나씩 보고 이미지 속 요소를 모두 레이어로 나눈 뒤" + (I.ae || I.video ? " 애프터 이펙트에서 움직임을 붙여 장면을 만들게요." : " PSD로 정리할게요.") : aiVideo ? "채택 컷으로 영상화를 진행할게요. 생성 전에 개수·모델을 보여 드리고 한 번 승인받을게요. 나온 영상은 AI가 검수해서 디렉션에 안 맞으면 알아서 다시 만들어요." : "채택 컷으로 작업할게요."), direction: "", bible: "keep", scenes: { add: 0 }, rewrite: false, draw: "none", ops, video: aiVideo, plan: [] };
+        } else if (!(I.video || I.layer || I.ae || I.premiere) && /(골라|고르|선별|검수|추천|채택)/.test(text) && /(a\s*컷|컷|이미지|결과|후보|사진)/i.test(text) && (g.items || []).some((x) => x.results.length)) {
           plan = { reply: "결과를 직접 보고 장면마다 가장 좋은 컷을 골라 볼게요.", direction: "", bible: "keep", scenes: { add: 0 }, rewrite: false, draw: "none", ops: [{ op: "review", scene: "*", confirm: /(채택|확정|받아|2k|다운)/i.test(text) }], plan: ["검수 담당: 장면마다 결과를 보고 추천 컷 고르기"] };
         } else {
           const r = await invoke("planner:ask", { id, role: "ad", rules: RULES, prompt: context(id, g) + (global.HF_CAPS ? "\n\n" + global.HF_CAPS.textFor() : "") + "\n\n## 사용자의 지시\n" + text });
           plan = parseJson(r.text);
         }
+        if (!plan.video && I.video && hasA && !(plan.ops || []).some((x) => x && ["layers", "ae", "psd"].includes(x.op))) plan.video = true;
         const items = g.items || [], b = g.bible || {};
         const wantDraw = plan.draw && plan.draw !== "none";
         const sc = Number(plan.scenes && plan.scenes.add) || 0;
@@ -456,7 +517,16 @@ module.exports = function ({ handle, invoke, workspace, progress, settings }) {
           await invoke("ad:auto", { id, text });
           return;
         }
+        // 영상화는 A컷 영상 흐름(승인 → 생성 → AI 검수·자동 재생성 → 컷편집)으로 넘긴다
+        if (plan.video) {
+          update(id, o.id, (x) => { x.plan = plan; x.steps = steps.concat([{ key: "video", role: "generate", title: "영상화로 넘김", status: "완료" }]); x.status = "완료"; x.want = I;
+            report(x, "direction", (plan.reply || "채택 컷으로 영상화를 진행할게요.") + "\n· 영상 담당에게 넘겼어요 — 영상 승인 카드가 뜨면 확인해 주세요.", "done"); });
+          if (Array.isArray(plan.ops) && plan.ops.length) await applyOps(id, plan.ops).catch(() => {});
+          await invoke("ad:auto", { id, text: text + " (채택 컷으로 영상화)" });
+          return;
+        }
         update(id, o.id, (x) => {
+          x.want = I;
           x.plan = plan; x.steps = steps; x.status = "진행 중";
           report(x, "direction", (plan.reply || "알겠어요. 팀에 나눠서 진행할게요.") + (Array.isArray(plan.plan) && plan.plan.length ? "\n" + plan.plan.map((p) => "· " + p).join("\n") : ""));
         });
