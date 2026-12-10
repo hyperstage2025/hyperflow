@@ -221,7 +221,7 @@ function modeProjects() {
   const info = (id) => ov.find((x) => x.id === id);
   const rows = S.projects.map((p) => {
     const o = info(p.id), st = o ? o.stage : -1;
-    return '<div class="card proj" data-act="open" data-id="' + esc(p.id) + '">' + '<button class="pdel" data-act="projTrash" data-id="' + esc(p.id) + '" title="프로덕션 삭제 (휴지통으로)" aria-label="프로덕션 삭제"><svg class="ico" viewBox="0 0 24 24"><path d="M5 7h14M10 7V5h4v2M7 7l1 12h8l1-12"/></svg></button>' +
+    return '<div class="card proj" data-act="open" data-id="' + esc(p.id) + '">' + '<button class="pdel pmore" data-act="projMenu" data-id="' + esc(p.id) + '" title="이름 바꾸기 · 설정 · 복제 · 삭제" aria-label="프로젝트 메뉴"><svg class="ico" viewBox="0 0 24 24"><circle cx="6" cy="12" r="1.6"/><circle cx="12" cy="12" r="1.6"/><circle cx="18" cy="12" r="1.6"/></svg></button>' +
       '<div class="thumb">' + (p.thumb ? '<img src="' + esc(p.thumb) + '" alt="">' : "") + '</div><div class="body"><div class="name">' + esc(p.name) + "</div>" +
       (MODES[p.mode] ? '<span class="tag on">' + esc(MODES[p.mode].label) + "</span>" : "") + ((o && o.field) || p.genre ? '<span class="tag">' + esc((o && o.field) || p.genre) + "</span>" : "") +
       (st >= 0 ? '<span class="tag">' + String(st + 1).padStart(2, "0") + " " + STG[st] + "</span>" : "") + (p.visibility === "team" ? '<span class="tag ok">팀 공개</span>' : "") + (p.due ? '<span class="tag">마감 ' + esc(p.due.slice(5).replace("-", "/")) + "</span>" : "") + "</div></div>";
@@ -231,6 +231,38 @@ function modeProjects() {
     (rows ? '<div class="grid">' + rows + "</div>" : '<p class="muted">아직 프로덕션이 없어요.</p>') + "</div>";
 }
 window.viewProjects = modeProjects;
+// 프로젝트 카드 메뉴: ⋯ 버튼 또는 우클릭 — 이름 바꾸기 · 설정 · 복제 · 삭제
+function projMenuAt(id, x, y) {
+  document.querySelectorAll(".pjmenu").forEach((n) => n.remove());
+  const m = document.createElement("div"); m.className = "pjmenu";
+  m.innerHTML = '<button data-k="rename">이름 바꾸기</button><button data-k="settings">설정 (규격 · 길이 · 마감)</button><button data-k="dup">복제</button><i></i><button data-k="del" class="bad">삭제 (휴지통으로)</button>';
+  document.body.appendChild(m);
+  const W = m.offsetWidth, H = m.offsetHeight; m.style.left = Math.min(x, innerWidth - W - 8) + "px"; m.style.top = Math.min(y, innerHeight - H - 8) + "px";
+  const close = () => { m.remove(); document.removeEventListener("pointerdown", out, true); };
+  const out = (e) => { if (!m.contains(e.target)) close(); };
+  setTimeout(() => document.addEventListener("pointerdown", out, true), 0);
+  m.onclick = async (e) => {
+    const k = e.target.dataset && e.target.dataset.k; if (!k) return; close();
+    const p = (S.projects || []).find((q) => q.id === id) || {};
+    try {
+      if (k === "rename") {
+        const n = await askText("프로젝트 이름", p.name || ""); if (n == null || !n.trim()) return;
+        const d = await call("project:read", { id }); const pj = Object.assign(d.project || d, { name: n.trim() });
+        await call("project:save", { id, project: pj }); if (S.cur && S.cur.id === id) S.cur.project = pj;
+        S.projects = await call("projects:list"); toast("이름을 바꿨어요."); render();
+      } else if (k === "settings") {
+        const d = await call("project:read", { id }); window.projectDialog(d.project || d, false, id);
+      } else if (k === "dup") {
+        const n = await askText("복제한 프로젝트 이름", (p.name || "") + " 복사본"); if (n == null || !n.trim()) return;
+        toast("복제하는 중이에요…"); const nid = await call("project:duplicate", { id, name: n.trim() });
+        S.projects = await call("projects:list"); toast("복제했어요 — 생성 창(Flow)은 새로 지정해 주세요."); render();
+        void nid;
+      } else if (k === "del") { await ACT.projTrash({ id }); }
+    } catch (err) { toast(err.message || String(err), true); }
+  };
+}
+Object.assign(ACT, { projMenu(d, el) { const r = el.getBoundingClientRect(); projMenuAt(d.id, r.left, r.bottom + 6); } });
+document.addEventListener("contextmenu", (e) => { const c = e.target.closest && e.target.closest(".card.proj[data-id]"); if (!c) return; e.preventDefault(); projMenuAt(c.dataset.id, e.clientX, e.clientY); });
 try { viewProjects = modeProjects; } catch {} // eslint-disable-line no-global-assign
 
 // ---------- 새 프로젝트: 종류만 고르면 바로 채팅으로 (2026-12 개편) ----------

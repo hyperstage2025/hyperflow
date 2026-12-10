@@ -1199,3 +1199,11 @@ body.tshake { animation: tshake .5s ease-in-out 2; }
 .usage .ur em { grid-column: 2 / -1; text-align: right; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 /* 연결 카드 아래 버튼 줄: 좁은 카드에서 버튼이 카드 밖으로 나가거나 겹치지 않게 */
 .svf > .btn { min-width: 0; max-width: 100%; white-space: nowrap; }
+/* 프로젝트 카드 메뉴 */
+.card.proj .pmore:hover { color: var(--text); border-color: var(--line2); }
+.pjmenu { position: fixed; z-index: 9999; min-width: 200px; padding: 6px; border-radius: 12px; background: rgba(18, 21, 38, .97); border: 1px solid var(--line2); box-shadow: 0 18px 40px rgba(0,0,0,.45); backdrop-filter: blur(16px); }
+.pjmenu button { display: block; width: 100%; text-align: left; padding: 8px 12px; border: 0; border-radius: 8px; background: none; color: var(--text); font: inherit; font-size: 13.5px; cursor: pointer; }
+.pjmenu button:hover { background: rgba(124, 140, 255, .18); }
+.pjmenu button.bad { color: #ff9b9b; } .pjmenu button.bad:hover { background: rgba(255, 110, 110, .14); }
+.pjmenu i { display: block; height: 1px; margin: 5px 6px; background: var(--line2); }
+.card.proj .pmore { opacity: .8; }

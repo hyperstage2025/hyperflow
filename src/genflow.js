@@ -933,6 +933,24 @@ module.exports = function register({ handle, workspace, progress, settings, invo
     progress({ type: "projects", changed: true });
     return r;
   });
+  // ---------- 프로젝트 복제 ----------
+  // 폴더 전체(자료·기획·생성 결과)를 새 이름으로 복사. 생성 창(Flow·Gemini 주소)은 원본과 섞이지 않게 비운다.
+  handle("project:duplicate", ({ id, name }) => {
+    const ws = workspace(), src = projDir(id);
+    if (!fs.existsSync(src)) throw new Error("프로젝트를 찾지 못했어요");
+    const meta = readJson(path.join(src, "project.json"), {});
+    const d = new Date(), stamp = String(d.getFullYear()).slice(2) + String(d.getMonth() + 1).padStart(2, "0") + String(d.getDate()).padStart(2, "0");
+    const base = String(name || (meta.name || id) + " 복사본").replace(/[\\/:*?"<>|]/g, " ").trim().slice(0, 60) || "복사본";
+    let nid = stamp + "_" + base, k = 2;
+    while (fs.existsSync(projDir(nid))) nid = stamp + "_" + base + " " + k++;
+    const dst = projDir(nid);
+    fs.cpSync(src, dst, { recursive: true, errorOnExist: false });
+    const pj = Object.assign({}, meta, { name: name || base }); delete pj.flowUrl; delete pj.gemUrl; delete pj.visibility;
+    ws.saveProject(nid, pj);
+    try { const lf = path.join(dst, "04_생성", LIST); if (fs.existsSync(lf)) { const j = readJson(lf, {}); delete j.flowUrl; delete j.gemUrl; fs.writeFileSync(lf, JSON.stringify(j, null, 2)); } } catch {}
+    progress({ type: "projects", changed: true });
+    return nid;
+  });
   handle("project:trashList", () => workspace().listTrash());
   handle("project:restore", ({ key }) => { const r = workspace().restoreProject(key); progress({ type: "projects", changed: true }); return r; });
   handle("project:purge", ({ key }) => workspace().purgeProject(key));

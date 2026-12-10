@@ -633,7 +633,7 @@ async function generateVideos(cuts) {
 
 // 프로젝트 설정: 만들 때와 그 뒤에 언제든 — 이름·장르·화면·길이·마감·작업 설명을 같은 창에서 바꾼다
 const PJ_FIELDS = [["intent", "기획 의도", "어떤 장면·분위기를 만들지"], ["purpose", "목적·쓰임", "어디에 어떻게 쓰일지 (행사 오프닝, LED 배경 등)"], ["must", "꼭 넣을 것", "반드시 들어가야 할 요소"], ["avoid", "피할 것", "넣지 말아야 할 것"]];
-function projectDialog(p, isNew) {
+function projectDialog(p, isNew, pidIn) {
   p = p || {};
   const m = dialogBox('<h3>' + (isNew ? "새 프로덕션" : "프로젝트 설정") + '</h3><div class="pjd">' +
     '<label class="f"><span>프로젝트 이름</span><input type="text" id="pjName" value="' + esc(p.name || "") + '" placeholder="예: 목포 문화유산 야행"></label>' +
@@ -657,8 +657,9 @@ function projectDialog(p, isNew) {
         const id = await call("project:create", { data: Object.assign({ styles: [] }, v) });
         closeDialog(); S.projects = await call("projects:list"); S.tab = "home"; await openProject(id);
       } else {
-        const d = await call("project:read", { id: S.cur.id }); const pj = Object.assign(d.project || d, v);
-        await call("project:save", { id: S.cur.id, project: pj }); S.cur.project = pj; S.projects = await call("projects:list").catch(() => S.projects);
+        const pid = pidIn || S.cur.id;
+        const d = await call("project:read", { id: pid }); const pj = Object.assign(d.project || d, v);
+        await call("project:save", { id: pid, project: pj }); if (S.cur && S.cur.id === pid) S.cur.project = pj; S.projects = await call("projects:list").catch(() => S.projects);
         closeDialog(); toast("프로젝트 설정을 저장했어요."); render();
       }
     } catch (e) { toast(e.message || String(e), true); }
