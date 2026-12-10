@@ -72,6 +72,7 @@
     const t = document.getElementById("zoomV"); if (t) t.textContent = Math.round(v * 100) + "%";
     document.querySelectorAll("[data-zoom]").forEach((b) => b.classList.toggle("on", Number(b.dataset.zoom) === v));
   };
+  window.hfZoomStep = (d) => (d === 0 ? apply(1, true) : step(d));
   const step = (d) => { const v = get(); let i = STEPS.findIndex((x) => Math.abs(x - v) < 0.001); if (i < 0) i = STEPS.indexOf(1); apply(STEPS[Math.max(0, Math.min(STEPS.length - 1, i + d))], true); };
   window.addEventListener("load", () => {
     const v = get(); if (v !== 1) setTimeout(() => apply(v), 300);
@@ -88,4 +89,30 @@
     else if (e.key === "-" || e.key === "_" || e.code === "NumpadSubtract") { e.preventDefault(); step(-1); }
     else if (e.key === "0" || e.code === "Numpad0") { e.preventDefault(); apply(1, true); }
   });
+})();
+
+// 맥 메뉴(⌘Z · ⌘⇧Z)에서 부르는 되돌리기: 글 입력 중이면 false(기본 실행 취소), 아니면 화면의 되돌리기 단축키로 전달.
+// 같은 키가 화면에도 직접 들어온 경우(300ms 안) 두 번 되돌리지 않는다.
+(function () {
+  let lastKey = 0;
+  window.addEventListener("keydown", (e) => { if (e.isTrusted && (e.metaKey || e.ctrlKey) && /^[zycv]$/i.test(e.key)) lastKey = Date.now(); }, true);
+  window.hfUndo = (redo) => {
+    const a = document.activeElement;
+    if (a && (/^(INPUT|TEXTAREA|SELECT)$/.test(a.tagName) || a.isContentEditable)) return false;
+    if (Date.now() - lastKey < 300) return true;
+    const ev = new KeyboardEvent("keydown", { key: redo ? "z" : "z", code: "KeyZ", metaKey: true, shiftKey: !!redo, bubbles: true, cancelable: true });
+    (a && a !== document.body ? a : document).dispatchEvent(ev);
+    return ev.defaultPrevented;
+  };
+  // ⌘C · ⌘V: 글 입력·글 선택 중이면 기본 복사·붙여넣기, 3D 모델링처럼 화면이 자체 복사를 쓰면 그쪽으로
+  window.hfClip = (k) => {
+    const a = document.activeElement;
+    if (a && (/^(INPUT|TEXTAREA|SELECT)$/.test(a.tagName) || a.isContentEditable)) return false;
+    if (String(window.getSelection ? window.getSelection() : "")) return false;
+    if (typeof S === "undefined" || !(S.view === "project" && (S.tab === "cad" || S.tab === "stage3d"))) return false;
+    if (Date.now() - lastKey < 300) return true;
+    const ev = new KeyboardEvent("keydown", { key: k, code: "Key" + k.toUpperCase(), metaKey: true, bubbles: true, cancelable: true });
+    (a && a !== document.body ? a : document).dispatchEvent(ev);
+    return true;
+  };
 })();

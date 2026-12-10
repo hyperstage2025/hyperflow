@@ -329,8 +329,13 @@ if (!gotLock) {
       // a Mac app needs an Edit menu or Cmd+C / Cmd+V / Cmd+A do nothing
       Menu.setApplicationMenu(Menu.buildFromTemplate([
         { label: "HYPER FLOW", submenu: [{ role: "about", label: "하이퍼 플로우 정보" }, { type: "separator" }, { role: "hide", label: "가리기" }, { role: "hideOthers", label: "기타 가리기" }, { type: "separator" }, { role: "quit", label: "하이퍼 플로우 종료" }] },
-        { label: "편집", submenu: [{ role: "undo", label: "실행 취소" }, { role: "redo", label: "다시 실행" }, { type: "separator" }, { role: "cut", label: "잘라내기" }, { role: "copy", label: "복사" }, { role: "paste", label: "붙여넣기" }, { role: "selectAll", label: "모두 선택" }] },
-        { label: "보기", submenu: [{ role: "reload", label: "새로고침" }, { role: "togglefullscreen", label: "전체 화면" }, { role: "resetZoom", label: "실제 크기" }, { role: "zoomIn", label: "확대" }, { role: "zoomOut", label: "축소" }] },
+        { label: "편집", submenu: [
+          // 글 입력 중이면 기본 실행 취소, 3D·모델링 화면이면 그 화면의 되돌리기로 (화면 쪽이 처리하면 true)
+          { label: "실행 취소", accelerator: "Cmd+Z", click: (_m, w) => { if (!w) return; w.webContents.executeJavaScript("window.hfUndo?hfUndo(false):false").then((h) => { if (!h) w.webContents.undo(); }).catch(() => w.webContents.undo()); } },
+          { label: "다시 실행", accelerator: "Cmd+Shift+Z", click: (_m, w) => { if (!w) return; w.webContents.executeJavaScript("window.hfUndo?hfUndo(true):false").then((h) => { if (!h) w.webContents.redo(); }).catch(() => w.webContents.redo()); } },
+          { label: "다시 실행", accelerator: "Cmd+Y", visible: false, click: (_m, w) => { if (!w) return; w.webContents.executeJavaScript("window.hfUndo?hfUndo(true):false").then((h) => { if (!h) w.webContents.redo(); }).catch(() => w.webContents.redo()); } },
+          { type: "separator" }, { role: "cut", label: "잘라내기" }, { label: "복사", accelerator: "Cmd+C", click: (_m, w) => { if (!w) return; w.webContents.executeJavaScript("window.hfClip?hfClip('c'):false").then((h) => { if (!h) w.webContents.copy(); }).catch(() => w.webContents.copy()); } }, { label: "붙여넣기", accelerator: "Cmd+V", click: (_m, w) => { if (!w) return; w.webContents.executeJavaScript("window.hfClip?hfClip('v'):false").then((h) => { if (!h) w.webContents.paste(); }).catch(() => w.webContents.paste()); } }, { role: "selectAll", label: "모두 선택" }] },
+        { label: "보기", submenu: [{ role: "reload", label: "새로고침" }, { role: "togglefullscreen", label: "전체 화면" }, { label: "글자 크게", accelerator: "Cmd+=", click: (_m, w) => w && w.webContents.executeJavaScript("window.hfZoomStep&&hfZoomStep(1)") }, { label: "글자 작게", accelerator: "Cmd+-", click: (_m, w) => w && w.webContents.executeJavaScript("window.hfZoomStep&&hfZoomStep(-1)") }, { label: "글자 기본 크기", accelerator: "Cmd+0", click: (_m, w) => w && w.webContents.executeJavaScript("window.hfZoomStep&&hfZoomStep(0)") }] },
         { label: "윈도우", submenu: [{ role: "minimize", label: "최소화" }, { role: "zoom", label: "확대/축소" }, { role: "close", label: "닫기" }] },
       ]));
     } else {
