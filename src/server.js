@@ -197,6 +197,12 @@ handle("projects:list", () => workspace().listProjects());
 handle("project:create", ({ data }) => workspace().createProject(data));
 handle("project:read", ({ id }) => workspace().readProject(id));
 handle("project:save", ({ id, project }) => workspace().saveProject(id, project));
+// 화면 배율(글자 크기): 창 전체를 같은 비율로 키우고 줄인다 — 배치는 그대로, 글자·아이콘·여백이 함께 커진다
+handle("ui:zoom", ({ f }) => {
+  const z = Math.max(0.8, Math.min(1.5, Number(f) || 1));
+  try { const { BrowserWindow } = require("electron"); for (const w of BrowserWindow.getAllWindows()) { try { if (!w.isDestroyed()) w.webContents.setZoomFactor(z); } catch {} } } catch {}
+  return z;
+});
 handle("project:addRefs", ({ id, files }) => workspace().addProjectRefs(id, files.map(uploaded)));
 handle("project:addArtworks", ({ id, files }) => workspace().addArtworks(id, files.map(uploaded)));
 handle("concepts:save", ({ id, concepts }) => workspace().saveConcepts(id, concepts));

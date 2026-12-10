@@ -59,3 +59,33 @@
   });
   window.addEventListener("load", () => { if (window.ACT) ACT.glassReset = () => { try { localStorage.removeItem("hfGlass"); } catch {} apply(0.56); if (window.render) render(); }; });
 })();
+
+// 글자 크기(화면 배율) — 설정 → 화면, 또는 Ctrl + / Ctrl − / Ctrl 0
+// 글자만 키우면 줄바꿈·배치가 무너지므로 창 전체를 같은 비율로 키운다 (Electron 화면 배율)
+(function () {
+  const STEPS = [0.85, 0.9, 1, 1.1, 1.2, 1.3, 1.45];
+  const get = () => { try { const v = Number(localStorage.getItem("hfZoom")); return v >= 0.8 && v <= 1.5 ? v : 1; } catch { return 1; } };
+  const apply = (v, say) => {
+    try { localStorage.setItem("hfZoom", String(v)); } catch {}
+    if (window.call) call("ui:zoom", { f: v }).catch(() => {});
+    if (say && window.toast) toast("글자 크기 " + Math.round(v * 100) + "%");
+    const t = document.getElementById("zoomV"); if (t) t.textContent = Math.round(v * 100) + "%";
+    document.querySelectorAll("[data-zoom]").forEach((b) => b.classList.toggle("on", Number(b.dataset.zoom) === v));
+  };
+  const step = (d) => { const v = get(); let i = STEPS.findIndex((x) => Math.abs(x - v) < 0.001); if (i < 0) i = STEPS.indexOf(1); apply(STEPS[Math.max(0, Math.min(STEPS.length - 1, i + d))], true); };
+  window.addEventListener("load", () => {
+    const v = get(); if (v !== 1) setTimeout(() => apply(v), 300);
+    if (window.ACT) ACT.uiZoom = (d) => apply(Number(d.zoom) || 1, true);
+  });
+  window.zoomSettingsHtml = function () {
+    const v = get(), L = [[0.9, "작게"], [1, "기본"], [1.1, "조금 크게"], [1.2, "크게"], [1.3, "더 크게"]];
+    return '<h2>글자 크기</h2><div class="card zoomset"><div class="row">' + L.map(([z, l]) => '<button class="btn small' + (Math.abs(z - v) < 0.001 ? " on" : "") + '" data-act="uiZoom" data-zoom="' + z + '">' + l + "</button>").join("") +
+      '<span id="zoomV" class="muted">' + Math.round(v * 100) + '%</span></div><p class="muted">글자 · 아이콘 · 여백이 같은 비율로 함께 커져서 정렬이 흐트러지지 않아요. 단축키: Ctrl + = 크게 · Ctrl + − 작게 · Ctrl + 0 기본.</p></div>';
+  };
+  document.addEventListener("keydown", (e) => {
+    if (!(e.ctrlKey || e.metaKey) || e.altKey) return;
+    if (e.key === "=" || e.key === "+" || e.code === "NumpadAdd") { e.preventDefault(); step(1); }
+    else if (e.key === "-" || e.key === "_" || e.code === "NumpadSubtract") { e.preventDefault(); step(-1); }
+    else if (e.key === "0" || e.code === "Numpad0") { e.preventDefault(); apply(1, true); }
+  });
+})();

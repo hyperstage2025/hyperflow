@@ -772,3 +772,5 @@ details.rsm-need ul { margin: 10px 0 0; padding-left: 18px; font-size: 13px; lin
 .rsm2 .rsm-dirs b { font-size: 15px; line-height: 1.4; }
 .rsm2 .rsm-dirs p.idea { -webkit-line-clamp: 2; font-size: 13px; opacity: .8; }
 .rsm2 .rsm-dirs details.why p { font-size: 12.5px; line-height: 1.65; opacity: .8; } .rsm2 .rsm-dirs p.look2 { color: #c9cff5; }
+.zoomset .row { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; } .zoomset .btn.on { background: var(--acc, #7c8cff); color: #fff; border-color: transparent; } .zoomset #zoomV { margin-left: 6px; }
+/* 글자 크기를 키워도 방향 카드는 한 줄 그대로 */ .rsm-dirs { grid-template-columns: none !important; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); }
