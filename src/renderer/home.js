@@ -158,7 +158,8 @@ Object.assign(ACT, {
 
 // 홈이 아닌 화면 위쪽: 팀이 일하는 중 / 승인 기다림을 짧게 보여 준다
 window.adBanner = function () {
-  if (!S.cur) return "";
+  // 플로우 데스크(펼침)나 접힌 탭의 캐릭터 팻말이 같은 내용을 알려 주므로 위쪽 띠는 따로 띄우지 않는다 (중복 제거)
+  if (!S.cur || document.getElementById("wchat")) return "";
   adLoad(false);
   const o = HM.orders.find((x) => x.status === "승인 대기") || HM.orders.find((x) => x.status === "진행 중" || x.status === "정리 중");
   if (!o) return "";

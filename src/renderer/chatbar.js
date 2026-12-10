@@ -1,7 +1,7 @@
 /* 명령창 — 오른쪽 패널에서 말로 지시·질문·파일 찾기 (첨부: 붙여넣기·끌어다 놓기·여러 파일). 진행·보고·승인 요청이 대화로 돌아온다. */
 /* global S, HM, GEN, ACT, esc, ico, call, toast, render, openProject, mdLite, runAction */
 (function () {
-  // AD 채팅 담당 AI (Claude · ChatGPT · Gemini)와 모델 — 설정에서 처음 정하고, 채팅창에서 바로 바꿀 수 있다
+  // 플로우 데스크 담당 AI (Claude · ChatGPT · Gemini)와 모델 — 설정에서 처음 정하고, 채팅창에서 바로 바꿀 수 있다
 const AD_ENG = { claude: "Claude", codex: "ChatGPT", gemini: "Gemini" };
 const AD_MODELS = {
   claude: [["", "기본"], ["claude-opus-5-5", "Opus 5.5"], ["claude-sonnet-5-5", "Sonnet 5.5"], ["claude-haiku-5-5", "Haiku 5.5 · 빠름"], ["claude-fable-5-2", "Fable 5.2 · 요금제에 따라"]],
@@ -12,7 +12,7 @@ const adEngNow = () => { const s = typeof S !== "undefined" && S.settings; const
 const adModelNow = (e) => { const s = typeof S !== "undefined" && S.settings; return String(((s && s.adModel) || {})[e || adEngNow()] || ""); };
 const adModelLabel = (e, m) => { const f = (AD_MODELS[e] || []).find((x) => x[0] === m); return m ? (f ? f[1].split(" · ")[0] : m) : "기본"; };
 const adEngLabel = () => { const e = adEngNow(), m = adModelNow(e); return AD_ENG[e] + (m ? " · " + adModelLabel(e, m) : ""); };
-const adEngSel = () => '<button class="wceng" data-act="wcEngMenu" title="AD 채팅 AI · 모델 바꾸기">' + esc(adEngLabel()) + ' <span aria-hidden="true">▾</span></button>';
+const adEngSel = () => '<button class="wceng" data-act="wcEngMenu" title="플로우 데스크 AI · 모델 바꾸기">' + esc(adEngLabel()) + ' <span aria-hidden="true">▾</span></button>';
 const CH = (window.CH = { open: false, msgs: [], busy: false, orders: {}, target: "auto", loaded: false, att: [] });
   const ST = { "완료": "ok", "순서 대기": "run", "진행 중": "run", "정리 중": "run", "그리는 중": "run", "승인 대기": "warn", "확인 필요": "warn", "일부만 완료": "warn", "멈춤": "err", "오류": "err" };
   const ROLE = { direction: "AI 디렉터", planning: "기획", generate: "생성", review: "검수" };
@@ -199,6 +199,19 @@ const CH = (window.CH = { open: false, msgs: [], busy: false, orders: {}, target
     el.style.left = Math.round(r.left + 14) + "px"; el.style.right = Math.round(window.innerWidth - r.right + 14) + "px"; el.style.width = "auto";
   }
   window.addEventListener("resize", () => placeBottom());
+  // 접힌 탭의 캐릭터 상태: 막힘 > 확인 필요 > 작업 중 > 방금 끝남 > 쉬는 중
+  const DONE_SEEN = new Map();
+  function deskState(sm) {
+    const all = Object.values(CH.orders || {}).flat();
+    const fix = all.find((o) => o.gate === "fix" || o.status === "멈춤" && Date.now() - (o.ts || 0) < 6 * 3600e3);
+    if (fix) return { k: "stuck", mood: "alert", sign: "막혔어요", tip: "작업이 멈췄어요 — 눌러서 확인" };
+    if (sm.wait) return { k: "alert", mood: "alert", sign: "확인해 주세요!", tip: "확인을 기다리는 작업 " + sm.wait + "개" };
+    if (sm.run || CH.busy) { const g = all.some((o) => o.status === "그리는 중"); return { k: "work", mood: "work", sign: g ? "그리는 중…" : "일하는 중…", tip: "진행 중인 작업 " + (sm.run || 1) + "개" }; }
+    const now = Date.now();
+    for (const o of all) if (o.status === "완료" && o.ts && now - o.ts < 90000 && !DONE_SEEN.has(o.id)) DONE_SEEN.set(o.id, now);
+    for (const [id, t] of DONE_SEEN) if (now - t < 9000) { setTimeout(() => { if (!CH.open) paint(); }, 9200 - (now - t)); return { k: "happy", mood: "happy", sign: "다 됐어요!", tip: "작업이 끝났어요" }; }
+    return { k: "idle", mood: "idle", sign: "", tip: "플로우 데스크 펼치기" };
+  }
   function paint() {
     if (window.HF_APP === "factory") {
       const host = document.getElementById("fxAd");
@@ -216,8 +229,25 @@ const CH = (window.CH = { open: false, msgs: [], busy: false, orders: {}, target
     document.body.classList.toggle("wc-open", CH.open); document.body.classList.toggle("wc-rail", !CH.open);
     document.body.classList.toggle("wc-bottom", CH.open && CH.dock === "bottom");
     placeBottom(); requestAnimationFrame(placeBottom);
+    if (!CH.open && !document.body.classList.contains("phone")) {
+      // 접힌 상태(PC): 오른쪽 아래 가장자리의 '플로우 데스크' 손잡이 탭 + 내 캐릭터가 팻말로 상태를 알려 준다. 누르면 다시 올라온다
+      el.className = "wcd fold"; document.body.classList.remove("wc-rail");
+      const st = deskState(sm);
+      const myC = (() => { try { const l = localStorage.getItem("hfMyChar"); if (l) return l; } catch {} return (window.TM && TM.me && TM.me.avatar) || "sora"; })();
+      const face = window.avatarSvg ? avatarSvg(myC, st.mood) : "";
+      const key = st.k + "|" + st.sign + "|" + (sm.wait || 0) + "|" + un + "|" + myC;
+      if (el.dataset.fk === key && el.querySelector(".fdtab")) return;
+      el.dataset.fk = key;
+      el.innerHTML = '<div class="fdwrap s-' + st.k + '">' +
+        '<div class="fdclip"><button class="fdch an-' + st.k + '" data-act="wcRail" data-t="work" title="' + esc(st.tip) + '" aria-label="플로우 데스크 열기">' + (st.sign ? '<span class="fdsign">' + esc(st.sign) + "</span>" : "") + face + "</button></div>" +
+        (st.k === "happy" ? '<div class="fdconf"><i></i><i></i><i></i><i></i><i></i><i></i></div>' : "") +
+        '<div class="fdtab"><button class="fdopen" data-act="wcRail" data-t="work" title="플로우 데스크 펼치기 — ' + esc(st.tip) + '">플로우 데스크 <svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><path d="M6 15l6-6 6 6"/></svg></button>' +
+        '<button class="fdmsg" data-act="wcRail" data-t="msg" title="팀 메신저' + (un ? " · 안 읽은 메시지 " + un : "") + '">' + ico("team") + (un ? "<em>" + un + "</em>" : "") + "</button></div>" +
+        (sm.wait ? '<span class="fdbadge">' + sm.wait + "</span>" : "") + "</div>";
+      return;
+    }
     if (!CH.open) {
-      // 접힌 상태: 화면 아래에 늘 떠 있는 명령 바 (바로 입력 · 첨부 · 보내기)
+      // 접힌 상태(휴대폰): 화면 아래에 늘 떠 있는 명령 바 (바로 입력 · 첨부 · 보내기)
       const last = [...CH.msgs].reverse().find((m) => m.role !== "user");
       el.innerHTML = '<div class="wcbtabs"><button class="wcr" data-act="wcRail" data-t="work" title="명령창 펼치기">' + ico("chat") + "<span>명령</span>" + (sm.wait ? '<i class="warn">' + sm.wait + "</i>" : sm.run ? '<i class="run">' + sm.run + "</i>" : "") + "</button>" +
         '<button class="wcr" data-act="wcRail" data-t="msg" title="팀 메신저">' + ico("team") + "<span>메신저</span>" + (un ? "<i>" + un + "</i>" : "") + "</button></div>" +
@@ -233,7 +263,7 @@ const CH = (window.CH = { open: false, msgs: [], busy: false, orders: {}, target
       }
       return;
     }
-    const tabs = '<div class="wch"><div class="wctabs"><button class="' + (CH.tab === "work" ? "on" : "") + '" data-act="wcTab" data-t="work"><span class="wcav">AD</span><span class="wcti"><b>AD · 채팅</b><small>● ' + esc(adEngLabel()) + '</small></span>' + (sm.wait ? ' <i class="warn" data-act="wcWaitGo" title="확인을 기다리는 일 ' + sm.wait + '개 — 눌러서 바로 가기 (승인하거나 멈추면 사라져요)">' + sm.wait + "</i>" : "") + "</button>" +
+    const tabs = '<div class="wch"><div class="wctabs"><button class="' + (CH.tab === "work" ? "on" : "") + '" data-act="wcTab" data-t="work"><span class="wcav fd">' + hfLogo(30) + '</span><span class="wcti"><b>플로우 데스크</b><small>● ' + esc(adEngLabel()) + '</small></span>' + (sm.wait ? ' <i class="warn" data-act="wcWaitGo" title="확인을 기다리는 일 ' + sm.wait + '개 — 눌러서 바로 가기 (승인하거나 멈추면 사라져요)">' + sm.wait + "</i>" : "") + "</button>" +
       '<button class="' + (CH.tab === "msg" ? "on" : "") + '" data-act="wcTab" data-t="msg">팀 메신저' + (un ? " <i>" + un + "</i>" : "") + "</button></div>" +
       '<button class="ib wcdock" data-act="wcDock" title="' + (CH.dock === "bottom" ? "오른쪽 옆으로 보기" : "화면 아래에 크게 보기") + '">' + (CH.dock === "bottom" ? '<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M15 4v16"/></svg>' : '<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M3 12h18"/></svg>') + "</button>" +
       '<button class="ib" data-act="dropOpen" title="상자 보내기 (팀원에게 파일을 선물 상자로)">' + ico("drop") + "</button>" + '<button class="ib' + (CH.pin ? " on" : "") + '" data-act="wcPin" title="' + (CH.pin ? "고정 풀기 (쓰지 않으면 저절로 접혀요)" : "펼친 채로 고정") + '">' + ico("pin") + "</button>" +
@@ -264,7 +294,7 @@ const CH = (window.CH = { open: false, msgs: [], busy: false, orders: {}, target
     const box = el.querySelector("#wcMsgs"); if (!box) return paint();
     box.innerHTML = threadMsgs().length || CH.busy ? threadHtml() + (CH.busy ? '<div class="wcm ai"><div class="wcb typing"><span></span><span></span><span></span></div></div>' : "") : box.innerHTML;
     box.scrollTop = box.scrollHeight;
-    const w = el.querySelector('.wctabs [data-t="work"]'), sm = summary(); if (w) w.innerHTML = '<span class="wcav">AD</span><span class="wcti"><b>AD · 채팅</b><small>● ' + esc(adEngLabel()) + '</small></span>' + (sm.wait ? ' <i class="warn" data-act="wcWaitGo" title="확인을 기다리는 일 ' + sm.wait + '개 — 눌러서 바로 가기 (승인하거나 멈추면 사라져요)">' + sm.wait + "</i>" : "");
+    const w = el.querySelector('.wctabs [data-t="work"]'), sm = summary(); if (w) w.innerHTML = '<span class="wcav fd">' + hfLogo(30) + '</span><span class="wcti"><b>플로우 데스크</b><small>● ' + esc(adEngLabel()) + '</small></span>' + (sm.wait ? ' <i class="warn" data-act="wcWaitGo" title="확인을 기다리는 일 ' + sm.wait + '개 — 눌러서 바로 가기 (승인하거나 멈추면 사라져요)">' + sm.wait + "</i>" : "");
   }
   window.wchatPaint = paint;
 
@@ -299,7 +329,7 @@ const CH = (window.CH = { open: false, msgs: [], busy: false, orders: {}, target
       if (!r) return;
       S.settings = Object.assign(S.settings || {}, { adEngine: e }); if (model !== undefined) S.settings.adModel = Object.assign({}, S.settings.adModel || {}, { [e]: model });
       paint();
-      toast("AD 채팅: " + adEngLabel() + (r === "codex" ? " (ChatGPT Codex 로그인이 필요해요)" : r === "gemini" ? " (Gemini 창 로그인이 필요해요)" : ""));
+      toast("플로우 데스크: " + adEngLabel() + (r === "codex" ? " (ChatGPT Codex 로그인이 필요해요)" : r === "gemini" ? " (Gemini 창 로그인이 필요해요)" : ""));
       if (typeof GEN !== "undefined") { GEN.planner = await call("planner:status").catch(() => GEN.planner); if (typeof render === "function") render(); }
     },
     // 채팅창에서 AI · 모델 고르기
@@ -307,7 +337,7 @@ const CH = (window.CH = { open: false, msgs: [], busy: false, orders: {}, target
       const cur = adEngNow(), curM = adModelNow(cur);
       const col = (e) => '<div class="engcol' + (e === cur ? " on" : "") + '"><b>' + AD_ENG[e] + "</b>" + AD_MODELS[e].map(([m, l]) => '<button class="engm' + (e === cur && m === curM ? " on" : "") + '" data-e="' + e + '" data-m="' + esc(m) + '">' + esc(l) + "</button>").join("") +
         (e !== "gemini" ? '<button class="engm ghost" data-e="' + e + '" data-custom="1">직접 입력…</button>' : "") + "</div>";
-      const m = dialogBox('<h3>AD 채팅 AI · 모델</h3><p class="muted">고른 AI와 모델로 채팅 지시를 이해하고 진행해요. 기획 담당(기획안·장면)은 설정 › AI 연결에서 따로 정해요.</p><div class="engcols">' + Object.keys(AD_ENG).map(col).join("") + '</div><div class="row end"><button class="btn" id="emNo">닫기</button></div>');
+      const m = dialogBox('<h3>플로우 데스크 AI · 모델</h3><p class="muted">고른 AI와 모델로 채팅 지시를 이해하고 진행해요. 기획 담당(기획안·장면)은 설정 › AI 연결에서 따로 정해요.</p><div class="engcols">' + Object.keys(AD_ENG).map(col).join("") + '</div><div class="row end"><button class="btn" id="emNo">닫기</button></div>');
       $("#emNo", m).onclick = closeDialog;
       m.querySelectorAll(".engm").forEach((b) => (b.onclick = async () => {
         let mm = b.dataset.m || "";

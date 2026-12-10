@@ -73,21 +73,21 @@ function viewStart() {
     : c.loggedIn ? '<div class="muted">' + (c.email ? esc(c.email) + " 계정으로 " : "") + "로그인됨</div>"
     : '<div class="row">' + btn(START.claudeBusy ? "브라우저에서 로그인 중…" : "Claude 로그인", "startClaude", { cls: "primary", ic: "arrow" }) + (START.claudeBusy ? btn("취소", "startClaudeCancel", { cls: "small ghost" }) : "") + "</div>" +
       (START.needCode ? '<div class="codebox"><p class="muted">브라우저에 나온 인증 코드를 복사해서 붙여 넣으세요.</p><div class="row"><input id="stCode" class="grow" placeholder="코드 붙여넣기" autocomplete="off">' + btn("확인", "startClaudeCode", { cls: "primary" }) + "</div></div>" : "");
-  const claudeCard = stepCard(4, !!(c.found && c.loggedIn), "Claude 로그인", "Claude 구독(Pro/Max)이 있으면 기획·장면 만들기·AD 채팅을 Claude가 맡아요. API 요금은 따로 들지 않아요. 없으면 건너뛰세요.", claudeBody, true);
+  const claudeCard = stepCard(4, !!(c.found && c.loggedIn), "Claude 로그인", "Claude 구독(Pro/Max)이 있으면 기획·장면 만들기·플로우 데스크을 Claude가 맡아요. API 요금은 따로 들지 않아요. 없으면 건너뛰세요.", claudeBody, true);
 
   const codexBody = loading ? "" : !x.found
     ? (installing ? '<div class="row"><span class="spin"></span><span class="muted">ChatGPT 연결 도구를 자동으로 설치하고 있습니다…</span></div>' : '<div class="row">' + btn("자동 설치", "startInstall", {}) + "</div>")
     : x.loggedIn ? '<div class="muted">' + (x.account ? esc(x.account) + " 계정으로 " : "") + "로그인됨</div>"
     : '<div class="row">' + btn(START.codexBusy ? "브라우저에서 로그인 중…" : "ChatGPT 로그인", "startCodex", { ic: "arrow" }) + "</div>";
-  const codexCard = stepCard(5, !!(x.found && x.loggedIn), "ChatGPT 로그인", "ChatGPT 구독이 있으면 기획·장면 만들기·AD 채팅이나 이미지(GPT Image) 도구로 쓸 수 있어요. 없으면 건너뛰세요.", codexBody, true);
+  const codexCard = stepCard(5, !!(x.found && x.loggedIn), "ChatGPT 로그인", "ChatGPT 구독이 있으면 기획·장면 만들기·플로우 데스크이나 이미지(GPT Image) 도구로 쓸 수 있어요. 없으면 건너뛰세요.", codexBody, true);
 
   // 기획·채팅 AI: 쓸 수 있는 구독에 맞춰 자동으로 정해지고, 여기서 바로 바꿀 수 있다
   const E = (st && st.engine) || {}, EN = { claude: "Claude", codex: "ChatGPT", gemini: "Gemini" };
   const can = { claude: !!(c.found && c.loggedIn !== false), codex: !!x.loggedIn, gemini: !!(st && st.flowSignedIn) };
   const engNow = E.planner || (S.settings && S.settings.plannerEngine) || "claude";
   const engBody = loading ? "" : '<div class="engpick">' + ["claude", "codex", "gemini"].map((k) => '<button class="engopt' + (engNow === k ? " on" : "") + '" data-act="startEngine" data-e="' + k + '"><b>' + EN[k] + "</b><span>" + (can[k] ? (k === "gemini" ? "구글 계정으로 사용 가능" : "로그인됨 · 사용 가능") : k === "gemini" ? "구글(Flow) 로그인 후 사용" : "로그인 필요") + "</span></button>").join("") + "</div>" +
-    '<p class="muted small">' + (E.picked ? "직접 고른 AI를 씁니다." : E.auto ? "이 PC에서 쓸 수 있는 구독을 보고 " + EN[E.auto] + "로 자동으로 맞췄어요. 나중에 설정이나 AD 채팅창에서 언제든 바꿀 수 있어요." : "Claude·ChatGPT 중 하나에 로그인하거나, 구글(Flow) 로그인만 해도 Gemini로 시작할 수 있어요.") + "</p>";
-  const engCard = stepCard(6, !!(E.planner && can[E.planner]), "기획·채팅 AI", "장면 만들기, 기획, AD 채팅을 맡을 AI예요. 구독 중인 서비스를 기본으로 씁니다.", engBody);
+    '<p class="muted small">' + (E.picked ? "직접 고른 AI를 씁니다." : E.auto ? "이 PC에서 쓸 수 있는 구독을 보고 " + EN[E.auto] + "로 자동으로 맞췄어요. 나중에 설정이나 플로우 데스크창에서 언제든 바꿀 수 있어요." : "Claude·ChatGPT 중 하나에 로그인하거나, 구글(Flow) 로그인만 해도 Gemini로 시작할 수 있어요.") + "</p>";
+  const engCard = stepCard(6, !!(E.planner && can[E.planner]), "기획·채팅 AI", "장면 만들기, 기획, 플로우 데스크을 맡을 AI예요. 구독 중인 서비스를 기본으로 씁니다.", engBody);
 
   const ready = ws && st && st.flowSignedIn && (c.loggedIn || x.loggedIn || (st.engine && st.engine.planner === "gemini"));
   return '<div class="start">' + (S.settings.setupDone ? '<button class="btn ghost small" data-nav="settings">' + ico("back") + "설정으로</button>" : "") + '<h1>시작 준비</h1><p class="sub">필요한 프로그램은 하이퍼 플로우가 알아서 설치합니다. 아래 로그인만 해 주세요.</p>' +
@@ -105,7 +105,7 @@ Object.assign(ACT, {
       await call("planner:setEngine", { engine: e }); await call("planner:setAdEngine", { engine: e });
       S.settings = Object.assign(S.settings || {}, { plannerEngine: e, adEngine: e, enginePicked: true });
       if (START.st) START.st.engine = Object.assign({}, START.st.engine, { planner: e, ad: e, picked: true });
-      toast(EN[e] + "가 기획·장면 만들기·AD 채팅을 맡아요."); render();
+      toast(EN[e] + "가 기획·장면 만들기·플로우 데스크을 맡아요."); render();
     } catch (x) { toast(x.message || String(x), true); }
   },
   async startDefaultWs() {

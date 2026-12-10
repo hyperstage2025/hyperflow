@@ -1,4 +1,4 @@
-// 기획안 보기 — AD 채팅의 기획 내용을 읽기 좋은 문서로 정리해 보여 주고, 그 자리에서 고칠 수 있게 한다.
+// 기획안 보기 — 플로우 데스크의 기획 내용을 읽기 좋은 문서로 정리해 보여 주고, 그 자리에서 고칠 수 있게 한다.
 // 작업 설명(project.json) · 디렉션 · 스타일 가이드 · 장면 구성(제목·설명·프롬프트)을 한 장의 문서로.
 (function () {
   const E = (s) => String(s == null ? "" : s).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]);
@@ -86,7 +86,7 @@
         ((PD.rep.directions || []).length ? '<div class="pd-dirs2">' + PD.rep.directions.map((d, k) => '<div><i>' + (k + 1) + '안</i><b>' + E(d.title) + "</b><p>" + E(d.idea) + "</p>" + (d.why ? '<p class="why">근거: ' + E(d.why) + "</p>" : "") + (d.look ? '<p class="why">느낌: ' + E(d.look) + "</p>" : "") + "</div>").join("") + "</div>" : "") + "</section>" : "") +
       (need.length ? '<section class="pd-need"><b>확인이 필요한 것</b> ' + need.map((x) => "<em>" + E(x) + "</em>").join("") + "</section>" : "") +
       '<section class="pd-sec"><h2><i>01</i>작업 설명</h2><div class="pd-fields">' + FIELDS.map(([k, l, ph]) => '<div class="pd-f"><label>' + l + "</label>" + ed("pj", k, pj[k], ph) + "</div>").join("") + "</div></section>" +
-      '<section class="pd-sec"><h2><i>02</i>디렉션 <small>모든 기획·생성에 먼저 반영돼요</small></h2>' + (notes.length ? '<ol class="pd-dirs">' + notes.map((n) => "<li>" + E(n.text) + "</li>").join("") + "</ol>" : '<p class="pd-muted">아직 정한 디렉션이 없어요. AD 채팅에 방향을 말하면 여기에 쌓여요.</p>') + "</section>" +
+      '<section class="pd-sec"><h2><i>02</i>디렉션 <small>모든 기획·생성에 먼저 반영돼요</small></h2>' + (notes.length ? '<ol class="pd-dirs">' + notes.map((n) => "<li>" + E(n.text) + "</li>").join("") + "</ol>" : '<p class="pd-muted">아직 정한 디렉션이 없어요. 플로우 데스크에 방향을 말하면 여기에 쌓여요.</p>') + "</section>" +
       '<section class="pd-sec"><h2><i>03</i>스타일 방향 <small>' + (b.locked ? "확정됨" : "초안") + "</small></h2>" +
         ((b.palette || []).length ? '<div class="pd-pal">' + b.palette.map((p) => '<div><i style="background:' + E(p.hex || p) + '"></i><span>' + E(p.name || "") + "</span><code>" + E(p.hex || p) + "</code></div>").join("") + "</div>" : "") +
         (b.summary ? '<p class="pd-lead">' + E(b.summary) + "</p>" : '<p class="pd-muted">아직 스타일 가이드가 없어요.</p>') +
