@@ -848,3 +848,16 @@ body.wc-fold #main, body.wc-fold #main.fit { padding-bottom: 24px; }
 #wchat.fold .fdconf i:nth-child(4) { left: 66%; background: #ff8fb6; animation-delay: .9s; } #wchat.fold .fdconf i:nth-child(5) { left: 82%; background: #ffd166; animation-delay: 1.2s; } #wchat.fold .fdconf i:nth-child(6) { left: 24%; background: #5fd6a2; animation-delay: 1.5s; }
 @keyframes fdFall { 0% { transform: translateY(0) rotate(0); opacity: 1; } 100% { transform: translateY(90px) rotate(360deg); opacity: 0; } }
 @media (prefers-reduced-motion: reduce) { #wchat.fold .fdch, #wchat.fold .fdopen svg, #wchat.fold .fdconf i { animation: none !important; } }
+/* 캐릭터는 탭 위에 서 있게 (본문과 겹치지 않도록 그만큼 자리를 비워 둠) */
+@media (min-width: 900px) { html:not(.app-factory) body.wc-fold #main { max-height: calc(100vh - 2 * var(--frame) - 128px); } }
+#wchat.wcd.fold { height: 118px !important; width: 214px !important; }
+#wchat.fold .fdwrap { display: block; position: relative; height: 100%; }
+#wchat.fold .fdtab { position: absolute; left: 0; right: 0; bottom: 0; z-index: 2; }
+#wchat.fold .fdstage { position: absolute; left: 0; right: 0; bottom: 30px; height: 88px; z-index: 1; }
+#wchat.fold .fdclip { position: absolute; left: 62px; width: 90px; bottom: 0; height: 100px; overflow: hidden; }
+#wchat.fold .fdclip .fdch { position: absolute; left: 50%; bottom: 0; margin-left: -32px; width: 64px; height: 74px; }
+#wchat.fold .fdsign { position: absolute; right: 158px; top: 14px; margin: 0; }
+#wchat.fold .an-idle { animation: fdPeek2 9s ease-in-out infinite; }
+#wchat.fold .an-idle:hover { animation-play-state: paused; }
+@keyframes fdPeek2 { 0%, 6% { transform: translateY(60px); } 14%, 46% { transform: translateY(0) rotate(0); } 20% { transform: translateY(0) rotate(-7deg); } 26% { transform: translateY(0) rotate(6deg); } 32% { transform: translateY(0) rotate(-3deg); } 38% { transform: translateY(0); } 56%, 100% { transform: translateY(60px); } }
+#wchat.fold .fdconf { left: 40px; right: 40px; top: -10px; }

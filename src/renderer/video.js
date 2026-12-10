@@ -30,10 +30,9 @@ function sitesCards() {
       if (!MODEL_CACHE[key] && !GEN["rwLoading" + k]) { GEN["rwLoading" + k] = true; call("runway:models", { kind: k }).then((r) => { MODEL_CACHE[key] = r; render(); }).catch(() => { MODEL_CACHE[key] = { list: [], at: 0 }; }).finally(() => { GEN["rwLoading" + k] = false; }); }
       return '<div class="rwsec"><div class="rwsh"><b>' + lab + ' 만들 세션</b>' + (ses ? '<code title="' + esc(ses.url || "") + '">' + esc((ses.title || ses.url || "").slice(0, 40)) + "</code>" : '<span class="muted">지정 안 됨</span>') +
         btn(ses ? "바꾸기" : "세션 지정", "genRunwaySession", { cls: "small" + (ses ? " ghost" : " primary"), data: { k } }) + (ses ? btn("풀기", "genRunwayUnpin", { cls: "small ghost", data: { k } }) : "") + "</div>" +
-        '<div class="mdlpick"><span class="mdlh">' + lab + " 모델 (고르면 그 세션에서 이 모델로 바꿔서 만들어요)</span>" +
-        '<button class="mdl' + (!cur ? " on" : "") + '" data-act="genRunwayPick" data-k="' + k + '" data-m=""><b>화면 설정 그대로</b><span>Runway 창에 골라 둔 모델</span></button>' +
-        ml.map((m) => '<button class="mdl' + (m.name === cur ? " on" : "") + '" data-act="genRunwayPick" data-k="' + k + '" data-m="' + esc(m.name) + '"><b>' + esc(m.name) + "</b><span>" + esc(m.desc || " ") + "</span></button>").join("") +
-        (!ml.length ? '<span class="mdlnote">' + lab + " 세션을 지정한 뒤 [모델 목록 읽기]를 누르세요 (생성하지 않아요).</span>" : "") + "</div>" +
+        '<div class="mdlpick"><span class="mdlh">' + lab + " 모델 — 고른 모델로 바꿔서 만들어요</span>" +
+        ml.map((m) => '<button class="mdl' + (m.name === (cur || (k === "image" ? "Gen-4 Image" : "Gen-4.5")) ? " on" : "") + '" data-act="genRunwayPick" data-k="' + k + '" data-m="' + esc(m.name) + '"><b>' + esc(m.name) + "</b><span>" + esc(m.desc || " ") + "</span></button>").join("") +
+        (MODEL_CACHE[key] && MODEL_CACHE[key].builtin ? '<span class="mdlnote">Runway 공식 모델 목록이에요. [모델 목록 읽기]를 누르면 내 Runway 화면의 목록으로 바꿔요.</span>' : "") + "</div>" +
         btn(lab + " 모델 목록 읽기", "genRunwayModels", { cls: "small ghost", data: { k } }) + "</div>";
     }).join("") +
     '<p class="muted">크레딧 모드로는 절대 생성하지 않습니다. Unlimited 스위치가 꺼져 있으면 켜 보고, 그래도 확인이 안 되거나 생성 버튼에 크레딧 숫자가 보이면 멈춥니다.</p></div>' +
@@ -92,7 +91,7 @@ function genVideoDialog(targets, opts) {
     const m = dialogBox("<h2>영상을 만들까요?</h2>" +
       '<div class="tsum" id="vSum"></div><div class="tsel" id="vSel">' +
       '<div class="toolpick"><button class="tp' + (tool === "flow" ? " on" : "") + '" data-tool="flow"><b>Google Flow</b><span id="vFlowSub">' + esc(model + (vcount > 1 ? " · 장면당 " + vcount + "개" : "")) + "</span></button>" +
-      '<button class="tp' + (tool === "runway" ? " on" : "") + '" data-tool="runway"><b>Runway</b><span id="vRwSub">Unlimited 모드 · ' + esc(rwModel || "화면 설정 모델") + "</span></button>" +
+      '<button class="tp' + (tool === "runway" ? " on" : "") + '" data-tool="runway"><b>Runway</b><span id="vRwSub">Unlimited 모드 · ' + esc(rwModel || "Gen-4.5") + "</span></button>" +
       '<button class="tp' + (tool === "higgsfield" ? " on" : "") + '" data-tool="higgsfield"><b>Higgsfield</b><span>웹 구독 크레딧 · 모든 모델</span></button></div>' +
       '<div class="hfdur hidden" id="vDurRow"><span class="mdlh">길이</span><select id="vDur"><option value="">화면 설정</option><option>3</option><option>4</option><option>5</option><option>6</option><option>8</option><option>10</option><option>12</option><option>15</option></select><span class="muted small">초 · 모델이 지원하는 길이만 맞춰져요</span></div>' +
       '<div class="mdlpick" id="vModels"></div></div><p class="sub" id="vNote"></p>' +
@@ -108,7 +107,7 @@ function genVideoDialog(targets, opts) {
       if (!y.dataset.base) y.dataset.base = y.innerHTML;
       y.innerHTML = isHf && hfp && hfp.model ? (est && est.ok ? "승인 · 총 " + Number(est.total).toLocaleString() + " 크레딧으로 생성" : hfp.busy ? "크레딧 확인 중…" : "예상 크레딧 확인") : y.dataset.base; };
     const TN = { flow: "Google Flow", runway: "Runway · Unlimited", higgsfield: "Higgsfield" };
-    const summary = () => { const md = tool === "flow" ? model + (vcount > 1 ? " · 장면당 " + vcount + "개" : "") : tool === "runway" ? rwPick || "화면 설정 모델" : (hfp && hfp.model) || (S.settings && S.settings.hfVideoModel) || "모델 미정";
+    const summary = () => { const md = tool === "flow" ? model + (vcount > 1 ? " · 장면당 " + vcount + "개" : "") : tool === "runway" ? rwPick || "Gen-4.5" : (hfp && hfp.model) || (S.settings && S.settings.hfVideoModel) || "모델 미정";
       const open = !$("#vSel", m).classList.contains("collapsed");
       $("#vSum", m).innerHTML = '<span class="muted">도구 · 모델</span><b>' + esc(TN[tool] + " · " + md + (tool === "higgsfield" && $("#vDur", m).value ? " · " + $("#vDur", m).value + "초" : "")) + '</b><button class="btn small ghost" id="vSw">' + (open ? "접기" : "바꾸기") + "</button>";
       $("#vSw", m).onclick = () => { $("#vSel", m).classList.toggle("collapsed"); summary(); }; };
@@ -116,7 +115,7 @@ function genVideoDialog(targets, opts) {
       setTimeout(summary, 0);
       $("#vDurRow", m).classList.toggle("hidden", tool !== "higgsfield");
       if (tool === "higgsfield") { hfp = modelPicker($("#vModels", m), { site: "hf", kind: "video", model: (S.settings && S.settings.hfVideoModel) || "", count: targets.length, projectId: S.cur && S.cur.id, duration: () => $("#vDur", m).value, onPick: () => { yesState(); summary(); }, onEstimate: yesState }); yesState(); return; }
-      if (tool === "runway") { rwp = modelPicker($("#vModels", m), { site: "runway", kind: "video", model: rwPick, onPick: (x) => { rwPick = x; $("#vRwSub", m).textContent = "Unlimited 모드 · " + (x || "화면 설정 모델"); note(); } }); yesState(); return; }
+      if (tool === "runway") { rwp = modelPicker($("#vModels", m), { site: "runway", kind: "video", model: rwPick, onPick: (x) => { rwPick = x; $("#vRwSub", m).textContent = "Unlimited 모드 · " + (x || "Gen-4.5"); note(); } }); yesState(); return; }
       yesState();
       $("#vModels", m).innerHTML = tool === "flow" ? '<span class="mdlh">모델</span>' + VID_MODELS.map((x) => '<button class="mdl' + (x.id === model ? " on" : "") + '" data-model="' + esc(x.id) + '"><b>' + esc(x.id) + (x.def ? " <em>기본</em>" : "") + "</b><span>" + esc(x.desc) + "</span></button>").join("") +
         '<span class="mdlh">장면당 영상</span>' + [1, 2, 4].map((n) => '<button class="mdl vcnt' + (n === vcount ? " on" : "") + '" data-cnt="' + n + '"><b>' + n + "개</b><span>" + (n === 1 ? "기본" : "골라 쓰기 · 크레딧 " + n + "배") + "</span></button>").join("") : "";
@@ -129,7 +128,7 @@ function genVideoDialog(targets, opts) {
       $("#vNote", m).textContent = tool === "flow"
         ? "Google Flow · " + model + " · 채택 컷을 시작 프레임으로 · 장면 " + targets.length + "개 × " + vcount + " = 영상 " + targets.length * vcount + "개" + (vretry ? " · 나올 때마다 AI가 채택 컷·디렉션과 비교해 안 맞으면 프롬프트를 고쳐 장면당 최대 " + vretry + "번 다시 만들어요 (가장 많이 쓰면 영상 " + targets.length * vcount * (vretry + 1) + "개)" : "") + " · 크레딧은 Flow 화면 표시 기준입니다. 결과는 03_영상에 저장됩니다."
         : tool === "higgsfield" ? "Higgsfield · 웹 구독 크레딧 · 총 " + targets.length + "개, 한 개씩 순서대로 · 생성 직전에 화면의 크레딧을 다시 읽어, 확인한 금액보다 비싸거나 잔액이 모자라면 멈춥니다. 결과는 03_영상에 저장됩니다."
-        : "Runway · Unlimited(Explore) 모드 전용 · 총 " + targets.length + "개 · 크레딧 모드로 보이면 생성하지 않고 멈춥니다. 모델: " + (rwPick ? rwPick + " (Runway 창에서 이 모델로 바꿔서 만들어요)" : "Runway 화면 설정 그대로") + " · 대기열에 따라 오래 걸릴 수 있습니다.";
+        : "Runway · Unlimited(Explore) 모드 전용 · 총 " + targets.length + "개 · 크레딧 모드로 보이면 생성하지 않고 멈춥니다. 모델: " + (rwPick ? rwPick + " (Runway 창에서 이 모델로 바꿔서 만들어요)" : "Gen-4.5 (Runway 창에서 이 모델로 바꿔서 만들어요)") + " · 대기열에 따라 오래 걸릴 수 있습니다.";
     };
     m.querySelectorAll(".tp").forEach((b) => (b.onclick = () => { tool = b.dataset.tool; m.querySelectorAll(".tp").forEach((x) => x.classList.toggle("on", x === b)); models(); note(); $("#vWhere", m).classList.toggle("hidden", tool !== "flow"); yesState(); }));
     $("#vWhere", m).classList.toggle("hidden", tool !== "flow"); if (window.bindFlowWin) bindFlowWin(m, yesState); yesState();
@@ -201,7 +200,7 @@ Object.assign(ACT, {
     await call(img ? "runway:setImageModel" : "runway:setModel", { model: v });
     if (GEN.sites) GEN.sites[img ? "runwayImageModel" : "runwayModel"] = v;
     render();
-    toast((img ? "Runway 이미지" : "Runway 영상") + (v ? " 기본 모델: " + v : ": 창에 골라 둔 모델을 그대로 씁니다."));
+    toast((img ? "Runway 이미지" : "Runway 영상") + " 기본 모델: " + (v || (img ? "Gen-4 Image" : "Gen-4.5")));
   },
   async genRunwayModels(d) {
     const k = d && d.k === "image" ? "image" : "video", lab = k === "image" ? "이미지" : "영상";

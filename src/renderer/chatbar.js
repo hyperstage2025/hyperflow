@@ -240,8 +240,9 @@ const CH = (window.CH = { open: false, msgs: [], busy: false, orders: {}, target
       if (el.dataset.fk === key && el.querySelector(".fdtab")) return;
       el.dataset.fk = key;
       el.innerHTML = '<div class="fdwrap s-' + st.k + '">' +
-        (st.sign ? '<button class="fdsign" data-act="wcRail" data-t="work" title="' + esc(st.tip) + '">' + esc(st.sign) + "</button>" : "") +
-        '<button class="fdch an-' + st.k + '" data-act="wcRail" data-t="work" title="' + esc(st.tip) + '" aria-label="플로우 데스크 열기">' + face + (st.k === "happy" ? '<span class="fdconf"><i></i><i></i><i></i><i></i><i></i><i></i></span>' : "") + "</button>" +
+        '<div class="fdstage">' + (st.sign ? '<button class="fdsign" data-act="wcRail" data-t="work" title="' + esc(st.tip) + '">' + esc(st.sign) + "</button>" : "") +
+        '<div class="fdclip"><button class="fdch an-' + st.k + '" data-act="wcRail" data-t="work" title="' + esc(st.tip) + '" aria-label="플로우 데스크 열기">' + face + "</button></div>" +
+        (st.k === "happy" ? '<span class="fdconf"><i></i><i></i><i></i><i></i><i></i><i></i></span>' : "") + "</div>" +
         '<div class="fdtab"><button class="fdopen" data-act="wcRail" data-t="work" title="플로우 데스크 펼치기 — ' + esc(st.tip) + '">플로우 데스크 <svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><path d="M6 15l6-6 6 6"/></svg></button>' +
         '<button class="fdmsg" data-act="wcRail" data-t="msg" title="팀 메신저' + (un ? " · 안 읽은 메시지 " + un : "") + '">' + ico("team") + (un ? "<em>" + un + "</em>" : "") + "</button>" +
         (sm.wait ? '<span class="fdbadge">' + sm.wait + "</span>" : "") + "</div></div>";

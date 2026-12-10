@@ -1312,7 +1312,17 @@ module.exports = function register({ handle, workspace, progress, settings, invo
 
   // ================= 영상 (Flow · Veo 3.1 Lite / Runway · Unlimited) =================
   const vidDir = (id, make) => { const d = path.join(projDir(id), VID_DIR); if (make) fs.mkdirSync(d, { recursive: true }); return d; };
-  const RUNWAY_MODEL = () => (settings && settings.publicView().runwayModel) || "";
+  // 고르지 않았으면 Runway 대표 모델로 (화면에 우연히 골라져 있던 모델에 맡기지 않는다)
+  const RUNWAY_MODEL = () => (settings && settings.publicView().runwayModel) || "Gen-4.5";
+  // Runway 화면에서 목록을 못 읽을 때도 고를 수 있게: Runway 공식 모델 목록(2026-12 기준) — 화면에서 읽으면 그 목록이 우선
+  const RW_BUILTIN = {
+    video: [["Runway", "Gen-4.5", "텍스트·이미지 → 영상 · Runway 대표"], ["Runway", "Gen-4 Turbo", "이미지 → 영상 · 빠름"], ["Runway", "Aleph 2.0", "영상 편집 · 키프레임"], ["Runway", "Act-Two", "연기·표정 옮기기"],
+      ["Google", "Veo 3.1", ""], ["Google", "Veo 3.1 Fast", ""], ["Google", "Gemini Omni 1.2 Flash", "생성·편집"], ["Kling", "Kling 4.0", ""], ["Kling", "Kling 4.0 Flash", ""], ["Kling", "Kling 3.0 Pro", "1080p · 3~15초"], ["Kling", "Kling O3 Pro", "레퍼런스 이미지"],
+      ["ByteDance", "Seedance 2.5", ""], ["ByteDance", "Seedance 2.5 Flash", ""], ["ByteDance", "Seedance 2.0", ""], ["MiniMax", "MiniMax H3", ""], ["Alibaba", "WAN 3.0", ""], ["xAI", "Grok Imagine Video 1.5", ""]],
+    image: [["Runway", "Gen-4 Image", "레퍼런스 일관성"], ["Runway", "Gen-4 Image Turbo", "빠름"], ["Google", "Nano Banana 2.1", ""], ["Google", "Nano Banana Pro", ""], ["Google", "Nano Banana 2", ""],
+      ["OpenAI", "GPT Image 2.6 Flare", ""], ["OpenAI", "GPT Image 2.6 Sunburst", ""], ["ByteDance", "Seedream 5.5", ""], ["Ideogram", "Ideogram 4.5", ""], ["MiniMax", "MiniMax H3 Image", ""], ["xAI", "Grok Imagine Image 2", ""], ["Bria", "FIBO 1.5", ""]],
+  };
+  const rwBuiltin = (k) => ({ list: RW_BUILTIN[k].map(([g, n, d]) => ({ id: n, name: n, desc: d, group: g })), at: Date.now(), builtin: true });
   // 결과 이미지(후보·A컷) 하나 → 시작 프레임 파일
   function sourceOf(id, it, r) {
     const cands = [r.aFile && path.join(projDir(id), "01_시안", r.aFile), r.fitFile && path.join(projDir(id), "01_시안", r.fitFile), r.file && path.join(genDir(id), r.file)].filter(Boolean);
@@ -1349,7 +1359,7 @@ module.exports = function register({ handle, workspace, progress, settings, invo
       } catch (e) { await H.snapshot(diagDir(id), "영상실패", e); throw e; } finally { hf.busy = false; H.close(); }
       vkey = "hf-" + newId() + newId();
     } else if (tool === "runway") {
-      usedModel = "Runway · " + (model || "화면 설정 모델") + " · Unlimited";
+      model = model || RUNWAY_MODEL(); usedModel = "Runway · " + model + " · Unlimited";
       event({ log: "Runway(Unlimited)로 영상 생성 중…" });
       const RW = runway.worker("vid:" + itemId);
       if (onWorker) onWorker(RW);
@@ -1605,14 +1615,27 @@ module.exports = function register({ handle, workspace, progress, settings, invo
   // 잔액 새로 읽기 (창 없이 사이트 데이터로)
   handle("hf:balance", async () => { await readHfBalance(true); const v = usage.view(); progress({ type: "usage", usage: v }); return v.hf; });
   // 모델 목록: 저장된 것 → refresh면 화면에서 새로 읽기
+  // Higgsfield 화면에서 목록을 못 읽을 때도 고를 수 있게: Higgsfield 공식 모델 목록(2026-12 기준)
+  const HF_BUILTIN = {
+    video: [["Bytedance", "Seedance 2.5", "텍스트·레퍼런스 → 영상 · 4~30초"], ["Bytedance", "Seedance 2.5 Flash", "빠름"], ["Bytedance", "Seedance 2.0", "레퍼런스 중심"], ["Bytedance", "Seedance 2.0 Mini", "저렴"],
+      ["Kling", "Kling 4.0", "키프레임·레퍼런스"], ["Kling", "Kling 4.0 Flash", "빠름 · 720p"], ["Kling", "Kling 3.0 Omni", "레퍼런스 7장까지"], ["Kling", "Kling v3.0", "멀티샷"], ["Kling", "Kling 3.0 Turbo", "빠름"], ["Kling", "Kling 2.6 Video", ""],
+      ["Higgsfield", "Cinema Studio 4.0", "시네마급"], ["Higgsfield", "Cinema Studio Video 3.0", ""], ["MiniMax", "MiniMax H3", "키프레임"], ["MiniMax", "MiniMax H3 Max", ""], ["MiniMax", "Minimax Hailuo", ""],
+      ["xAI", "Grok Video 1.5", ""], ["Black Forest Labs", "FLUX 3 Video", ""], ["Sand AI", "MAGI-2", ""], ["Wan", "Wan 2.6 Video", ""]],
+    image: [["Google", "Nano Banana 2.1", ""], ["Google", "Nano Banana 3", ""], ["Google", "Nano Banana Pro", ""], ["Google", "Nano Banana 2", ""], ["OpenAI", "GPT Image 2.6", ""], ["OpenAI", "GPT Image 2.5", ""],
+      ["Bytedance", "Seedream 5.5", ""], ["Bytedance", "Seedream 5.0 Pro", ""], ["Higgsfield", "Soul Cinema", ""], ["Higgsfield", "Cinema Studio Image 2.5", ""], ["Black Forest Labs", "FLUX 3.1 Image", ""],
+      ["Kling", "Kling Image 4.0", ""], ["Ideogram", "Ideogram 4.5", ""], ["Recraft", "Recraft V4.1", ""], ["xAI", "Grok Image 2.0", ""]],
+  };
+  const hfBuiltin = (k) => ({ list: HF_BUILTIN[k].map(([g, n, d]) => ({ id: n, name: n, desc: d, group: g })), at: Date.now(), builtin: true });
   handle("hf:models", async ({ kind, refresh } = {}) => {
     kind = kind === "image" ? "image" : "video";
     const saved = usage.getModels("hf", kind);
     if (!refresh && saved.list.length) return saved;
+    if (!refresh) return hfBuiltin(kind);
     hf.busy = true;
     try {
-      const list = await hf.listModels(kind);
-      if (!list.length) throw new Error("Higgsfield 모델 목록을 읽지 못했습니다.");
+      let list = [];
+      try { list = await hf.listModels(kind); } catch (e) { const b = hfBuiltin(kind); b.note = "Higgsfield 화면에서 목록을 읽지 못해 기본 목록을 보여 드려요 (" + String(e.message || e).slice(0, 80) + ")"; return b; }
+      if (!list.length) return hfBuiltin(kind);
       usage.setModels("hf", kind, list);
       event({ log: "Higgsfield " + (kind === "image" ? "이미지" : "영상") + " 모델 " + list.length + "개를 읽었어요." });
       return usage.getModels("hf", kind);
@@ -1641,7 +1664,10 @@ module.exports = function register({ handle, workspace, progress, settings, invo
     const LLM = /(sonnet|opus|haiku|fable|gpt-?\d|claude|gemini \d|astra|reasoning|responses)/i; // 예전에 채팅 모델을 잘못 읽어 둔 것은 버린다
     const saved = usage.getModels("runway", k); saved.list = saved.list.filter((m) => !LLM.test(m.name + " " + (m.desc || "")));
     if (!refresh && saved.list.length) return saved;
-    const list = await runway.listModels(k);
+    if (!refresh) return rwBuiltin(k);
+    let list = [];
+    try { list = await runway.listModels(k); } catch (e) { const b = rwBuiltin(k); b.note = "Runway 화면에서 목록을 읽지 못해 기본 목록을 보여 드려요 (" + String(e.message || e).slice(0, 80) + ")"; return b; }
+    if (!list.length) return rwBuiltin(k);
     usage.setModels("runway", k, list);
     event({ log: "Runway " + (k === "image" ? "이미지" : "영상") + " 모델 " + list.length + "개를 읽었어요." });
     return usage.getModels("runway", k);
@@ -1650,6 +1676,7 @@ module.exports = function register({ handle, workspace, progress, settings, invo
   handle("runway:arm", async () => {
     if (!(await flow.alive())) await flow.launch();
     await runway.page(true).catch(() => {});
+    await runway.front().catch(() => {}); // Runway 탭을 앞으로 — 뒤에 열려 있어 사용자가 못 찾던 문제
     await flow.armPick();
     return { tabs: (await flow.listTabs()).tabs.filter((t) => /runwayml\.com/.test(t.url)) };
   });

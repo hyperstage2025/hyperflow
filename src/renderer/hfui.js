@@ -25,8 +25,8 @@ function modelPicker(box, opts) {
       '<div class="mp-top"><span class="mdlh">' + (isHf ? "Higgsfield 모델" : "Runway 모델") + '</span><input class="mp-q" type="search" placeholder="모델 이름 검색 (예: kling, seedance, nano)" value="' + esc(st.q) + '">' +
       '<button class="btn small ghost mp-re">' + (st.loading ? "읽는 중…" : "목록 새로 읽기") + "</button></div>" +
       (st.err ? '<p class="mdlnote warn">' + esc(st.err) + "</p>" : "") +
-      (!st.list.length && !st.loading ? '<p class="mdlnote">' + (isHf ? "Higgsfield" : "Runway") + " 창에서 모델 목록을 읽어 와야 해요. [목록 새로 읽기]를 누르세요 (로그인된 전용 크롬 창에서 읽어요. 생성하지 않아요).</p>" : "") +
-      (!isHf ? '<button class="mdl mp-it' + (!st.model ? " on" : "") + '" data-m=""><b>화면 설정 그대로</b><span>Runway 창에 지금 골라 둔 모델</span></button>' : "") +
+      (!st.list.length && st.loading ? '<p class="mdlnote">모델 목록을 불러오는 중…</p>' : "") +
+      (st.note ? '<p class="mdlnote">' + esc(st.note) + "</p>" : "") +
       '<div class="mp-list">' + groups.map((g) => '<div class="mp-g"><div class="mp-gh">' + esc(g.g) + "</div>" + g.items.map((m) =>
         '<button class="mdl mp-it' + (m.name === st.model ? " on" : "") + (m.locked ? " lock" : "") + '" data-m="' + esc(m.name) + '"><b>' + esc(m.name) + (m.tag ? " <em>" + esc(m.tag) + "</em>" : "") + "</b><span>" + esc([m.spec, m.desc].filter(Boolean).join(" · ") || " ") + "</span></button>").join("") + "</div>").join("") + "</div>" +
       (st.at ? '<p class="mdlnote">목록 ' + st.list.length + "개 · " + new Date(st.at).toLocaleString("ko-KR", { month: "numeric", day: "numeric", hour: "2-digit", minute: "2-digit" }) + " 기준</p>" : "") +
@@ -45,7 +45,9 @@ function modelPicker(box, opts) {
   };
   const load = async (refresh) => {
     st.loading = true; st.err = ""; draw();
-    try { const r = await siteModels(opts.site, opts.kind, refresh); st.list = r.list || []; st.at = r.at || 0; }
+    try { const r = await siteModels(opts.site, opts.kind, refresh); st.list = r.list || []; st.at = r.at || 0; st.note = r.note || (r.builtin ? (isHf ? "Higgsfield" : "Runway") + " 공식 모델 목록이에요. [목록 새로 읽기]를 누르면 내 화면의 목록으로 바꿔요." : "");
+      // Runway: 고른 게 없으면 대표 모델을 기본으로 (화면에 우연히 골라져 있던 모델에 맡기지 않음)
+      if (!isHf && !st.model && st.list.length) { const d = st.list.find((m) => /^gen-4(\.5)?( image)?$/i.test(m.name) && (opts.kind === "image" ? /image/i.test(m.name) : !/image/i.test(m.name))) || st.list[0]; st.model = d.name; if (opts.onPick) opts.onPick(st.model); } }
     catch (e) { st.err = (e && e.message) || String(e); }
     st.loading = false; draw();
   };
