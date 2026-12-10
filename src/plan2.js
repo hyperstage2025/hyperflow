@@ -46,6 +46,35 @@ module.exports = function register({ handle, workspace, progress, planner, codex
     }
     return read(id);
   });
+  // 피드백 반영: 한 AI의 안 전체 또는 한 항목에 의견을 주면 같은 AI가 그 부분을 고쳐서 다시 준다 (이전 안은 history에 보관)
+  handle("plan2:revise", ({ id, engine, section, feedback }) => {
+    const k = engine, st = read(id), cur = st.plans[k];
+    if (!ENG[k] || !cur || !cur.data) throw new Error("고칠 기획안이 없어요.");
+    const fb = String(feedback || "").trim(); if (!fb) throw new Error("의견을 적어 주세요.");
+    const secName = (SECTIONS.find((x) => x[0] === section) || [])[1];
+    const prev = cur.data;
+    st.plans[k] = Object.assign({}, cur, { status: "고치는 중", at: Date.now(), history: (cur.history || []).concat([{ data: prev, feedback: fb, section: section || "", at: Date.now() }]).slice(-10) });
+    write(id, st);
+    const prompt = "# 프로젝트 정보\n" + briefText(id) + "\n\n# 지금 기획안 (JSON)\n" + JSON.stringify(prev) +
+      "\n\n# 사용자 피드백" + (secName ? " — '" + secName + "' 항목에 대해" : " — 기획안 전체에 대해") + "\n" + fb +
+      "\n\n피드백을 반영해 기획안을 고쳐라. " + (secName ? "'" + secName + "'(" + section + ") 항목만 고치고 나머지 항목은 글자 하나 바꾸지 말고 그대로 둔다." : "피드백과 관계없는 부분은 그대로 둔다.") + " 같은 JSON 형식 전체를 답한다.";
+    const run = k === "claude" ? () => planner.runPrompt(prompt, { cwd: projDir(id), rules: RULES, timeoutMs: 300000 })
+      : k === "gpt" ? () => codex.exec(RULES + "\n\n" + prompt, { cwd: projDir(id) })
+      : () => gemini.ask(RULES + "\n\n" + prompt, {});
+    run().then((text) => {
+      const s2 = read(id), p2 = s2.plans[k] || {}; let data = null;
+      try { data = parse(text); } catch {}
+      if (data && secName) { const keep = Object.assign({}, prev); keep[section] = data[section] != null ? data[section] : prev[section]; data = keep; }
+      s2.plans[k] = Object.assign({}, p2, data ? { status: "완료", data, at: Date.now(), revised: (p2.revised || 0) + 1 } : { status: "완료", data: prev, at: Date.now(), error: "고친 안을 정리하지 못해 이전 안을 그대로 두었어요." });
+      write(id, s2); progress({ type: "plan2", id, engine: k });
+    }).catch((e) => { const s2 = read(id); s2.plans[k] = Object.assign({}, s2.plans[k], { status: "완료", data: prev, error: "고치지 못했어요: " + String(e.message || e).slice(0, 200) }); write(id, s2); progress({ type: "plan2", id, engine: k }); });
+    return read(id);
+  });
+  handle("plan2:undo", ({ id, engine }) => {
+    const st = read(id), cur = st.plans[engine]; const h = cur && (cur.history || []).slice(-1)[0];
+    if (!h) throw new Error("되돌릴 이전 안이 없어요.");
+    st.plans[engine] = Object.assign({}, cur, { data: h.data, history: cur.history.slice(0, -1), at: Date.now(), error: "" }); write(id, st); return read(id);
+  });
   handle("plan2:pick", ({ id, picks }) => { const st = read(id); st.picks = picks || {}; write(id, st); return st; });
 
   // 합친 기획서 만들기 (고른 엔진의 항목)
