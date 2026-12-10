@@ -221,6 +221,7 @@ const CH = (window.CH = { open: false, msgs: [], busy: false, orders: {}, target
       if (!CH.loaded) { CH.loaded = true; load().then(() => paint()); }
     }
     syncSide();
+    document.body.classList.remove("wc-fold");
     if (!visible()) { el.className = "hidden"; document.body.classList.remove("wc-open", "wc-rail"); return; }
     const sm = summary(), un = unread();
     const keepMsgScroll = el.querySelector("#wcMsgs");
@@ -231,7 +232,7 @@ const CH = (window.CH = { open: false, msgs: [], busy: false, orders: {}, target
     placeBottom(); requestAnimationFrame(placeBottom);
     if (!CH.open && !document.body.classList.contains("phone")) {
       // 접힌 상태(PC): 오른쪽 아래 가장자리의 '플로우 데스크' 손잡이 탭 + 내 캐릭터가 팻말로 상태를 알려 준다. 누르면 다시 올라온다
-      el.className = "wcd fold"; document.body.classList.remove("wc-rail");
+      el.className = "wcd fold"; document.body.classList.remove("wc-rail"); document.body.classList.add("wc-fold");
       const st = deskState(sm);
       const myC = (() => { try { const l = localStorage.getItem("hfMyChar"); if (l) return l; } catch {} return (window.TM && TM.me && TM.me.avatar) || "sora"; })();
       const face = window.avatarSvg ? avatarSvg(myC, st.mood) : "";
@@ -239,11 +240,11 @@ const CH = (window.CH = { open: false, msgs: [], busy: false, orders: {}, target
       if (el.dataset.fk === key && el.querySelector(".fdtab")) return;
       el.dataset.fk = key;
       el.innerHTML = '<div class="fdwrap s-' + st.k + '">' +
-        '<div class="fdclip"><button class="fdch an-' + st.k + '" data-act="wcRail" data-t="work" title="' + esc(st.tip) + '" aria-label="플로우 데스크 열기">' + (st.sign ? '<span class="fdsign">' + esc(st.sign) + "</span>" : "") + face + "</button></div>" +
-        (st.k === "happy" ? '<div class="fdconf"><i></i><i></i><i></i><i></i><i></i><i></i></div>' : "") +
+        (st.sign ? '<button class="fdsign" data-act="wcRail" data-t="work" title="' + esc(st.tip) + '">' + esc(st.sign) + "</button>" : "") +
+        '<button class="fdch an-' + st.k + '" data-act="wcRail" data-t="work" title="' + esc(st.tip) + '" aria-label="플로우 데스크 열기">' + face + (st.k === "happy" ? '<span class="fdconf"><i></i><i></i><i></i><i></i><i></i><i></i></span>' : "") + "</button>" +
         '<div class="fdtab"><button class="fdopen" data-act="wcRail" data-t="work" title="플로우 데스크 펼치기 — ' + esc(st.tip) + '">플로우 데스크 <svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><path d="M6 15l6-6 6 6"/></svg></button>' +
-        '<button class="fdmsg" data-act="wcRail" data-t="msg" title="팀 메신저' + (un ? " · 안 읽은 메시지 " + un : "") + '">' + ico("team") + (un ? "<em>" + un + "</em>" : "") + "</button></div>" +
-        (sm.wait ? '<span class="fdbadge">' + sm.wait + "</span>" : "") + "</div>";
+        '<button class="fdmsg" data-act="wcRail" data-t="msg" title="팀 메신저' + (un ? " · 안 읽은 메시지 " + un : "") + '">' + ico("team") + (un ? "<em>" + un + "</em>" : "") + "</button>" +
+        (sm.wait ? '<span class="fdbadge">' + sm.wait + "</span>" : "") + "</div></div>";
       return;
     }
     if (!CH.open) {
