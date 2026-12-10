@@ -25,6 +25,13 @@
     const ss = sents(v); if (ss.length <= 1) return '<p class="pl-p">' + hl(v) + "</p>";
     return '<p class="pl-lead">' + hl(ss[0]) + '</p><ul class="pl-ul">' + ss.slice(1).map((x) => "<li>" + hl(x) + "</li>").join("") + "</ul>";
   }
+  // 고치기용 평문: 문장형은 문장마다 한 줄, 표·목록형은 칸을 ' | '로
+  const KEYS = { runorder: ["time", "item", "media"], schedule: ["when", "what"], budget: ["item", "amount"] };
+  function edText(sec, v) {
+    if (Array.isArray(v)) return v.map((x) => (typeof x === "object" && x ? (KEYS[sec] || Object.keys(x)).map((kk) => x[kk] == null ? "" : String(x[kk])).join(" | ") : String(x))).join("\n");
+    return sents(v).join("\n");
+  }
+  window.plSecText = edText;
   window.tabPlan2 = function () {
     if (!PL.d || PL.pid !== (S.cur && S.cur.id)) { load(); return '<div class="cadw"><div class="card muted">기획 스튜디오를 여는 중…</div></div>'; }
     const d = PL.d, plans = d.plans || {}, picks = d.picks || {}, secs = d.sections || [];
@@ -39,7 +46,9 @@
     const mainW = (document.getElementById("main") || {}).clientWidth || 1400;
     const one = PL.layout ? PL.layout === "one" : mainW < 1250;
     const focus = PL.focus || (ENG.find(([k]) => plans[k] && plans[k].data) || ENG[0])[0];
-    const tabs = '<div class="pl-lay"><div class="cad-seg">' + '<button class="' + (one ? "" : "on") + '" data-act="plLayout" data-v="side">나란히</button><button class="' + (one ? "on" : "") + '" data-act="plLayout" data-v="one">한 안씩 크게</button></div>' +
+    const zm = PL.zoom || 1;
+    const zoomBar = '<div class="pl-zoom"><button data-act="plZoom" data-v="-1" title="작게 (Ctrl+휠)">−</button><button data-act="plZoom" data-v="0" title="100%로">' + Math.round(zm * 100) + '%</button><button data-act="plZoom" data-v="1" title="크게 (Ctrl+휠)">＋</button></div>';
+    const tabs = '<div class="pl-lay">' + zoomBar + '<div class="cad-seg">' + '<button class="' + (one ? "" : "on") + '" data-act="plLayout" data-v="side">나란히</button><button class="' + (one ? "on" : "") + '" data-act="plLayout" data-v="one">한 안씩 크게</button></div>' +
       (one ? '<div class="pl-tabs">' + ENG.map(([k, name]) => { const p = plans[k] || {}; return '<button class="' + (k === focus ? "on" : "") + '" data-act="plFocus" data-k="' + k + '">' + name + '<span class="tag ' + (p.status === "완료" ? "ok" : p.status === "실패" ? "bad" : p.status ? "run" : "") + '">' + esc(p.status || "대기") + "</span></button>"; }).join("") + "</div>" : "") + "</div>";
     const cols = ENG.filter(([k]) => !one || k === focus).map(([k, name, sub]) => {
       const p = plans[k] || {}, data = p.data || null;
@@ -49,14 +58,15 @@
         (data ? '<div class="pl-title">“' + esc(data.title || "") + '”</div><div class="pl-secs">' + secs.map(([sec, h]) => {
           const on = (picks[sec] || "") === k;
           const fbOpen = PL.fb === k + ":" + sec;
-          return '<div class="pl-sec' + (on ? " on" : "") + '"><div class="pl-sh"><button class="pl-pick" data-act="plPick" data-s="' + sec + '" data-k="' + k + '" aria-pressed="' + on + '" title="이 항목을 합친 안에 넣기"><span class="pl-ck"></span>' + esc(h) + '</button><button class="pl-fbb" data-act="plFb" data-s="' + sec + '" data-k="' + k + '" title="이 항목에 의견 주기">의견</button></div>' +
-            '<div class="pl-body">' + secBody(sec, data[sec]) + "</div>" +
+          return '<div class="pl-sec s-' + sec + (on ? " on" : "") + '"><div class="pl-sh"><button class="pl-pick" data-act="plPick" data-s="' + sec + '" data-k="' + k + '" aria-pressed="' + on + '" title="이 항목을 합친 안에 넣기"><span class="pl-ck"></span><span class="pl-sht"><em>' + ({ concept: "CONCEPT", runorder: "RUN ORDER", video: "VISUAL DIRECTION", stage: "STAGE · LED", schedule: "SCHEDULE", budget: "BUDGET" }[sec] || "") + "</em>" + esc(h) + '</span></button><span class="pl-shb"><button class="pl-fbb" data-act="plEdit" data-s="' + sec + '" data-k="' + k + '" title="이 항목 글을 직접 고치기">고치기</button><button class="pl-fbb" data-act="plFb" data-s="' + sec + '" data-k="' + k + '" title="AI에게 의견 주고 다시 받기">의견</button></span></div>' +
+            (PL.ed === k + ":" + sec ? '<div class="pl-edx"><textarea id="plEdText" rows="' + Math.min(16, Math.max(4, edText(sec, data[sec]).split("\n").length + 1)) + '">' + esc(edText(sec, data[sec])) + '</textarea><p class="pl-edh">' + (Array.isArray(data[sec]) ? "한 줄에 하나씩 · 칸은 ' | '로 나눠요" : "문장마다 줄을 바꾸면 첫 줄은 요약, 나머지는 항목으로 보여요") + '</p><div class="row end"><button class="btn small ghost" data-act="plEdit" data-s="" data-k="">취소</button><button class="btn small primary" data-act="plEditSave" data-s="' + sec + '" data-k="' + k + '">저장</button></div></div>'
+              : '<div class="pl-body" data-act="plEditDbl" data-s="' + sec + '" data-k="' + k + '">' + secBody(sec, data[sec]) + "</div>") +
             (fbOpen ? '<div class="pl-fbx"><textarea id="plFbText" rows="2" placeholder="예) 러닝타임을 60초로 줄이고, 마지막 장면을 더 길게"></textarea><div class="row end"><button class="btn small ghost" data-act="plFb" data-s="" data-k="">취소</button><button class="btn small primary" data-act="plRevise" data-s="' + sec + '" data-k="' + k + '">이 의견으로 고쳐 받기</button></div></div>' : "") + "</div>";
         }).join("") + "</div>" +
         '<div class="pl-cfoot">' + (PL.fb === k + ":*" ? '<div class="pl-fbx"><textarea id="plFbText" rows="3" placeholder="이 안 전체에 대한 의견을 적어 주세요"></textarea><div class="row end"><button class="btn small ghost" data-act="plFb" data-s="" data-k="">취소</button><button class="btn small primary" data-act="plRevise" data-s="" data-k="' + k + '">이 의견으로 고쳐 받기</button></div></div>' : '<button class="btn small" data-act="plFb" data-s="*" data-k="' + k + '">이 안 전체에 의견 주기</button>' + ((p.history || []).length ? '<button class="btn small ghost" data-act="plUndo" data-k="' + k + '">이전 안으로</button>' : "")) + (p.error ? '<p class="pl-err">' + esc(p.error) + "</p>" : "") + "</div>" : p.status === "실패" ? '<p class="pl-err">' + esc(p.error || "실패") + "</p>" : p.status ? '<div class="pl-wait"><span class="spin"></span>작성 중이에요… 보통 1~3분</div>' : '<p class="muted">브리프를 보내면 여기에 기획안이 와요.</p>') + "</section>";
     }).join("");
     const merged = secs.map(([sec, h]) => esc(h) + " · " + ((ENG.find((x) => x[0] === picks[sec]) || [])[1] || "자동")).join('<span class="muted"> + </span>');
-    return '<div class="cadw">' + head + brief + tabs + '<div class="pl-cols' + (one ? " one" : "") + '">' + cols + '</div><div class="pl-merge"><span class="nen">MERGED · 합친 안</span><span>' + merged + '</span><span class="muted pl-mnote">체크한 항목만 페이퍼에 들어갑니다</span></div></div>';
+    return '<div class="cadw">' + head + brief + tabs + '<div class="pl-cols' + (one ? " one" : "") + '" id="plCols" data-zoom="' + zm + '">' + cols + '</div><div class="pl-merge"><span class="nen">MERGED · 합친 안</span><span>' + merged + '</span><span class="muted pl-mnote">체크한 항목만 페이퍼에 들어갑니다</span></div></div>';
   };
   // 페이퍼 미리보기 — 서버가 만든 디자인 페이지(프리텐다드 · 표지 · 목차 · 문장 · 표 · 타임라인 · 예산 · 스토리보드)를 그대로 보여준다
   // 페이퍼 스튜디오 도구줄: 디자인 · 폰트 · 포인트 색 · 로고 · 글 고치기 · AI 디자인 · 장별 배치
@@ -99,6 +109,13 @@
     },
     async plUndo(d) { try { PL.d = Object.assign(PL.d || {}, await call("plan2:undo", { id: S.cur.id, engine: d.k })); } catch (e) { toast(e.message, true); } render(); },
     plOrient(d) { PL.orient = d.v; try { localStorage.setItem("hfPlOrient", d.v); } catch {} render(); },
+    plZoom(d) { const v = Number(d.v); PL.zoom = v === 0 ? 1 : Math.max(0.7, Math.min(2, Math.round(((PL.zoom || 1) + v * 0.1) * 10) / 10)); try { localStorage.setItem("hfPlZoom", PL.zoom); } catch {} render(); },
+    plEdit(d) { PL.ed = d.s ? d.k + ":" + d.s : null; render(); setTimeout(() => { const t = $("#plEdText"); if (t) { t.focus(); t.setSelectionRange(t.value.length, t.value.length); } }, 30); },
+    plEditDbl() {},
+    async plEditSave(d) {
+      const t = $("#plEdText"); if (!t) return;
+      try { PL.d = Object.assign(PL.d || {}, await call("plan2:editSection", { id: S.cur.id, engine: d.k, section: d.s, text: t.value })); PL.ed = null; toast("고쳤어요. (AI 다시 받기 전 안은 '이전 안으로'로 되돌릴 수 있어요)"); render(); } catch (e) { toast(e.message, true); }
+    },
     async plAttPick() { const ps = await pickUpload("*/*", true); if (ps && ps.length) await plAddPaths(ps.map((p) => ({ path: p, name: String(p).split(/[\\/]/).pop() }))); },
     plAttDel(d) { (PL.att || []).splice(Number(d.i), 1); render(); },
     async plRun() { const b = $("#plBrief"); const brief = b ? b.value.trim() : ""; PL.d = Object.assign(PL.d || {}, await call("plan2:run", { id: S.cur.id, brief, files: (PL.att || []).map((a) => a.rel) })); toast("세 AI에 기획안을 요청했어요. 오는 대로 여기에 보여요."); render(); },
@@ -175,3 +192,18 @@ document.addEventListener("drop", (e) => {
   const files = [...((e.dataTransfer && e.dataTransfer.files) || [])]; if (!files.length) return;
   e.preventDefault(); e.stopImmediatePropagation(); plAddFiles(files);
 }, true);
+
+// 기획 스튜디오: 글 영역 위에서 Ctrl(맥 ⌘)+휠 = 확대·축소 (글자와 줄바꿈이 함께 커짐), 본문 더블클릭 = 바로 고치기
+(function () {
+  try { const z = Number(localStorage.getItem("hfPlZoom")); if (z > 0) window.PL.zoom = z; } catch {}
+  document.addEventListener("wheel", (e) => {
+    if (!(e.ctrlKey || e.metaKey)) return; const c = e.target.closest && e.target.closest("#plCols"); if (!c) return;
+    e.preventDefault(); e.stopPropagation();
+    window.PL.zoom = Math.max(0.7, Math.min(2, Math.round(((window.PL.zoom || 1) + (e.deltaY < 0 ? 0.1 : -0.1)) * 10) / 10));
+    c.style.zoom = window.PL.zoom; const b = document.querySelector('.pl-zoom [data-v="0"]'); if (b) b.textContent = Math.round(window.PL.zoom * 100) + "%";
+    try { localStorage.setItem("hfPlZoom", window.PL.zoom); } catch {}
+  }, { passive: false, capture: true });
+  document.addEventListener("dblclick", (e) => { const b = e.target.closest && e.target.closest(".pl-body[data-s]"); if (!b) return; ACT.plEdit({ s: b.dataset.s, k: b.dataset.k }); });
+  // 렌더 뒤 확대 배율 다시 적용 (CSP 때문에 style 속성 대신 JS로)
+  new MutationObserver(() => { const c = document.getElementById("plCols"); if (c && String(c.style.zoom) !== String(window.PL.zoom || 1)) c.style.zoom = window.PL.zoom || 1; }).observe(document.body, { childList: true, subtree: true });
+})();

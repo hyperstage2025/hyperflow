@@ -890,3 +890,44 @@ body.wc-fold #main, body.wc-fold #main.fit { padding-bottom: 24px; }
 .edhw { text-align: left; padding: 14px 16px; border-radius: 14px; border: 1px solid var(--line2, #2a2f45); background: rgba(255,255,255,.04); color: var(--text); cursor: pointer; font: inherit; display: flex; flex-direction: column; gap: 5px; }
 .edhw b { font-size: 14.5px; } .edhw span { font-size: 12.5px; color: var(--dim, #9aa0b8); line-height: 1.55; }
 .edhw:hover:not([disabled]) { border-color: rgba(143,155,255,.6); background: rgba(143,155,255,.08); } .edhw[disabled] { opacity: .45; cursor: not-allowed; }
+/* ===== 기획 스튜디오 읽기 좋게 (1.42.1) — 큰 주제는 크게, 본문은 넉넉하게, 문서처럼 배치 ===== */
+.pl-title { font-size: 22px !important; font-weight: 800; letter-spacing: -.02em; line-height: 1.35; margin: 4px 0 6px; color: #f4f5fb; }
+.pl-sec { padding: 18px 20px 18px !important; border-radius: 16px !important; }
+.pl-sh { margin-bottom: 14px !important; align-items: flex-start !important; }
+.pl-pick { align-items: flex-start !important; }
+.pl-sht { display: flex; flex-direction: column; gap: 3px; text-align: left; }
+.pl-sht em { font-style: normal; font-size: 10.5px; font-weight: 700; letter-spacing: .14em; color: #8f9bff; }
+.pl-pick { font-size: 18px !important; font-weight: 800 !important; letter-spacing: -.01em !important; color: #f1f2fa !important; }
+.pl-pick .pl-ck { margin-top: 3px !important; width: 18px; height: 18px; }
+.pl-shb { display: inline-flex; gap: 6px; flex: none; }
+.pl-fbb { font-size: 12px !important; padding: 4px 11px !important; }
+.pl-body { font-size: 15px !important; line-height: 1.78 !important; color: #dfe2f0 !important; cursor: text; }
+.pl-lead { font-size: 16.5px; font-weight: 700 !important; line-height: 1.6; color: #fff !important; margin: 0 0 10px !important; letter-spacing: -.01em; }
+.pl-ul { gap: 7px !important; padding-left: 20px !important; }
+.pl-ul li { padding-left: 2px; }
+.pl-tb td { padding: 10px 8px !important; }
+.pl-tb td b { font-size: 15.5px; color: #fff; }
+.pl-time, .pl-d { font-size: 15px; }
+.pl-sub { font-size: 13.5px !important; opacity: .72 !important; line-height: 1.6; margin-top: 4px !important; }
+.pl-tl li { grid-template-columns: 104px 1fr !important; padding: 10px 0 !important; }
+.pl-need { font-size: 12px !important; }
+.pl-edx { display: grid; gap: 8px; }
+.pl-edx textarea { width: 100%; box-sizing: border-box; border-radius: 12px; border: 1px solid #5865c8; background: #0d0f1c; color: #eef0fa; font: inherit; font-size: 15px; line-height: 1.7; padding: 12px 14px; resize: vertical; }
+.pl-edh { margin: 0; font-size: 12px; color: var(--dim); }
+/* 한 안씩 크게: 문서처럼 — 컨셉·영상 연출(넓게) / 구성안(가로 전체) / 무대·일정·예산 */
+.pl-cols.one .pl-col { padding: 26px 30px !important; }
+.pl-cols.one .pl-secs { display: grid !important; grid-template-columns: repeat(6, minmax(0, 1fr)) !important; gap: 16px !important;
+  grid-template-areas: "concept concept concept video video video" "runorder runorder runorder runorder runorder runorder" "stage stage schedule schedule budget budget"; }
+.pl-cols.one .s-concept { grid-area: concept; } .pl-cols.one .s-video { grid-area: video; } .pl-cols.one .s-runorder { grid-area: runorder; }
+.pl-cols.one .s-stage { grid-area: stage; } .pl-cols.one .s-schedule { grid-area: schedule; } .pl-cols.one .s-budget { grid-area: budget; }
+.pl-cols.one .s-runorder .pl-tb { font-size: 15px; }
+.pl-cols.one .s-runorder .pl-tb td:nth-child(2) { width: auto; }
+@container main (max-width: 1100px) { .pl-cols.one .pl-secs { grid-template-columns: minmax(0, 1fr) !important; grid-template-areas: "concept" "video" "runorder" "stage" "schedule" "budget"; } }
+.pl-zoom { display: inline-flex; border: 1px solid #2c3148; border-radius: 10px; overflow: hidden; }
+.pl-zoom button { border: 0; background: #121525; color: #e6e8f5; font: inherit; font-size: 13px; font-weight: 700; padding: 6px 11px; cursor: pointer; min-width: 34px; }
+.pl-zoom button + button { border-left: 1px solid #2c3148; } .pl-zoom button:hover { background: #1b2042; }
+.pl-ch b { font-size: 15px !important; }
+/* 한 안씩 크게: 칸 안에서 따로 스크롤하지 않고 페이지 전체가 자연스럽게 내려가게 */
+.cadw:has(.pl-cols.one) { height: auto !important; min-height: 0; overflow: visible !important; }
+.pl-cols.one { flex: none !important; min-height: auto !important; }
+.pl-cols.one .pl-col { overflow: visible !important; max-height: none !important; }

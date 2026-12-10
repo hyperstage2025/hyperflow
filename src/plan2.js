@@ -54,6 +54,23 @@ module.exports = function register({ handle, workspace, progress, planner, codex
     return read(id);
   });
   // 피드백 반영: 한 AI의 안 전체 또는 한 항목에 의견을 주면 같은 AI가 그 부분을 고쳐서 다시 준다 (이전 안은 history에 보관)
+  // 직접 고치기: 한 항목의 글을 사용자가 고친 그대로 저장 (이전 안은 history에 보관 → '이전 안으로' 가능)
+  handle("plan2:editSection", ({ id, engine, section, text }) => {
+    const st = read(id), cur = st.plans[engine];
+    if (!ENG[engine] || !cur || !cur.data) throw new Error("고칠 기획안이 없어요.");
+    if (!SECTIONS.some(([k]) => k === section)) throw new Error("알 수 없는 항목");
+    const KEYS = { runorder: ["time", "item", "media"], schedule: ["when", "what"], budget: ["item", "amount"] };
+    const lines = String(text || "").split(/\n/).map((x) => x.trim()).filter(Boolean);
+    const old = cur.data[section];
+    let v;
+    if (Array.isArray(old) || KEYS[section]) {
+      const ks = KEYS[section] || (old && old[0] && typeof old[0] === "object" ? Object.keys(old[0]) : null);
+      v = lines.map((l) => { if (!ks) return l; const parts = l.split(/\s*\|\s*/); const o = {}; ks.forEach((k, i) => { o[k] = i === ks.length - 1 ? parts.slice(i).join(" | ") : parts[i] || ""; }); return o; });
+    } else v = lines.join(" ");
+    cur.history = (cur.history || []).concat([{ at: Date.now(), data: JSON.parse(JSON.stringify(cur.data)), note: "직접 고치기 전" }]).slice(-10);
+    cur.data[section] = v; cur.edited = (cur.edited || 0) + 1;
+    write(id, st); return st;
+  });
   handle("plan2:revise", ({ id, engine, section, feedback }) => {
     const k = engine, st = read(id), cur = st.plans[k];
     if (!ENG[k] || !cur || !cur.data) throw new Error("고칠 기획안이 없어요.");
