@@ -38,7 +38,7 @@ function parseJson(text) {
   const start = text.indexOf("{"), end = text.lastIndexOf("}");
   if (start < 0 || end <= start) throw new Error("작성 AI의 답변을 읽지 못했습니다. 다시 시도하세요.");
   try {
-    return JSON.parse(text.slice(start, end + 1));
+    return require("./jsonfix").parseLoose(text);
   } catch {
     throw new Error("작성 AI의 답변 형식이 올바르지 않습니다. 다시 시도하세요.");
   }

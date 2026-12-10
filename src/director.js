@@ -94,12 +94,8 @@ module.exports = function ({ handle, invoke, workspace, progress, settings }) {
   const step = (o, key) => o.steps.find((s) => s.key === key);
   const setStep = (id, orderId, key, status, note) => update(id, orderId, (o) => { const s = step(o, key); if (s) { s.status = status; if (note != null) s.note = note; } });
 
-  function parseJson(text) {
-    const t = String(text || "");
-    const m = /```(?:json)?\s*([\s\S]*?)```/.exec(t);
-    const body = m ? m[1] : t.slice(t.indexOf("{"), t.lastIndexOf("}") + 1);
-    return JSON.parse(body);
-  }
+  // AI 답 JSON: 흔한 형식 실수(문자열 안 따옴표·줄바꿈·끝 쉼표·잘린 끝)는 고쳐서 읽는다
+  function parseJson(text) { return require("./jsonfix").parseLoose(text); }
 
   function planText(id) {
     try {

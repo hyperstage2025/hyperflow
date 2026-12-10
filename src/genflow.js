@@ -835,7 +835,7 @@ module.exports = function register({ handle, workspace, progress, settings, invo
       const a = await invoke("planner:ask", { id, images: rs.map((r) => path.join(genDir(id), r.file)).concat(styleRefs, aRefs), rules: RULES,
         prompt: "## 프로젝트 디렉션 (반드시 지킬 것)\n" + (rules || "(따로 없음)") + "\n\n## 장면: " + it.title + " — " + (it.desc || "") + "\n최신 라운드(R" + latest + ") 후보 파일 (프로젝트 폴더 기준, 하나씩 열어서 볼 것):\n" + rs.map((r, k) => (k + 1) + ". 04_생성/" + r.file).join("\n") +
           (styleRefs.length || aRefs.length ? "\n\n## 비교 기준 이미지 (후보 아님 — 색·빛·질감·완성도의 기준)\n" + styleRefs.concat(aRefs).map((f) => "- " + path.relative(projDir(id), f).replace(/\\/g, "/")).join("\n") : "") });
-      const t = String(a.text || ""); const m = /```(?:json)?\s*([\s\S]*?)```/.exec(t); const j = JSON.parse(m ? m[1] : t.slice(t.indexOf("{"), t.lastIndexOf("}") + 1));
+      const t = String(a.text || ""); const m = /```(?:json)?\s*([\s\S]*?)```/.exec(t); const j = require("./jsonfix").parseLoose(t);
       rejected = (j.violations || []).map((v) => ({ r: rs[Number(v.n) - 1], reason: String(v.reason || "디렉션 위반").slice(0, 100) })).filter((v) => v.r);
       const bad = new Set(rejected.map((v) => v.r.mediaId));
       const k = Number(j.n) - 1;
@@ -1143,7 +1143,7 @@ module.exports = function register({ handle, workspace, progress, settings, invo
       (job.bible && job.bible.summary ? "\n\n# 스타일 가이드\n" + job.bible.summary : "") + trendNote(id) + "\n\n이 컷에 대한 AI 제안 2개를 JSON으로.";
     const r = await askPlanner({ id, rules: SUGGEST_RULES, prompt });
     let out;
-    try { const t = String(r.text || ""); const m = /```(?:json)?\s*([\s\S]*?)```/.exec(t); out = JSON.parse(m ? m[1] : t.slice(t.indexOf("{"), t.lastIndexOf("}") + 1)); }
+    try { const t = String(r.text || ""); const m = /```(?:json)?\s*([\s\S]*?)```/.exec(t); out = require("./jsonfix").parseLoose(t); }
     catch { throw new Error("제안을 정리하지 못했습니다. 다시 시도해 주세요."); }
     const ideas = (out.ideas || []).slice(0, 3).map((x, k) => ({ label: String(x.label || "ABC"[k]), title: String(x.title || ""), desc: String(x.desc || ""), prompt: String(x.prompt || ""), why: Array.isArray(x.why) ? x.why.slice(0, 4).map(String) : [] })).filter((x) => x.prompt);
     const j2 = read(id), it2 = j2.items.find((x) => x.id === item);

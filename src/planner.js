@@ -107,9 +107,9 @@ function extractJson(text) {
   const s = String(text || "");
   const fence = /```(?:json)?\s*([\s\S]*?)```/.exec(s);
   const body = fence ? fence[1] : s;
-  const a = body.indexOf("{"), b = body.lastIndexOf("}");
-  if (a < 0 || b <= a) throw new Error("기획 결과를 읽지 못했습니다.");
-  return JSON.parse(body.slice(a, b + 1));
+  const a = body.indexOf("{");
+  if (a < 0) throw new Error("기획 결과를 읽지 못했습니다.");
+  return require("./jsonfix").parseLoose(body);
 }
 
 // 여러 프로젝트를 동시에: Claude Code를 최대 3개까지 함께 돌린다

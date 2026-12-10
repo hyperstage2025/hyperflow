@@ -296,7 +296,11 @@ module.exports = function ({ handle, invoke, workspace, settings, read, write, u
       const g = await invoke("gen:read", { id });
       const chosen = o.chosenDir ? "\n\n## 사용자가 고른 작업 방향 (반드시 이 방향으로)\n" + JSON.stringify(o.chosenDir) + (o.readRep && o.readRep.summary ? "\n## 자료 요약\n" + o.readRep.summary + "\n(자세한 사실은 00_기획/자료확인.json)" : "") : "";
       const r = await invoke("planner:ask", { id, rules: PLAN_RULES, prompt: context(id, g) + "\n\n## 지시\n" + o.text + chosen + "\n\n## 조건\n화면 비율 " + (p.ratio || "16:9") + (p.seconds ? " · 총 " + p.seconds + "초" : "") + " · 장면 " + n + "개 안팎" + (p.field ? "\n분야: " + p.field + (fieldGuide(p.field) ? " — " + fieldGuide(p.field) : "") : "") + (global.HF_TRENDS ? "\n" + global.HF_TRENDS.textFor(p.field) : "") + (o.want.video ? " · 장면마다 영상(5~8초)으로 움직일 것" : " · 스틸 이미지") + "\n프로젝트 폴더의 00_자료·레퍼런스·brief.md 를 먼저 읽고 반영한다." + (o.planDoc && (o.planFix || []).length ? "\n\n## 이전 기획안 (이걸 바탕으로 수정 요청만 반영해 고친다)\n" + JSON.stringify(o.planDoc.scenes) + "\n## 수정 요청\n" + o.planFix.join("\n") : "") });
-      const j = parseJson(r.text);
+      let j; try { j = parseJson(r.text); } catch (e) {
+        // 형식이 깨진 답: 같은 담당에게 JSON만 다시 고쳐 달라고 한 번 더 (내용은 그대로)
+        const rr = await invoke("planner:ask", { id, rules: "너는 JSON 교정기다. 받은 글을 내용은 한 글자도 바꾸지 말고 올바른 JSON 하나로만 고쳐서 출력한다. 문자열 안의 따옴표는 \\\" 로 이스케이프한다. 설명 없이 JSON만.", prompt: String(e.raw || r.text).slice(0, 60000) });
+        j = parseJson(rr.text);
+      }
       const sc = (Array.isArray(j.scenes) ? j.scenes : []).slice(0, 12);
       if (!sc.length) throw new Error("기획안을 만들지 못했어요. 다시 이어서를 눌러 주세요.");
       const md = ["# " + (j.title || p.name || "기획안"), "", j.logline ? "> " + j.logline : "", "", "## 콘셉트", j.concept || "", "", "## 톤", j.tone || "", "", "## 장면 구성",
