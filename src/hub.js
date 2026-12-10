@@ -31,7 +31,7 @@ function load() {
   S.reads = S.reads || {};
   S.work = S.work || {};
   S.board = Object.assign({ events: [], wish: [], notes: [], projects: {}, collab: {} }, S.board || {});
-  S.cfg = Object.assign({ name: "HYPERSTAGE 팀", passHash: "", publicUrl: "", tunnel: "none", cfToken: "" }, S.cfg || {});
+  S.cfg = Object.assign({ name: "우리 팀", passHash: "", publicUrl: "", tunnel: "none", cfToken: "" }, S.cfg || {});
   if (!S.id) S.id = crypto.randomBytes(6).toString("hex");
   if (!S.vapid && webpush) { try { S.vapid = webpush.generateVAPIDKeys(); } catch {} }
   return S;
@@ -390,7 +390,7 @@ async function pcRoute(req, res, u) {
 }
 // 홈 화면 앱(웹앱): 매니페스트·서비스 워커·아이콘은 로그인 없이 내려준다 (내용 없음)
 const PC_PWA = {
-  "/pc/manifest.webmanifest": () => ({ type: "application/manifest+json", body: JSON.stringify({ name: "하이퍼 플로우", short_name: "하이퍼 플로우", description: "HYPERSTAGE 작업 화면", start_url: "/pc/", scope: "/pc/", display: "standalone", background_color: "#0b0c0e", theme_color: "#0b0c0e", lang: "ko", icons: [{ src: "/m/icon-192.png", sizes: "192x192", type: "image/png", purpose: "any maskable" }, { src: "/m/icon-512.png", sizes: "512x512", type: "image/png", purpose: "any maskable" }] }) }),
+  "/pc/manifest.webmanifest": () => ({ type: "application/manifest+json", body: JSON.stringify({ name: "하이퍼 플로우", short_name: "하이퍼 플로우", description: "하이퍼 플로우 작업 화면", start_url: "/pc/", scope: "/pc/", display: "standalone", background_color: "#0b0c0e", theme_color: "#0b0c0e", lang: "ko", icons: [{ src: "/m/icon-192.png", sizes: "192x192", type: "image/png", purpose: "any maskable" }, { src: "/m/icon-512.png", sizes: "512x512", type: "image/png", purpose: "any maskable" }] }) }),
   "/pc/sw.js": () => ({ type: "text/javascript; charset=utf-8", body: [
     "// 하이퍼 플로우 작업 화면 — 푸시 알림만 (화면은 항상 PC에서 새로 받는다)",
     "self.addEventListener('install', () => self.skipWaiting());",

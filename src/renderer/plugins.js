@@ -44,7 +44,7 @@
     return '<div class="ob">' +
       '<main class="ob-main"><div class="ob-top"><span class="nen">WORKSPACE SETUP · 처음 시작</span><ol class="ob-steps"><li class="on">1 작업 분야</li><li>2 플러그인 확인</li><li>3 시작</li></ol></div>' +
       '<h1>어떤 일을 주로 하시나요?</h1><p class="muted">고른 분야에 맞는 플러그인만 켜서 그 분야의 전문 프로그램처럼 시작합니다. 여러 개를 고를 수 있고, 나중에 설정 › 플러그인에서 언제든 바꿀 수 있어요.</p>' +
-      '<label class="f ob-co"><span>회사 · 팀 이름</span><input id="obCo" value="' + esc(OB.company || (S.settings && S.settings.company) || "") + '" placeholder="예: HYPERSTAGE"></label>' +
+      '<label class="f ob-co"><span>회사 · 팀 이름</span><input id="obCo" value="' + esc(OB.company || (S.settings && S.settings.company) || "") + '" placeholder="예: 우리 스튜디오"></label>' +
       '<div class="ob-grid">' + ROLES.map(([k, en, ko, desc, g]) => '<button class="ob-card' + (sel.has(k) ? " on" : "") + '" aria-pressed="' + sel.has(k) + '" data-act="obRole" data-k="' + k + '"><div class="ob-ch"><span class="nen">' + en + '</span><i>' + (sel.has(k) ? "✓" : "") + "</i></div><b>" + ko + "</b><p>" + desc + "</p></button>").join("") + "</div>" +
       '<div class="ob-foot"><span class="muted">고른 분야 ' + sel.size + "개 · 플러그인 " + ids.length + '개가 켜집니다</span><button class="btn" data-act="obSkip">나중에 고르기 (모두 켜기)</button><button class="btn primary" data-act="obDone">이렇게 시작하기</button></div></main>' +
       '<aside class="ob-side"><span class="nen">INSTALL PREVIEW</span><h2>이렇게 시작합니다</h2><div class="ob-pg"><div class="ob-pgh"><b>공통 (항상 포함)</b><span class="nen">CORE</span></div><div class="muted small">대시보드 · 프로덕션 · 명령창 · AI 디렉터 · 렌더 큐 · 에셋 · 하이퍼 팩토리</div></div>' + groups +

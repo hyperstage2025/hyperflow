@@ -62,7 +62,7 @@
   // 페이퍼 스튜디오 도구줄: 디자인 · 폰트 · 포인트 색 · 로고 · 글 고치기 · AI 디자인 · 장별 배치
   function paperBar() {
     const c = PL.cfg; if (!c) return '<div class="ps-bar muted">디자인을 불러오는 중…</div>';
-    const th = c.theme || "company", fonts = c.fonts || [];
+    const th = c.theme || "swiss", fonts = c.fonts || [];
     const fsel = (key, cur, ph) => '<select class="ps-sel" data-ps="' + key + '">' + (ph ? '<option value="">' + ph + "</option>" : "") + fonts.map((f) => '<option value="' + f.id + '"' + (f.id === cur ? " selected" : "") + ">" + esc(f.name) + "</option>").join("") + "</select>";
     const lay = PL.page != null && th !== "company" ? '<div class="ps-lay"><span>' + (Number(PL.page) + 1) + "번째 장 배치</span>" + Object.entries(c.layoutNames || {}).map(([k, v]) => '<button class="' + ((c.layouts || {})[PL.page] === k || (!(c.layouts || {})[PL.page] && PL.pageLay === k) ? "on" : "") + '" data-act="plPaperLay" data-v="' + k + '">' + esc(v) + "</button>").join("") + "</div>" : "";
     return '<div class="ps-bar"><div class="ps-themes">' + (c.themes || []).map((t) => '<button class="ps-th' + (t.id === th ? " on" : "") + '" data-act="plPaperTheme" data-v="' + t.id + '" title="' + esc(t.desc) + '"><svg class="ps-mini" viewBox="0 0 100 56" aria-hidden="true"><rect width="100" height="56" rx="4" fill="' + esc(t.bg) + '"/><rect x="8" y="9" width="16" height="3" rx="1" fill="' + esc(t.accent) + '"/><rect x="8" y="17" width="58" height="6" rx="1.5" fill="' + esc(t.ink) + '"/><rect x="8" y="27" width="42" height="2.4" rx="1" fill="' + esc(t.ink) + '" opacity=".45"/><rect x="8" y="32" width="48" height="2.4" rx="1" fill="' + esc(t.ink) + '" opacity=".45"/><rect x="62" y="30" width="30" height="18" rx="2" fill="' + esc(t.accent) + '" opacity=".35"/></svg><b>' + esc(t.name) + "</b></button>").join("") + "</div>" +
@@ -113,6 +113,7 @@
     if (m.type === "paper-text") { try { PL.cfg = Object.assign(PL.cfg || {}, await call("plan2:paperEdit", { id: S.cur.id, key: m.key, text: m.text })); } catch (er) { toast(er.message, true); } }
     if (m.type === "paper-page") { if (String(PL.page) !== String(m.i)) { PL.page = m.i; PL.pageLay = m.lay; const b = document.querySelector(".ps-bar"); if (b) b.outerHTML = paperBar(); } }
     if (m.type === "paper-logo") ACT.plPaperLogo();
+    if (m.type === "paper-style") { try { const c = await call("plan2:paperStyle", { id: S.cur.id, key: m.key, st: m.st }); PL.cfg = Object.assign(PL.cfg || {}, { styles: c.styles }); } catch (er) { toast(er.message, true); } }
   });
   // 기획안이 도착하면 다시 읽기
   const _ev = window.onServerEvent;

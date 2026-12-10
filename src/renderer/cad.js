@@ -955,7 +955,7 @@ function sheetSVG(m, info) {
   o.push('<rect x="' + bx + '" y="' + by + '" width="340" height="150" fill="none" stroke="' + ink + '" stroke-width="1.4"/>');
   for (const yy of [30, 60, 90, 120]) ln(bx, by + yy, bx + 340, by + yy, 0.8);
   ln(bx + 90, by + 30, bx + 90, by + 150, 0.8);
-  tx(bx + 170, by + 21, info.company || "HYPERSTAGE", 13, "middle", 700);
+  tx(bx + 170, by + 21, info.company || "", 13, "middle", 700);
   [["프로젝트", info.project || ""], ["도면명", info.title || "무대 일반도"], ["축척 · 용지", scaleTxt + " · A3"], ["날짜", new Date().toLocaleDateString("ko-KR")]].forEach(([a, b], i) => { tx(bx + 10, by + 50 + i * 30, a, 10, "start"); tx(bx + 100, by + 50 + i * 30, String(b).replace(/[<&>]/g, ""), 11, "start", 700); });
   tx(W - 30, Hh - 26, "S-01", 12, "end", 700);
   tx(30, Hh - 26, "단위 mm · STAGE CAD", 10, "start");

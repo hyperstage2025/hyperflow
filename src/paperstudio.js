@@ -3,12 +3,12 @@
 "use strict";
 
 const THEMES = [
-  { id: "company", name: "회사 양식", desc: "HYPERSTAGE 기획서 양식 그대로", font: "pretendard" },
   { id: "swiss", name: "스위스 그리드", desc: "큰 번호 · 정돈된 격자 · 포인트 색 하나", font: "pretendard", accent: "#2F5BFF", bg: "#ffffff", ink: "#111318", sub: "#6b7080", line: "#e6e8ee" },
   { id: "editorial", name: "에디토리얼", desc: "명조 제목 · 잡지처럼 이미지 중심", font: "notoserif", body: "pretendard", accent: "#B4472C", bg: "#f7f4ee", ink: "#1d1b18", sub: "#6e6a62", line: "#ddd6c8" },
   { id: "stage", name: "스테이지 다크", desc: "공연장 느낌의 어두운 배경 · 빛나는 포인트", font: "suit", accent: "#8C9BFF", bg: "#0d0f1a", ink: "#f2f3fa", sub: "#9aa0b8", line: "#262a3d" },
   { id: "gallery", name: "갤러리", desc: "이미지를 크게 · 글은 캡션처럼 짧게", font: "plexkr", accent: "#111111", bg: "#ffffff", ink: "#111111", sub: "#777777", line: "#eeeeee" },
   { id: "soft", name: "소프트", desc: "부드러운 색면 · 둥근 카드 · 친근한 톤", font: "gothica1", accent: "#E2725B", bg: "#fbf7f3", ink: "#2a2522", sub: "#857a72", line: "#efe5dc" },
+  { id: "company", name: "회사 양식", desc: "설정에 넣은 내 회사 PPT 양식 그대로", font: "pretendard" }, // 맨 마지막 (기본은 디자인 테마)
 ];
 // 폰트 (모두 무료 OFL) — 인터넷에서 받아 쓰고, 안 되면 앱에 들어 있는 프리텐다드로
 const FONTS = {
@@ -33,7 +33,7 @@ function renderSlides(slides, cfg, o) {
   const E = cfg.edits || {}, L = cfg.layouts || {};
   const tx = (i, f, v, tag, cls) => { const k = i + "." + f, val = E[k] != null ? E[k] : v; return "<" + tag + ' class="' + (cls || "") + '" data-e="' + k + '">' + hx(val).replace(/\n/g, "<br>") + "</" + tag + ">"; };
   const src = (c) => (c && (c.img || "")) || "";
-  const logo = cfg.logo ? '<img class="lg" data-logo="1" src="' + hx(cfg.logo) + '" alt="로고">' : '<div class="lg wm" data-logo="1" data-e="logo.text">' + hx(E["logo.text"] || o.company || "HYPERSTAGE") + "</div>";
+  const logo = cfg.logo ? '<img class="lg" data-logo="1" src="' + hx(cfg.logo) + '" alt="로고">' : '<div class="lg wm" data-logo="1" data-e="logo.text">' + hx(E["logo.text"] || o.company || "") + "</div>"; // 로고 자리: 비워 두고 이미지 넣기 또는 글자 입력
   let n = 0;
   return slides.map((sd, i) => {
     n++;
@@ -66,10 +66,11 @@ html,body{margin:0;background:${dark ? "#05060c" : "#d8dae0"}}
 body{font-family:${B};color:${T.ink};-webkit-font-smoothing:antialiased;word-break:keep-all;overflow-wrap:anywhere}
 @media screen{body{padding:24px;display:flex;flex-direction:column;align-items:center;gap:18px}.pg{box-shadow:0 10px 30px rgba(0,0,0,.18)}}
 .pg{position:relative;width:13.333in;height:7.5in;background:${T.bg};overflow:hidden;break-after:page;page-break-after:always;display:flex;flex-direction:column;padding:.55in .62in .5in}
-.lg{position:absolute;right:.62in;top:.32in;height:.2in;max-width:1.8in;object-fit:contain}.wm{font-family:${H};font-weight:800;font-size:9pt;letter-spacing:.18em;color:${T.sub};height:auto}
+.wm:empty::before{content:"로고 자리 · 눌러서 이미지 넣기";font-style:normal;font-weight:600;font-size:8pt;letter-spacing:0;color:#aaa;border:1px dashed #ccc;border-radius:4px;padding:2px 8px}@media print{.wm:empty::before{content:none}}.lg{position:absolute;right:.62in;top:.32in;height:.2in;max-width:1.8in;object-fit:contain}.wm{font-family:${H};font-weight:800;font-size:9pt;letter-spacing:.18em;color:${T.sub};height:auto}
 .pn{position:absolute;right:.62in;bottom:.3in;font-size:9pt;color:${T.sub};font-variant-numeric:tabular-nums;letter-spacing:.1em}
 [data-e]{outline:none;border-radius:4px}
 body.editing [data-e]:hover,body.editing [data-logo]:hover{box-shadow:0 0 0 1.5px ${acc}55;cursor:text}
+#__stb{position:absolute;z-index:99;display:none;gap:4px;align-items:center;padding:5px;border-radius:10px;background:#1c1f2e;box-shadow:0 8px 24px rgba(0,0,0,.35);font:600 12px Pretendard,sans-serif}#__stb button,#__stb select{height:28px;border:0;border-radius:7px;background:#2c3047;color:#fff;font:inherit;padding:0 9px;cursor:pointer}#__stb button.on,#__stb button:hover{background:#4a55c8}#__stb select{max-width:150px}#__stb .sep{width:1px;height:18px;background:#444a66;margin:0 2px}body:not(.editing) #__stb{display:none!important}body.dragging,body.dragging *{cursor:grabbing!important;user-select:none}
 body.editing [data-e]:focus{box-shadow:0 0 0 2px ${acc};background:${acc}10}
 body.editing [data-logo]{cursor:pointer}
 /* 표지 */
@@ -128,13 +129,39 @@ ${T.id === "soft" ? ".pg{padding:.6in .7in}.hd{border-bottom:0;background:" + ac
 `;
 }
 // 글이 칸을 넘치면 그 칸의 글자를 조금씩 줄여 페이지 안에 맞춘다 (겹치거나 잘리지 않게)
-const FIT_JS = `<script>(function(){function fitAll(){document.querySelectorAll('.pg').forEach(function(pg){var t=pg.querySelector('.txt')||pg.querySelector('.cv-in');if(!t)return;var k=0;var els=t.querySelectorAll('.fit,.desc,.lead,.tb');while(t.scrollHeight>t.clientHeight+2&&k<24){els.forEach(function(e){var fs=parseFloat(getComputedStyle(e).fontSize);e.style.fontSize=(fs*0.94)+'px'});k++;}})}
+const FIT_JS = `<script>(function(){function fitAll(){document.querySelectorAll('.pg').forEach(function(pg){var t=pg.querySelector('.txt')||pg.querySelector('.cv-in');if(!t)return;var k=0;var els=[].filter.call(t.querySelectorAll('.fit,.desc,.lead,.tb'),function(x){return !x.hasAttribute('data-us')});while(t.scrollHeight>t.clientHeight+2&&k<24){els.forEach(function(e){var fs=parseFloat(getComputedStyle(e).fontSize);e.style.fontSize=(fs*0.94)+'px'});k++;}})}
 if(document.fonts&&document.fonts.ready)document.fonts.ready.then(fitAll);window.addEventListener('load',fitAll);setTimeout(fitAll,300);window.__fit=fitAll;})()</script>`;
+// 글자별 직접 조정(크기 배율 · 위치 이동 · 폰트 · 굵기) — 미리보기와 PDF 모두 같은 결과
+function styleJs(styles) {
+  const fams = {}; for (const [k, f] of Object.entries(FONTS)) fams[k] = fam(k);
+  return "<script>(function(){var ST=" + JSON.stringify(styles || {}).replace(/</g, "\\u003c") + ",FM=" + JSON.stringify(fams).replace(/</g, "\\u003c") + ";" +
+    "function ap(e,st){if(!e)return;if(!e.dataset.bfs){e.style.fontSize='';e.dataset.bfs=parseFloat(getComputedStyle(e).fontSize)}var b=+e.dataset.bfs;" +
+    "e.style.fontSize=st&&st.fs&&st.fs!==1?(b*st.fs)+'px':'';e.toggleAttribute('data-us',!!(st&&st.fs&&st.fs!==1));" +
+    "var pg=e.closest('.pg'),w=pg?pg.clientWidth:1000;e.style.transform=st&&(st.dx||st.dy)?'translate('+((st.dx||0)*w)+'px,'+((st.dy||0)*w)+'px)':'';e.style.position=e.style.transform&&getComputedStyle(e).position==='static'?'relative':e.style.position;" +
+    "e.style.fontFamily=st&&st.font&&FM[st.font]?FM[st.font]:'';e.style.fontWeight=st&&st.w?st.w:''}" +
+    "function all(){for(var k in ST)ap(document.querySelector('[data-e=\"'+k.replace(/\"/g,'')+'\"]'),ST[k])}" +
+    "window.__st={ST:ST,ap:ap,all:all};all();if(document.fonts&&document.fonts.ready)document.fonts.ready.then(all);window.addEventListener('resize',all);})()</script>";
+}
 // 앱 안 미리보기에서만: 글을 눌러 고치고, 로고를 눌러 바꾸고, 바뀐 내용을 앱으로 알린다
 const EDIT_JS = `<script>(function(){var on=false;function set(v){on=v;document.body.classList.toggle('editing',v);document.querySelectorAll('[data-e]').forEach(function(e){e.contentEditable=v?'true':'false'})}
 window.addEventListener('message',function(ev){var d=ev.data||{};if(d.type==='paper-edit')set(!!d.on);if(d.type==='paper-scroll'){var p=document.querySelector('.pg[data-i="'+d.i+'"]');if(p)p.scrollIntoView({behavior:'smooth',block:'center'})}});
 document.addEventListener('focusout',function(e){var t=e.target;if(!on||!t.dataset||!t.dataset.e)return;parent.postMessage({type:'paper-text',key:t.dataset.e,text:t.innerText.trim()},'*');if(window.__fit)window.__fit()});
 document.addEventListener('click',function(e){var p=e.target.closest('.pg');if(p)parent.postMessage({type:'paper-page',i:p.dataset.i,lay:p.dataset.lay||''},'*');var l=e.target.closest('[data-logo]');if(on&&l&&!l.dataset.e)parent.postMessage({type:'paper-logo'},'*')});
+var bar=document.createElement('div');bar.id='__stb';bar.innerHTML='<button data-a="m" title="글자 작게">A−</button><button data-a="p" title="글자 크게">A+</button><span class="sep"></span><select data-a="f" title="폰트"></select><button data-a="b" title="굵게">B</button><span class="sep"></span><button data-a="mv" title="끌어서 위치 옮기기">✥ 옮기기</button><button data-a="r" title="크기·위치·폰트 처음대로">↺</button>';document.body.appendChild(bar);
+var sel=bar.querySelector('select');sel.innerHTML='<option value="">기본 폰트</option>';
+var FN=__FONTNAMES__;for(var k in FN){var o=document.createElement('option');o.value=k;o.textContent=FN[k];sel.appendChild(o)}
+var cur=null;function st(){return (window.__st.ST[cur.dataset.e]=window.__st.ST[cur.dataset.e]||{})}
+function send(){var s=st();window.__st.ap(cur,s);parent.postMessage({type:'paper-style',key:cur.dataset.e,st:s},'*')}
+function place(){if(!cur)return;var r=cur.getBoundingClientRect();bar.style.display='flex';var y=r.top+window.scrollY-(bar.offsetHeight||38)-6;if(r.top<50)y=r.bottom+window.scrollY+8;bar.style.top=y+'px';bar.style.left=Math.max(8,r.left+window.scrollX)+'px';var s=window.__st.ST[cur.dataset.e]||{};sel.value=s.font||'';bar.querySelector('[data-a=b]').classList.toggle('on',+s.w>=700)}
+document.addEventListener('focusin',function(e){var t=e.target;if(!on||!t.dataset||!t.dataset.e)return;cur=t;place()});
+document.addEventListener('scroll',place,true);
+bar.addEventListener('mousedown',function(e){if(e.target.tagName!=='SELECT')e.preventDefault()});
+bar.addEventListener('click',function(e){var b=e.target.closest('button');if(!b||!cur)return;var s=st(),a=b.dataset.a;if(a==='p')s.fs=Math.min(4,Math.round(((s.fs||1)*1.1)*100)/100);if(a==='m')s.fs=Math.max(.3,Math.round(((s.fs||1)/1.1)*100)/100);if(a==='b')s.w=+s.w>=700?400:800;if(a==='r'){window.__st.ST[cur.dataset.e]={};}send();place()});
+sel.addEventListener('change',function(){if(!cur)return;st().font=sel.value;send();place()});
+var drag=null;bar.querySelector('[data-a=mv]').addEventListener('mousedown',function(e){if(!cur)return;var s=st(),pg=cur.closest('.pg');drag={x:e.clientX,y:e.clientY,dx:s.dx||0,dy:s.dy||0,w:pg?pg.clientWidth:1000};document.body.classList.add('dragging')});
+document.addEventListener('mousemove',function(e){if(!drag||!cur)return;var s=st();s.dx=Math.round((drag.dx+(e.clientX-drag.x)/drag.w)*1000)/1000;s.dy=Math.round((drag.dy+(e.clientY-drag.y)/drag.w)*1000)/1000;window.__st.ap(cur,s);place()});
+document.addEventListener('mouseup',function(){if(!drag)return;drag=null;document.body.classList.remove('dragging');send()});
+document.addEventListener('mousedown',function(e){if(!e.target.closest('#__stb')&&!(e.target.dataset&&e.target.dataset.e)&&!e.target.closest('[data-e]')){bar.style.display='none';cur=null}});
 set(false);})()</script>`;
 
 function renderHtml(slides, cfg, o) {
@@ -142,7 +169,10 @@ function renderHtml(slides, cfg, o) {
   const T = THEMES.find((x) => x.id === cfg.theme) || THEMES[1];
   const fonts = [cfg.font || T.font, cfg.bodyFont || T.body].filter(Boolean).map((k) => FONTS[k] && FONTS[k].css).filter(Boolean);
   const head = '<meta charset="utf-8"><meta name="viewport" content="width=device-width">' + fonts.map((u) => '<link rel="stylesheet" href="' + u + '">').join("") + "<style>" + (o.fontFace || "") + themeCss(T.id, cfg) + "</style>";
-  return "<!doctype html><html><head>" + head + "</head><body>" + renderSlides(slides, cfg, o) + FIT_JS + (o.editable ? EDIT_JS : "") + "</body></html>";
+  const used = Object.values(cfg.styles || {}).map((x) => x && x.font).filter((k) => k && FONTS[k] && FONTS[k].css && !fonts.includes(FONTS[k].css));
+  const links = [...new Set(used.map((k) => FONTS[k].css))].map((u) => '<link rel="stylesheet" href="' + u + '">').join("");
+  const fontNames = {}; for (const [k, f] of Object.entries(FONTS)) fontNames[k] = f.name;
+  return "<!doctype html><html><head>" + head + links + "</head><body>" + renderSlides(slides, cfg, o) + styleJs(cfg.styles) + FIT_JS + (o.editable ? EDIT_JS.replace("__FONTNAMES__", JSON.stringify(fontNames)) : "") + "</body></html>";
 }
 
 module.exports = { THEMES, FONTS, LAYOUTS, renderHtml };

@@ -166,10 +166,11 @@ module.exports = function register({ handle, workspace, progress, planner, codex
   // ---------- 페이퍼 스튜디오: 디자인(테마)·폰트·배치·로고·글 고치기 ----------
   const PS = require("./paperstudio");
   const cfgFile = (id) => path.join(dir(id), "페이퍼설정.json");
-  const readCfg = (id) => { try { return JSON.parse(fs.readFileSync(cfgFile(id), "utf8")); } catch { return { theme: "company", edits: {}, layouts: {} }; } };
+  const readCfg = (id) => { try { return JSON.parse(fs.readFileSync(cfgFile(id), "utf8")); } catch { return { theme: "swiss", edits: {}, layouts: {} }; } };
   const writeCfg = (id, c) => { fs.writeFileSync(cfgFile(id), JSON.stringify(c, null, 2), "utf8"); return c; };
   handle("plan2:paperCfg", ({ id }) => Object.assign(readCfg(id), { themes: PS.THEMES.map((t) => ({ id: t.id, name: t.name, desc: t.desc, accent: t.accent || "#404040", bg: t.bg || "#fff", ink: t.ink || "#333", font: t.font })), fonts: Object.entries(PS.FONTS).map(([k, f]) => ({ id: k, name: f.name, family: f.family, css: f.css })), layoutNames: PS.LAYOUTS }));
   handle("plan2:paperSet", ({ id, patch }) => { const c = readCfg(id); for (const k of ["theme", "font", "bodyFont", "accent", "company"]) if (patch && patch[k] !== undefined) c[k] = patch[k]; if (patch && patch.layout) { c.layouts = c.layouts || {}; c.layouts[patch.layout.i] = patch.layout.v; } if (patch && patch.resetEdits) c.edits = {}; return writeCfg(id, c); });
+  handle("plan2:paperStyle", ({ id, key, st }) => { const c = readCfg(id); c.styles = c.styles || {}; const s0 = st || {}; const clean = {}; if (s0.fs && s0.fs !== 1) clean.fs = Math.max(0.3, Math.min(4, +s0.fs)); if (s0.dx) clean.dx = +s0.dx; if (s0.dy) clean.dy = +s0.dy; if (s0.font && PS.FONTS[s0.font]) clean.font = s0.font; if (s0.w) clean.w = +s0.w; if (Object.keys(clean).length) c.styles[String(key)] = clean; else delete c.styles[String(key)]; return writeCfg(id, c); });
   handle("plan2:paperEdit", ({ id, key, text }) => { const c = readCfg(id); c.edits = c.edits || {}; c.edits[String(key)] = String(text == null ? "" : text); return writeCfg(id, c); });
   handle("plan2:paperLogo", ({ id, file, clear }) => {
     const c = readCfg(id);
@@ -211,10 +212,10 @@ module.exports = function register({ handle, workspace, progress, planner, codex
   });
   const handlers_paper = async ({ id, orient, company, fontUrl, title, editable, inline }) => {
     const cfg = readCfg(id), dk = deckFor(id, title, !!inline, orient);
-    if ((cfg.theme || "company") === "company" && tplPath()) return { html: TPL.renderTemplateHtml(dk.pages, Object.assign({ project: dk.ex.project, fontFace: fontFace(inline ? "" : fontUrl), kk }, await tplAssets())) };
+    if ((cfg.theme || "swiss") === "company" && tplPath()) return { html: TPL.renderTemplateHtml(dk.pages, Object.assign({ project: dk.ex.project, fontFace: fontFace(inline ? "" : fontUrl), kk }, await tplAssets())) };
     const slides = TPL.slidesFor(dk.pages, { project: dk.ex.project, kk });
     const ta = tplPath() ? await tplAssets().catch(() => ({})) : {};
-    return { html: PS.renderHtml(slides, Object.assign({}, cfg, { theme: cfg.theme === "company" ? "swiss" : cfg.theme }), { fontFace: fontFace(inline ? "" : fontUrl), company: cfg.company || company || "HYPERSTAGE", address: ta.address || "", editable: !!editable }) };
+    return { html: PS.renderHtml(slides, Object.assign({}, cfg, { theme: cfg.theme === "company" ? "swiss" : cfg.theme }), { fontFace: fontFace(inline ? "" : fontUrl), company: cfg.company || company || "ERSTAGE", address: ta.address || "", editable: !!editable }) };
   };
   handle("plan2:paper", async (a) => handlers_paper(a));
   handle("plan2:paperOld", async ({ id, orient, company, fontUrl, title }) => {
@@ -229,7 +230,7 @@ module.exports = function register({ handle, workspace, progress, planner, codex
       const md = ["# " + doc.title, company ? "_" + company + "_" : "", ""].concat(doc.sections.flatMap((s) => ["## " + s.h, Array.isArray(s.v) ? s.v.map((r) => "- " + Object.values(r).join(" | ")).join("\n") : String(s.v || "[확인 필요]"), ""])).join("\n");
       const out = path.join(d, unique(d, base, ".md")); fs.writeFileSync(out, md, "utf8"); return { path: out, name: path.basename(out) };
     }
-    const L = orient !== "portrait", cuts = boardCuts(id, true).filter((c) => c.file || c.desc), co = String(company || "HYPERSTAGE").toUpperCase();
+    const L = orient !== "portrait", cuts = boardCuts(id, true).filter((c) => c.file || c.desc), co = String(company || "").toUpperCase();
     const first = (t) => { const m = /^(.+?[.!?。])\s/.exec(String(t || "") + " "); return m ? m[1] : String(t || "").slice(0, 80); };
     if (format === "docx") {
       const D = require("docx"), F = "Pretendard", ACC = "3B5BFF";

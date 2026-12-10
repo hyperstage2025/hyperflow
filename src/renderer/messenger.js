@@ -414,7 +414,7 @@ Object.assign(ACT, {
   async hubToggle() {
     if (TM.cfg.hubEnabled) { if (!confirm("팀 서버를 끄면 팀원 모두 연결이 끊깁니다. 끌까요?")) return; await call("hub:enable", { on: false }); TM.cfg.hubEnabled = false; render(); return; }
     const m = dialogBox('<h2>이 PC를 팀 서버로 켜기</h2><p class="sub">팀원들이 들어올 때 쓸 <b>팀 암호</b>를 정해 주세요. 사무실에서 항상 켜 두는 PC에서만 켜면 됩니다.</p>' +
-      '<label class="f"><span>팀 이름</span><input id="hnName" value="HYPERSTAGE 팀"></label><label class="f"><span>팀 암호 (팀원에게 알려 줄 암호, 4자 이상)</span><input id="hnPass" type="password"></label>' +
+      '<label class="f"><span>팀 이름</span><input id="hnName" value="우리 팀"></label><label class="f"><span>팀 암호 (팀원에게 알려 줄 암호, 4자 이상)</span><input id="hnPass" type="password"></label>' +
       '<div class="note">윈도우에서 "방화벽 허용" 창이 뜨면 <b>개인 네트워크 허용</b>을 눌러 주세요. 그래야 다른 PC가 이 서버를 찾을 수 있어요.</div>' +
       '<div class="row end"><button class="btn" id="hnNo">취소</button><button class="btn primary" id="hnGo">서버 켜기</button></div>');
     $("#hnNo", m).onclick = closeDialog;
@@ -521,7 +521,7 @@ Object.assign(ACT, {
     const move = $("#cfMove") && $("#cfMove").checked;
     try {
       $("#cfStep").textContent = "시작…";
-      const r = await call("cloud:deploy", { token, pass, name: "HYPERSTAGE 팀" });
+      const r = await call("cloud:deploy", { token, pass, name: "우리 팀" });
       if (move) { $("#cfStep").textContent = "기록 옮기는 중…"; const mv = await call("team:migrate", { to: r.url }); toast("웹 팀 서버로 옮겼어요 — 팀원 " + mv.users + "명, 메시지 " + mv.messages + "개"); }
       else { await call("team:setServer", Object.assign({ url: r.url }, pass ? { pass } : {})); toast("웹 팀 서버를 만들었어요!"); }
       await refreshTeamCfg(); render(); if (!TM.cfg.meId) setTimeout(() => teamPicker(), 500);

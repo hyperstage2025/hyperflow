@@ -206,7 +206,8 @@ module.exports = { renderTemplatePptx, renderTemplateHtml, slidesFor, setTextAt 
 function renderTemplateHtml(pages, o) {
   const hx = (s) => String(s == null ? "" : s).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
   const src = (c) => (c && (c.img || "")) || "";
-  const logo = o.logo ? '<img class="lg" src="' + o.logo + '">' : '<div class="lg wm">HYPERSTAGE</div>';
+  // 로고: 넣은 이미지 → 적어 둔 회사 이름 → 없으면 빈 자리(화면에서만 '로고 자리' 표시, PDF에는 안 나옴)
+  const logo = o.logo ? '<img class="lg" src="' + o.logo + '">' : o.company ? '<div class="lg wm">' + hx(o.company) + "</div>" : '<div class="lg wm ph">로고 자리</div>';
   let n = 0;
   const pn = () => '<div class="pn">' + n + "</div>";
   const tab = (t) => '<div class="tab"><b>' + t + "</b></div>";
@@ -216,7 +217,7 @@ function renderTemplateHtml(pages, o) {
     n++;
     const st = (o2) => ' style="' + Object.entries(o2).map(([k, v]) => k + ":" + v).join(";") + '"';
     if (sd.kind === "cover") { const L = sd.L; return '<section class="pg cover"><div class="ev"' + st({ top: L.evTop + "in" }) + ">" + hx(sd.event) + "</div><h1" + st({ top: L.tTop + "in", "font-size": L.tSize + "pt" }) + ">" + hx(sd.title) + '</h1><div class="sb"' + st({ top: L.subTop + "in" }) + ">" + hx(sd.sub) + '</div><div class="dt"' + st({ top: L.dateTop + "in" }) + ">" + hx(sd.date) + "</div>" + logo + "</section>"; }
-    if (sd.kind === "end") return '<section class="pg end"><h2>감사합니다.</h2><div class="ad"><b>Address</b>' + hx(o.address || "").replace(/\n/g, "<br>") + "</div>" + (o.logoBig ? '<img class="lb" src="' + o.logoBig + '">' : '<div class="lb wm">HYPERSTAGE</div>') + "</section>";
+    if (sd.kind === "end") return '<section class="pg end"><h2>감사합니다.</h2><div class="ad"><b>Address</b>' + hx(o.address || "").replace(/\n/g, "<br>") + "</div>" + (o.logoBig ? '<img class="lb" src="' + o.logoBig + '">' : o.company ? '<div class="lb wm">' + hx(o.company) + "</div>" : '<div class="lb wm ph">로고 자리</div>') + "</section>";
     if (sd.kind === "preview") return '<section class="pg prev">' + (src(sd.img) ? '<img class="full" src="' + hx(src(sd.img)) + '">' : "") + tab("Preview") + '<div class="pt">' + hx(sd.title) + "</div>" + pn() + "</section>";
     const L = sd.L;
     return '<section class="pg ct">' + tab("Content") + '<div class="hd"' + st({ "font-size": L.hd + "pt" }) + ">" + hx(sd.heading) + '</div><div class="pr"' + st({ top: L.prTop + "in", "font-size": L.pr + "pt" }) + ">" + hx(sd.program || "") + '</div><div class="ds"' + st({ top: L.dsTop + "in", "font-size": L.ds + "pt" }) + ">" + hx(sd.desc || "").replace(/\n/g, "<br>") + '</div><div class="area"' + st({ top: L.area.y + "in", height: L.area.h + "in" }) + ">" + (sd.table && sd.table.rows.length > 1 ? table(sd.table) : "") + grid(sd.images || []) + "</div>" + logo + pn() + "</section>";
@@ -226,7 +227,7 @@ function renderTemplateHtml(pages, o) {
   const css = (o.fontFace || "") + "@page{size:13.333in 7.5in;margin:0}*{box-sizing:border-box}html,body{margin:0;background:#d9d9d9}body{font-family:" + F6 + ";color:#595959;-webkit-font-smoothing:antialiased;word-break:keep-all}" +
     "@media screen{body{padding:20px;display:flex;flex-direction:column;align-items:center;gap:16px}.pg{box-shadow:0 6px 24px rgba(0,0,0,.15)}}" +
     ".pg{position:relative;width:13.333in;height:7.5in;background:#fff;overflow:hidden;break-after:page;page-break-after:always}" +
-    ".lg{position:absolute;left:50%;transform:translateX(-50%);bottom:.22in;height:.13in;opacity:.4}.wm{font-weight:900;font-style:italic;font-size:9pt;color:#7f7f7f;height:auto}.pn{position:absolute;right:.3in;bottom:.18in;font-size:9pt;color:#8c8c8c}" +
+    ".lg{position:absolute;left:50%;transform:translateX(-50%);bottom:.22in;height:.13in;opacity:.4}.wm{font-weight:900;font-style:italic;font-size:9pt;color:#7f7f7f;height:auto}.pn{position:absolute;right:.3in;bottom:.18in;font-size:9pt;color:#8c8c8c}.ph{border:1px dashed #c8c8c8;color:#b0b0b0;font-style:normal;font-weight:600;padding:2px 10px;border-radius:4px}@media print{.ph{visibility:hidden}}" +
     ".cover{text-align:center}.cover .ev{position:absolute;left:3.33in;top:3.03in;width:6.67in;font-size:18pt}.cover h1{position:absolute;left:1.67in;top:3.46in;width:10in;margin:0;font-size:32pt;font-weight:700;line-height:1.15;letter-spacing:-.02em;color:#404040}.cover .sb{position:absolute;left:3.48in;top:4.16in;width:6.37in;font-family:'Pretendard',sans-serif;font-weight:800;font-size:10pt;letter-spacing:.14em;color:#3b3838}.cover .dt{position:absolute;left:3.48in;top:4.42in;width:6.37in;font-size:9.5pt}" +
     ".tab{position:absolute;left:0;top:.29in;width:2.68in;height:.4in;background:#404040}.tab b{position:absolute;left:.48in;top:.04in;font-family:" + FB + ";font-size:13pt;color:#fff}" +
     ".ct .hd{position:absolute;left:2.93in;top:.3in;width:8.24in;font-size:20pt;line-height:1.2;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.ct .pr{position:absolute;left:.48in;top:1.12in;width:10.7in;font-size:20pt;line-height:1.25;color:#404040;font-weight:600;letter-spacing:-.01em}.ct .ds{position:absolute;left:.48in;top:1.72in;width:10.72in;font-family:" + F4 + ";font-size:13pt;line-height:1.4;color:#595959}" +

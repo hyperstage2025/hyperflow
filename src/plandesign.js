@@ -64,7 +64,7 @@ function buildDeck(doc, ex) {
 // ---------- 2. HTML — 키노트 발표형 (검은 배경 · 한 장에 한 문장 · 이미지는 한 장씩 화면 가득 · 여백) ----------
 const C = { bg: "#000000", ink: "#f5f5f7", sub: "#a1a1a6", mute: "#6e6e73", line: "#2c2c2e", card: "#121214", card2: "#1c1c1e", acc: "#2997ff" };
 function renderHtml(pages, o) {
-  const L = o.orient !== "portrait", W = L ? 297 : 210, H = L ? 167.06 : 297, co = String(o.company || "HYPERSTAGE").toUpperCase(), kk = o.kk || ((k) => k), N = pages.length;
+  const L = o.orient !== "portrait", W = L ? 297 : 210, H = L ? 167.06 : 297, co = String(o.company || "").toUpperCase(), kk = o.kk || ((k) => k), N = pages.length;
   const z = (l, p) => (L ? l : p);
   const eyebrow = (p) => '<div class="eb">' + hx(p.label || "") + "</div>";
   const pn = (p) => '<div class="pn">' + pad(p.no) + "</div>";
@@ -136,7 +136,7 @@ function renderHtml(pages, o) {
 
 // ---------- 3. PPTX — 같은 페이지 · 같은 디자인 (글자는 PPT에서 바로 고칠 수 있게) ----------
 async function renderPptx(pages, o, PPT, out) {
-  const p = new PPT(), L = o.orient !== "portrait", F = "Pretendard", co = String(o.company || "HYPERSTAGE").toUpperCase(), kk = o.kk || ((k) => k);
+  const p = new PPT(), L = o.orient !== "portrait", F = "Pretendard", co = String(o.company || "").toUpperCase(), kk = o.kk || ((k) => k);
   if (L) p.layout = "LAYOUT_WIDE"; else { p.defineLayout({ name: "A4P", width: 8.27, height: 11.69 }); p.layout = "A4P"; }
   const W = L ? 13.333 : 8.27, H = L ? 7.5 : 11.69, mx = L ? 1.0 : 0.8, bw = W - mx * 2, top = L ? 0.75 : 1.0;
   const c = (x) => x.replace("#", "");
