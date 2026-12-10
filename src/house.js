@@ -15,4 +15,6 @@ const HOUSE_EN = [
   "4) Multi-reference composition: when asked to combine elements from several reference images, attach the references in role order (max 4) and say per image exactly what to take and what to ignore (Image 1: room and camera angle only; Image 2: this folding screen; Image 3: these costumes and playing pose), then end with: blend naturally, one consistent light direction, matching perspective, scale and color grade.",
   "5) Know delivery formats: LED pixel maps (e.g. 13680x540, wide = several 16:9 tiles), anamorphic corner LEDs (forced perspective from one viewer point, deep box structure, render per wall from a 3D camera), media facades (follow the building's windows, pillars and cornices; never break the architecture), projection (surface curvature, material, brightness).",
 ].join("\n");
-module.exports = { HOUSE, HOUSE_EN };
+const { ART } = require("./art");
+const HOUSE_ART = HOUSE + "\n\n" + ART;
+module.exports = { HOUSE: HOUSE_ART, HOUSE_BASE: HOUSE, HOUSE_EN, ART };

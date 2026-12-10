@@ -342,10 +342,13 @@ Object.assign(ACT, {
   },
   s3ProjOff() { S3.proj = null; S3.projInfo = null; if (window.S3D_VIEW) S3D_VIEW.setProjector(null); render(); },
   s3ProjModel(d) { if (!S3.proj || !window.S3D_VIEW) return; const M = S3D_VIEW.PROJ_MODELS[d.v]; if (!M) return; Object.assign(S3.proj, { model: d.v, lm: M.lm, resW: M.res[0], resH: M.res[1] }); S3.projInfo = S3D_VIEW.setProjector(S3.proj); render(); },
-  s3ProjGrab() { if (!window.S3D_VIEW) return; S3.projGrab = !S3.projGrab; S3D_VIEW.projGrab(S3.projGrab); render(); toast(S3.projGrab ? "화면의 화살표를 끌어 프로젝터를 옮기세요. 다 옮기면 다시 눌러 주세요." : "프로젝터 옮기기를 끝냈어요."); },
+  s3ProjGrab(d) { if (!window.S3D_VIEW) return; const m = d && d.m; if (!m || (S3.projGrab && S3.projMode === m)) { S3.projGrab = false; S3D_VIEW.projGrab(false); } else { S3.projGrab = true; S3.projMode = m; S3D_VIEW.projGrab(true, m); } s3PanelRefresh(); },
+  s3ProjTarget(d) { if (!S3.proj || !window.S3D_VIEW) return; S3.proj.target = d.v; S3.projInfo = S3D_VIEW.setProjector(S3.proj); if (S3.projGrab) S3D_VIEW.projGrab(true, S3.projMode); s3PanelRefresh(); },
+  s3Lock(d) { const k = d.k; S3[k] = S3[k] === false; s3PanelRefresh(); },
+  s3LedFit(d) { if (!window.S3D_VIEW) return; const f = Object.assign({ sx: 1, sy: 1 }, S3.ledFx || {}); if (d.v === "fill") { f.sx = 1; f.sy = 1; } else { const I = S3D_VIEW.ledInfo && S3D_VIEW.ledInfo(); if (!I || !I.imgAspect || !I.scrAspect) return toast("그림 크기를 아직 읽지 못했어요."); f.sy = +(f.sx * I.scrAspect / I.imgAspect).toFixed(4); } S3.ledFx = Object.assign({}, S3.ledFx || {}, { sx: f.sx, sy: f.sy }); S3D_VIEW.setLedFx(S3.ledFx); s3PanelRefresh(); },
   s3ProjSnap() { if (!window.S3D_VIEW) return; S3.projInfo = S3D_VIEW.projSnap(); if (S3.projInfo) Object.assign(S3.proj, S3.projInfo.o); render(); toast("아래 구조물 위에 올렸어요."); },
   s3ProjReset() { if (!S3.proj || !window.S3D_VIEW) return; const url = S3.proj.url; S3.proj = { url, model: S3.proj.model }; S3.projInfo = S3D_VIEW.setProjector(S3.proj); if (S3.projInfo) Object.assign(S3.proj, S3.projInfo.o); render(); },
-  s3LedFxReset() { S3.ledFx = {}; if (window.S3D_VIEW) S3D_VIEW.setLedFx({ bright: 1, glow: 0.5, ox: 0, oy: 0, zoom: 1 }); render(); },
+  s3LedFxReset() { S3.ledFx = {}; if (window.S3D_VIEW) S3D_VIEW.setLedFx({ bright: 1, glow: 0.5, ox: 0, oy: 0, sx: 1, sy: 1, cl: 0, cr: 0, ct: 0, cb: 0 }); render(); },
   // 어디서든 '무대에 띄워 보기' → 무대 3D의 LED에 얹는다
   async s3OnLed(d) {
     S3.ledSrc = d.url || null;
@@ -629,14 +632,15 @@ function s3Mount3D(force) {
     S3.host = document.createElement("div"); S3.host.className = "s3host"; box.appendChild(S3.host); S3.hostSpec = S3.spec;
     const useCad = s3CadN() > 0;
     V.mount(S3.host, { spec: useCad ? Object.assign({}, S3.spec, { cad: S3.cad.ents, cadMats: S3.cad.mats || {} }) : S3.spec, ledMode: S3.ledMode === "green" ? true : S3.ledMode === "off" ? "off" : "demo" });
-    if (S3.proj && S3.proj.url && V.setProjector) { S3.projInfo = V.setProjector(S3.proj); if (S3.projInfo) Object.assign(S3.proj, S3.projInfo.o); if (S3.projGrab && V.projGrab) V.projGrab(true); }
+    if (S3.proj && S3.proj.url && V.setProjector) { S3.projInfo = V.setProjector(S3.proj); if (S3.projInfo) Object.assign(S3.proj, S3.projInfo.o); if (S3.projGrab && V.projGrab) V.projGrab(true, S3.projMode); }
     if (S3.ledFx && V.setLedFx) V.setLedFx(S3.ledFx);
     V.setLines(S3.linesOn); V.setRole("wall", S3.wallsOn); V.setAutoRotate(S3.auto);
     if (S3.ledSrc) V.setLedMedia(S3.ledSrc);
     if (S3.cam && V.setCam) { V.setCam(S3.cam); S3.cam = null; }
     if (S3.keepPart && V.selectPart) { V.selectPart(S3.keepPart.kind, S3.keepPart.i); S3.part = V.getPart(); S3.keepPart = null; } else S3.part = null;
     { const n0 = V.ledCount ? V.ledCount() : 0; if (n0 !== (S3.ledN || 0)) { S3.ledN = n0; setTimeout(() => render(), 0); } }
-    V.on("projMove", (r) => { if (!r || !S3.proj) return; S3.projInfo = r; Object.assign(S3.proj, r.o); const inf = document.getElementById("s3pjInfo"); if (inf) inf.innerHTML = s3PjInfo(); for (const k of ["px", "py", "pz"]) { const el = document.querySelector('.s3pj[data-k="' + k + '"]'); if (el) { el.value = S3.proj[k]; const em = el.parentNode.querySelector("em"); if (em) em.textContent = s3PjFmt(k, S3.proj[k]); } } });
+    V.on("projMove", (r) => { if (!r || !S3.proj) return; if (!r.live) S3.projInfo = r; Object.assign(S3.proj, r.o); const inf = document.getElementById("s3pjInfo"); if (inf && !r.live) inf.innerHTML = s3PjInfo(); document.querySelectorAll(".s3pj.nfi").forEach((el) => { if (el === document.activeElement) return; const k = el.dataset.k, sc = Number(el.dataset.sc) || 1; if (S3.proj[k] != null) el.value = Math.round(Number(S3.proj[k]) * sc * 100) / 100; }); });
+    V.on("projSel", (x) => { S3.projGrab = !!(x && x.on); if (x && x.mode) S3.projMode = x.mode; s3PanelRefresh(); if (S3.projGrab) toast("프로젝터를 잡았어요 — W 이동 · E 회전 · R 화면 크기 · Esc 놓기"); });
     V.on("select", (f) => { S3.sel = f ? f.id : null; if (f) S3.part = null; s3PanelPaint(); });
     V.on("multi", (ids) => { S3.multi = ids || []; if (S3.multi.length) S3.part = null; s3PanelPaint(); });
     S3.multi = [];
@@ -816,40 +820,81 @@ Object.assign(ACT, {
   },
 });
 // ---------- ③ LED · 프로젝터 조절 패널 ----------
-const s3LfFmt = (k, v) => k === "bright" || k === "glow" ? Math.round(v * 100) + "%" : k === "zoom" ? Math.round(v * 100) + "%" : (v > 0 ? "+" : "") + Math.round(v * 100) + "%";
+// 숫자 칸: 값을 직접 입력하거나, 이름을 좌우로 끌어서 조절 (Shift = 10배, Alt = 0.1배)
+function s3Nf(cls, k, label, val, unit, step, sc, extra) {
+  sc = sc || 1; const v = Math.round(Number(val) * sc * 100) / 100;
+  return '<label class="nf' + (extra || "") + '"><span class="nfl" data-step="' + step + '" title="좌우로 끌어서 조절 · 숫자를 눌러 직접 입력">' + label + '</span><input type="number" class="' + cls + ' nfi" data-k="' + k + '" data-sc="' + sc + '" step="' + step + '" value="' + v + '"><i>' + (unit || "") + "</i></label>";
+}
+function s3LockBtn(key, title) { const on = S3[key] !== false; return '<button class="s3lock' + (on ? " on" : "") + '" data-act="s3Lock" data-k="' + key + '" title="' + title + (on ? " (묶임 — 눌러서 풀기)" : " (풀림 — 눌러서 묶기)") + '">' + (on ? "🔒" : "🔓") + "</button>"; }
+function s3PanelRefresh() { const a = document.getElementById("s3LedP"), b = document.getElementById("s3ProjP"); if (a) a.outerHTML = s3LedPanel(); if (b) b.outerHTML = s3ProjPanel(); }
 function s3LedPanel() {
   const n = S3.ledN || 0; if (!n) return "";
-  const f = Object.assign({ bright: 1, glow: 0.5, ox: 0, oy: 0, zoom: 1 }, S3.ledFx || {});
-  const sl = (k, l, a, b, st) => '<label><span>' + l + '</span><input type="range" class="s3lf" data-k="' + k + '" min="' + a + '" max="' + b + '" step="' + st + '" value="' + f[k] + '"><em>' + s3LfFmt(k, f[k]) + "</em></label>";
-  return '<div class="s3panel"><div class="s3ph"><b>LED</b><span class="muted">화면 ' + n + "면 · 밝기와 주변 발광, 화면 안 그림의 위치·크기 (LED는 그대로)</span>" + '<button class="s3tb" data-act="s3LedFxReset">처음대로</button></div><div class="s3pg">' +
-    sl("bright", "밝기", 0.1, 2.5, 0.01) + sl("glow", "주변 발광", 0, 2, 0.01) + sl("ox", "그림 좌우", -0.5, 0.5, 0.005) + sl("oy", "그림 위아래", -0.5, 0.5, 0.005) + sl("zoom", "그림 크기", 0.5, 3, 0.01) + "</div></div>";
+  const f = Object.assign({ bright: 1, glow: 0.5, ox: 0, oy: 0, sx: 1, sy: 1, cl: 0, cr: 0, ct: 0, cb: 0 }, S3.ledFx || {});
+  if (S3.ledFx && S3.ledFx.zoom != null && S3.ledFx.sx == null) f.sx = f.sy = S3.ledFx.zoom;
+  const N = (k, l, u, st) => s3Nf("s3lf", k, l, f[k], u, st, 100);
+  return '<div class="s3panel" id="s3LedP"><div class="s3ph"><b>LED</b><span class="muted">화면 ' + n + "면 · 이름을 좌우로 끌거나 숫자를 입력하세요</span>" +
+    '<button class="s3tb" data-act="s3LedFit" data-v="native">원본 비율</button><button class="s3tb" data-act="s3LedFit" data-v="fill">화면 채우기</button><button class="s3tb" data-act="s3LedFxReset">처음대로</button></div>' +
+    '<div class="nfsec"><h5>화면</h5><div class="nfrow">' + N("bright", "밝기", "%", 1) + N("glow", "주변 반사광", "%", 1) + '</div><p class="nfhint">주변 반사광: 화면의 빛이 바닥·구조물·오브제에 비치는 정도 (화면이 번져 보이는 효과 아님)</p></div>' +
+    '<div class="nfsec"><h5>그림 크기 · 위치</h5><div class="nfrow">' + N("sx", "가로", "%", 1) + s3LockBtn("ledLock", "가로·세로 비율 묶기") + N("sy", "세로", "%", 1) + N("ox", "좌우", "%", 0.5) + N("oy", "위아래", "%", 0.5) + "</div></div>" +
+    '<div class="nfsec"><h5>그림 자르기 (크롭)</h5><div class="nfrow">' + N("cl", "왼쪽", "%", 0.5) + N("cr", "오른쪽", "%", 0.5) + N("ct", "위", "%", 0.5) + N("cb", "아래", "%", 0.5) + "</div></div></div>";
 }
-const s3PjFmt = (k, v) => ({ tr: v.toFixed(2) + " : 1", lm: Math.round(v).toLocaleString() + " lm", out: Math.round(v) + "%", shiftV: (v > 0 ? "+" : "") + Math.round(v) + "%", shiftH: (v > 0 ? "+" : "") + Math.round(v) + "%", pan: Math.round(v) + "°", tilt: Math.round(v) + "°", roll: Math.round(v) + "°" }[k] || (Math.round(v * 100) / 100) + " m");
-function s3PjInfo() { const r = S3.projInfo; return r ? "투사 거리 <b>" + r.dist + " m</b> · 화면 <b>" + r.w + " × " + r.h + " m</b> · 픽셀 <b>" + r.px + " mm</b> · 화면 밝기 약 <b>" + r.lux.toLocaleString() + " lux</b>" : ""; }
+function s3PjInfo() { const r = S3.projInfo; return r && r.dist != null ? "투사 거리 <b>" + r.dist + " m</b> · 화면 <b>" + r.w + " × " + r.h + " m</b> · 픽셀 <b>" + r.px + " mm</b> · 화면 밝기 약 <b>" + (r.lux || 0).toLocaleString() + " lux</b>" + (r.targets != null ? " · 투사 면 <b>" + r.targets + "개</b>" + (r.screensOnly ? " (스크린만)" : "") : "") : ""; }
 function s3ProjPanel() {
   if (!(S3.proj && S3.proj.url)) return "";
   const P = S3.proj, M = (window.S3D_VIEW && S3D_VIEW.PROJ_MODELS) || {};
   const v = (k, d) => (P[k] != null ? P[k] : d);
-  const sl = (k, l, a, b, st, d) => '<label><span>' + l + '</span><input type="range" class="s3pj" data-k="' + k + '" min="' + a + '" max="' + b + '" step="' + st + '" value="' + v(k, d) + '"><em>' + s3PjFmt(k, Number(v(k, d))) + "</em></label>";
-  const num = (k, l, d) => '<label class="pjn"><span>' + l + '</span><input type="number" inputmode="numeric" class="s3pj" data-k="' + k + '" min="1" step="1" value="' + v(k, d) + '"></label>';
-  return '<div class="s3panel"><div class="s3ph"><b>프로젝터</b><select class="pjmodel" onchange="ACT.s3ProjModel({v:this.value})">' + Object.entries(M).map(([k, m]) => '<option value="' + k + '"' + ((P.model || "PT-RQ35K") === k ? " selected" : "") + ">" + esc(m.name) + "</option>").join("") + "</select>" +
-    '<button class="s3tb' + (S3.projGrab ? " on" : "") + '" data-act="s3ProjGrab">' + (S3.projGrab ? "옮기기 끝" : "프로젝터 옮기기") + '</button><button class="s3tb" data-act="s3ProjSnap" title="프로젝터 바로 아래의 트러스·구조물 위에 얹어요">구조물 위에 얹기</button><button class="s3tb" data-act="s3ProjReset">처음 자리</button></div>' +
-    '<div class="s3pg">' + '<div class="pjres">' + num("resW", "해상도", 1920) + '<i>×</i>' + num("resH", "", 1080) + "</div>" +
-    sl("lm", "밝기 (루멘)", 1000, 50000, 500, 30000) + sl("out", "출력", 5, 150, 1, 100) + sl("tr", "렌즈 스로우비", 0.3, 8, 0.01, 1.4) + sl("shiftV", "렌즈 시프트 상하", -60, 60, 1, 0) + sl("shiftH", "렌즈 시프트 좌우", -30, 30, 1, 0) +
-    sl("px", "위치 좌우", -60, 60, 0.05, 0) + sl("py", "위치 앞뒤", -120, 60, 0.05, -20) + sl("pz", "높이", 0, 40, 0.05, 5) + sl("pan", "방향 (팬)", -90, 90, 0.5, 0) + sl("tilt", "기울기 (틸트)", -60, 80, 0.5, 5) + sl("roll", "롤", -45, 45, 0.5, 0) + "</div>" +
+  const N = (k, l, u, st, d, sc) => s3Nf("s3pj", k, l, v(k, d), u, st, sc || 1);
+  const mode = S3.projGrab ? S3.projMode || "translate" : "";
+  const mb = (m, l, key) => '<button class="s3tb' + (mode === m ? " on" : "") + '" data-act="s3ProjGrab" data-m="' + m + '" title="화면에서 프로젝터를 직접 ' + l + ' (' + key + ')">' + l + " <kbd>" + key + "</kbd></button>";
+  const tgt = P.target === "all" ? "all" : "screens";
+  return '<div class="s3panel" id="s3ProjP"><div class="s3ph"><b>프로젝터</b><select class="pjmodel" onchange="ACT.s3ProjModel({v:this.value})">' + Object.entries(M).map(([k, m]) => '<option value="' + k + '"' + ((P.model || "PT-RQ35K") === k ? " selected" : "") + ">" + esc(m.name) + "</option>").join("") + "</select>" +
+    '<button class="s3tb" data-act="s3ProjSnap" title="프로젝터 바로 아래의 트러스·구조물 위에 얹어요">구조물 위에 얹기</button><button class="s3tb" data-act="s3ProjReset">처음 자리</button></div>' +
+    '<div class="pjtools"><span class="s3seg">' + mb("translate", "이동", "W") + mb("rotate", "회전", "E") + mb("scale", "화면 크기", "R") + '</span><span class="nfhint">3D 화면에서 프로젝터 아이콘을 클릭해도 잡혀요 · Esc 놓기</span></div>' +
+    '<div class="nfsec"><h5>투사 대상</h5><div class="s3seg"><button class="s3tb' + (tgt === "screens" ? " on" : "") + '" data-act="s3ProjTarget" data-v="screens">스크린으로 정한 면만</button><button class="s3tb' + (tgt === "all" ? " on" : "") + '" data-act="s3ProjTarget" data-v="all">닿는 모든 면</button></div>' +
+    '<p class="nfhint">스크린은 3D 모델링에서 부재를 우클릭 → 스크린으로 / 스크린 아님 으로 바꿀 수 있어요.</p></div>' +
+    '<div class="nfsec"><h5>기기 · 렌즈</h5><div class="nfrow">' + N("resW", "해상도 가로", "px", 1, 1920) + s3LockBtn("pjResLock", "해상도 비율 묶기") + N("resH", "세로", "px", 1, 1080) + N("lm", "밝기", "lm", 500, 30000) + N("out", "출력", "%", 1, 100) +
+    N("tr", "스로우비", ": 1", 0.01, 1.4) + N("shiftV", "시프트 상하", "%", 1, 0) + N("shiftH", "시프트 좌우", "%", 1, 0) + "</div></div>" +
+    '<div class="nfsec"><h5>위치 · 각도</h5><div class="nfrow">' + N("px", "좌우 X", "m", 0.05, 0) + N("py", "앞뒤 Y", "m", 0.05, -20) + N("pz", "높이 Z", "m", 0.05, 5) + N("pan", "팬", "°", 0.5, 0) + N("tilt", "틸트", "°", 0.5, 5) + N("roll", "롤", "°", 0.5, 0) + "</div></div>" +
+    '<div class="nfsec"><h5>투사 그림 자르기 (크롭)</h5><div class="nfrow">' + N("cl", "왼쪽", "%", 0.5, 0, 100) + N("cr", "오른쪽", "%", 0.5, 0, 100) + N("ct", "위", "%", 0.5, 0, 100) + N("cb", "아래", "%", 0.5, 0, 100) + "</div></div>" +
     '<div class="s3pinfo" id="s3pjInfo">' + s3PjInfo() + "</div></div>";
 }
+// 이름 끌기 → 숫자 바꾸기
+document.addEventListener("pointerdown", (e) => {
+  const l = e.target && e.target.closest && e.target.closest(".nfl"); if (!l) return;
+  const inp = l.parentNode.querySelector("input"); if (!inp) return;
+  e.preventDefault(); const x0 = e.clientX, v0 = Number(inp.value) || 0, st = Number(l.dataset.step) || 1;
+  l.setPointerCapture && l.setPointerCapture(e.pointerId); document.body.classList.add("nfdrag");
+  const mv = (ev) => { const k = ev.shiftKey ? 10 : ev.altKey ? 0.1 : 1; const nv = Math.round((v0 + (ev.clientX - x0) * st * k) / (st * (ev.altKey ? 0.1 : 1))) * st * (ev.altKey ? 0.1 : 1); inp.value = +nv.toFixed(4); inp.dispatchEvent(new Event("input", { bubbles: true })); };
+  const up = () => { document.removeEventListener("pointermove", mv); document.removeEventListener("pointerup", up); document.body.classList.remove("nfdrag"); };
+  document.addEventListener("pointermove", mv); document.addEventListener("pointerup", up);
+});
+// 프로젝터 단축키: W 이동 · E 회전 · R 화면 크기 · Esc 놓기
+document.addEventListener("keydown", (e) => {
+  if (typeof S === "undefined" || S.tab !== "stage3d" || !S3.proj || !window.S3D_VIEW) return;
+  const a = document.activeElement; if (a && (a.tagName === "INPUT" || a.tagName === "TEXTAREA" || a.tagName === "SELECT" || a.isContentEditable)) return;
+  const m = { w: "translate", e: "rotate", r: "scale" }[e.key.toLowerCase()];
+  if (m && S3.projGrab) { e.preventDefault(); S3.projMode = m; S3D_VIEW.projGrab(true, m); s3PanelRefresh(); }
+  else if (e.key === "Escape" && S3.projGrab) { S3.projGrab = false; S3D_VIEW.projGrab(false); s3PanelRefresh(); }
+});
 // 입력: 사양표 · 조명 패널 · 도면 종류
 document.addEventListener("input", (e) => {
   const t = e.target; if (!t || !t.classList) return;
   if (t.classList.contains("s3sp")) { s3SpecSet(t.dataset.p, t.value); s3Remount(); }
   if (t.classList.contains("s3pj") && S3.proj && window.S3D_VIEW) {
-    const v = Number(t.value); if (!Number.isFinite(v)) return; S3.proj[t.dataset.k] = v;
+    const v = Number(t.value) / (Number(t.dataset.sc) || 1); if (!Number.isFinite(v)) return;
+    const k0 = t.dataset.k, old0 = Number(S3.proj[k0]);
+    if ((k0 === "resW" || k0 === "resH") && S3.pjResLock !== false && old0 > 0) { const o2 = k0 === "resW" ? "resH" : "resW", nv = Math.max(1, Math.round(Number(S3.proj[o2] || (o2 === "resH" ? 1080 : 1920)) * v / old0)); S3.proj[o2] = nv; const oi = document.querySelector('.s3pj[data-k="' + o2 + '"]'); if (oi) oi.value = nv; }
+    S3.proj[k0] = v;
     if (t.dataset.k === "resW" || t.dataset.k === "resH" || t.dataset.k === "lm") S3.proj.model = "custom";
-    const em = t.parentNode.querySelector("em"); if (em) em.textContent = s3PjFmt(t.dataset.k, v);
-    clearTimeout(S3.pjT); S3.pjT = setTimeout(() => { S3.projInfo = S3D_VIEW.setProjector(S3.proj); if (S3.projGrab) S3D_VIEW.projGrab(true); const inf = document.getElementById("s3pjInfo"); if (inf) inf.innerHTML = s3PjInfo(); }, 60);
+    clearTimeout(S3.pjT); S3.pjT = setTimeout(() => { S3.projInfo = S3D_VIEW.setProjector(S3.proj); if (S3.projGrab) S3D_VIEW.projGrab(true, S3.projMode); const inf = document.getElementById("s3pjInfo"); if (inf) inf.innerHTML = s3PjInfo(); }, 60);
   }
-  if (t.classList.contains("s3lf") && window.S3D_VIEW) { const v = Number(t.value); S3.ledFx = Object.assign({}, S3.ledFx || {}, { [t.dataset.k]: v }); S3D_VIEW.setLedFx(S3.ledFx); const em = t.parentNode.querySelector("em"); if (em) em.textContent = s3LfFmt(t.dataset.k, v); }
+  if (t.classList.contains("s3lf") && window.S3D_VIEW) {
+    const v = Number(t.value) / (Number(t.dataset.sc) || 1); if (!Number.isFinite(v)) return; const k0 = t.dataset.k;
+    const F0 = Object.assign({ sx: 1, sy: 1 }, S3.ledFx || {}); if (S3.ledFx && S3.ledFx.zoom != null && S3.ledFx.sx == null) F0.sx = F0.sy = S3.ledFx.zoom;
+    const add = { [k0]: v };
+    if ((k0 === "sx" || k0 === "sy") && S3.ledLock !== false && F0[k0] > 0) { const o2 = k0 === "sx" ? "sy" : "sx"; add[o2] = +(F0[o2] * v / F0[k0]).toFixed(4); const oi = document.querySelector('.s3lf[data-k="' + o2 + '"]'); if (oi) oi.value = Math.round(add[o2] * 100 * 1000) / 1000; }
+    if (k0 === "sx" || k0 === "sy") { add.sx = add.sx != null ? add.sx : F0.sx; add.sy = add.sy != null ? add.sy : F0.sy; }
+    S3.ledFx = Object.assign({}, S3.ledFx || {}, add); S3D_VIEW.setLedFx(S3.ledFx); }
   if (t.classList.contains("s3L") && window.S3D_VIEW) { const v = Number(t.value); S3D_VIEW.setLight({ [t.dataset.k]: v }); const em = t.parentNode.querySelector("em"); if (em) em.textContent = Math.round(v * 100) + "%"; s3SaveSoon(); }
   if (t.classList.contains("s3M") && window.S3D_VIEW && (S3.multi || []).length > 1) {
     const k = t.dataset.k, v = k === "color" ? t.value : Number(t.value);

@@ -404,6 +404,23 @@ class Editor {
     }
     this.buildDims();
     this.selBoxes();
+    this.screenMarks();
+  }
+  // 스크린(LED·투사 면)으로 쓰는 부재: 청록 테두리 + 'SCREEN' 표시 — 어디에 영상이 얹히는지 한눈에
+  isScreenEnt(e) { return e.screen === true || (e.screen !== false && (e.mat === "led" || e.type === "led" || (e.type === "ref" && (e.p || {}).node != null && LED_RE.test(e.name || "")))); }
+  screenMarks() {
+    this.scrLabels = [];
+    if (this.scrG) { this.scene.remove(this.scrG); this.scrG.traverse((o) => o.geometry && o.geometry.dispose()); }
+    const G = (this.scrG = new THREE.Group()); G.renderOrder = 998;
+    const mat = new THREE.LineBasicMaterial({ color: 0x3ee6d0, transparent: true, opacity: 0.95, depthTest: false });
+    for (const e of this.m.ents) {
+      if (!this.isScreenEnt(e)) continue; const g = this.groups[e.id]; if (!g) continue;
+      const b = new THREE.Box3().setFromObject(g); if (b.isEmpty()) continue;
+      const sz = b.getSize(new THREE.Vector3()), c = b.getCenter(new THREE.Vector3());
+      const ln = new THREE.LineSegments(new THREE.EdgesGeometry(new THREE.BoxGeometry(sz.x + 0.02, sz.y + 0.02, sz.z + 0.02)), mat); ln.position.copy(c); ln.renderOrder = 998; G.add(ln);
+      this.scrLabels.push({ pos: new THREE.Vector3(c.x, c.y, b.max.z + 0.05), text: "SCREEN" + (e.screen === true ? "" : " · 자동") });
+    }
+    this.scene.add(G);
   }
   // 고른 부재 표시: 색 입히기에 더해 테두리 상자(항상 위에 보이게)로 정확히 — 가져온 모델·어두운 재질도 잘 보이게
   selBoxes() {
@@ -449,6 +466,7 @@ class Editor {
     const put = (v, text, cls) => { const p = v.clone().project(this.cam); if (p.z > 1 || p.z < -1) return; items.push([((p.x + 1) / 2) * w, ((1 - p.y) / 2) * h, text, cls || "cad-lb"]); };
     for (const l of this.dimLabels || []) { put(l.pos, l.meas ? "📏 " + l.text + "  ✕" : l.text, l.meas ? "cad-lb meas" : "cad-lb"); if (l.meas && items.length) items[items.length - 1][4] = l.id; }
     if (this.liveLabel) put(this.liveLabel.pos, this.liveLabel.text, "cad-lb live");
+    if (this.showScreens !== false) for (const l of this.scrLabels || []) put(l.pos, l.text, "cad-lb scr");
     const pool = this.labels.children;
     while (pool.length < items.length) this.labels.appendChild(document.createElement("span"));
     for (let i = 0; i < pool.length; i++) {
@@ -463,7 +481,7 @@ class Editor {
   pick(ev) {
     this.ray.setFromCamera(this.ndc(ev), this.cam);
     const hits = this.ray.intersectObjects(this.root.children, true).filter((h) => !h.object.userData.edge && h.object.type !== "LineSegments");
-    for (const h of hits) { let o = h.object; while (o && !o.userData.id) o = o.parent; if (o) return { id: o.userData.id, hit: h, obj: h.object }; }
+    for (const h of hits) { let o = h.object; while (o && !o.userData.id) o = o.parent; if (o) { const e = this.ent(o.userData.id); if (e && e.locked && !this.pickLocked) continue; return { id: o.userData.id, hit: h, obj: h.object }; } }
     return null;
   }
   planePoint(ev, plane) { this.ray.setFromCamera(this.ndc(ev), this.cam); const v = new THREE.Vector3(); return this.ray.ray.intersectPlane(plane || new THREE.Plane(new THREE.Vector3(0, 0, 1), 0), v) ? v : null; }
@@ -1419,6 +1437,42 @@ Object.assign(Editor.prototype, {
     const s = this.selected(); if (!s.length) return; this.push();
     const ids = s.map((e) => { const c = clone(e); c.id = uid(); this.m.ents.push(c); return c.id; }); this.sel = new Set(ids); this.rebuild(); this.emitSel(); this.modalStart("grab", { noPush: true });
   },
+  // 가져온 모델을 부품(메쉬)마다 따로 고를 수 있게 나눈다 — 처음엔 한 묶음(그룹)으로 남겨 함께 움직이고, Ctrl+Shift+G로 풀 수 있다
+  explodeRef(id, keepGroup) {
+    const e = this.ent(id); if (!e || e.type !== "ref" || (e.p || {}).node != null) return 0;
+    const R = REF.get(e.p.rel); if (!R || !R.obj) return -1;
+    const list = refMeshes(R); if (list.length < 2) return 1;
+    this.push();
+    const s = e.p.scale || 1, c = R.box.getCenter(new THREE.Vector3()), rz = (e.rz || 0) * D2R, cs = Math.cos(rz), sn = Math.sin(rz), g = keepGroup !== false ? (e.g || "grp" + uid()) : null;
+    const made = [];
+    list.forEach((m, i) => {
+      const part = refPart(R, i); if (!part) return;
+      const pc = part.box.getCenter(new THREE.Vector3());
+      const dx = (pc.x - c.x) * s * 1000, dy = (pc.y - c.y) * s * 1000, dz = (part.box.min.z - R.box.min.z) * s * 1000;
+      const n = { id: uid(), type: "ref", name: (m.name && !/^(mesh|object|node)[_.\d]*$/i.test(m.name) ? m.name : (e.name || "부품") + " " + (i + 1)).replace(/_/g, " "), layer: e.layer, mat: e.mat || "",
+        x: Math.round((e.x || 0) + dx * cs - dy * sn), y: Math.round((e.y || 0) + dx * sn + dy * cs), z: Math.round((e.z || 0) + dz), rx: e.rx || 0, ry: e.ry || 0, rz: e.rz || 0,
+        p: { rel: e.p.rel, ext: e.p.ext, scale: s, unit: e.p.unit, node: i } };
+      if (g) n.g = g;
+      if (LED_RE.test(m.name || "") || (Array.isArray(m.material) ? m.material : [m.material]).some((mt) => mt && LED_RE.test(mt.name || ""))) n.screen = true;
+      made.push(n);
+    });
+    this.m.ents = this.m.ents.filter((x) => x.id !== id).concat(made);
+    this.sel = new Set(made.map((x) => x.id)); this.changed(); this.emitSel();
+    return made.length;
+  },
+  lockSel(on) { const s = this.selected(); if (!s.length) return; this.push(); s.forEach((e) => { if (on) e.locked = true; else delete e.locked; }); if (on) this.sel.clear(); this.changed(); this.emitSel(); },
+  unlockAll() { this.push(); this.m.ents.forEach((e) => delete e.locked); this.changed(); },
+  dropSel() { const s = this.selected(); if (!s.length) return; this.push(); s.forEach((e) => { const fz = this.floorSnap; this.floorSnap = true; e.z = this.surfaceZ(e.x || 0, e.y || 0, e.id) || 0; this.floorSnap = fz; }); this.changed(); },
+  resetRot() { const s = this.selected(); if (!s.length) return; this.push(); s.forEach((e) => { e.rx = 0; e.ry = 0; e.rz = 0; }); this.changed(); },
+  focusSel() {
+    const s = this.selected(); if (!s.length) return this.zoomExtents();
+    const b = new THREE.Box3(); s.forEach((e) => { const g = this.groups && this.groups[e.id]; if (g) b.expandByObject(g); });
+    if (b.isEmpty()) return; const c = b.getCenter(new THREE.Vector3()), r = Math.max(0.5, b.getSize(new THREE.Vector3()).length());
+    const dir = this.cam.position.clone().sub(this.ctl.target).normalize();
+    this.ctl.target.copy(c); this.cam.position.copy(c.clone().add(dir.multiplyScalar(r * 1.4))); this.ctl.update && this.ctl.update(); this.rfDirty && this.rfDirty();
+  },
+  setScreen(mode) { const s = this.selected(); if (!s.length) return; this.push(); s.forEach((e) => { if (mode === "auto") delete e.screen; else e.screen = mode === "on"; }); this.changed(); this.emitSel(); },
+  setMat(k) { const s = this.selected(); if (!s.length) return; this.push(); s.forEach((e) => { e.mat = k; }); this.changed(); this.emitSel(); },
   hideSel(on) { if (on) { for (const e of this.selected()) e.hidden = true; this.sel.clear(); } else this.m.ents.forEach((e) => delete e.hidden); this.changed(); },
   addPrim(kind) {
     const pr = PRIM[kind]; if (!pr) return; this.push();
@@ -1625,6 +1679,7 @@ Object.assign(Editor.prototype, {
 // ---------- 다른 3D 프로그램 모델 (GLB·OBJ·FBX·STL·DAE·PLY·3MF·3DS · 스케치업은 DAE로 바꿔서) ----------
 TYPES.ref = TYPES.ref || { ko: "가져온 모델", mat: "", layer: "기본", def: {} };
 const REF = new Map(); // rel → { obj, bb, err, p }
+const LED_RE = /(^|[^a-z])(led|screen|display|video ?wall|ledwall)([^a-z]|$)|스크린|엘이디|전광판|화면/i;
 const YUP = { ".glb": 1, ".gltf": 1, ".obj": 1, ".fbx": 1, ".dae": 1 };
 function stdMat(m) {
   if (!m || m.isMeshStandardMaterial || m.isMeshPhysicalMaterial) return m;
@@ -1657,6 +1712,19 @@ async function loadRef(rel, ext) {
   const box = new THREE.Box3().setFromObject(wrap);
   return { obj: wrap, box };
 }
+// 가져온 모델 안의 메쉬 목록 (보이는 것만, 순번 고정)
+function refMeshes(R) { if (!R.meshes) { R.meshes = []; R.obj.updateMatrixWorld(true); R.obj.traverse((o) => { if (o.isMesh && o.visible !== false) R.meshes.push(o); }); } return R.meshes; }
+function refPart(R, idx) {
+  R.parts = R.parts || {};
+  if (R.parts[idx]) return { obj: R.parts[idx].obj.clone(true), box: R.parts[idx].box };
+  const src = refMeshes(R)[idx]; if (!src) return null;
+  const m = new THREE.Mesh(src.geometry, src.material); m.name = src.name; m.castShadow = m.receiveShadow = true;
+  m.applyMatrix4(src.matrixWorld); // 원본 모델 안의 자리·크기 그대로 (Z가 위로 세운 뒤)
+  const wrap = new THREE.Group(); wrap.add(m); wrap.updateMatrixWorld(true);
+  const box = new THREE.Box3().setFromObject(wrap);
+  R.parts[idx] = { obj: wrap, box };
+  return { obj: wrap.clone(true), box };
+}
 function buildRef(g, e, sel) {
   const p = e.p || {}, key = p.rel;
   let R = REF.get(key);
@@ -1669,13 +1737,20 @@ function buildRef(g, e, sel) {
   if (R.obj) {
     // 처음 한 번: 단위 자동 추정(아주 크면 mm, 꽤 크면 cm) · 바닥 가운데로 맞추기
     if (p.scale == null) { const s0 = R.box.getSize(new THREE.Vector3()), m = Math.max(s0.x, s0.y, s0.z); p.scale = m > 500 ? 0.001 : m > 50 ? 0.01 : 1; p.unit = p.scale === 0.001 ? "mm" : p.scale === 0.01 ? "cm" : "m"; }
-    const s = p.scale / MM * MM, c = R.box.getCenter(new THREE.Vector3());
-    const inner = R.obj.clone(true); inner.position.set(-c.x * s, -c.y * s, -R.box.min.z * s); inner.scale.setScalar(s);
+    const s = p.scale / MM * MM;
+    let inner, c, bxN = R.box;
+    if (p.node != null) {
+      // 부품 하나만: 원본에서 그 메쉬만 남긴 사본 (위치는 부품 바닥 가운데 기준)
+      const part = refPart(R, p.node); if (part) { inner = part.obj; bxN = part.box; }
+    }
+    if (!inner) inner = R.obj.clone(true);
+    c = bxN.getCenter(new THREE.Vector3());
+    inner.position.set(-c.x * s, -c.y * s, -bxN.min.z * s); inner.scale.setScalar(s);
     // 사용자가 재질을 입혔으면 전체에
     if (e.mat) { const mt = material(e.mat, sel, true); inner.traverse((o) => { if (o.isMesh) o.material = mt; }); }
     else if (sel) inner.traverse((o) => { if (o.isMesh) { o.material = (Array.isArray(o.material) ? o.material : [o.material]).map((m) => { const k = m.clone(); k.emissive = new THREE.Color("#3b4bd6"); k.emissiveIntensity = 0.35; return k; }); if (o.material.length === 1) o.material = o.material[0]; } });
     g.add(inner);
-    const sz = R.box.getSize(new THREE.Vector3()).multiplyScalar(p.scale * 1000);
+    const sz = bxN.getSize(new THREE.Vector3()).multiplyScalar(p.scale * 1000);
     p.size = [Math.round(sz.x), Math.round(sz.y), Math.round(sz.z)];
     p.bb = [-p.size[0] / 2, -p.size[1] / 2, 0, p.size[0] / 2, p.size[1] / 2, p.size[2]];
   } else {

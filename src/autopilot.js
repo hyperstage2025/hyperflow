@@ -14,9 +14,10 @@ const PLAN_RULES = [
   "사용자의 지시와 프로젝트 폴더의 자료(00_자료·레퍼런스·brief.md)를 읽고, 자료에 없는 사실은 지어내지 말고 questions에 올린다.",
   "답은 JSON 하나만: {\"title\":\"작품 제목(한국어)\",\"logline\":\"한 문장 요약\",\"concept\":\"콘셉트 2~3문장\",\"tone\":\"색·질감·분위기 한 문장\",",
   " \"acts\":[{\"name\":\"1막 제목(짧게)\",\"from\":0,\"to\":13}],",
-  " \"scenes\":[{\"act\":1,\"title\":\"장면 제목(짧게, 화면에 크게 들어갈 한 줄)\",\"seconds\":초,\"place\":\"장소·소재(짧게)\",\"content\":\"이 장면에서 전달할 내용 1~2문장\",\"visual\":\"그릴 이미지(구도·피사체·빛) 한 문장\",\"caption\":\"화면 자막(없으면 빈칸)\",\"narration\":\"내레이션(없으면 빈칸)\",\"sound\":\"음향·음악 짧게\",\"motion\":\"영상 움직임 한국어 한 문장\",\"motionPrompt\":\"same motion in short English for a video model\"}],",
+  " \"scenes\":[{\"act\":1,\"title\":\"장면 제목(짧게, 화면에 크게 들어갈 한 줄)\",\"seconds\":초,\"place\":\"장소·소재(짧게)\",\"content\":\"이 장면에서 전달할 내용 1~2문장\",\"visual\":\"그릴 이미지 — 주인공 형태(실제 장소면 정확한 장소 이름과 대표 시점), 샷 크기·카메라, 시간대·날씨·빛의 방향(흐린 날 금지), 주된 색 2~3개를 아트디렉터처럼 구체적으로 1~2문장\",\"caption\":\"화면 자막(없으면 빈칸)\",\"narration\":\"내레이션(없으면 빈칸)\",\"sound\":\"음향·음악 짧게\",\"motion\":\"영상 움직임 한국어 한 문장\",\"motionPrompt\":\"same motion in short English for a video model\"}],",
   " \"trends\":[\"반영한 최근 트렌드 (출처가 있으면 함께) 최대 3개 — 기록용\"],",
   " \"questions\":[\"클라이언트·사용자에게 확인할 것 최대 3개\"]}",
+  "장면 사이에 샷 크기·밝기의 리듬을 만들고(미감 기준 D), 레퍼런스 폴더의 이미지를 직접 열어 색·빛·구도 기법을 tone과 visual에 반영한다.",
   "웹 검색을 쓸 수 있으면 이 분야의 최근 영상 트렌드(색·구도·편집 리듬·인기 연출)를 먼저 찾아보고, 작업 의도에 맞는 것만 반영한다.",
   "장면 순서는 이야기 흐름(도입-전개-절정-마무리)이 보이게. 특별한 지시가 없으면 사람(인물)은 넣지 않고 조형적인 무대 영상 스타일로. 이미지에 글자·로고·실존 인물 얼굴을 넣지 않는다.",
 ].join("\n");
@@ -354,7 +355,7 @@ module.exports = function ({ handle, invoke, workspace, settings, read, write, u
       // 새 기획안이면 이전 기획의 장면은 보관함으로 (화면엔 이번 기획 장면만 남게 · 채택 컷이 있는 장면은 남김)
       if (doc && (g.items || []).length) await invoke("gen:archive", { id, keepIds: [], reason: "새 기획안 " + doc.file });
       const before = new Set(((await invoke("gen:read", { id })).items || []).map((x) => x.id));
-      const note = doc ? "아래 확정된 기획안의 장면 구성을 순서·개수 그대로 장면으로 만든다. 제목은 기획안 제목 그대로, 설명은 '내용'과 '그릴 이미지'를 합쳐 쓰고, 프롬프트는 '그릴 이미지'를 영어로 짧게 옮긴다.\n" +
+      const note = doc ? "아래 확정된 기획안의 장면 구성을 순서·개수 그대로 장면으로 만든다. 제목은 기획안 제목 그대로, 설명은 '내용'과 '그릴 이미지'를 합쳐 쓰고, 프롬프트는 단순 번역이 아니라, '그릴 이미지'의 의도를 살려 미감 기준 B 순서로 이 장면만의 구도·카메라·빛·색·재질을 정해 영어로 연출한다. 먼저 레퍼런스·스타일 가이드의 이미지를 직접 열어 보고 그 기법을 따른다.\n" +
           doc.scenes.map((x, i) => (i + 1) + ". " + x.title + " — 내용: " + (x.content || "") + " / 그릴 이미지: " + (x.visual || "")).join("\n")
         : "이번 지시: " + o.text + "\n장면 수: " + n + "개" + (o.want.video ? "\n각 장면은 영상(약 5~8초)으로 움직일 것을 생각해 구성한다." : "");
       let g2 = await invoke("plan:run", { id, task: "scenes", note, count: n });
@@ -385,6 +386,8 @@ module.exports = function ({ handle, invoke, workspace, settings, read, write, u
         await until(async () => { g = await invoke("gen:read", { id }); return !(g.state && ((g.state.running && g.state.project === id) || g.state.queued)); }, 3 * 3600000, 5000);
         g = await invoke("gen:read", { id });
         const got = g.items.filter((it) => it.results.length > (base[it.id] || 0));
+        const failed = todo.map((t) => g.items.find((x) => x.id === t.id)).filter((it) => it && !(it.results.length > (base[it.id] || 0)));
+        if (failed.length) update(id, o.id, (x) => report(x, "generate", "⚠ 이미지를 못 만든 장면 " + failed.length + "개 — " + failed.slice(0, 4).map((it) => "「" + it.title + "」" + (it.error ? ": " + String(it.error).slice(0, 80) : "")).join(" / ") + ". 생성 화면에서 이유를 보고 다시 생성할 수 있어요."));
         update(id, o.id, (x) => { x.made = Object.assign({}, x.made, Object.fromEntries(got.map((it) => [it.id, true]))); report(x, "generate", "이미지 " + got.reduce((n, it) => n + it.results.length - (base[it.id] || 0), 0) + "장을 만들었어요." + (got.length < todo.length ? " (" + (todo.length - got.length) + "개 장면은 안 나왔어요: " + todo.filter((t) => !got.includes(t)).map((t) => t.title).slice(0, 3).join(", ") + ")" : "")); });
         if (!got.length) throw new Error("이미지가 하나도 나오지 않았어요. Flow 창 연결과 로그인을 확인해 주세요.");
       }
@@ -410,7 +413,7 @@ module.exports = function ({ handle, invoke, workspace, settings, read, write, u
           const reasons = rv.rejected.map((x) => x.reason).slice(0, 4).join(" / ");
           update(id, o.id, (x) => report(x, "generate", it.title + ": 디렉션에 안 맞아 다시 그려요 (" + tries + "/" + maxTry + ") — " + reasons));
           const g1 = await invoke("gen:read", { id }), t1 = g1.items.find((x) => x.id === it.id); if (!t1) break;
-          const fix = await invoke("planner:ask", { id, rules: "너는 Nano Banana 이미지 프롬프트를 고치는 아트디렉터다. 영어 프롬프트만 한 줄로 답한다(설명·따옴표 없이, 40단어 이내, 중요한 것 위주).",
+          const fix = await invoke("planner:ask", { id, rules: "너는 Nano Banana 이미지 프롬프트를 고치는 아트디렉터다. 영어 프롬프트만 한 줄로 답한다(설명·따옴표 없이, 30~60단어, 미감 기준 B 순서 — 좋은 구도·빛·색은 유지하고 문제만 고친다).",
             prompt: "장면: " + t1.title + " — " + (t1.desc || "") + "\n지금 프롬프트: " + (t1.prompt || "") + "\n결과가 디렉션을 어긴 이유: " + reasons + "\n이 문제가 다시 생기지 않도록 고친 프롬프트를 써라." }).then((r) => String(r.text || "").replace(/```[a-z]*|```/g, "").trim().split("\n").filter(Boolean).pop() || "").catch(() => "");
           if (fix && fix.length > 8) { t1.prompt = fix.slice(0, 600); await invoke("gen:save", { id, job: g1 }).catch(() => {}); }
           const before = t1.results.length;

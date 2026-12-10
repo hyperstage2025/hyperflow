@@ -26,7 +26,7 @@ const RULES = [
   "너는 HYPERSTAGE(공연·행사 영상 제작팀)의 아트 디렉터 겸 이미지 기획자다.",
   "결과는 반드시 요청한 JSON 하나만 출력한다. 설명 문장, 마크다운 제목, 코드 밖 텍스트를 붙이지 않는다.",
   "한글 필드는 한국어로, prompt 필드는 영어로 쓴다.",
-  "이미지 생성 모델은 Google Flow의 Nano Banana 2.1이다. 프롬프트는 짧게(영어 25~45단어) 핵심만: 주제, 구도, 질감, 색, 조명 순서.",
+  "이미지 생성 모델은 Google Flow의 Nano Banana 2.1이다. 프롬프트는 영어 30~60단어로, 아래 미감 기준 B의 순서(주제 → 구도·카메라 → 빛 → 색 → 재질·공기 → 마감)대로 구체적으로 쓴다.",
   "생성 이미지에 글자·로고·실존 인물의 얼굴이 들어가지 않게 한다 (프롬프트에 'no text' 포함).",
   "파일은 읽기만 한다. 파일을 만들거나 고치지 않는다.",
 ].join("\n");
@@ -37,8 +37,8 @@ const TASKS = {
 ${c.brief}
 ${c.bibleNote ? "사용자 메모: " + c.bibleNote + "\n" : ""}스타일 레퍼런스 파일(프로젝트 폴더 기준): ${c.refs.join(", ") || "(없음 — 브리프만으로)"}
 출력 JSON 형식:
-{"summary":"한 줄 요약(한글)","palette":[{"hex":"#RRGGBB","name":"색 이름(한글)"}],"texture":"질감·인쇄 방식(한글)","composition":"구도 규칙(한글)","lighting":"조명·무대감(한글)","mood":"분위기(한글)","must":["반드시(한글)"],"avoid":["피할 것(한글)"],"promptCore":"모든 프롬프트 끝에 붙일 영어 스타일 문구 15~30단어"}
-palette는 4~6색.`,
+{"summary":"한 줄 요약(한글)","palette":[{"hex":"#RRGGBB","name":"색 이름(한글)"}],"texture":"질감·인쇄 방식(한글)","composition":"구도 규칙(한글)","lighting":"조명·무대감(한글)","mood":"분위기(한글)","must":["반드시(한글)"],"avoid":["피할 것(한글)"],"promptCore":"모든 프롬프트 끝에 붙일 영어 스타일 문구 15~30단어 — 빈말 없이 빛·색·재질·마감 기법으로","refRead":[{"file":"레퍼런스 파일","why":"이 그림이 좋은 이유(한글 한 문장)","take":"가져올 기법: 색·빛·카메라·구도·재질(한글 짧게)"}]}
+레퍼런스는 한 장씩 직접 열어 미감 기준 A대로 해부한 뒤 쓴다. palette의 hex는 레퍼런스에서 실제로 보이는 색으로. palette는 4~6색.`,
 
   scenes: (c) => `프로젝트 폴더의 브리프·제작 리스트·자료(00_자료)를 읽고, 이 공연에 필요한 이미지 장면 리스트를 만들어라. ${c.count ? "장면 수: " + c.count + "개." : "필요한 만큼(보통 4~8개)."}
 브리프:
@@ -46,7 +46,8 @@ ${c.brief}
 ${c.bible ? "스타일 가이드(모든 장면이 따름, promptCore는 프로그램이 자동으로 붙이므로 prompt에 반복하지 말 것):\n" + c.bible + "\n" : ""}${c.note ? "사용자 요청: " + c.note + "\n" : ""}
 여러 참고 이미지에서 요소만 골라 합성하는 장면이면(예: 이 공간에, 저 병풍을 세우고, 그 복장의 연주 모습) refs에 쓸 이미지를 역할 순서대로 넣고(최대 4개, 프로젝트 폴더 기준 경로), prompt에서 "Image 1: …, Image 2: …"로 각 이미지에서 무엇만 가져올지 밝힌다.
 출력 JSON 형식:
-{"items":[{"title":"장면 제목(한글)","desc":"어떤 장면인지와 무대에서 쓰이는 방식(한글 1~2문장)","prompt":"영어 프롬프트(주제·구도 중심)","refs":["(합성할 때만) 레퍼런스/파일.jpg"]}]}`,
+{"items":[{"title":"장면 제목(한글)","desc":"어떤 장면인지와 무대에서 쓰이는 방식(한글 1~2문장)","prompt":"영어 프롬프트(미감 기준 B 순서, 이 장면만의 구도·카메라·빛을 구체적으로)","refs":["(합성하거나, 실제 장소·건물의 형태를 맞출 때) 레퍼런스/파일.jpg"]}]}
+실제 장소가 나오는 장면은 레퍼런스 폴더에서 그 장소의 사진을 찾아 refs에 넣는다(미감 기준 G). 장면들은 미감 기준 D처럼 샷 크기·밝기를 번갈아 리듬을 만들고, 이웃 장면과 같은 구도를 반복하지 않는다. 쓰기 전에 레퍼런스 폴더의 이미지를 직접 열어 본다.`,
 
   variants: (c) => `아래 장면을 '탐색' 단계로 서로 확실히 다른 방향 ${c.count || 4}가지로 변주하라. 같은 스타일 가이드 안에서 구도·시점·주제 해석·빛만 바꾼다.
 장면: ${c.title}
@@ -117,6 +118,7 @@ let active = 0;
 const MAX_PARALLEL = 24; // 여러 프로젝트·여러 사람 지시를 동시에 — 넘치면 거절하지 않고 잠깐 기다렸다 시작
 
 // runs Claude Code once with a finished prompt; resolves with its text answer
+let noOpus = false;
 function runPrompt(prompt, { cwd, onLog, timeoutMs, rules, model } = {}) {
   try { require("./usage").inc("claude"); } catch {}
   if (active >= MAX_PARALLEL) return new Promise((r) => setTimeout(r, 1500)).then(() => runPrompt(prompt, { cwd, onLog, timeoutMs, rules, model }));
@@ -125,7 +127,9 @@ function runPrompt(prompt, { cwd, onLog, timeoutMs, rules, model } = {}) {
   const rulesFile = path.join(os.tmpdir(), "hyperstudio-planner-rules-" + process.pid + "-" + Date.now().toString(36) + Math.random().toString(36).slice(2, 6) + ".txt");
   fs.writeFileSync(rulesFile, (rules || RULES) + "\n\n" + require("./house").HOUSE, "utf8");
   const args = ["-p", "--output-format", "json", "--allowedTools", "Read,Glob,Grep,WebSearch", "--append-system-prompt-file", rulesFile];
-  if (model || process.env.HS_CLAUDE_MODEL) args.push("--model", model || process.env.HS_CLAUDE_MODEL); // AD 채팅에서 고른 Claude 모델
+  // 모델: AD 채팅에서 고른 것 → 환경 변수 → 기본은 가장 좋은 모델(opus). 이 계정에서 안 되면 기본 모델로 한 번 더
+  const useModel = model === "default" ? "" : (model || process.env.HS_CLAUDE_MODEL || (noOpus ? "" : "opus"));
+  if (useModel) args.push("--model", useModel);
   const isCmd = /\.cmd$/i.test(exe);
   active++;
   const p = new Promise((ok, bad) => {
@@ -143,6 +147,7 @@ function runPrompt(prompt, { cwd, onLog, timeoutMs, rules, model } = {}) {
       let wrap;
       try { wrap = JSON.parse(out.trim().split(/\r?\n/).filter(Boolean).pop()); } catch {
         const msg = (err || out).trim().slice(0, 400);
+        if (!model && !noOpus && /model/i.test(msg) && /not|invalid|unknown|access|available/i.test(msg)) { noOpus = true; return runPrompt(prompt, { cwd, onLog, timeoutMs, rules, model }).then(ok, bad); }
         if (/login|log in|auth|로그인|credential/i.test(msg)) return bad(new Error("Claude Code 로그인이 필요합니다. PowerShell(맥은 터미널)에서 claude 를 한 번 실행해 로그인하세요."));
         return bad(new Error("기획 담당 오류(" + code + "): " + (msg || "응답 없음")));
       }
@@ -150,6 +155,7 @@ function runPrompt(prompt, { cwd, onLog, timeoutMs, rules, model } = {}) {
         const r = String(wrap.result || wrap.subtype || "");
         if (/not logged in|\/login|log in|unauthori|credential/i.test(r)) return bad(new Error("Claude Code에 아직 로그인하지 않았습니다. PowerShell(맥은 터미널)에서 claude 실행 → /login → 'Claude 계정(구독)'으로 로그인한 뒤 다시 시도하세요."));
         if (/usage limit|rate limit|limit reached/i.test(r)) { try { require("./usage").claudeLimit(r); } catch {} return bad(new Error("Claude 구독 사용 한도에 도달했습니다. 한도가 풀린 뒤 다시 시도하세요.")); }
+        if (!model && !noOpus && /model|not (found|available)|invalid|access/i.test(r)) { noOpus = true; return runPrompt(prompt, { cwd, onLog, timeoutMs, rules, model }).then(ok, bad); }
         return bad(new Error("기획 담당 오류: " + r.slice(0, 300)));
       }
       try { require("./usage").addClaude(wrap); } catch {}

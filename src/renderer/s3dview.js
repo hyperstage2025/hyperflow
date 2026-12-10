@@ -539,9 +539,19 @@ function mount(container, model) {
   // 고르기·옮기기
   const tc = new TransformControls(camera, renderer.domElement); tc.setSize(0.8); tc.setSpace("world");
   const helper = tc.getHelper ? tc.getHelper() : tc; scene.add(helper); c.tc = tc;
-  tc.addEventListener("dragging-changed", (e) => { controls.enabled = !e.value; if (!e.value && c.multi.length > 1) { attachSel(c); emit(c, "change", null); } if (!e.value && c.sel) emit(c, "change", c.sel.f); if (!e.value && c.part) { partBox(c); emit(c, "partChange", partInfo(c)); } });
+  tc.addEventListener("dragging-changed", (e) => {
+    if (c.proj && tc.object === c.proj.body) { controls.enabled = !e.value; if (e.value) c.projTr0 = c.proj.o.tr; else { c.proj.body.scale.set(1, 1, 1); c.projTr0 = 0; const r = setProjector(c.proj.o); if (c.proj) projGrab(true); emit(c, "projMove", r); } return; }
+    controls.enabled = !e.value; if (!e.value && c.multi.length > 1) { attachSel(c); emit(c, "change", null); } if (!e.value && c.sel) emit(c, "change", c.sel.f); if (!e.value && c.part) { partBox(c); emit(c, "partChange", partInfo(c)); } });
   tc.addEventListener("objectChange", () => {
-    if (c.proj && c.tc.object === c.proj.body) { const p = c.proj.body.position; Object.assign(c.proj.o, { px: +p.x.toFixed(3), py: +p.y.toFixed(3), pz: +p.z.toFixed(3) }); clearTimeout(c.projT); c.projT = setTimeout(() => { const r = setProjector(c.proj.o); if (c.proj) projGrab(true); emit(c, "projMove", r); }, 40); return; }
+    if (c.proj && c.tc.object === c.proj.body) {
+      const B = c.proj.body, o = c.proj.o, md = c.tc.getMode ? c.tc.getMode() : c.tc.mode;
+      if (md === "rotate") projFromBody(c);
+      else if (md === "scale") { const k = Math.max(0.05, (B.scale.x + B.scale.y + B.scale.z) / 3); o.tr = +Math.max(0.3, Math.min(10, (c.projTr0 || o.tr) / k)).toFixed(3); }
+      else { const p = B.position; Object.assign(o, { px: +p.x.toFixed(3), py: +p.y.toFixed(3), pz: +p.z.toFixed(3) }); }
+      if (!c.tc.dragging || md !== "scale") { clearTimeout(c.projT); c.projT = setTimeout(() => { const r = setProjector(o); if (c.proj) projGrab(true); emit(c, "projMove", r); }, 60); }
+      else emit(c, "projMove", { o, live: true });
+      return;
+    }
     if (c.part && c.part.kind === "leds") { const g = c.part.obj, l = c.spec.leds[c.part.i]; if (!l) return; l.x = +g.position.x.toFixed(3); l.y = +g.position.y.toFixed(3); l.bottom = +Math.max(0, g.position.z).toFixed(3); l.rot = +(((g.rotation.z / D2R) % 360 + 540) % 360 - 180).toFixed(1); g.rotation.x = 0; g.rotation.y = 0; emit(c, "partMove", partInfo(c)); return; }
     if (c.multi.length > 1 && c.tc.object === c.pivot) {
       const d = c.pivot.position.clone().sub(c.pivotStart);
@@ -559,6 +569,11 @@ function mount(container, model) {
     const r = renderer.domElement.getBoundingClientRect();
     ptr.set(((e.clientX - r.left) / r.width) * 2 - 1, -((e.clientY - r.top) / r.height) * 2 + 1);
     ray.setFromCamera(ptr, camera);
+    if (c.proj && c.proj.body) {
+      const ph = ray.intersectObject(c.proj.body, true)[0];
+      if (ph) { projGrab(true); emit(c, "projSel", { on: true, mode: c.projMode }); return; }
+      if (c.projGrab) { projGrab(false); emit(c, "projSel", { on: false }); }
+    }
     const hit = ray.intersectObjects(c.fixGroup.children, true).find((h) => h.object.userData.fid || (h.object.parent && h.object.parent.userData && h.object.parent.userData.fid));
     const fid = hit ? hit.object.userData.fid || hit.object.parent.userData.fid : null;
     if (fid && (e.shiftKey || e.ctrlKey || e.metaKey)) { selectPart(null); toggleSelect(fid); emit(c, "multi", selected()); emit(c, "select", c.sel ? c.sel.f : null); return; }
@@ -610,7 +625,7 @@ function applyLight() {
   c.mats.hall.color.set((c.look && c.look.hall) || "#2b2c30"); if (w > 0.5) c.mats.hall.color.lerp(new THREE.Color(0xb4b5ba), 0.45);
   const fog = Math.max(0, Math.min(1, L.haze)) * (1 - w);
   c.scene.fog = fog > 0.01 ? new THREE.FogExp2(c.scene.background.getHex(), (0.35 + fog * 1.4) / Math.max(20, c.size * 1.2)) : null;
-  c.bloom.strength = 0.2 + (1 - w) * 0.5; c.bloom.threshold = w > 0.5 ? 0.95 : 0.86;
+  c.bloom.strength = 0.2 + (1 - w) * 0.5; c.bloom.threshold = 1.0; // LED 화면(최대 1.0)은 번지지 않게 — 빔·렌즈처럼 1을 넘는 빛만
   c.renderer.toneMappingExposure = 1.05;
   for (const F of c.fx) aimFixture(c, F);
 }
@@ -784,7 +799,15 @@ function setShow(name) {
   applyLight(); rebuildLights(c);
 }
 let ledMode = "demo";
-function ledMat(Lx, mode, tex) { const mt = Lx.mat || Lx.scr.material; mt.map = mode === "media" && tex ? tex : mode === "green" ? (Lx.green = Lx.green || greenTex()) : mode === "demo" ? (Lx.demo = Lx.demo || demoTex()) : Lx.offTex; mt.needsUpdate = true; }
+function ledCropMat(mt) {
+  if (mt.userData.crop) return; mt.userData.crop = true;
+  mt.onBeforeCompile = (sh) => {
+    sh.uniforms.uCrop = (cur && cur.ledCrop) || { value: new THREE.Vector4(-9, -9, 9, 9) };
+    sh.fragmentShader = "uniform vec4 uCrop;\n" + sh.fragmentShader.replace("#include <map_fragment>", "#include <map_fragment>\n#ifdef USE_MAP\n if (vMapUv.x < uCrop.x || vMapUv.x > uCrop.z || vMapUv.y < uCrop.y || vMapUv.y > uCrop.w) diffuseColor.rgb = vec3(0.0);\n#endif");
+  };
+  mt.customProgramCacheKey = () => "ledcrop"; mt.needsUpdate = true;
+}
+function ledMat(Lx, mode, tex) { const mt = Lx.mat || Lx.scr.material; if (cur) { cur.ledCrop = cur.ledCrop || { value: new THREE.Vector4(-9, -9, 9, 9) }; ledCropMat(mt); } mt.map = mode === "media" && tex ? tex : mode === "green" ? (Lx.green = Lx.green || greenTex()) : mode === "demo" ? (Lx.demo = Lx.demo || demoTex()) : Lx.offTex; mt.needsUpdate = true; }
 // true = 크로마 그린, false = 기본 화면, "off" = 꺼진 LED(캐비닛만)
 function setLed(mode) { if (!cur) return; ledMode = mode === true ? "green" : mode === "off" ? "off" : "demo"; if (cur.media) return; for (const L of cur.leds) ledMat(L, ledMode); }
 // LED 전체를 한 화면으로 보고 가로 위치대로 펼친다 (와이드 소스가 여러 LED에 이어진다)
@@ -818,33 +841,56 @@ function setLedMedia(url) {
   return true;
 }
 // ---------- LED 표현: 밝기 · 주변 발광 · 이미지 위치(LED는 그대로, 화면 안의 그림만 옮김) ----------
-const LEDFX0 = { bright: 1, glow: 0.5, ox: 0, oy: 0, zoom: 1 };
+const LEDFX0 = { bright: 1, glow: 0.5, ox: 0, oy: 0, sx: 1, sy: 1, cl: 0, cr: 0, ct: 0, cb: 0 };
 function avgColor(im) {
   try { const cv = document.createElement("canvas"); cv.width = 16; cv.height = 8; const g = cv.getContext("2d"); g.drawImage(im, 0, 0, 16, 8); const d = g.getImageData(0, 0, 16, 8).data; let r = 0, gg = 0, b = 0; for (let i = 0; i < d.length; i += 4) { r += d[i]; gg += d[i + 1]; b += d[i + 2]; } const n = d.length / 4; return new THREE.Color(r / n / 255, gg / n / 255, b / n / 255); } catch { return null; }
+}
+// 화면이 바라보는 쪽(바깥 법선) — 곡면이면 평균, 못 구하면 객석 쪽(-Y)
+function scrNormal(scr) {
+  const n = scr.geometry.attributes.normal, v = new THREE.Vector3(), a = new THREE.Vector3();
+  if (n) { const step = Math.max(1, Math.floor(n.count / 400)); for (let i = 0; i < n.count; i += step) a.add(v.fromBufferAttribute(n, i)); }
+  scr.updateMatrixWorld(true); a.transformDirection(scr.matrixWorld);
+  if (a.lengthSq() < 1e-6 || !isFinite(a.x)) a.set(0, -1, 0);
+  a.z *= 0.3; return a.normalize();
 }
 function applyLedFx(c) {
   if (!c) return;
   const f = Object.assign({}, LEDFX0, c.ledFx || {});
-  // 밝기: LED 화면 자체 밝기 (1보다 크면 빛 번짐이 생김)
-  for (const Lx of c.leds || []) (Lx.mat || Lx.scr.material).color.setScalar(Math.max(0.05, Math.min(3, f.bright)));
-  // 이미지 위치·크기: 텍스처만 옮긴다
+  if (f.zoom != null && c.ledFx && c.ledFx.sx == null) { f.sx = f.sy = f.zoom; }
+  // 밝기: 화면 자체 밝기 (1이 최대 — 더 올려도 하얗게 뿜지 않는다)
+  for (const Lx of c.leds || []) (Lx.mat || Lx.scr.material).color.setScalar(Math.max(0.03, Math.min(1, f.bright)));
+  // 그림: 크롭(좌·우·위·아래) → 가로·세로 크기 → 위치. 크롭 바깥은 검게(늘어나지 않음)
   const t = c.media && c.media.tex;
-  if (t) { const z = Math.max(0.2, f.zoom); t.center.set(0.5, 0.5); t.repeat.set(1 / z, 1 / z); t.offset.set(-f.ox, -f.oy); t.needsUpdate = true; }
-  // 주변 발광: 화면 색을 닮은 빛이 바닥·주변에 번진다 + 빛 번짐 세기
+  c.ledCrop = c.ledCrop || { value: new THREE.Vector4(-9, -9, 9, 9) };
+  if (t) {
+    const cl = Math.max(0, Math.min(0.95, f.cl)), cr = Math.max(0, Math.min(0.95 - cl, f.cr)), cb = Math.max(0, Math.min(0.95, f.cb)), ct = Math.max(0, Math.min(0.95 - cb, f.ct));
+    const cw = Math.max(0.02, 1 - cl - cr), ch = Math.max(0.02, 1 - ct - cb), sx = Math.max(0.05, f.sx), sy = Math.max(0.05, f.sy);
+    t.center.set(0, 0); t.rotation = 0; t.repeat.set(cw / sx, ch / sy);
+    t.offset.set(cl + cw * (0.5 - (0.5 + f.ox) / sx), cb + ch * (0.5 - (0.5 + f.oy) / sy)); t.needsUpdate = true;
+    c.ledCrop.value.set(cl, cb, 1 - cr, 1 - ct);
+  } else c.ledCrop.value.set(-9, -9, 9, 9);
+  // 주변 반사광: 화면의 빛이 앞쪽 바닥·구조물·오브제에 비쳐 번지는 것 (화면이 빛을 뿜는 효과가 아님)
   if (!c.ledLights) c.ledLights = [];
   const want = (c.leds || []).length && f.glow > 0.001 ? c.leds.length : 0;
-  while (c.ledLights.length > want) { const L = c.ledLights.pop(); c.scene.remove(L); L.dispose && L.dispose(); }
+  while (c.ledLights.length > want) { const L = c.ledLights.pop(); c.scene.remove(L); c.scene.remove(L.target); L.dispose && L.dispose(); }
   const col = (c.media && c.ledAvg) || new THREE.Color(0.55, 0.62, 1);
   c.leds.slice(0, want).forEach((Lx, i) => {
     let L = c.ledLights[i];
-    if (!L) { L = new THREE.PointLight(0xffffff, 0, 0, 2); L.castShadow = false; c.ledLights[i] = L; c.scene.add(L); }
+    if (!L) { L = new THREE.SpotLight(0xffffff, 0, 0, THREE.MathUtils.degToRad(80), 1, 2); L.castShadow = false; c.ledLights[i] = L; c.scene.add(L); c.scene.add(L.target); }
     const bb = new THREE.Box3().setFromObject(Lx.scr), ctr = bb.getCenter(new THREE.Vector3()), sz = bb.getSize(new THREE.Vector3());
-    // 화면 앞쪽(관객 쪽, -Y)으로 살짝 띄워서
-    L.position.set(ctr.x, bb.min.y - Math.max(0.6, Math.min(sz.x, sz.z) * 0.25), ctr.z);
-    const area = Math.max(1, (Lx.len || Math.max(sz.x, sz.y)) * (Lx.h || sz.z));
-    L.color.copy(col); L.intensity = f.glow * f.bright * area * 9; L.distance = Math.max(8, Math.sqrt(area) * 6);
+    const nrm = Lx.nrm || (Lx.nrm = scrNormal(Lx.scr)), wsz = Math.max(sz.x, sz.y), hsz = Math.max(0.5, sz.z);
+    // 넓은 면에서 나오는 빛처럼: 화면 뒤쪽 가상 점에서 화면을 지나 앞으로 퍼진다
+    const back = Math.max(0.5, wsz * 0.35);
+    L.position.copy(ctr).addScaledVector(nrm, -back); L.target.position.copy(ctr).addScaledVector(nrm, 10);
+    const area = Math.max(1, wsz * hsz);
+    L.color.copy(col); L.intensity = f.glow * Math.min(1, f.bright) * area * 6; L.distance = back + Math.max(8, Math.sqrt(area) * 5);
   });
-  if (c.bloom) { c.bloom.strength = 0.25 + f.glow * 0.9 * Math.min(1.5, f.bright); c.bloom.threshold = 0.85; }
+}
+function ledInfo() {
+  const c = cur; if (!c) return null; const t = c.media && c.media.tex, im = t && (t.image || {});
+  const iw = im && (im.videoWidth || im.naturalWidth || im.width), ih = im && (im.videoHeight || im.naturalHeight || im.height);
+  let sw = 0, sh = 0; for (const L of c.leds || []) { const b = new THREE.Box3().setFromObject(L.scr), z = b.getSize(new THREE.Vector3()); sw += Math.max(z.x, z.y); sh = Math.max(sh, z.z); }
+  return { imgAspect: iw && ih ? iw / ih : 0, scrAspect: sw && sh ? sw / sh : 0 };
 }
 function setLedFx(o) { const c = cur; if (!c) return; c.ledFx = Object.assign({}, LEDFX0, c.ledFx || {}, o || {}); applyLedFx(c); }
 // ---------- 프로젝션 모드: 프로젝터 자리에서 이미지·영상을 무대에 비춘다 (그림자까지) ----------
@@ -878,59 +924,107 @@ function projBody() {
   return g;
 }
 function projDir(o) { const p = o.pan * D2R, t = o.tilt * D2R; return new THREE.Vector3(-Math.sin(p) * Math.cos(t), Math.cos(p) * Math.cos(t), -Math.sin(t)).normalize(); }
+// 투사 셰이더: 프로젝터 자리에서 본 화면 좌표로 그림을 입힌다. 가려진 곳(그림자)은 깊이 지도로 뺀다.
+// 실제 빛(SpotLight)을 쓰지 않으므로 '투사 대상'으로 정한 면에만 그림이 얹힌다.
+const PROJ_VS = "varying vec3 vW; varying vec3 vN;\n#include <common>\n#include <logdepthbuf_pars_vertex>\nvoid main(){ vec4 w = modelMatrix * vec4(position,1.0); vW = w.xyz; vN = normalize(mat3(modelMatrix) * normal); gl_Position = projectionMatrix * viewMatrix * w;\n#include <logdepthbuf_vertex>\n}";
+const PROJ_FS = "uniform sampler2D map; uniform sampler2D depthMap; uniform mat4 projVP; uniform vec3 projPos; uniform float gain; uniform vec4 crop; uniform vec2 nf; varying vec3 vW; varying vec3 vN;\n#include <common>\n#include <logdepthbuf_pars_fragment>\n" +
+  "float lin(float z){ return nf.x*nf.y/(nf.y - z*(nf.y-nf.x)); }\n" +
+  "void main(){\n#include <logdepthbuf_fragment>\n vec4 pc = projVP * vec4(vW,1.0); if (pc.w <= 0.0) discard; vec3 nd = pc.xyz / pc.w; vec2 uv = nd.xy*0.5+0.5; if (uv.x<0.0||uv.x>1.0||uv.y<0.0||uv.y>1.0) discard;\n" +
+  " float d = lin(nd.z*0.5+0.5), sd = lin(texture2D(depthMap, uv).r); if (d > sd + 0.03 + d*0.004) discard;\n" +
+  " vec3 L = projPos - vW; float dist = length(L); float ndl = abs(dot(normalize(vN), L/dist));\n" +
+  " vec2 iu = vec2(crop.x + uv.x*(1.0-crop.x-crop.y), crop.w + uv.y*(1.0-crop.z-crop.w));\n" +
+  " vec3 col = texture2D(map, iu).rgb * gain * ndl / (dist*dist);\n gl_FragColor = vec4(col, 1.0);\n#include <tonemapping_fragment>\n#include <colorspace_fragment>\n}";
+const projIcon = canvasTex(64, 64, (g) => { g.fillStyle = "rgba(20,24,40,.85)"; g.beginPath(); g.arc(32, 32, 29, 0, 7); g.fill(); g.strokeStyle = "#9fb0ff"; g.lineWidth = 3; g.stroke(); g.fillStyle = "#e8ecff"; g.fillRect(16, 24, 24, 16); g.beginPath(); g.arc(44, 32, 6, 0, 7); g.fill(); g.fillStyle = "#9fb0ff"; g.beginPath(); g.moveTo(50, 32); g.lineTo(58, 24); g.lineTo(58, 40); g.fill(); });
+function projTargets(c, o) {
+  const scr = new Set((c.leds || []).map((L) => L.scr));
+  const all = []; c.group.traverse((x) => { if (x.isMesh && x.visible && !x.userData.projector && !x.userData.projOverlay && !(x.material && x.material.transparent && x.material.opacity < 0.3)) all.push(x); });
+  if (o.target !== "all" && scr.size) return { list: all.filter((m) => scr.has(m)), all, screensOnly: true };
+  return { list: all, all, screensOnly: false };
+}
 function setProjector(o) {
   const c = cur; if (!c) return null;
   const keepBody = c.proj && c.proj.body;
-  if (c.proj) { c.scene.remove(c.proj.light); c.scene.remove(c.proj.light.target); if (c.proj.frustum) c.scene.remove(c.proj.frustum); if (c.proj.video && (!o || o.url !== c.proj.o.url)) { c.proj.video.pause(); c.proj.video.src = ""; } if (c.proj.tex && (!o || o.url !== c.proj.o.url)) c.proj.tex.dispose(); }
-  if (!o || !o.url) { if (keepBody) { if (c.tc.object === keepBody) c.tc.detach(); c.scene.remove(keepBody); } c.proj = null; return null; }
+  if (c.proj) {
+    for (const ov of c.proj.overlays || []) { if (ov.parent) ov.parent.remove(ov); }
+    if (c.proj.mat) c.proj.mat.dispose();
+    if (c.proj.frustum) c.scene.remove(c.proj.frustum);
+    if (c.proj.video && (!o || o.url !== c.proj.o.url)) { c.proj.video.pause(); c.proj.video.src = ""; }
+    if (c.proj.tex && (!o || o.url !== c.proj.o.url)) c.proj.tex.dispose();
+  }
+  if (!o || !o.url) { if (keepBody) { if (c.tc.object === keepBody) c.tc.detach(); c.scene.remove(keepBody); } if (c.projRT) { c.projRT.dispose(); c.projRT = null; } c.proj = null; return null; }
   const prev = c.proj; c.proj = null;
   const d = projDefaults(c, o); for (const k of Object.keys(d)) if (o[k] == null || Number.isNaN(o[k])) o[k] = d[k];
-  // 텍스처는 같은 파일이면 다시 읽지 않는다
   let tex = prev && prev.o.url === o.url ? prev.tex : null, video = prev && prev.o.url === o.url ? prev.video : null;
   if (!tex) {
     if (/\.(mp4|mov|webm)(\?|&|$)/i.test(o.url) || /%2E(mp4|mov|webm)/i.test(o.url)) { video = document.createElement("video"); Object.assign(video, { src: o.url, loop: true, muted: true, playsInline: true, crossOrigin: "anonymous" }); video.play().catch(() => {}); tex = new THREE.VideoTexture(video); }
     else tex = new THREE.TextureLoader().load(o.url);
-    tex.colorSpace = THREE.SRGBColorSpace; tex.anisotropy = 8;
+    tex.colorSpace = THREE.SRGBColorSpace; tex.anisotropy = 8; tex.wrapS = tex.wrapT = THREE.ClampToEdgeWrapping;
   }
-  // 렌즈: 스로우비(거리 ÷ 화면 너비) → 가로·세로 반각. 화면비는 프로젝터 해상도대로
+  // 렌즈: 스로우비 → 가로·세로 반각. 화면비는 프로젝터 해상도대로
   const aspect = Math.max(0.2, (o.resW || 1920) / (o.resH || 1080));
   const hHalf = Math.atan(1 / (2 * Math.max(0.2, o.tr))), vHalf = Math.atan(Math.tan(hHalf) / aspect);
-  const diag = Math.atan(Math.hypot(Math.tan(hHalf), Math.tan(vHalf)));
   const pos = new THREE.Vector3(o.px, o.py, o.pz);
-  // 렌즈 시프트: 화면을 위아래·좌우로 밀기 (화면 높이·너비의 %)
   const fwd = projDir(o), right = new THREE.Vector3().crossVectors(fwd, new THREE.Vector3(0, 0, 1)).normalize(), up = new THREE.Vector3().crossVectors(right, fwd).normalize();
   const aim = fwd.clone().add(up.clone().multiplyScalar(Math.tan(vHalf) * 2 * (o.shiftV || 0) / 100)).add(right.clone().multiplyScalar(Math.tan(hHalf) * 2 * (o.shiftH || 0) / 100)).normalize();
-  // 밝기: 루멘 ÷ 투사 입체각 → 광도(cd). 장면 노출에 맞춘 계수 · 출력 %
-  const solid = 4 * Math.asin(Math.sin(hHalf) * Math.sin(vHalf));
-  const intensity = ((o.lm || 10000) / Math.max(0.01, solid)) * 0.03 * ((o.out == null ? 100 : o.out) / 100);
-  const L = new THREE.SpotLight(0xffffff, intensity, 0, diag, 0.0, 1.2);
-  L.map = tex; L.castShadow = true;
-  const sw = 2048; L.shadow.mapSize.set(sw, Math.max(256, Math.round(sw / aspect))); L.shadow.focus = vHalf / diag; L.shadow.bias = -0.0004; L.shadow.camera.near = 0.3; L.shadow.camera.far = 400;
-  // 롤(프로젝터 기울임): 투사 카메라의 위쪽 방향을 돌린다
-  const rollUp = up.clone().applyAxisAngle(aim, (o.roll || 0) * D2R); L.shadow.camera.up.copy(rollUp);
-  L.position.copy(pos); L.target.position.copy(pos.clone().add(aim.clone().multiplyScalar(10)));
-  c.scene.add(L); c.scene.add(L.target);
-  // 프로젝터 모델: 모델 위에 얹히고 끌어서 옮길 수 있다
+  const rollUp = up.clone().applyAxisAngle(aim, (o.roll || 0) * D2R);
+  // 투사 카메라
+  const near = 0.3, far = 600;
+  const pcam = new THREE.PerspectiveCamera((2 * vHalf) / D2R, aspect, near, far);
+  pcam.position.copy(pos); pcam.up.copy(rollUp); pcam.lookAt(pos.clone().add(aim)); pcam.updateMatrixWorld(true); pcam.updateProjectionMatrix();
+  const VP = new THREE.Matrix4().multiplyMatrices(pcam.projectionMatrix, pcam.matrixWorldInverse);
+  // 프로젝터 모델 + 언제나 같은 크기로 보이는 손잡이(멀리 있어도 클릭해서 잡을 수 있게)
   const body = keepBody || projBody(); body.position.copy(pos);
   { const r2 = new THREE.Vector3().crossVectors(aim, rollUp).normalize(), z2 = new THREE.Vector3().crossVectors(r2, aim).normalize(); body.quaternion.setFromRotationMatrix(new THREE.Matrix4().makeBasis(r2, aim, z2)); }
+  if (!body.userData.handle) { const hs = new THREE.Sprite(new THREE.SpriteMaterial({ map: projIcon, depthTest: false, transparent: true, sizeAttenuation: false })); hs.scale.set(0.045, 0.045, 1); hs.renderOrder = 999; hs.userData.projector = true; hs.userData.projHandle = true; body.add(hs); body.userData.handle = hs; }
   if (!keepBody) c.scene.add(body);
-  // 투사 면 찾기: 화면 가운데 · 네 모서리로 광선을 쏴서 실제로 닿는 곳(곡면·굴곡 포함)
-  const meshes = []; c.group.traverse((x) => { if (x.isMesh && x.visible && !x.userData.projector && !(x.material && x.material.transparent && x.material.opacity < 0.3)) meshes.push(x); });
+  body.updateMatrixWorld(true);
+  // 깊이 지도: 프로젝터에서 본 장면 (가려진 면에는 그림이 얹히지 않게)
+  const T = projTargets(c, o);
+  const dw = 1536, dh = Math.max(128, Math.round(dw / aspect));
+  if (!c.projRT || c.projRT.width !== dw || c.projRT.height !== dh) { if (c.projRT) c.projRT.dispose(); c.projRT = new THREE.WebGLRenderTarget(dw, dh, { depthTexture: new THREE.DepthTexture(dw, dh), depthBuffer: true }); }
+  const hidden = []; c.scene.traverse((x) => { if (x.visible && (x.userData.projector || x.isSprite || x.isLine || x.isLineSegments || x.isPoints || (x.isMesh && x.material && x.material.transparent))) { hidden.push(x); x.visible = false; } });
+  const helper = c.tc.getHelper ? c.tc.getHelper() : c.tc, hv = helper.visible; helper.visible = false;
+  const rt0 = c.renderer.getRenderTarget(), bg = c.scene.background, fog = c.scene.fog; c.scene.background = null; c.scene.fog = null;
+  c.renderer.setRenderTarget(c.projRT); c.renderer.clear(); c.renderer.render(c.scene, pcam); c.renderer.setRenderTarget(rt0);
+  c.scene.background = bg; c.scene.fog = fog; helper.visible = hv; for (const x of hidden) x.visible = true;
+  // 밝기: 1 m 거리에서의 조도(lux) = 루멘 ÷ (1 m에서의 화면 넓이). 화면 표현 계수로 나눈다
+  const out = (o.out == null ? 100 : o.out) / 100, area1 = 4 * Math.tan(hHalf) * Math.tan(vHalf);
+  const gain = ((o.lm || 10000) * out / Math.max(1e-4, area1)) / 600; // 약 600 lux ≈ 그림 원래 밝기
+  const mat = new THREE.ShaderMaterial({
+    uniforms: { map: { value: tex }, depthMap: { value: c.projRT.depthTexture }, projVP: { value: VP }, projPos: { value: pos.clone() }, gain: { value: gain },
+      crop: { value: new THREE.Vector4(o.cl || 0, o.cr || 0, o.ct || 0, o.cb || 0) }, nf: { value: new THREE.Vector2(near, far) } },
+    vertexShader: PROJ_VS, fragmentShader: PROJ_FS, blending: THREE.AdditiveBlending, transparent: true, depthWrite: false, depthTest: true,
+    polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2, side: THREE.DoubleSide, toneMapped: true, fog: false,
+  });
+  const overlays = [];
+  for (const m of T.list) { if (!m.geometry || !m.geometry.attributes.normal) continue; const ov = new THREE.Mesh(m.geometry, mat); ov.userData.projector = true; ov.userData.projOverlay = true; ov.castShadow = false; ov.receiveShadow = false; ov.renderOrder = 5; m.add(ov); overlays.push(ov); }
+  // 투사 범위 표시: 화면 가운데·네 모서리로 광선을 쏴 실제로 닿는 곳(대상 면 기준)
   const ray = new THREE.Raycaster(); ray.far = 500;
-  const hit = (dx, dy) => { const v = aim.clone().add(right.clone().multiplyScalar(Math.tan(hHalf) * dx)).add(rollUp.clone().multiplyScalar(Math.tan(vHalf) * dy)).normalize(); ray.set(pos, v); const h = ray.intersectObjects(meshes, false)[0]; return h ? h.point : pos.clone().add(v.multiplyScalar(30)); };
+  const hit = (dx, dy) => { const v = aim.clone().add(right.clone().multiplyScalar(Math.tan(hHalf) * dx)).add(rollUp.clone().multiplyScalar(Math.tan(vHalf) * dy)).normalize(); ray.set(pos, v); const h = ray.intersectObjects(T.all, false)[0]; return h ? h.point : pos.clone().add(v.multiplyScalar(30)); };
   const P = [hit(-1, 1), hit(1, 1), hit(1, -1), hit(-1, -1)], C = hit(0, 0);
   const lg = new THREE.BufferGeometry().setFromPoints([pos, P[0], pos, P[1], pos, P[2], pos, P[3], P[0], P[1], P[1], P[2], P[2], P[3], P[3], P[0]]);
   const frustum = new THREE.LineSegments(lg, new THREE.LineBasicMaterial({ color: 0x8f9bff, transparent: true, opacity: o.showFrustum === false ? 0 : 0.55 })); frustum.userData.projector = true; c.scene.add(frustum);
   const dist = pos.distanceTo(C), w = 2 * dist * Math.tan(hHalf), h = w / aspect;
-  c.proj = { light: L, tex, video, helper: body, body, frustum, o };
-  // 정보: 투사 거리 · 화면 크기 · 픽셀 크기 · 화면 밝기(lux)
-  const lux = ((o.lm || 10000) * ((o.out == null ? 100 : o.out) / 100)) / Math.max(0.1, w * h);
-  return { dist: +dist.toFixed(2), w: +w.toFixed(2), h: +h.toFixed(2), px: +((w * 1000) / (o.resW || 1920)).toFixed(1), lux: Math.round(lux), o };
+  c.proj = { tex, video, helper: body, body, frustum, o, mat, overlays, pcam };
+  const lux = ((o.lm || 10000) * out) / Math.max(0.1, w * h);
+  return { dist: +dist.toFixed(2), w: +w.toFixed(2), h: +h.toFixed(2), px: +((w * 1000) / (o.resW || 1920)).toFixed(1), lux: Math.round(lux), targets: overlays.length, screensOnly: T.screensOnly, o };
 }
-function projGrab(on) {
+// 프로젝터 잡기: 이동 / 회전 / 크기(=투사 화면 크기, 스로우비) — 3D 툴처럼 화면에서 직접
+function projGrab(on, mode) {
   const c = cur; if (!c || !c.proj) return false;
-  if (on) { c.tc.attach(c.proj.body); c.tc.setMode("translate"); c.projGrab = true; } else { if (c.tc.object === c.proj.body) c.tc.detach(); c.projGrab = false; }
+  if (on) { c.projMode = mode || c.projMode || "translate"; c.tc.attach(c.proj.body); c.tc.setMode(c.projMode); c.tc.setSpace(c.projMode === "rotate" ? "local" : "world"); c.tc.showX = c.tc.showY = c.tc.showZ = true; c.projGrab = true; }
+  else { if (c.tc.object === c.proj.body) c.tc.detach(); c.tc.setSpace("world"); c.projGrab = false; }
   return true;
+}
+// 회전한 몸체 → 팬·틸트·롤
+function projFromBody(c) {
+  const q = c.proj.body.quaternion, o = c.proj.o;
+  const aim = new THREE.Vector3(0, 1, 0).applyQuaternion(q).normalize();
+  o.pan = +(Math.atan2(-aim.x, aim.y) / D2R).toFixed(2); o.tilt = +(Math.atan2(-aim.z, Math.hypot(aim.x, aim.y)) / D2R).toFixed(2);
+  const right = new THREE.Vector3().crossVectors(aim, new THREE.Vector3(0, 0, 1)).normalize(), up = new THREE.Vector3().crossVectors(right, aim).normalize();
+  const bu = new THREE.Vector3(0, 0, 1).applyQuaternion(q);
+  o.roll = +(Math.atan2(new THREE.Vector3().crossVectors(up, bu).dot(aim), up.dot(bu)) / D2R).toFixed(2);
+  o.shiftV = 0; o.shiftH = 0;
 }
 // 아래에 있는 구조물(트러스·모델) 위에 프로젝터를 얹는다
 function projSnap() {
@@ -992,6 +1086,6 @@ function dispose() {
   cur = null;
 }
 
-window.S3D_VIEW = { _cur: () => cur, setLedFx, projGrab, projSnap, PROJ_MODELS, ledCount: () => (cur && cur.leds ? cur.leds.length : 0), mount, view, setLed, setLedMedia, setProjector, setLines, setRole, setAutoRotate, setYaw, setShow, presets: Object.keys(PRESETS), capture, dispose,
+window.S3D_VIEW = { _cur: () => cur, setLedFx, ledInfo, projGrab, projMode: () => (cur && cur.projGrab ? cur.projMode : null), projSnap, PROJ_MODELS, ledCount: () => (cur && cur.leds ? cur.leds.length : 0), mount, view, setLed, setLedMedia, setProjector, setLines, setRole, setAutoRotate, setYaw, setShow, presets: Object.keys(PRESETS), capture, dispose,
   toggleSelect, selectMany, selected, updateFixtures, selectPart, setPartMove, setPickParts, getPart: () => partInfo(cur), getCam, setCam, on, setLight, getLight, setLook, getLook, resetLook, deckFinishes: () => Object.entries(DECK_FIN).map(([k, v]) => [k, v.label]), select, updateFixture, addFixture, removeFixture, setAll, setMoveMode, getSpec, seatView, seatCount, fixtures: () => (cur ? cur.fx.map((F) => F.f) : []), ready: true };
 window.dispatchEvent(new Event("s3d-ready"));

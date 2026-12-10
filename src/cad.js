@@ -391,6 +391,7 @@ module.exports = function register({ handle, workspace, progress, invoke }) {
     "품질 규칙: 모서리는 Bevel 모디파이어(segments 2~4)로 둥글게, 곡면은 Subdivision Surface + shade_smooth, 반복 부품은 Array, 구멍·홈은 Boolean, 파이프·케이블은 커브(bevel_depth), 원통은 충분한 vertices(48 이상).",
     "재질: Principled BSDF로 금속(metallic 1, roughness 0.2~0.4), 플라스틱, 나무, 천, 유리(transmission), 발광(Emission Strength)을 실제처럼. 색은 참고 그림에서 뽑는다. 이미지 텍스처 파일은 쓰지 말고 노이즈·보로노이 같은 절차적 노드로 질감을 준다.",
     "단위는 미터, Z가 위, 바닥은 z=0, 정면은 -Y. 실제 크기로 만든다 (모르면 일반적인 크기로 가정).",
+    "부품은 절대 하나로 합치지 않는다(join 금지, 한 메쉬에 몰아 만들지 않기): 기둥·판·계단·LED 화면·트러스처럼 사람이 따로 고칠 부품마다 별도 오브젝트로 만들고 알아보기 쉬운 영어 이름을 붙인다(예: Pillar_L, Stair_01). 영상이 걸리는 LED·스크린 면은 이름을 LED_screen_01 처럼 LED_screen 으로 시작한다 — 앱이 이 이름으로 스크린을 자동 인식한다(사용자가 나중에 바꿀 수 있음).",
     "코드 규칙: import bpy, math 로 시작. 장면은 이미 비어 있다. 카메라·조명·렌더 설정·파일 저장·export 코드는 넣지 않는다 (앱이 붙인다). 모디파이어는 그대로 두어도 된다(내보낼 때 적용됨). 오브젝트 이름은 영어로 의미 있게.",
   ].join("\n");
   handle("cad:aiBlender", async ({ id, text, image }) => {

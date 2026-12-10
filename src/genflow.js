@@ -222,7 +222,8 @@ module.exports = function register({ handle, workspace, progress, settings, invo
   const bibleText = (b) => !b.locked ? "" : [
     "요약: " + b.summary, "색: " + (b.palette || []).map((c) => c.name + " " + c.hex).join(", "), "질감: " + b.texture, "구도: " + b.composition,
     "조명: " + b.lighting, "분위기: " + b.mood, "반드시: " + toList(b.must).join(", "), "피할 것: " + toList(b.avoid).join(", "), "promptCore: " + b.promptCore,
-  ].join("\n");
+    (b.refRead || []).length ? "레퍼런스 해부: " + b.refRead.map((r) => (r.file || "") + " — " + (r.why || "") + " / 가져올 것: " + (r.take || "")).join(" | ") : "",
+  ].filter(Boolean).join("\n");
 
   // ---------- 휴지통 (삭제한 후보 이미지 — 되돌릴 수 있음) ----------
   const TRASH = "_휴지통";
@@ -503,7 +504,8 @@ module.exports = function register({ handle, workspace, progress, settings, invo
       ctx.others = it.results.filter((r) => !r.liked).slice(-4).map((r) => ({ file: rel(r), prompt: r.prompt || it.prompt }));
     }
     const images = (task === "bible" ? (ctx.refs || []).map((r) => path.join(dir, r))
-      : task === "refine" ? it.results.filter((r) => r.liked).slice(-4).map((r) => path.join(genDir(id), r.file)) : [])
+      : task === "refine" ? it.results.filter((r) => r.liked).slice(-4).map((r) => path.join(genDir(id), r.file))
+      : task === "scenes" || task === "variants" ? (bible.refs || []).slice(0, 3).map((r) => path.join(dir, r)).filter((f) => fs.existsSync(f)) : [])
       .concat(["bible", "scenes"].includes(task) ? stg.images.slice(0, 3) : []);
     const eng = engine();
     const label = { bible: "스타일 가이드 분석", scenes: "장면 리스트 작성", variants: "방향 변주 작성", refine: "좋음 기반 다듬기" }[task];
@@ -820,14 +822,19 @@ module.exports = function register({ handle, workspace, progress, settings, invo
     const latest = Math.max(...withFile.map((r) => Number(r.round) || 1));
     const rs = withFile.filter((r) => (Number(r.round) || 1) === latest).slice(-8);
     const rules = directionRules(id);
+    // 비교 기준: 스타일 레퍼런스(최대 2) + 다른 장면에서 이미 고른 A컷(최대 2)
+    const bib = readBible(id) || {}, styleRefs = (bib.refs || []).slice(0, 2).map((r) => path.join(projDir(id), r)).filter((f) => fs.existsSync(f));
+    const aRefs = job.items.filter((x) => x.id !== itemId).map((x) => (x.results || []).find((r) => r.hearted && r.file)).filter(Boolean).slice(-2).map((r) => path.join(genDir(id), r.file)).filter((f) => fs.existsSync(f));
     const RULES = "너는 영상팀 아트디렉터다. 같은 장면의 후보 이미지들을 하나씩 직접 열어 보고 가장 좋은 한 장을 고른다.\n" +
       "1순위: 프로젝트 디렉션을 지켰는지 — 디렉션에서 금지한 것(예: 목업, 건물, 사람, 글자)이 보이거나 반드시 할 것을 어긴 결과는 아무리 좋아도 고르지 않고 violations에 이유와 함께 적는다.\n" +
       "2순위: 장면 설명·스타일 가이드와 맞는지, 구도·완성도, 일그러짐·뭉개짐·글자 같은 AI 티가 없는지, 영상으로 움직이기 좋은지.\n" +
-      "모든 후보가 디렉션을 어기면 n은 0. JSON만: {\"n\":번호(1부터, 없으면 0),\"why\":\"한국어 한 문장\",\"violations\":[{\"n\":번호,\"reason\":\"어긴 점 한국어 짧게\"}]}";
+      "미감 기준 F의 8가지를 각 후보마다 10점 만점으로 매기고 합계가 가장 높은 것을 고른다. 비교 기준 이미지(스타일 레퍼런스·이미 고른 A컷)와 색·빛·질감이 어긋나면 크게 감점한다.\n" +
+      "모든 후보가 디렉션을 어기면 n은 0. JSON만: {\"scores\":[{\"n\":번호,\"total\":합계}],\"n\":번호(1부터, 없으면 0),\"why\":\"한국어 한 문장 — 왜 이것이 가장 아름답고 장면에 맞는지\",\"violations\":[{\"n\":번호,\"reason\":\"어긴 점 한국어 짧게\"}]}";
     let pick = null, why = "", rejected = [];
     try {
-      const a = await invoke("planner:ask", { id, images: rs.map((r) => path.join(genDir(id), r.file)), rules: RULES,
-        prompt: "## 프로젝트 디렉션 (반드시 지킬 것)\n" + (rules || "(따로 없음)") + "\n\n## 장면: " + it.title + " — " + (it.desc || "") + "\n최신 라운드(R" + latest + ") 후보 파일 (프로젝트 폴더 기준, 하나씩 열어서 볼 것):\n" + rs.map((r, k) => (k + 1) + ". 04_생성/" + r.file).join("\n") });
+      const a = await invoke("planner:ask", { id, images: rs.map((r) => path.join(genDir(id), r.file)).concat(styleRefs, aRefs), rules: RULES,
+        prompt: "## 프로젝트 디렉션 (반드시 지킬 것)\n" + (rules || "(따로 없음)") + "\n\n## 장면: " + it.title + " — " + (it.desc || "") + "\n최신 라운드(R" + latest + ") 후보 파일 (프로젝트 폴더 기준, 하나씩 열어서 볼 것):\n" + rs.map((r, k) => (k + 1) + ". 04_생성/" + r.file).join("\n") +
+          (styleRefs.length || aRefs.length ? "\n\n## 비교 기준 이미지 (후보 아님 — 색·빛·질감·완성도의 기준)\n" + styleRefs.concat(aRefs).map((f) => "- " + path.relative(projDir(id), f).replace(/\\/g, "/")).join("\n") : "") });
       const t = String(a.text || ""); const m = /```(?:json)?\s*([\s\S]*?)```/.exec(t); const j = JSON.parse(m ? m[1] : t.slice(t.indexOf("{"), t.lastIndexOf("}") + 1));
       rejected = (j.violations || []).map((v) => ({ r: rs[Number(v.n) - 1], reason: String(v.reason || "디렉션 위반").slice(0, 100) })).filter((v) => v.r);
       const bad = new Set(rejected.map((v) => v.r.mediaId));
@@ -1183,6 +1190,7 @@ module.exports = function register({ handle, workspace, progress, settings, invo
     const LIMIT = useHf ? 1 : useGem ? 4 : useGpt ? 3 : 1;
     ev({ log: items.length + "개 장면, 생성 " + total + "번을 바로 시작합니다 — 장면 " + Math.min(LIMIT, items.length) + (LIMIT > 1 ? "개씩 동시에" : "개씩 차례로") + ". (" + (useHf ? "Higgsfield · " + model + " · 한 번에 " + hfCost + " 크레딧 이하" : useGem ? "Gemini 앱 · 내 구글 구독" : useGpt ? "ChatGPT · GPT Image 2" : "Flow · " + fModel) + ")", changed: true });
     let ok = 0, n = 0, fatal = "";
+    const fails = []; // 실패한 장면과 이유 — 끝날 때 알림·채팅에 그대로 알린다
     const doScene = async (first) => {
       const itemId = first.id;
       let cur = read(id), it = cur.items.find((x) => x.id === itemId);
@@ -1247,7 +1255,10 @@ module.exports = function register({ handle, workspace, progress, settings, invo
             else if (!useGpt) { const b = await F.snapshot(diagDir(id), "생성실패_" + (it.title || ""), e); if (b) ev({ log: "진단 기록 저장: 04_생성/_진단/" + b, diag: true }); }
             cur = read(id); it = cur.items.find((x) => x.id === itemId);
             if (it) { it.error = e.message + (F && F.step ? " (단계: " + F.step + ")" : ""); write(id, cur); } else it = { title: "지운 컷" };
-            ev({ log: "실패: " + e.message, error: true, changed: true });
+            ev({ log: "실패: " + (it.title || "장면") + " — " + e.message, error: true, changed: true });
+            fails.push({ title: it.title || "장면", why: String(e.message || e).slice(0, 140) });
+            // 실패는 바로 알린다 (끝날 때까지 기다리지 않음) — 어떤 장면이, 왜, 어디서 확인하는지
+            try { process.emit("hs-notify", { title: "이미지 생성 실패 · " + (it.title || "장면"), body: String(e.message || e).slice(0, 150) + " — 생성 화면의 장면 카드에서 이유를 볼 수 있고, 다시 생성할 수 있어요.", tag: "gen-fail-" + id + "-" + itemId, kind: "gen", project: id, tab: "gen", mood: "alert" }); } catch {}
             if (/로그인|모델을|모델 목록|연결|브라우저|입력칸|크레딧|잔액/.test(e.message)) { fatal = e.message; R.stop = true; break; }
           }
           if (!R.stop && (!useGpt || useGem || useHf)) await sleep(2500 + Math.random() * 3000);
@@ -1266,7 +1277,9 @@ module.exports = function register({ handle, workspace, progress, settings, invo
       const cur = read(id);
       if (!runsOf(id).length) { for (const it of cur.items) if (it.status === "생성 중") it.status = it.results.length ? "완료" : "대기"; write(id, cur); }
       ev({ log: stopped ? (fatal ? "멈췄습니다: " + fatal : "멈췄습니다.") + " (" + ok + "개 장면 완료)" : "모두 끝났습니다. (" + ok + "/" + items.length + "개 장면)", done: true, changed: true });
-      try { process.emit("hs-notify", { title: "하이퍼 플로우 · 생성 " + (stopped ? "멈춤" : "끝"), body: (stopped ? "멈췄어요. " : "다 그렸어요. ") + ok + "/" + items.length + "개 장면 — 고르기에서 확인해 주세요.", tag: "gen-" + id, kind: "gen", project: id, tab: "pick", mood: stopped ? "alert" : "happy" }); } catch {}
+      const failNote = fails.length ? " 실패 " + fails.length + "개: " + fails.slice(0, 3).map((f) => f.title + "(" + f.why.slice(0, 50) + ")").join(", ") + (fails.length > 3 ? " 외" : "") : "";
+      if (fails.length) ev({ log: "실패한 장면 " + fails.length + "개 — " + fails.map((f) => f.title + ": " + f.why).join(" / "), error: true, changed: true });
+      try { process.emit("hs-notify", { title: "생성 " + (stopped ? "멈춤" : fails.length ? (ok ? "일부 실패" : "실패") : "끝"), body: (stopped ? "멈췄어요" + (fatal ? " — " + fatal.slice(0, 80) : "") + ". " : fails.length ? "" : "다 그렸어요. ") + ok + "/" + items.length + "개 장면 완료." + failNote + (ok ? " 고르기에서 확인해 주세요." : ""), tag: "gen-" + id, kind: "gen", project: id, tab: "gen", mood: fails.length || stopped ? "alert" : "happy" }); } catch {}
       setTimeout(() => refreshUsage().catch(() => {}), 1500);
     })().catch((e) => { runs.delete(R.key); ev({ log: "중단: " + e.message, error: true, done: true, changed: true }); try { process.emit("hs-notify", { title: "하이퍼 플로우 · 생성 중단", body: String(e.message || e).slice(0, 120), tag: "gen-err", kind: "gen", project: id, tab: "queue", mood: "alert" }); } catch {} });
     return true;

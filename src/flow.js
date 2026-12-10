@@ -822,7 +822,10 @@ class Flow {
     const r = await this.run(`
       const img = __q('img[data-media-id="${mediaId}"]'); if (!img) return null;
       try {
-        const res = await fetch(img.src, { credentials: 'include' }); if (!res.ok) throw new Error(res.status);
+        // 검수·미리보기는 썸네일보다 큰 그림으로: 크기 지정(=s512, =w400-h300)이 붙은 주소면 큰 크기로 먼저 시도
+        let res = null; const big = /=(s|w)\d+[^/?#]*$/.test(img.src) ? img.src.replace(/=(s|w)\d+[^/?#]*$/, '=s2048') : '';
+        if (big) { try { res = await fetch(big, { credentials: 'include' }); if (!res.ok) res = null; } catch (e) { res = null; } }
+        if (!res) { res = await fetch(img.src, { credentials: 'include' }); if (!res.ok) throw new Error(res.status); }
         const blob = await res.blob();
         const data = await new Promise((ok) => { const fr = new FileReader(); fr.onload = () => ok(fr.result); fr.readAsDataURL(blob); });
         return { data, type: blob.type };

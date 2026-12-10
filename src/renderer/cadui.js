@@ -169,12 +169,77 @@ function sheetHtml() {
       onAddMenu: () => addMenu(),
       onCam: () => paintOv(),
     });
+    bindCtx(host);
     const ov = document.createElement("div"); ov.className = "cad-ov"; host.appendChild(ov);
     const md = document.createElement("div"); md.className = "cad-modal"; host.appendChild(md);
     ov.addEventListener("click", ovClick);
     paintOv();
     if (!model) welcome();
     paintSide(); paintTool("select"); paintSave(); bindBar();
+  }
+  // ---------- 오른쪽 클릭 메뉴: 3D 툴에서 늘 쓰는 것 ----------
+  function bindCtx(host) {
+    const cv = CU.ed.canvas; let rd = null;
+    cv.addEventListener("pointerdown", (e) => { if (e.button === 2) rd = { x: e.clientX, y: e.clientY, t: Date.now() }; else closeCtx(); });
+    cv.addEventListener("pointerup", (e) => {
+      if (e.button !== 2 || !rd) return; const moved = Math.hypot(e.clientX - rd.x, e.clientY - rd.y) > 5; rd = null;
+      if (moved || !CU.ed || CU.ed.em) return; // 끌었으면 화면 이동 · 점·선·면 편집 중이면 메뉴 없음
+      const ed = CU.ed; ed.pickLocked = true; const h = ed.pick(e); ed.pickLocked = false;
+      if (h && !ed.sel.has(h.id)) { const en = ed.ent(h.id), ids = en && en.g ? ed.m.ents.filter((x) => x.g === en.g).map((x) => x.id) : [h.id]; ed.setSel(ids); }
+      openCtx(e.clientX, e.clientY, h);
+    });
+    document.addEventListener("pointerdown", (e) => { if (!e.target.closest(".cad-ctx")) closeCtx(); }, true);
+    window.addEventListener("keydown", (e) => { if (e.key === "Escape") closeCtx(); });
+    void host;
+  }
+  function closeCtx() { const m = document.querySelector(".cad-ctx"); if (m) m.remove(); }
+  function openCtx(x, y, hit) {
+    closeCtx(); const ed = CU.ed, sel = ed.selected();
+    const one = sel.length === 1 ? sel[0] : null;
+    const scr = (e) => e.screen === true ? "on" : e.screen === false ? "off" : "auto";
+    const sMode = sel.length ? (sel.every((e) => scr(e) === scr(sel[0])) ? scr(sel[0]) : "mix") : "";
+    const hasG = sel.some((e) => e.g), whole = sel.find((e) => e.type === "ref" && (e.p || {}).node == null), locked = sel.some((e) => e.locked);
+    const I = (k, label, key, dis) => '<button data-cx="' + k + '"' + (dis ? " disabled" : "") + "><span>" + label + "</span>" + (key ? "<kbd>" + key + "</kbd>" : "") + "</button>";
+    const H = (t) => '<div class="cx-h">' + t + "</div>", L = '<i class="cx-l"></i>';
+    let h = "";
+    if (!sel.length) {
+      h = H("장면") + I("add", "부재 추가…", "Shift+A") + I("showAll", "숨긴 것 모두 보이기", "Alt+H") + I("unlockAll", "잠근 것 모두 풀기") + I("fitAll", "전체 보기", "Home");
+    } else {
+      h = H(one ? esc(one.name || (CAD.TYPES[one.type] || {}).ko || "부재") : sel.length + "개 골랐어요") +
+        (one ? I("rename", "이름 바꾸기", "F2") : "") + I("dup", "복제", "Ctrl+D") + I("del", "삭제", "Del") + L +
+        I("hide", "숨기기", "H") + I(locked ? "unlock" : "lock", locked ? "잠금 풀기" : "잠그기 (고르거나 옮길 수 없게)") + I("focus", "여기로 화면 맞추기", "F") + L +
+        (sel.length > 1 ? I("group", "묶기", "Ctrl+G") : "") + (hasG ? I("ungroup", "묶음 풀기 (따로 고르기)", "Ctrl+Shift+G") : "") +
+        (whole ? I("explode", "부품으로 나누기 (가져온·AI 모델)") : "") + ((sel.length > 1 || hasG || whole) ? L : "") +
+        H("스크린 (LED · 투사 면)") +
+        '<div class="cx-seg">' + [["on", "스크린으로"], ["off", "스크린 아님"], ["auto", "자동"]].map(([k, l]) => '<button data-cx="scr:' + k + '" class="' + (sMode === k ? "on" : "") + '">' + l + "</button>").join("") + "</div>" +
+        '<p class="cx-note">' + (sMode === "auto" ? "자동: 재질이 LED이거나 이름에 LED·스크린이 들어가면 스크린으로 봐요." : sMode === "on" ? "③ 맵핑·프로젝터는 이 면에만 비춰요." : sMode === "off" ? "맵핑·투사를 받지 않아요." : "고른 것마다 설정이 달라요.") + "</p>" + L +
+        H("재질") + '<div class="cx-mats">' + Object.entries(CAD.MATS).map(([k, m]) => '<button data-cx="mat:' + k + '" title="' + esc(m.ko) + '" class="' + (sel.every((e) => e.mat === k) ? "on" : "") + '"><i class="cad-sw-' + k + '"></i></button>').join("") + "</div>" + L +
+        I("drop", "바닥에 내려놓기") + I("rot0", "회전 초기화");
+    }
+    const m = document.createElement("div"); m.className = "cad-ctx"; m.innerHTML = h; document.body.appendChild(m);
+    const r = m.getBoundingClientRect(); m.style.left = Math.min(x, innerWidth - r.width - 8) + "px"; m.style.top = Math.min(y, innerHeight - r.height - 8) + "px";
+    m.onclick = async (e) => {
+      const b = e.target.closest("[data-cx]"); if (!b || b.disabled) return; const k = b.dataset.cx; closeCtx();
+      if (k === "add") return ed.opts.onAddMenu && ed.opts.onAddMenu();
+      if (k === "showAll") return ed.hideSel(false);
+      if (k === "unlockAll") return ed.unlockAll();
+      if (k === "fitAll") return ed.zoomExtents();
+      if (k === "rename") { const n = await askText("이름", one.name || ""); if (n != null) { ed.push(); one.name = n.trim(); ed.changed(); } return; }
+      if (k === "dup") { ed.copySel(); ed.paste(); return; }
+      if (k === "del") return ed.del();
+      if (k === "hide") return ed.hideSel(true);
+      if (k === "lock") return ed.lockSel(true), toast("잠갔어요. 오른쪽 클릭 → '잠근 것 모두 풀기'로 풀 수 있어요.");
+      if (k === "unlock") return ed.lockSel(false);
+      if (k === "focus") return ed.focusSel();
+      if (k === "group") return ed.group();
+      if (k === "ungroup") return ed.ungroup();
+      if (k === "explode") { let n = 0; for (const e of sel.filter((x) => x.type === "ref" && (x.p || {}).node == null)) { const c = ed.explodeRef(e.id); if (c === -1) return toast("모델을 아직 불러오는 중이에요. 잠시 뒤에 다시 해 주세요.", true); n += Math.max(0, c); } return toast(n > 1 ? "부품 " + n + "개로 나눴어요. 하나씩 고를 수 있어요." : "나눌 부품이 없는 하나짜리 모델이에요."); }
+      if (k.startsWith("scr:")) { ed.setScreen(k.slice(4)); return toast(k === "scr:on" ? "스크린으로 지정했어요. 맵핑·프로젝터는 스크린에만 비춰요." : k === "scr:off" ? "스크린에서 뺐어요." : "자동으로 판단하게 했어요."); }
+      if (k.startsWith("mat:")) return ed.setMat(k.slice(4));
+      if (k === "drop") return ed.dropSel();
+      if (k === "rot0") return ed.resetRot();
+    };
+    void hit;
   }
   // ---------- 3D 화면 위 막대: 모드 · 기즈모 · 추가 · 보기 품질 · 렌더 · 단축키 ----------
   const OVI = {
@@ -524,7 +589,11 @@ function sheetHtml() {
         if (mode === "blender") {
           try {
             const r = await busy("AI가 블렌더로 3D 모델을 만드는 중이에요. 참고 그림을 보고 비율·재질까지 맞춰요. 보통 1~3분.", () => call("cad:aiBlender", { id: CU.pid, text, image: img }));
-            ed.addModels([r.model]); return toast(r.reply + " — 위치·크기는 오른쪽 패널에서 바로 고칠 수 있어요. (되돌리기 Ctrl+Z)");
+            ed.addModels([r.model]);
+            // AI가 만든 모델은 한 덩어리로 두지 않는다: 불러오면 부품(메쉬)마다 따로 고를 수 있게 나눈다 (한 묶음으로 남아 함께 움직이고, Ctrl+Shift+G로 묶음도 풀 수 있음)
+            { const id = [...ed.sel][0]; const go = () => { const n = ed.explodeRef(id); if (n === -1) return false; if (n > 1) toast("부품 " + n + "개로 나눠 두었어요. 하나씩 눌러 고치고, 묶음은 Ctrl+Shift+G로 풀 수 있어요."); return true; };
+              if (!go()) { const h = () => { if (go()) window.removeEventListener("cad-ref-loaded", h); }; window.addEventListener("cad-ref-loaded", h); setTimeout(() => window.removeEventListener("cad-ref-loaded", h), 60000); } }
+            return toast(r.reply + " — 위치·크기는 오른쪽 패널에서 바로 고칠 수 있어요. (되돌리기 Ctrl+Z)");
           } catch (e) {
             if (!/BLENDER_MISSING/.test(e.message || "")) return toast("AI 모델링을 하지 못했어요: " + (e.message || e), true);
             toast("이 PC에 블렌더가 없어서 '무대 부재로 빠르게'로 만들게요. 블렌더(blender.org, 무료)를 설치하면 훨씬 정교하게 만들어요.", true);
