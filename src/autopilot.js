@@ -240,9 +240,12 @@ module.exports = function ({ handle, invoke, workspace, settings, read, write, u
       if (o.readDone) return;
       const pd = projDir(id), docs = require("./docs");
       const walk = (d, depth) => { let out = []; try { for (const f of fs.readdirSync(d)) { if (f.startsWith(".") || f.startsWith("~$")) continue; const fp = path.join(d, f), st = fs.statSync(fp); if (st.isDirectory()) { if (depth < 2) out = out.concat(walk(fp, depth + 1)); } else out.push(fp); } } catch {} return out; };
-      const files = walk(path.join(pd, "00_자료"), 0).concat(walk(path.join(pd, "레퍼런스"), 0)).slice(0, 60);
+      // 문서(PDF·PPT·워드·한글·엑셀) 안의 그림을 레퍼런스/자료이미지로 꺼내 둔다 — 출처 쪽·주변 글과 함께
+      let docImgs = [], docErr = [];
+      try { const r0 = await require("./docimages").extractAll(pd); docImgs = r0.items; docErr = r0.errors; } catch (e) { docErr = [String(e.message || e)]; }
+      const files = walk(path.join(pd, "00_자료"), 0).concat(walk(path.join(pd, "레퍼런스"), 0).filter((f) => !/[\\/]자료이미지[\\/]/.test(f))).slice(0, 60);
       if (!p.intent) { p.intent = o.text; await invoke("project:save", { id, project: p }).catch(() => {}); }
-      if (!files.length) { update(id, o.id, (x) => { x.readDone = true; report(x, "direction", "올린 자료가 없어서 지시만으로 정리했어요. 화면 비율 " + (p.ratio || "16:9") + (p.seconds ? " · 길이 " + p.seconds + "초" : "") + "로 진행해요."); }); return; }
+      if (!files.length && !docImgs.length) { update(id, o.id, (x) => { x.readDone = true; report(x, "direction", "올린 자료가 없어서 지시만으로 정리했어요. 화면 비율 " + (p.ratio || "16:9") + (p.seconds ? " · 길이 " + p.seconds + "초" : "") + "로 진행해요."); }); return; }
       update(id, o.id, (x) => report(x, "direction", "올린 자료 " + files.length + "개를 하나씩 열어 읽는 중이에요…"));
       const IMG = /\.(png|jpe?g|webp|gif)$/i, texts = [], images = [], pdfs = [], unread = [];
       let budget = 60000;
@@ -255,22 +258,27 @@ module.exports = function ({ handle, invoke, workspace, settings, read, write, u
         if (!e || e.error || !String(e.text || "").trim()) { unread.push(rel + (e && e.error ? " (" + e.error + ")" : " (글자를 뽑지 못함)")); continue; }
         const t = String(e.text).slice(0, Math.max(2000, budget)); budget -= t.length; texts.push("### 파일: " + rel + "\n" + t);
       }
+      // 큰 그림부터 최대 16장을 AI가 직접 본다 (나머지도 목록·파일은 남아 장면 짤 때 쓸 수 있음)
+      const docShown = docImgs.slice().sort((a, b) => (b.w * b.h) - (a.w * a.h)).slice(0, 16);
       const R = [
         "너는 공연·영상 프로젝트의 아트디렉터다. 클라이언트가 올린 자료를 빠짐없이 직접 읽고, 정확한 사실만으로 보고한 뒤 작업 방향을 제안한다.",
         "규칙: 자료에 적힌 것만 사실로 쓰고 모든 사실에 출처 파일 이름을 붙인다. 자료에 없는 숫자·날짜·장소는 지어내지 말고 unknown에 질문으로 올린다. 자료끼리 다르면 conflicts에 적는다.",
         "그림 파일과 PDF는 경로를 직접 열어서 본다. 열지 못한 파일은 files에 read:false로 적는다.",
         "방향(directions)은 2~3개, 서로 확실히 다르게: 각각 무엇을(idea), 왜 이 자료에 맞는지(why, 근거 파일 이름), 화면·분위기 키워드(look). 자료의 요구를 어기는 방향은 내지 않는다.",
         "fill에는 자료에서 확실히 읽은 값만: screen(예 7680x1080), ratio, seconds(숫자), due, purpose, must, avoid, venue, event. 모르면 빼라.",
-        'JSON만: {"summary":"자료 전체 요약 2~3문장","files":[{"name":"","read":true,"gist":"한 줄"}],"facts":[{"k":"항목","v":"내용","src":"파일"}],"unknown":["확인할 질문"],"conflicts":["자료끼리 다른 점"],"directions":[{"title":"","idea":"","why":"","look":""}],"fill":{}}',
+        "'자료 문서 속 그림'은 한 장씩 직접 열어 보고 docImages에 적는다: what(무엇이 보이는지 한 줄), use(장소·건물 / 사물·소품 / 의상·인물 / 무드·스타일 / 도면·배치 / 로고·글자·표 / 기타 중 하나), scene(자료의 어느 장면·내용과 관련 있는지 — 그 쪽의 글 기준, 모르면 빈칸). 짐작으로 쓰지 않는다.",
+        'JSON만: {"summary":"자료 전체 요약 2~3문장","docImages":[{"file":"레퍼런스/자료이미지/…","what":"","use":"","scene":""}],"files":[{"name":"","read":true,"gist":"한 줄"}],"facts":[{"k":"항목","v":"내용","src":"파일"}],"unknown":["확인할 질문"],"conflicts":["자료끼리 다른 점"],"directions":[{"title":"","idea":"","why":"","look":""}],"fill":{}}',
       ].join("\n");
       const prompt = "## 사용자 지시\n" + o.text + "\n\n## 프로젝트 정보\n" + JSON.stringify({ name: p.name, intent: p.intent, screen: p.screen, ratio: p.ratio, seconds: p.seconds }) +
         "\n\n## 문서에서 뽑은 글\n" + (texts.join("\n\n") || "(없음)") +
         (pdfs.length ? "\n\n## PDF (직접 열어서 읽을 것, 프로젝트 폴더 기준)\n" + pdfs.map((x) => "- " + x).join("\n") : "") +
         (images.length ? "\n\n## 그림 (직접 열어서 볼 것)\n" + images.map((f) => "- " + path.relative(pd, f).replace(/\\/g, "/")).join("\n") : "") +
+        (docShown.length ? "\n\n## 자료 문서 속 그림 (앱이 문서에서 꺼낸 것 — 직접 열어 볼 것, 〔출처 · 쪽〕과 그 쪽의 글)\n" + docShown.map((x) => "- " + x.file + " 〔" + x.src + " · " + x.where + "〕" + (x.context ? " 글: " + x.context.slice(0, 200) : "")).join("\n") : "") +
         (unread.length ? "\n\n## 앱이 읽지 못한 파일\n" + unread.map((x) => "- " + x).join("\n") : "");
-      const rr = await invoke("planner:ask", { id, rules: R, images, prompt });
+      const rr = await invoke("planner:ask", { id, rules: R, images: images.concat(docShown.map((x) => path.join(pd, x.file))), prompt });
       let j; try { j = parseJson(rr.text); } catch { throw new Error("자료 확인 결과를 정리하지 못했어요. 다시 이어서를 눌러 주세요."); }
       j.files = (j.files || []).concat(unread.map((u) => ({ name: u, read: false, gist: "" })));
+      try { if (Array.isArray(j.docImages) && j.docImages.length) require("./docimages").annotate(pd, j.docImages); } catch {}
       // 비어 있는 작업 설명만 자료에서 읽은 값으로 채운다 (사용자가 적은 값은 건드리지 않음)
       const f = j.fill || {}, filled = [];
       for (const k of ["screen", "ratio", "seconds", "due", "purpose", "must", "avoid"]) if (f[k] && !String(p[k] || "").trim()) { p[k] = k === "seconds" ? Number(String(f[k]).replace(/[^\d.]/g, "")) || p[k] : String(f[k]); filled.push(k); }
@@ -285,7 +293,7 @@ module.exports = function ({ handle, invoke, workspace, settings, read, write, u
         filled.length ? "\n(작업 설명의 빈칸 " + filled.length + "개를 자료 내용으로 채웠어요)" : ""].filter((x) => x !== "").join("\n");
       // 채팅에는 짧게: 몇 개를 읽었고 방향이 몇 안인지 — 자세한 건 개요·기획안 문서에서
       void md;
-      update(id, o.id, (x) => { x.readDone = true; x.readRep = { summary: j.summary || "", directions: dirs }; report(x, "direction", "올린 자료 " + (j.files || []).filter((y) => y.read !== false).length + "개를 읽었어요" + ((j.unknown || []).length ? " · 확인할 것 " + j.unknown.length + "개" : "") + ((j.conflicts || []).length ? " · 자료끼리 다른 점 " + j.conflicts.length + "개" : "") + ". 작업 방향 " + dirs.length + "안을 개요와 [기획안 보기]에 정리해 두었어요."); });
+      update(id, o.id, (x) => { x.readDone = true; x.readRep = { summary: j.summary || "", directions: dirs }; report(x, "direction", "올린 자료 " + (j.files || []).filter((y) => y.read !== false).length + "개를 읽었어요" + (docImgs.length ? " · 문서 속 그림 " + docImgs.length + "장을 레퍼런스/자료이미지로 꺼냈어요(장면에 맞는 것만 씀)" : "") + (docErr.length ? " · 그림을 못 꺼낸 문서 " + docErr.length + "개" : "") + ((j.unknown || []).length ? " · 확인할 것 " + j.unknown.length + "개" : "") + ((j.conflicts || []).length ? " · 자료끼리 다른 점 " + j.conflicts.length + "개" : "") + ". 작업 방향 " + dirs.length + "안을 개요와 [기획안 보기]에 정리해 두었어요."); });
       if (!dirs.length) return;
       waitGate(id, o.id, "read", "자료를 확인했어요. 위의 방향 중 하나를 고르시면 그 방향으로 기획을 시작해요. 고칠 점이 있으면 채팅으로 말해 주세요.", "자료 확인 · 방향을 골라 주세요");
       return "wait";

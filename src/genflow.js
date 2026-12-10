@@ -493,7 +493,12 @@ module.exports = function register({ handle, workspace, progress, settings, invo
           if (fs.existsSync(d)) for (const f of fs.readdirSync(d).filter((x) => IMG.test(x)).slice(0, 6)) ctx.refs.push(sub + "/" + f);
         }
       }
+      // 사용자가 넣은 레퍼런스가 없을 때만: 자료 속 그림 중 AI가 '무드·스타일'로 본 것을 스타일 참고로 (장소·사물 그림은 장면에서만 쓴다)
+      if (!ctx.refs.length) { try { for (const x of require("./docimages").readIndex(dir).items) if (/무드|스타일/.test(x.use || "") && ctx.refs.length < 3) ctx.refs.push(x.file); } catch {} }
       ctx.bibleNote = note || bible.note || "";
+    }
+    if (task === "scenes") {
+      try { const DI = require("./docimages"); await DI.extractAll(dir); ctx.docRefs = DI.catalogText(dir); } catch (e) { event({ log: "자료 속 그림을 꺼내지 못했어요: " + (e.message || e), error: true }); }
     }
     if (it) Object.assign(ctx, { title: it.title, desc: it.desc, prompt: it.prompt });
     if (task === "refine") {
@@ -506,7 +511,9 @@ module.exports = function register({ handle, workspace, progress, settings, invo
     const images = (task === "bible" ? (ctx.refs || []).map((r) => path.join(dir, r))
       : task === "refine" ? it.results.filter((r) => r.liked).slice(-4).map((r) => path.join(genDir(id), r.file))
       : task === "scenes" || task === "variants" ? (bible.refs || []).slice(0, 3).map((r) => path.join(dir, r)).filter((f) => fs.existsSync(f)) : [])
-      .concat(["bible", "scenes"].includes(task) ? stg.images.slice(0, 3) : []);
+      .concat(["bible", "scenes"].includes(task) ? stg.images.slice(0, 3) : [])
+      // 장면 짜기: 자료 속 그림도 직접 보고 장면에 맞는 것만 고르게 (로고·글자로 본 것은 뺌)
+      .concat(task === "scenes" ? (() => { try { return require("./docimages").readIndex(dir).items.filter((x) => !/로고|글자|표/.test(x.use || "")).slice(0, 8).map((x) => path.join(dir, x.file)).filter((f) => fs.existsSync(f)); } catch { return []; } })() : []);
     const eng = engine();
     const label = { bible: "스타일 가이드 분석", scenes: "장면 리스트 작성", variants: "방향 변주 작성", refine: "좋음 기반 다듬기" }[task];
     if (!label) throw new Error("알 수 없는 기획 작업입니다.");
@@ -522,7 +529,7 @@ module.exports = function register({ handle, workspace, progress, settings, invo
       } else if (task === "scenes") {
         // 합성 장면: 기획 담당이 고른 참고 이미지(역할 순서)를 그대로 붙인다 — 실제로 있는 파일만, 최대 4개
         const okRef = (r) => typeof r === "string" && (/^(flow:|하트$|좋음$)/.test(r) || fs.existsSync(path.join(projDir(id), r)));
-        const add = (out.items || []).map((x) => normItem({ title: x.title, desc: x.desc, prompt: x.prompt, refs: (Array.isArray(x.refs) ? x.refs : []).filter(okRef).slice(0, 4), stage: "탐색" }));
+        const add = (out.items || []).map((x) => normItem({ title: x.title, desc: x.desc, prompt: x.prompt, refs: (Array.isArray(x.refs) ? x.refs : []).filter(okRef).slice(0, 4), refNote: String(x.refNote || "").slice(0, 200), stage: "탐색" }));
         // 같은 장면이 또 생기지 않게: 번호(#01·01.·①)나 제목이 같은 장면이 이미 있으면 새로 붙이지 않고 그 장면을 고친다
         //   (지시가 두 번 돌거나 '다시 진행'으로 같은 기획을 다시 짜도 리스트가 두 배로 늘지 않음)
         const live = read(id); // AI가 답하는 동안 다른 지시가 장면을 넣었을 수 있다 → 지금 리스트 기준으로
@@ -1920,6 +1927,8 @@ module.exports = function register({ handle, workspace, progress, settings, invo
     }
     return out.reverse();
   });
+  // 자료 속 그림 꺼내기 (자료 확인·장면 짜기 때 자동으로도 함) — 생성 아님
+  handle("docs:images", async ({ id, force }) => { const r = await require("./docimages").extractAll(projDir(id), { force: !!force }); event({ log: "자료 속 그림 " + r.items.length + "장" + (r.errors.length ? " · 못 꺼낸 문서 " + r.errors.length + "개" : ""), changed: true }); return r; });
   handle("lib:import", ({ id, file }) => {
     const ws = workspace();
     const src = path.resolve(String(file || ""));
