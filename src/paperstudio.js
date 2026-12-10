@@ -96,6 +96,15 @@ body.editing [data-logo]{cursor:pointer}
 .gal figure{margin:0;min-height:0;display:flex;flex-direction:column;gap:.06in}
 .gal img{width:100%;height:100%;min-height:0;object-fit:cover;border-radius:${T.id === "soft" ? ".16in" : T.id === "gallery" ? "0" : ".06in"};display:block;flex:1}
 .gal figcaption{font-size:9.5pt;color:${T.sub};font-weight:600}
+.gal.r-ultra,.gal.r-wide,.gal.r-std,.gal.r-sq,.gal.r-tall{display:flex;flex-wrap:wrap;align-content:center;justify-content:center;grid-template-rows:none}
+.gal[class*=" r-"] figure{flex:0 0 auto;min-height:0;max-height:100%;justify-content:center}
+.gal[class*=" r-"] img{object-fit:contain;height:auto;max-height:100%;width:100%;flex:none}
+.gal.r-ultra{flex-direction:column;flex-wrap:nowrap;gap:.12in;justify-content:flex-start}.gal.r-ultra figure{width:100%;flex:0 1 auto;min-height:0;display:flex;align-items:center}.gal.r-ultra img{max-height:100%;width:auto;max-width:100%}
+.gal.r-wide figure{width:calc(50% - .08in)}.gal.r-wide.n1 figure{width:100%}
+.gal.r-std figure{width:calc(33.333% - .11in)}.gal.r-std.n1 figure{width:100%}.gal.r-std.n2 figure,.gal.r-std.n4 figure{width:calc(50% - .08in)}
+.gal.r-sq figure{width:calc(25% - .12in)}.gal.r-sq.n1 figure{width:60%}.gal.r-sq.n2 figure{width:calc(40% - .08in)}.gal.r-sq.n3 figure{width:calc(33.333% - .11in)}
+.gal.r-tall figure{width:calc(16.666% - .14in)}.gal.r-tall.n1 figure{width:34%}.gal.r-tall.n2 figure{width:calc(28% - .08in)}.gal.r-tall.n3 figure,.gal.r-tall.n4 figure{width:calc(23% - .12in)}
+.has-ultra.L-side .bd{grid-template-columns:1fr;grid-template-rows:auto minmax(0,1fr)}
 .gal.n1{grid-template-columns:1fr}.gal.n2{grid-template-columns:1fr 1fr}.gal.n3{grid-template-columns:repeat(3,1fr)}.gal.n4{grid-template-columns:repeat(2,1fr);grid-template-rows:1fr 1fr}.gal.n5,.gal.n6{grid-template-columns:repeat(3,1fr);grid-template-rows:1fr 1fr}
 .L-top .bd{grid-template-rows:auto minmax(0,1fr)}
 .L-side .bd{grid-template-columns:minmax(0,4.6fr) minmax(0,6fr)}
@@ -132,7 +141,7 @@ ${P ? `/* 세로(A4) — 위아래로 쌓는다 */
 .pg{padding:.7in .62in .6in}.cover .cv-in{max-width:none}.cover .ttl{font-size:40pt}
 .L-side .bd{grid-template-columns:1fr;grid-template-rows:auto minmax(0,1fr)}
 .gal.n3{grid-template-columns:1fr 1fr;grid-template-rows:1.3fr 1fr}.gal.n3 figure:first-child{grid-column:1/-1}.gal.n4,.gal.n5,.gal.n6{grid-template-columns:1fr 1fr;grid-template-rows:none;grid-auto-rows:1fr}
-.tocl{grid-template-columns:1fr}.L-text .lead{font-size:20pt}.hd{padding-right:1.4in}
+.gal.r-wide figure,.gal.r-std.n1 figure{width:100%}.gal.r-std figure{width:calc(50% - .08in)}.gal.r-sq figure{width:calc(50% - .08in)}.gal.r-tall figure{width:calc(33.333% - .11in)}.tocl{grid-template-columns:1fr}.L-text .lead{font-size:20pt}.hd{padding-right:1.4in}
 .L-hero .txt{width:auto;right:.62in}.prev .full{object-fit:cover}` : ""}
 ${T.id === "mono" ? `/* 모노 미니멀 */
 .hd{border-bottom:0;padding-bottom:0;margin-bottom:.42in;flex-direction:column;align-items:flex-start;gap:.06in}
@@ -173,6 +182,9 @@ ${T.id === "soft" ? ".pg{padding:.6in .7in}.hd{border-bottom:0;background:" + ac
 `;
 }
 // 글이 칸을 넘치면 그 칸의 글자를 조금씩 줄여 페이지 안에 맞춘다 (겹치거나 잘리지 않게)
+// 이미지 비율대로: 만든 이미지가 16:9면 16:9, 8:1이면 8:1 그대로(자르지 않음) — 비율에 따라 배치도 바꾼다
+const RATIO_JS = `<script>(function(){function shape(){document.querySelectorAll('.gal').forEach(function(g){var ims=[].slice.call(g.querySelectorAll('img'));if(!ims.length||ims.some(function(i){return !i.naturalWidth}))return;var r=ims.reduce(function(a,i){return a+i.naturalWidth/i.naturalHeight},0)/ims.length;g.classList.remove('r-ultra','r-wide','r-std','r-tall','r-sq');g.classList.add(r>=3?'r-ultra':r>=1.9?'r-wide':r>=1.2?'r-std':r>=.85?'r-sq':'r-tall');g.style.setProperty('--ar',r.toFixed(4));ims.forEach(function(i){i.parentNode.style.aspectRatio=(i.naturalWidth/i.naturalHeight).toFixed(4)});var pg=g.closest('.pg');if(pg)pg.classList.toggle('has-ultra',r>=3)})}
+document.querySelectorAll('.gal img').forEach(function(i){if(!i.complete)i.addEventListener('load',shape)});window.addEventListener('load',shape);shape();window.__shape=shape;})()</script>`;
 const FIT_JS = `<script>(function(){function fitAll(){document.querySelectorAll('.pg').forEach(function(pg){var t=pg.querySelector('.txt')||pg.querySelector('.cv-in');if(!t)return;var k=0;var els=[].filter.call(t.querySelectorAll('.fit,.desc,.lead,.tb'),function(x){return !x.hasAttribute('data-us')});while(t.scrollHeight>t.clientHeight+2&&k<24){els.forEach(function(e){var fs=parseFloat(getComputedStyle(e).fontSize);e.style.fontSize=(fs*0.94)+'px'});k++;}})}
 if(document.fonts&&document.fonts.ready)document.fonts.ready.then(fitAll);window.addEventListener('load',fitAll);setTimeout(fitAll,300);window.__fit=fitAll;})()</script>`;
 // 글자별 직접 조정(크기 배율 · 위치 이동 · 폰트 · 굵기) — 미리보기와 PDF 모두 같은 결과
@@ -216,7 +228,7 @@ function renderHtml(slides, cfg, o) {
   const used = Object.values(cfg.styles || {}).map((x) => x && x.font).filter((k) => k && FONTS[k] && FONTS[k].css && !fonts.includes(FONTS[k].css));
   const links = [...new Set(used.map((k) => FONTS[k].css))].map((u) => '<link rel="stylesheet" href="' + u + '">').join("");
   const fontNames = {}; for (const [k, f] of Object.entries(FONTS)) fontNames[k] = f.name;
-  return "<!doctype html><html><head>" + head + links + "</head><body>" + renderSlides(slides, cfg, o) + styleJs(cfg.styles) + FIT_JS + (o.editable ? EDIT_JS.replace("__FONTNAMES__", JSON.stringify(fontNames)) : "") + "</body></html>";
+  return "<!doctype html><html><head>" + head + links + "</head><body>" + renderSlides(slides, cfg, o) + styleJs(cfg.styles) + RATIO_JS + FIT_JS + (o.editable ? EDIT_JS.replace("__FONTNAMES__", JSON.stringify(fontNames)) : "") + "</body></html>";
 }
 
 module.exports = { THEMES, FONTS, LAYOUTS, renderHtml };
