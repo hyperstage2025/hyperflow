@@ -705,3 +705,11 @@ html.theme-black select option { background: #1c1c21; }
 .hfcc { display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px; margin: 14px 0; }
 .hfcc-i { display: flex; flex-direction: column; align-items: center; gap: 4px; padding: 10px 6px; border-radius: 14px; border: 1px solid var(--line2, #333a5c); background: rgba(255,255,255,.03); color: inherit; font: inherit; font-size: 12px; cursor: pointer; }
 .hfcc-i svg { width: 64px; height: 72px; } .hfcc-i.on { border-color: #8b9bff; box-shadow: inset 0 0 0 1px #8b9bff; }
+/* 알림 토스트: 유리 테마에서 배경이 비쳐 아래 버튼 글자와 겹쳐 보이던 문제 → 불투명한 바탕 */
+#toasts .toast { background: rgba(14, 17, 36, .97) !important; border: 1px solid #39407a; color: #eef0ff; backdrop-filter: blur(16px); box-shadow: 0 16px 48px rgba(0, 0, 0, .6); line-height: 1.5; }
+#toasts .toast.err { border-color: rgba(255, 120, 90, .55); }
+html.theme-black #toasts .toast { background: rgba(22, 22, 26, .98) !important; border-color: #3a3a44; }
+
+/* 캐릭터 알림은 본문 왼쪽 아래 (가운데 버튼·다음 단계 막대를 가리지 않게) */
+#hfNoti { left: calc(var(--sidew, 300px) + 24px); transform: none; bottom: 22px; width: min(460px, calc(100vw - var(--sidew, 300px) - 460px)); min-width: 340px; }
+body.phone #hfNoti { left: 12px; right: 12px; width: auto; min-width: 0; bottom: calc(80px + env(safe-area-inset-bottom)); }

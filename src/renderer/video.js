@@ -96,13 +96,15 @@ function genVideoDialog(targets, opts) {
       '<button class="tp' + (tool === "higgsfield" ? " on" : "") + '" data-tool="higgsfield"><b>Higgsfield</b><span>웹 구독 크레딧 · 모든 모델</span></button></div>' +
       '<div class="hfdur hidden" id="vDurRow"><span class="mdlh">길이</span><select id="vDur"><option value="">화면 설정</option><option>3</option><option>4</option><option>5</option><option>6</option><option>8</option><option>10</option><option>12</option><option>15</option></select><span class="muted small">초 · 모델이 지원하는 길이만 맞춰져요</span></div>' +
       '<div class="mdlpick" id="vModels"></div></div><p class="sub" id="vNote"></p>' +
+      '<div class="gwhere" id="vWhere">' + (window.flowWinHtml ? flowWinHtml() : "") + "</div>" +
       '<label class="f"><span>' + (targets.length > 1 ? "공통 " : "") + '움직임 프롬프트 (영어 · 카메라와 움직임 위주로 짧게)</span><textarea id="vPrompt" rows="3" placeholder="slow push-in, petals drifting, soft light flicker">' + esc(shared) + "</textarea></label>" +
       '<div class="vrows">' + rows + "</div>" +
       '<div class="row end"><button class="btn" id="vNo">취소</button><button class="btn primary" id="vYes">' + ico("play") + "영상 만들기 · " + targets.length + "개</button></div>", "wide");
     let rwPick = rwModel, hfp = null, rwp = null;
     const yesState = () => { const y = $("#vYes", m); if (!y) return; const isHf = tool === "higgsfield", est = isHf && hfp ? hfp.est : null;
-      y.disabled = isHf && (!hfp || !hfp.model || (hfp.busy) || (est && !est.ok));
-      y.title = isHf && (!hfp || !hfp.model) ? "Higgsfield 모델을 고르세요" : "";
+      const noWin = tool === "flow" && !G().flowUrl;
+      y.disabled = noWin || (isHf && (!hfp || !hfp.model || (hfp.busy) || (est && !est.ok)));
+      y.title = noWin ? "이 프로젝트의 Flow 생성 창을 먼저 정해 주세요" : isHf && (!hfp || !hfp.model) ? "Higgsfield 모델을 고르세요" : "";
       if (!y.dataset.base) y.dataset.base = y.innerHTML;
       y.innerHTML = isHf && hfp && hfp.model ? (est && est.ok ? "승인 · 총 " + Number(est.total).toLocaleString() + " 크레딧으로 생성" : hfp.busy ? "크레딧 확인 중…" : "예상 크레딧 확인") : y.dataset.base; };
     const TN = { flow: "Google Flow", runway: "Runway · Unlimited", higgsfield: "Higgsfield" };
@@ -129,7 +131,8 @@ function genVideoDialog(targets, opts) {
         : tool === "higgsfield" ? "Higgsfield · 웹 구독 크레딧 · 총 " + targets.length + "개, 한 개씩 순서대로 · 생성 직전에 화면의 크레딧을 다시 읽어, 확인한 금액보다 비싸거나 잔액이 모자라면 멈춥니다. 결과는 03_영상에 저장됩니다."
         : "Runway · Unlimited(Explore) 모드 전용 · 총 " + targets.length + "개 · 크레딧 모드로 보이면 생성하지 않고 멈춥니다. 모델: " + (rwPick ? rwPick + " (Runway 창에서 이 모델로 바꿔서 만들어요)" : "Runway 화면 설정 그대로") + " · 대기열에 따라 오래 걸릴 수 있습니다.";
     };
-    m.querySelectorAll(".tp").forEach((b) => (b.onclick = () => { tool = b.dataset.tool; m.querySelectorAll(".tp").forEach((x) => x.classList.toggle("on", x === b)); models(); note(); }));
+    m.querySelectorAll(".tp").forEach((b) => (b.onclick = () => { tool = b.dataset.tool; m.querySelectorAll(".tp").forEach((x) => x.classList.toggle("on", x === b)); models(); note(); $("#vWhere", m).classList.toggle("hidden", tool !== "flow"); yesState(); }));
+    $("#vWhere", m).classList.toggle("hidden", tool !== "flow"); if (window.bindFlowWin) bindFlowWin(m, yesState); yesState();
     models(); note();
     { const dv = (S.settings && S.settings.hfVideoDur) || "5"; const sel = $("#vDur", m); if ([...sel.options].some((o) => o.value === dv || o.text === dv)) sel.value = dv; }
     $("#vDur", m).onchange = () => { if (hfp) hfp.clearEst(); summary(); };
@@ -157,7 +160,7 @@ async function startVideos(targets, opts) {
   GEN.flow = await call("flow:status").catch(() => GEN.flow);
   const pick = await genVideoDialog(targets, opts);
   if (!pick) return;
-  if (pick.tool === "flow" && !G().flowUrl && !(GEN.flow && GEN.flow.pinned)) { S.tab = "queue"; render(); return toast("먼저 설정 > AI 연결에서 Flow '생성할 창 지정'을 해 주세요.", true); }
+  if (pick.tool === "flow" && !G().flowUrl) return toast("이 프로젝트의 Flow 생성 창을 먼저 정해 주세요 (영상 창의 'Flow 생성 창' 칸).", true);
   // 쓴 프롬프트는 컷에 기억해 둔다 (다음에 다시 쓸 때 채워짐)
   targets.forEach((t, i) => { const it = G().items.find((x) => x.id === t.itemId); if (it && pick.prompts[i]) it.videoPrompt = pick.prompts[i]; });
   await saveGen();

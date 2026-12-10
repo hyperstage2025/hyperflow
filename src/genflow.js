@@ -96,12 +96,32 @@ module.exports = function register({ handle, workspace, progress, settings, invo
     progress(Object.assign({ type: "gen", running: e && e.project ? runsOf(e.project).length > 0 : state.running, project: state.project, item: state.item, planning: anyPlan(), plans: Object.fromEntries(plans), waiting: waitQ.map((q) => q.id) }, e)); }
 
   const projDir = (id) => workspace().projDir(id);
+  // 같은 장면인지: 제목이 같거나, 앞 번호가 같고 제목도 절반 넘게 겹칠 때 (번호만 같은 새 장면은 따로 둔다)
+  const normT = (t) => String(t || "").replace(/^\s*(?:[①-⑳]|#?\s*\d{1,3}\s*[.)\]:]?)\s*/, "").replace(/[\s·,.!?'"“”‘’—\-_()\[\]]+/g, "").toLowerCase();
+  const bigr = (t) => { const o = new Set(); for (let i = 0; i < t.length - 1; i++) o.add(t.slice(i, i + 2)); return o; };
+  function sameScene(a, b) {
+    const ta = normT(a), tb = normT(b); if (!ta || !tb) return false;
+    if (ta === tb) return true;
+    const ka = sceneKey(a), kb = sceneKey(b); if (!(ka[0] === "n" && ka === kb)) return false;
+    const A = bigr(ta), B = bigr(tb); let n = 0; for (const x of A) if (B.has(x)) n++;
+    return (2 * n) / ((A.size + B.size) || 1) >= 0.5;
+  }
+  // 장면 이름표: 앞 번호가 있으면 번호로, 없으면 띄어쓰기·기호를 뺀 제목으로 (같은 장면 찾기)
+  const CIRC = "①②③④⑤⑥⑦⑧⑨⑩⑪⑫⑬⑭⑮⑯⑰⑱⑲⑳";
+  function sceneKey(t) {
+    t = String(t || "").trim(); if (!t) return "";
+    const c = CIRC.indexOf(t[0]); if (c >= 0) return "n" + (c + 1);
+    const m = /^(?:#|scene\s*|장면\s*|s)?0*(\d{1,3})(?:[.)\]:\s—-]|$)/i.exec(t); if (m) return "n" + Number(m[1]);
+    return "t" + t.replace(/[\s·,.!?'"“”‘’—\-_()\[\]]+/g, "").toLowerCase();
+  }
   // ---------- 프로젝트마다 자기 생성 창 ----------
   // 연결된 Flow 프로젝트가 없으면 이 프로젝트 전용 Flow 프로젝트를 새로 만들어 연결한다 (다른 프로젝트와 같은 창을 쓰지 않게)
   const flowMaking = new Map();
-  async function flowFor(id) {
+  async function flowFor(id, make) {
     const job = read(id);
     if (job.flowUrl) return job.flowUrl;
+    // 창은 사용자가 이 프로젝트 안에서 [이 프로젝트용 Flow 새로 만들기]나 [열린 Flow 탭으로 지정]을 눌러야 정해진다 (저절로 만들지 않음)
+    if (!make) throw Object.assign(new Error("이 프로젝트의 Flow 생성 창이 아직 없어요. 생성 창에서 [이 프로젝트용 Flow 새로 만들기]나 [열린 Flow 탭으로 지정]을 눌러 주세요."), { code: "FLOW_NOWIN" });
     if (!flowMaking.has(id)) flowMaking.set(id, (async () => {
       event({ project: id, log: "· 이 프로젝트 전용 Flow 프로젝트를 새로 만들어 연결해요…" });
       const url = await flow.createProject(pname(id));
@@ -125,7 +145,7 @@ module.exports = function register({ handle, workspace, progress, settings, invo
     if (gemUrl !== undefined) { const u = String(gemUrl || "").trim(); if (u && !/^https:\/\/gemini\.google\.com\//.test(u)) throw new Error("Gemini 대화 주소가 아니에요 (https://gemini.google.com/app/… 형식)."); const f = path.join(projDir(id), "project.json"); const pj = readJson(f, {}); pj.gemUrl = u; fs.writeFileSync(f, JSON.stringify(pj, null, 2), "utf8"); }
     return true;
   });
-  handle("gen:newFlowFor", async ({ id }) => { const j = read(id); j.flowUrl = ""; write(id, j); return { flowUrl: await flowFor(id) }; });
+  handle("gen:newFlowFor", async ({ id }) => { const j = read(id); j.flowUrl = ""; write(id, j); return { flowUrl: await flowFor(id, true) }; });
   const usage = require("./usage");
   // 잔액 데이터 주소를 기억해 두고 다음부터 조용히 읽는다
   // api2: 예전 버전이 엉뚱한 숫자 주소를 기억해 둔 경우가 있어 새 이름으로 다시 찾는다
@@ -240,6 +260,7 @@ module.exports = function register({ handle, workspace, progress, settings, invo
     }
     job.refChoices = choices;
     job.bible = readBible(id);
+    try { job.dups = dupsOf(job.items); } catch { job.dups = []; }
     const odir = path.join(dir, OUTDIR);
     job.outputs = fs.existsSync(odir) ? fs.readdirSync(odir).filter((f) => IMG.test(f)).sort().map((f) => ({ name: f, url: fileUrl(path.join(odir, f)), path: path.join(odir, f) })) : [];
     const mine = runsOf(id), r0 = mine[0];
@@ -387,8 +408,25 @@ module.exports = function register({ handle, workspace, progress, settings, invo
     const out = cur.items.filter((x) => !keep.has(x.id) && !precious(x));
     if (!out.length) return view(id);
     cur.archive = (cur.archive || []).concat(out.map((x) => Object.assign(x, { archivedAt: now(), archivedWhy: reason || "다시 기획" })));
-    cur.items = cur.items.filter((x) => keep.has(x.id)); write(id, cur);
+    const moved = new Set(out.map((x) => x.id));
+    cur.items = cur.items.filter((x) => !moved.has(x.id)); write(id, cur); // 채택 컷·영상이 있는 장면은 그대로 남긴다 (예전엔 목록에서 빠질 수 있었음)
     event({ log: "이전 기획 장면 " + out.length + "개를 보관함으로 옮겼어요 (결과 파일은 그대로).", changed: true, project: id });
+    return view(id);
+  });
+  // 같은 장면이 겹쳐 있는 것 찾기 — 결과가 없는 쪽(나중에 생긴 쪽)이 겹친 것
+  function dupsOf(items) {
+    const out = [];
+    items.forEach((x, i) => { if (out.includes(x.id)) return; for (let k = i + 1; k < items.length; k++) { const y = items[k]; if (out.includes(y.id) || !sameScene(x.title, y.title)) continue; const keepX = (x.results || []).length >= (y.results || []).length; out.push(keepX ? y.id : x.id); if (!keepX) break; } });
+    return out;
+  }
+  handle("gen:dedupe", ({ id }) => {
+    const cur = read(id), ids = new Set(dupsOf(cur.items));
+    const precious = (x) => x.results.some((r) => r.aFile || r.aPick || r.liked) || (x.videos || []).length > 0;
+    const out = cur.items.filter((x) => ids.has(x.id) && !precious(x));
+    if (!out.length) return view(id);
+    cur.archive = (cur.archive || []).concat(out.map((x) => Object.assign(x, { archivedAt: now(), archivedWhy: "같은 장면이 겹쳐 있어 정리" })));
+    const moved = new Set(out.map((x) => x.id)); cur.items = cur.items.filter((x) => !moved.has(x.id)); write(id, cur);
+    event({ log: "겹친 장면 " + out.length + "개를 보관함으로 옮겼어요 (결과 파일은 그대로 · 보관함에서 되살릴 수 있어요).", changed: true, project: id });
     return view(id);
   });
   handle("gen:unarchive", ({ id, ids }) => {
@@ -483,8 +521,20 @@ module.exports = function register({ handle, workspace, progress, settings, invo
         // 합성 장면: 기획 담당이 고른 참고 이미지(역할 순서)를 그대로 붙인다 — 실제로 있는 파일만, 최대 4개
         const okRef = (r) => typeof r === "string" && (/^(flow:|하트$|좋음$)/.test(r) || fs.existsSync(path.join(projDir(id), r)));
         const add = (out.items || []).map((x) => normItem({ title: x.title, desc: x.desc, prompt: x.prompt, refs: (Array.isArray(x.refs) ? x.refs : []).filter(okRef).slice(0, 4), stage: "탐색" }));
-        j2.items = j2.items.concat(add); write(id, j2);
-        event({ log: "장면 " + add.length + "개를 추가했습니다.", changed: true });
+        // 같은 장면이 또 생기지 않게: 번호(#01·01.·①)나 제목이 같은 장면이 이미 있으면 새로 붙이지 않고 그 장면을 고친다
+        //   (지시가 두 번 돌거나 '다시 진행'으로 같은 기획을 다시 짜도 리스트가 두 배로 늘지 않음)
+        const live = read(id); // AI가 답하는 동안 다른 지시가 장면을 넣었을 수 있다 → 지금 리스트 기준으로
+        const added = [], merged = [];
+        for (const it of add) {
+          const hit = live.items.find((x) => sameScene(x.title, it.title));
+          if (hit) {
+            if (!(hit.results || []).length) { hit.title = it.title; hit.desc = it.desc; hit.prompt = it.prompt; if (it.refs.length) hit.refs = it.refs; }
+            else if (!hit.desc) hit.desc = it.desc;
+            merged.push(hit.title);
+          } else { live.items.push(it); added.push(it); }
+        }
+        write(id, live);
+        event({ log: "장면 " + added.length + "개를 추가했습니다." + (merged.length ? " (이미 있던 장면 " + merged.length + "개는 새로 만들지 않고 그대로 이어서 써요)" : ""), changed: true });
       } else if (task === "variants") {
         const t = j2.items.find((x) => x.id === itemId);
         t.variants = (out.variants || []).map((v) => ({ id: newId(), label: v.label, desc: v.desc, prompt: v.prompt, on: true }));
@@ -508,7 +558,7 @@ module.exports = function register({ handle, workspace, progress, settings, invo
   });
 
   handle("gen:trash", ({ id, picks }) => {
-    if (state.running) throw new Error("생성 중에는 삭제할 수 없습니다. 생성이 끝난 뒤 다시 시도하세요.");
+    // 생성 중에도 지울 수 있다 — 생성이 끝나 결과를 붙일 때 지운 것은 다시 붙이지 않는다
     const job = read(id), t = readTrash(id);
     let n = 0;
     for (const p of picks || []) {
@@ -535,9 +585,11 @@ module.exports = function register({ handle, workspace, progress, settings, invo
   });
   // 컷(장면) 여러 개를 한 번에 빼기 — 이미지·영상 파일은 휴지통으로 (버려진 파일이 폴더에 쌓이지 않게)
   handle("gen:delScenes", ({ id, itemIds }) => {
-    if (state.running) throw new Error("생성 중에는 삭제할 수 없습니다. 생성이 끝난 뒤 다시 시도하세요.");
-    if (vstate.running) throw new Error("영상을 만드는 중에는 삭제할 수 없습니다.");
-    const ids = new Set(itemIds || []);
+    // 생성 중에도 지울 수 있다. 지금 영상을 만들고 있는 바로 그 컷만 끝난 뒤에 지우게 한다 (영상 파일이 엉키지 않게)
+    const vbusy = new Set(vtrack.filter((t) => t.id === id && t.status === "생성 중").map((t) => t.itemId));
+    const blocked = (itemIds || []).filter((x) => vbusy.has(x));
+    if (blocked.length && blocked.length === (itemIds || []).length) throw new Error("지금 영상을 만들고 있는 컷이라 영상이 끝난 뒤에 지울 수 있어요.");
+    const ids = new Set((itemIds || []).filter((x) => !vbusy.has(x)));
     const job = read(id), t = readTrash(id);
     let imgs = 0, vids = 0;
     for (const it of job.items.filter((x) => ids.has(x.id))) {
@@ -854,7 +906,8 @@ module.exports = function register({ handle, workspace, progress, settings, invo
   handle("flow:pin", ({ id, targetId }) => {
     const doPin = async () => {
       const info = await flow.pin(targetId);
-      if (id && info.project) { const job = read(id); job.flowUrl = info.url; write(id, job); }
+      // 프로젝트 안에서 고른 탭은 그 프로젝트 주소로만 기억한다 — 앱 전체의 '지정 탭'으로 남겨 두면 다른 프로젝트 생성도 그 탭으로 가 버린다
+      if (id && info.project) { const job = read(id); job.flowUrl = info.url; write(id, job); await flow.unpin().catch(() => {}); info.scoped = true; }
       event({ log: "생성 위치 지정: " + (info.title || info.url) + (info.project ? "" : " (아직 Flow 프로젝트 화면이 아닙니다 — 그 탭에서 프로젝트를 열어 주세요)"), changed: true });
       return info;
     };
@@ -1174,9 +1227,12 @@ module.exports = function register({ handle, workspace, progress, settings, invo
               saved.push({ mediaId: m, file: name, at: now(), round: it.round, stage: it.stage, variant: g.variant, prompt, refs: refs.map((r) => r.mediaId ? "flow:" + r.mediaId : path.relative(projDir(id), r.file)), model: "Flow · " + fModel, liked: false, hearted: false });
               { const c2 = read(id), t2 = c2.items.find((x) => x.id === itemId); if (t2) { t2.results.push(saved[saved.length - 1]); write(id, c2); ev({ changed: true }); } }
             }
+            // 생성하는 동안 사용자가 지운 컷·이미지는 되살리지 않는다 (생성 중에도 지울 수 있게)
             cur = read(id); it = cur.items.find((x) => x.id === itemId);
+            if (!it) { ev({ log: "생성하는 동안 이 컷이 지워져서, 만든 이미지는 붙이지 않았어요.", changed: true }); break; }
             if (!useGpt && !cur.flowUrl && job.flowUrl) cur.flowUrl = job.flowUrl;
-            it.results = it.results.concat(saved.filter((x) => !it.results.some((y) => y.mediaId === x.mediaId))); write(id, cur);
+            const gone = new Set(((readTrash(id) || {}).items || []).map((x) => x.result && x.result.mediaId).filter(Boolean));
+            it.results = it.results.concat(saved.filter((x) => !gone.has(x.mediaId) && !it.results.some((y) => y.mediaId === x.mediaId))); write(id, cur);
             if (!useGem) usage.inc(useHf ? "hfImages" : useGpt ? "gptImages" : "flowImages", saved.length);
             // 생성 중에도 실제 크레딧을 다시 읽는다 (장면 사이, 1분에 한 번) — 생성 대기열에 넣어 생성과 겹치지 않게
             if (!useGem && !useHf && !useGpt && Date.now() - (state.creditAt || 0) > 60e3) { state.creditAt = Date.now(); queue(() => flow.credits()).then((c) => { if (c) { usage.setFlow(c); ev({ usage: true }); } }).catch(() => {}); }
@@ -1189,7 +1245,7 @@ module.exports = function register({ handle, workspace, progress, settings, invo
             else if (useGem) await GM.snapshot(diagDir(id), "생성실패_" + (it.title || ""), e);
             else if (!useGpt) { const b = await F.snapshot(diagDir(id), "생성실패_" + (it.title || ""), e); if (b) ev({ log: "진단 기록 저장: 04_생성/_진단/" + b, diag: true }); }
             cur = read(id); it = cur.items.find((x) => x.id === itemId);
-            it.error = e.message + (F && F.step ? " (단계: " + F.step + ")" : ""); write(id, cur);
+            if (it) { it.error = e.message + (F && F.step ? " (단계: " + F.step + ")" : ""); write(id, cur); } else it = { title: "지운 컷" };
             ev({ log: "실패: " + e.message, error: true, changed: true });
             if (/로그인|모델을|모델 목록|연결|브라우저|입력칸|크레딧|잔액/.test(e.message)) { fatal = e.message; R.stop = true; break; }
           }
@@ -1296,6 +1352,7 @@ module.exports = function register({ handle, workspace, progress, settings, invo
       recs.push({ id: newId(), key: v.key, tool: tool === "runway" || tool === "higgsfield" ? tool : "flow", model: usedModel, prompt: pr, source: rel, fromMedia: mediaId || "", file: name, at: now(), liked: false });
     }
     const j2 = read(id), t2 = j2.items.find((x) => x.id === itemId);
+    if (!t2) { event({ log: "영상을 만드는 동안 이 컷이 지워져서, 영상 파일만 03_영상 폴더에 남겼어요.", changed: true }); return recs[0]; }
     t2.videos.push(...recs); write(id, j2);
     // 영상리스트.json: 사람이 보기 쉬운 기록
     const lf = path.join(vidDir(id), VID_LIST), log = readJson(lf, []);
@@ -1470,7 +1527,7 @@ module.exports = function register({ handle, workspace, progress, settings, invo
     return view(id);
   }));
   handle("vid:remove", ({ id, itemId, vid }) => {
-    if (vstate.running) throw new Error("영상을 만드는 중에는 지울 수 없습니다.");
+    if (vtrack.some((t) => t.id === id && t.itemId === itemId && t.status === "생성 중")) throw new Error("이 컷의 영상을 지금 만들고 있어요. 끝난 뒤에 지울 수 있어요. (다른 컷의 영상은 지금 지워도 돼요)");
     const job = read(id), it = job.items.find((x) => x.id === itemId), v = it && it.videos.find((x) => x.id === vid);
     if (!v) return view(id);
     if (v.file && fs.existsSync(path.join(vidDir(id), v.file))) {

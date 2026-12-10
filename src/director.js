@@ -87,7 +87,7 @@ module.exports = function ({ handle, invoke, workspace, progress, settings }) {
   function update(id, orderId, fn) {
     const j = read(id), o = j.orders.find((x) => x.id === orderId);
     if (!o) return null;
-    fn(o); o.updatedAt = now(); write(id, j); ping(id);
+    fn(o); o.updatedAt = now(); o.ts = Date.now(); write(id, j); ping(id);
     return o;
   }
   const report = (o, role, text, kind) => o.reports.push({ role, text, kind: kind || "", at: now() });
@@ -479,9 +479,15 @@ module.exports = function ({ handle, invoke, workspace, progress, settings }) {
     text = String(text || "").trim();
     if (!text) throw new Error("AI 디렉터에게 할 말을 적어 주세요.");
     const j = read(id);
+    // 같은 일이 두 번 돌지 않게: 같은 말의 지시가 지금 돌고 있거나, '다시 진행'처럼 이어 달라는 말인데 이미 다른 지시가 돌고 있으면 새로 만들지 않는다
+    //   (예전엔 막힘 해결이 다시 보낸 지시 + 사용자의 '다시 진행'이 함께 돌아 장면 리스트가 두 배가 됐다)
+    const RUN = (x) => ["정리 중", "진행 중", "순서 대기"].includes(x.status) && (!x.ts || Date.now() - x.ts < 15 * 60000);
+    const generic = /^(다시|이어서|계속)\s*(진행|해|시작|가)/.test(text.replace(/\s+/g, " "));
+    const dupe = j.orders.find((x) => RUN(x) && (x.text === text || generic));
+    if (dupe) { update(id, dupe.id, (x) => report(x, "direction", "같은 일이 이미 진행 중이라 새로 시작하지 않고 이어서 하고 있어요.")); return read(id).orders.slice().reverse(); }
     // 지시마다 따로 바로 진행한다 (다른 사람·다른 지시 뒤에 줄 세우지 않음)
     const wait = false;
-    const o = { id: newId(), text, at: now(), status: wait ? "순서 대기" : "정리 중", steps: [{ key: "think", role: "direction", title: "지시 분석 · 작업 배분", status: wait ? "대기" : "진행 중" }], reports: [] };
+    const o = { id: newId(), text, at: now(), ts: Date.now(), status: wait ? "순서 대기" : "정리 중", steps: [{ key: "think", role: "direction", title: "지시 분석 · 작업 배분", status: wait ? "대기" : "진행 중" }], reports: [] };
     if (wait) report(o, "direction", "앞의 지시를 하고 있어서 끝나는 대로 바로 이어서 할게요. (기다리는 지시 " + ((queue.get(id) || []).length + 1) + "개)");
     j.orders.push(o); write(id, j); ping(id);
     const start = async () => {
@@ -602,7 +608,7 @@ module.exports = function ({ handle, invoke, workspace, progress, settings }) {
     (async () => {
       try {
         if (d.pick) { if (!file) throw new Error("프로그램 위치를 고르지 않았어요."); await invoke("edit:setAppPath", { kind: d.pick, file }); }
-        for (const a of d.act || []) await invoke(a, {}).catch((e) => { if (a !== "edit:psRestart") throw e; });
+        for (const a of d.act || []) await invoke(a, { id }).catch((e) => { if (a !== "edit:psRestart") throw e; });
         if (d.wait === "gemini") { const t0 = Date.now(); while (Date.now() - t0 < 180000) { const gs = await invoke("gemini:state", {}).catch(() => ({})); if (gs && gs.ready) break; await new Promise((ok) => setTimeout(ok, 4000)); } }
         if (d.engine) { const st = await invoke("setup:status", {}); const alt = st.codex && st.codex.loggedIn ? "codex" : "gemini"; await invoke("planner:setEngine", { engine: alt }); await invoke("planner:setAdEngine", { engine: alt }); update(id, orderId, (x) => report(x, "direction", "기획 담당을 " + (alt === "codex" ? "ChatGPT" : "Gemini") + "로 바꿨어요.")); }
       } catch (e) { setFix(id, orderId, [{ op: (o.fixOps || [])[0] || null, err: e.message || String(e) }]); return; }

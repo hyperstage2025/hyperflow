@@ -232,7 +232,9 @@ class Flow {
     await this.connect();
     const { targetInfos } = await this.cdp.send("Target.getTargets");
     const pages = targetInfos.filter((t) => t.type === "page");
-    let t = (this.pinned && pages.find((p) => p.targetId === this.pinned)) || (wantUrl && pages.find((p) => p.url.startsWith(wantUrl))) || pages.find((p) => /labs\.google\/fx\/.*flow|flow\.google/.test(p.url)) || pages.find((p) => !/runwayml\.com|gemini\.google\.com/.test(p.url));
+    // 프로젝트마다 자기 Flow 창: 주소가 정해져 있으면 그 주소의 탭이 먼저 (예전에 '지정 탭'으로 고른 탭이 다른 프로젝트 것이면 쓰지 않는다)
+    const pinT = this.pinned && pages.find((p) => p.targetId === this.pinned);
+    let t = (wantUrl && pages.find((p) => p.url.startsWith(wantUrl))) || (pinT && (!wantUrl || pinT.url.startsWith(wantUrl)) ? pinT : null) || pages.find((p) => /labs\.google\/fx\/.*flow|flow\.google/.test(p.url)) || pages.find((p) => !/runwayml\.com|gemini\.google\.com/.test(p.url));
     if (this.pinned && t && t.targetId !== this.pinned) this.pinned = null; // the chosen tab was closed
     if (!t) { const r = await this.cdp.send("Target.createTarget", { url: wantUrl || FLOW_HOME }); t = { targetId: r.targetId, url: wantUrl || FLOW_HOME }; }
     if (this.session && this.targetId === t.targetId) return this.session;
@@ -473,7 +475,7 @@ class Flow {
     await this.page(url);
     const cur = await this.eval("location.href");
     // the user pinned this tab: work on whatever Flow project it shows, never navigate it away
-    const pinnedProject = this.pinned && this.targetId === this.pinned && /\/project\//.test(cur);
+    const pinnedProject = this.pinned && this.targetId === this.pinned && /\/project\//.test(cur) && (!url || cur.startsWith(url));
     if (pinnedProject) this.pinnedUrl = cur.split("?")[0];
     else if (!url) throw new Error("생성할 Flow 프로젝트가 정해지지 않았습니다. 진행 단계에서 '생성할 창 지정'을 눌러 주세요.");
     else if (!cur.startsWith(url)) await this.goto(url);

@@ -72,7 +72,22 @@ module.exports = function ({ handle, invoke, workspace, settings, read, write, u
 
   // ---------- 시작 ----------
   handle("ad:auto", async ({ id, text }) => {
-    text = String(text || "").trim() || "넣어 둔 자료로 이미지 만들고 영상화해서 컷편집까지 해줘";
+    const raw = String(text || "").trim();
+    // '이어서 진행'·'다시 진행'은 새로 처음부터 하지 않는다: 돌고 있는 일이 있으면 그대로 두고, 멈춘 일이 있으면 멈춘 단계부터 잇는다
+    //   (예전엔 말할 때마다 자료 읽기부터 새로 돌아 장면 리스트가 겹겹이 쌓였다)
+    {
+      const generic = !raw || /^(이대로\s*)?(다시|이어서|계속)\s*(이어서\s*)?(진행|해|시작|가|만들)/.test(raw.replace(/\s+/g, " "));
+      const autos = read(id).orders.filter((x) => x.auto).slice().reverse();
+      const live = autos.find((x) => x.status === "진행 중" && (!x.ts || Date.now() - x.ts < 15 * 60000));
+      if (live && generic) { update(id, live.id, (x) => report(x, "direction", "지금 이 일을 하고 있어요. 새로 시작하지 않고 이어서 할게요.")); return read(id).orders.slice().reverse(); }
+      const stopped = autos.find((x) => x.status === "멈춤" || x.gate === "fix");
+      if (stopped && generic && autos[0] === stopped && (!stopped.ts || Date.now() - stopped.ts < 48 * 3600000)) {
+        update(id, stopped.id, (x) => { x.gate = null; for (const st of x.steps) if (st.status === "오류" || st.status === "진행 중") st.status = "대기"; x.status = "진행 중"; report(x, "direction", "멈췄던 단계부터 이어서 할게요."); });
+        runAuto(id, stopped.id).catch(() => {});
+        return read(id).orders.slice().reverse();
+      }
+    }
+    text = raw || "넣어 둔 자료로 이미지 만들고 영상화해서 컷편집까지 해줘";
     const m = readMode(text), L = learned();
     const want = { video: m.video || /^(video|motion)$/.test(pj(id).mode || ""), edit: m.edit };
     if (want.video && !/이미지만|영상\s*(은|는)\s*(빼|말고)/.test(text) && m.edit === false && /(완성|넣어\s*놔)/.test(text)) want.edit = true;

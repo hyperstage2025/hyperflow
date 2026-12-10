@@ -192,15 +192,18 @@ function flowBar() {
     '<button class="btn small ghost fbre" data-act="genRefresh" title="바뀐 내용 새로 불러오기 (5초마다 저절로도 확인해요)">' + ico("refresh") + "새로고침</button></div>";
 }
 function tabScenes() {
-  return flowBar() + tabScenes0();
+  const d = (G().dups || []).length;
+  const dup = d ? '<div class="dupbar"><b>같은 장면이 ' + d + "개 겹쳐 있어요.</b><span>지시가 두 번 돌면서 같은 기획이 한 번 더 들어간 장면이에요. 결과가 없는 쪽만 보관함으로 옮겨요 (좋음·채택·영상이 있는 장면은 그대로).</span>" + '<button class="btn small primary" data-act="genDedupe">겹친 장면 정리</button></div>' : "";
+  return flowBar() + dup + tabScenes0();
 }
+ACT.genDedupe = async () => { try { S.gen = await call("gen:dedupe", { id: S.cur.id }); render(); toast("겹친 장면을 보관함으로 옮겼어요."); } catch (e) { toast(e.message || String(e), true); } };
 function tabScenes0() {
   const g = G();
   if (!g.items.length) return emptyState("컷이 아직 없습니다", "Claude가 브리프·자료·스타일 가이드을 읽고 컷을 제안합니다. 직접 추가해도 됩니다.", btn("Claude로 컷 만들기", "genPlan", { ic: "spark", cls: "primary", data: { task: "scenes" } }) + btn("컷 추가", "genAdd", { ic: "plus" }));
   if (!GEN.cur || !g.items.find((x) => x.id === GEN.cur)) GEN.cur = g.items[0].id;
   const total = g.items.length, sel = g.items.filter((x) => GEN.sel.has(x.id));
   const runs = sel.reduce((n, x) => n + runsOf(x), 0);
-  const list = '<div class="slist"><div class="slhead"><label class="chk"><input type="checkbox" data-act="genSelAll"' + (total && GEN.sel.size === total ? " checked" : "") + "> 전체</label>" +
+  const list = '<div class="slist"><div class="slhead"><label class="chk"><input type="checkbox" data-act="genSelAll"' + (total && g.items.every((x) => GEN.sel.has(x.id)) ? " checked" : "") + "> 전체</label>" +
     '<span class="muted">' + sel.length + "개 선택 · Flow 요청 " + runs + "번</span>" + (sel.length ? '<button class="btn small ghost danger" data-act="genDelSel">' + ico("trash") + "선택 삭제</button>" : "") + "</div>" +
     g.items.map((it, i) => {
       const busy = g.state && g.state.running && g.state.item === it.id;
@@ -270,9 +273,8 @@ function aiConnHtml() {
   const flowCard = '<div class="card svc"><div class="svh"><span class="dot ' + flowState[1] + '"></span><div class="grow"><div class="cn">Google Flow</div><div class="muted">이미지 생성 · ' + esc(((S.settings && S.settings.flowModel) || "Nano Banana 2.1") + " · 생성할 때 고른 모델로 자동 전환") + "</div></div>" + pill(flowState[0], flowState[1]) + "</div>" +
     '<div class="svb">' + (f && f.pinned ? '<div class="kvl"><span>생성 위치</span><code>' + esc(f.pinned.title || "") + "</code></div>" + (f.pinned.project ? "" : '<div class="note err">지정한 탭이 아직 Flow 프로젝트 화면이 아닙니다. 그 탭에서 프로젝트를 열어 주세요.</div>') : "") +
     (g.flowUrl ? '<div class="kvl"><span>연결된 프로젝트</span><code>' + esc(g.flowUrl.replace(/^https?:\/\//, "")) + "</code></div>" : "") +
-    (!g.flowUrl && !(f && f.pinned) ? '<ol class="steps"><li>Flow 열기 (하이퍼 플로우 전용 창)</li><li>열린 창에서 구글 로그인 (처음 한 번)</li><li>생성할 Flow 프로젝트 열기</li><li>생성할 창 지정 → 화면 위 분홍 버튼 누르기</li></ol>' : "") + warn + "</div>" +
-    '<div class="svf">' + btn("Flow 열기", "genFlowOpen", { ic: "arrow" }) + btn(f && f.pinned ? "생성할 창 바꾸기" : "생성할 창 지정", "genFlowPick", { ic: "target", cls: f && f.pinned ? "" : "primary" }) +
-    (f && f.pinned ? btn("지정 풀기", "genFlowUnpin", { cls: "small ghost" }) : "") + "</div></div>";
+    '<p class="muted">Flow 생성 창은 프로젝트마다 따로 정해요 — 프로젝트 안에서 이미지·영상을 만들 때 Flow를 고르면 그 자리에서 [이 프로젝트용 Flow 새로 만들기]나 [열린 Flow 탭으로 지정]을 눌러요. 여기서는 처음 한 번 Flow 창을 열어 구글 로그인만 해 두면 돼요.</p>' + warn + "</div>" +
+    '<div class="svf">' + btn("Flow 열기 (로그인)", "genFlowOpen", { ic: "arrow" }) + (f && f.pinned ? btn("예전 '지정 탭' 풀기", "genFlowUnpin", { cls: "small ghost" }) : "") + "</div></div>";
   const eng = (p && p.engine) || "claude", cx = (p && p.codex) || null;
   const useBtn = (e) => eng === e ? pill("기획 담당", "run") : btn("기획 담당으로 쓰기", "genEngine", { cls: "small", data: { e } });
   if (!GEN.sites && !GEN.sitesLoading && typeof ACT.genSitesCheck === "function") { GEN.sitesLoading = true; ACT.genSitesCheck(true); }
@@ -534,14 +536,15 @@ function genRunDialog(items) {
       '<button class="tp' + (tool === "higgsfield" ? " on" : "") + '" data-tool="higgsfield"><b>Higgsfield</b><span>웹 구독 크레딧 · 모든 모델</span></button></div>' +
       '<div class="mdlpick" id="gModels"></div></div>' +
       '<p class="sub" id="gToolNote"></p>' +
-      '<div class="kvl gwhere" id="gWhere"><span>Flow 생성 위치</span><code>' + esc(GEN.flow && GEN.flow.pinned ? (GEN.flow.pinned.title || "지정한 탭") + " (지정한 탭)" : G().flowUrl ? G().flowUrl.replace(/^https?:\/\//, "") : "지정 안 됨 — 설정 > AI 연결에서 '생성할 창 지정'") + "</code></div>" +
+      '<div class="gwhere" id="gWhere">' + flowWinHtml() + "</div>" +
       (b.locked ? '<div class="note">' + ico("lock") + "<div>스타일 방향 적용 — 각 프롬프트 끝에 붙습니다<br><code>" + esc(b.promptCore) + "</code></div></div>" : '<div class="note err">스타일 방향이 확정되지 않아 컷마다 톤이 달라질 수 있습니다.</div>') +
       '<div class="confs">' + rows + "</div>" +
       '<div class="row end"><button class="btn" id="gNo">취소</button><button class="btn primary" id="gYes">' + ico("play") + "생성 시작 · " + total + "번</button></div>", "wide");
     let hfp = null;
     const yesState = () => { const y = $("#gYes", m); if (!y) return; const isHf = tool === "higgsfield", est = isHf && hfp ? hfp.est : null;
-      y.disabled = isHf && (!hfp || !hfp.model || (hfp.busy) || (est && !est.ok));
-      y.title = isHf && (!hfp || !hfp.model) ? "Higgsfield 모델을 고르세요" : "";
+      const noWin = tool === "flow" && !G().flowUrl;
+      y.disabled = noWin || (isHf && (!hfp || !hfp.model || (hfp.busy) || (est && !est.ok)));
+      y.title = noWin ? "이 프로젝트의 Flow 생성 창을 먼저 정해 주세요" : isHf && (!hfp || !hfp.model) ? "Higgsfield 모델을 고르세요" : "";
       if (!y.dataset.base) y.dataset.base = y.innerHTML;
       y.innerHTML = isHf && hfp && hfp.model ? (est && est.ok ? "승인 · 총 " + Number(est.total).toLocaleString() + " 크레딧으로 생성" : hfp.busy ? "크레딧 확인 중…" : "예상 크레딧 확인") : y.dataset.base; };
     const TN = { flow: "Google Flow", codex: "ChatGPT", gemini: "Gemini", higgsfield: "Higgsfield" };
@@ -568,9 +571,10 @@ function genRunDialog(items) {
     };
     m.querySelectorAll(".tp").forEach((b2) => (b2.onclick = () => {
       if (b2.classList.contains("off")) return toast("ChatGPT를 쓰려면 설정 > AI 연결의 ChatGPT 카드에서 [ChatGPT 로그인]을 눌러 주세요.", true);
-      tool = b2.dataset.tool; m.querySelectorAll(".tp").forEach((x) => x.classList.toggle("on", x === b2)); models(); note(); $("#gWhere", m).classList.toggle("hidden", tool !== "flow");
+      tool = b2.dataset.tool; m.querySelectorAll(".tp").forEach((x) => x.classList.toggle("on", x === b2)); models(); note(); $("#gWhere", m).classList.toggle("hidden", tool !== "flow"); yesState();
     }));
     models(); note(); $("#gWhere", m).classList.toggle("hidden", tool !== "flow");
+    bindFlowWin(m, yesState); yesState();
     // 기본 모델이 아직 없으면(힉스필드) 처음부터 펼쳐 둔다
     if (tool === "higgsfield" && !(S.settings && S.settings.hfImageModel)) { $("#gSel", m).classList.remove("collapsed"); summary(); }
     $("#gNo", m).onclick = () => { closeDialog(); resolve(null); };
@@ -810,7 +814,8 @@ Object.assign(ACT, {
   async genPalAdd() { (G().bible.palette = G().bible.palette || []).push({ hex: "#888888", name: "" }); await saveGen(); render(); },
 
   genSel(d) { if (GEN.sel.has(d.id)) GEN.sel.delete(d.id); else GEN.sel.add(d.id); render(); },
-  genSelAll() { if (GEN.sel.size === G().items.length) GEN.sel.clear(); else G().items.forEach((x) => GEN.sel.add(x.id)); render(); },
+  // 전체: 지금 보이는 컷이 다 체크돼 있으면 모두 풀고, 아니면 모두 체크 (다른 프로젝트·지운 컷의 체크가 남아 있어 '전체'가 안 풀리던 문제)
+  genSelAll() { const ids = G().items.map((x) => x.id); for (const k of [...GEN.sel]) if (!ids.includes(k)) GEN.sel.delete(k); const all = ids.length && ids.every((k) => GEN.sel.has(k)); if (all) ids.forEach((k) => GEN.sel.delete(k)); else ids.forEach((k) => GEN.sel.add(k)); render(); },
   async genAdd() {
     const it = { id: newId(), title: "컷 " + (G().items.length + 1), desc: "", prompt: "", refs: [], results: [], status: "대기", stage: "탐색", round: 1, variants: [], history: [] };
     G().items.push(it); GEN.sel.add(it.id); GEN.cur = it.id; S.tab = "scenes"; await saveGen(); render();
@@ -845,7 +850,7 @@ Object.assign(ACT, {
     const pick = await genRunDialog(items);
     if (!pick) return;
     const tool = pick.tool;
-    if (tool === "flow" && !G().flowUrl && !(GEN.flow && GEN.flow.pinned)) { S.tab = "queue"; render(); return toast("먼저 설정 > AI 연결에서 '생성할 창 지정'을 해 주세요.", true); }
+    if (tool === "flow" && !G().flowUrl) return toast("이 프로젝트의 Flow 생성 창을 먼저 정해 주세요 (생성 창의 'Flow 생성 창' 칸).", true);
     const r = await call("gen:run", { id: S.cur.id, itemIds: items.map((x) => x.id), approved: true, tool, model: pick.model, hfCost: pick.hfCost });
     if (r && r.queued) { G().state = Object.assign({}, G().state, { queued: r.queued }); toast("다른 프로젝트를 그리는 중이라 " + r.queued + "번째로 기다려요. 앞 작업이 끝나면 자동으로 시작해요."); render(); return; }
     G().state = Object.assign({}, G().state, { running: true }); render(); toast("생성을 시작했어요. 진행 상황은 '생성' 화면에서 볼 수 있어요.");
@@ -962,3 +967,37 @@ Object.assign(ACT, {
     render(); toast("05_납품에 와이드 파일을 저장했습니다.");
   },
 });
+
+// ---------- 이 프로젝트의 Flow 생성 창 (생성할 때 Flow를 고르면 그 자리에서 정한다 · 프로젝트마다 따로) ----------
+window.flowWinHtml = function () {
+  const u = (G() || {}).flowUrl || "", sh = (GEN.fwShared || []);
+  return '<div class="fwin" id="fWin"><div class="fwin-h"><b>이 프로젝트의 Flow 생성 창</b>' + (u ? '<code title="' + esc(u) + '">' + esc(u.replace(/^https?:\/\//, "")) + "</code>" : '<em>아직 없어요 — 아래 버튼으로 정해 주세요</em>') + "</div>" +
+    (u && sh.length ? '<p class="fwin-w">다른 프로젝트(' + esc(sh.slice(0, 3).join(", ")) + (sh.length > 3 ? " 외 " + (sh.length - 3) + "개" : "") + ")도 이 Flow 창을 같이 쓰고 있어요. 따로 쓰려면 [이 프로젝트용 Flow 새로 만들기]를 누르세요. 이미 만든 결과는 그대로 남아요.</p>" : "") +
+    '<div class="fwin-b"><button class="btn small' + (u ? "" : " primary") + '" data-fw="new">이 프로젝트용 Flow 새로 만들기</button><button class="btn small" data-fw="pick">열린 Flow 탭으로 지정</button><button class="btn small ghost" data-fw="paste">주소 붙여넣기</button></div>' +
+    '<div class="fwin-x" id="fwX"></div></div>';
+};
+window.bindFlowWin = function (root, onChange) {
+  const box = root.querySelector("#fWin"); if (!box) return;
+  const redraw = () => { const n = document.createElement("div"); n.innerHTML = flowWinHtml(); box.replaceWith(n.firstElementChild); window.bindFlowWin(root, onChange); if (onChange) onChange(); };
+  if (!GEN.fwFor || GEN.fwFor !== S.cur.id) { GEN.fwFor = S.cur.id; GEN.fwShared = []; call("gen:windows", { id: S.cur.id }).then((w) => { GEN.fwShared = w.flowShared || []; if (w.flowUrl !== G().flowUrl) G().flowUrl = w.flowUrl; if (root.querySelector("#fWin")) redraw(); }).catch(() => {}); }
+  const x = box.querySelector("#fwX");
+  const done = async (msg) => { const w = await call("gen:windows", { id: S.cur.id }).catch(() => null); if (w) { G().flowUrl = w.flowUrl; GEN.fwShared = w.flowShared || []; } toast(msg); redraw(); };
+  box.querySelectorAll("[data-fw]").forEach((b) => (b.onclick = async (e) => {
+    e.preventDefault(); const k = b.dataset.fw;
+    if (k === "new") {
+      b.disabled = true; b.textContent = "Flow에서 새 프로젝트를 만드는 중…";
+      try { await call("gen:newFlowFor", { id: S.cur.id }); await done("이 프로젝트 전용 Flow 프로젝트를 만들어 연결했어요."); }
+      catch (er) { toast(er.message || String(er), true); b.disabled = false; b.textContent = "이 프로젝트용 Flow 새로 만들기"; }
+    } else if (k === "pick") {
+      x.innerHTML = '<p class="muted">Flow 창의 탭을 확인하는 중…</p>';
+      let r; try { r = await call("flow:arm"); } catch (er) { x.innerHTML = '<p class="fwin-w">' + esc(er.message || String(er)) + "</p>"; return; }
+      const tabs = (r.tabs || []).filter((t) => t.flow || t.project);
+      x.innerHTML = tabs.length ? tabs.map((t) => '<div class="fwin-t"><span><b>' + esc(t.title || "Flow") + "</b><small>" + esc(t.url.replace(/^https?:\/\//, "").slice(0, 70)) + "</small></span>" + (t.project ? '<button class="btn small primary" data-tp="' + esc(t.targetId) + '">이 탭으로</button>' : '<em>프로젝트를 연 뒤 다시</em>') + "</div>").join("") : '<p class="muted">하이퍼 플로우가 연 Flow 창에 열린 탭이 없어요. [Flow 열기]로 창을 연 뒤 프로젝트를 열고 다시 눌러 주세요.</p>';
+      x.querySelectorAll("[data-tp]").forEach((tb) => (tb.onclick = async () => { try { const info = await call("flow:pin", { id: S.cur.id, targetId: tb.dataset.tp }); call("flow:disarm").catch(() => {}); if (info.pending) return toast("지금 생성 중이라, 진행 중인 장면이 끝나면 이 탭으로 바꿔요."); await done("이 프로젝트는 이 Flow 탭에서 생성해요."); } catch (er) { toast(er.message || String(er), true); } }));
+    } else if (k === "paste") {
+      x.innerHTML = '<div class="fwin-p"><input type="text" id="fwUrl" placeholder="https://flow.google.com/project/…"><button class="btn small primary" id="fwSave">연결</button></div>';
+      const i = x.querySelector("#fwUrl"); i.focus();
+      x.querySelector("#fwSave").onclick = async () => { try { await call("gen:setWindows", { id: S.cur.id, flowUrl: i.value.trim() }); await done("이 프로젝트의 Flow 창을 연결했어요."); } catch (er) { toast(er.message || String(er), true); } };
+    }
+  }));
+};

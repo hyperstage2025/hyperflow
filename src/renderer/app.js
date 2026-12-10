@@ -172,6 +172,7 @@ async function refreshAll() {
   S.projects = await call("projects:list");
 }
 async function openProject(id) {
+  if (typeof GEN !== "undefined" && GEN.sel && (!S.cur || S.cur.id !== id)) GEN.sel.clear(); // 다른 프로젝트의 체크가 남지 않게
   S.cur = await call("project:read", { id });
   S.gen = await call("gen:read", { id }).catch(() => null);
   if (S.sec >= S.cur.board.sections.length) S.sec = 0;
@@ -643,19 +644,9 @@ function projectDialog(p, isNew) {
     '<label class="f"><span>길이 (초)</span><input type="text" inputmode="numeric" id="pjSec" value="' + esc(p.seconds || "") + '" placeholder="30"></label>' +
     '<label class="f"><span>마감</span><input type="date" id="pjDue" value="' + esc(/^\d{4}-\d{2}-\d{2}$/.test(p.due || "") ? p.due : "") + '"></label></div>' +
     PJ_FIELDS.map(([k, l, ph]) => '<label class="f"><span>' + l + '</span><textarea id="pj_' + k + '" rows="2" placeholder="' + esc(ph) + '">' + esc(p[k] || "") + "</textarea></label>").join("") +
-    (isNew ? "" : '<div class="pjwin"><b>이 프로젝트의 생성 창</b><p>프로젝트마다 따로 써요. 비워 두면 처음 생성할 때 이 프로젝트 전용 Flow 프로젝트를 새로 만들어 연결해요.</p>' +
-      '<label class="f"><span>Flow 프로젝트 주소 (이미지·영상)</span><div class="pjwr"><input type="text" id="pjFlow" placeholder="https://flow.google.com/project/…"><button class="btn small" id="pjFlowNew" title="이 프로젝트 전용 Flow 프로젝트를 지금 새로 만들어 연결해요">새로 만들기</button></div></label><p class="pjwarn" id="pjFlowWarn" hidden></p>' +
-      '<label class="f"><span>Gemini 대화 주소 (기획 · 선택)</span><input type="text" id="pjGem" placeholder="비우면 일마다 새 대화 · 예: https://gemini.google.com/app/…"></label>' +
-      '<p class="pjnote">ChatGPT · Claude는 창 없이 일마다 따로 돌아서 프로젝트끼리 섞이지 않아요.</p></div>') +
-    '</div><div class="row end"><button class="btn" id="pjNo">취소</button><button class="btn primary" id="pjYes">' + (isNew ? "만들기" : "저장") + "</button></div>");
+'</div><div class="row end"><button class="btn" id="pjNo">취소</button><button class="btn primary" id="pjYes">' + (isNew ? "만들기" : "저장") + "</button></div>");
   m.querySelectorAll("[data-pjscr]").forEach((b) => (b.onclick = (e) => { e.preventDefault(); const [w, h] = b.dataset.pjscr.split("x"); $("#pjScrW", m).value = w; $("#pjScrH", m).value = h; const g = (a, c) => { while (c) { a = a % c; [a, c] = [c, a]; } return a; }; const d = g(+w, +h); $("#pjRatio", m).value = (w / d) + ":" + (h / d); }));
   $("#pjNo", m).onclick = closeDialog;
-  let win0 = null;
-  if (!isNew && S.cur) {
-    const showWin = (w) => { win0 = w; $("#pjFlow", m).value = w.flowUrl || ""; $("#pjGem", m).value = w.gemUrl || ""; const wn = $("#pjFlowWarn", m); if (w.flowShared && w.flowShared.length) { wn.hidden = false; wn.textContent = "이 Flow 창을 다른 프로젝트(" + w.flowShared.slice(0, 3).join(", ") + (w.flowShared.length > 3 ? " 외 " + (w.flowShared.length - 3) + "개" : "") + ")도 같이 쓰고 있어요. [새로 만들기]를 누르면 이 프로젝트만 따로 써요. (이미 만든 결과는 그대로 남아요)"; } else wn.hidden = true; };
-    call("gen:windows", { id: S.cur.id }).then(showWin).catch(() => {});
-    $("#pjFlowNew", m).onclick = async (e) => { e.preventDefault(); const b = e.currentTarget; b.disabled = true; b.textContent = "만드는 중…"; try { await call("gen:newFlowFor", { id: S.cur.id }); showWin(await call("gen:windows", { id: S.cur.id })); toast("이 프로젝트 전용 Flow 프로젝트를 만들어 연결했어요."); } catch (er) { toast(er.message || String(er), true); } b.disabled = false; b.textContent = "새로 만들기"; };
-  }
   $("#pjYes", m).onclick = async () => {
     const name = $("#pjName", m).value.trim();
     if (!name) return toast("프로젝트 이름을 입력하세요.", true);
@@ -666,7 +657,6 @@ function projectDialog(p, isNew) {
         const id = await call("project:create", { data: Object.assign({ styles: [] }, v) });
         closeDialog(); S.projects = await call("projects:list"); S.tab = "home"; await openProject(id);
       } else {
-        if (win0) { const fu = $("#pjFlow", m).value.trim(), gu = $("#pjGem", m).value.trim(); if (fu !== (win0.flowUrl || "") || gu !== (win0.gemUrl || "")) await call("gen:setWindows", { id: S.cur.id, flowUrl: fu, gemUrl: gu }); }
         const d = await call("project:read", { id: S.cur.id }); const pj = Object.assign(d.project || d, v);
         await call("project:save", { id: S.cur.id, project: pj }); S.cur.project = pj; S.projects = await call("projects:list").catch(() => S.projects);
         closeDialog(); toast("프로젝트 설정을 저장했어요."); render();

@@ -18,7 +18,10 @@
   function close(c) { c.classList.add("out"); setTimeout(() => c.remove(), 260); }
   function show(n) {
     if (!n || shown.has(n.nid)) return; shown.add(n.nid);
-    const c = document.createElement("div");
+    // 같은 프로젝트의 같은 알림이 또 오면 쌓지 않고 바꿔 끼운다
+    const key = (n.project || "") + "|" + (n.title || "");
+    box.querySelectorAll(".hfn").forEach((x) => { if (x.dataset.key === key) x.remove(); });
+    const c = document.createElement("div"); c.dataset.key = key;
     c.className = "hfn " + (n.mood || "idle"); c.dataset.nid = n.nid;
     const m = /^\[([^\]]+)\]\s*(.*)$/.exec(n.title || ""), pj = m ? m[1] : "", what = m ? m[2] : n.title || "";
     c.innerHTML = '<div class="hfn-ch">' + face(n.mood === "alert" ? "alert" : n.mood === "happy" ? "happy" : "work") + "</div>" +
@@ -27,8 +30,10 @@
     c.querySelector("[data-x]").onclick = () => close(c);
     c.querySelector("[data-cc]").onclick = () => window.hfPickChar();
     const go = c.querySelector("[data-go]"); if (go) go.onclick = () => window.hfNotifyGo(n);
+    // 본문 칸 왼쪽 아래에 맞춘다 (왼쪽 메뉴를 가리지 않게)
+    try { const mn = document.getElementById("main"); if (mn && !document.body.classList.contains("phone")) { const r = mn.getBoundingClientRect(); box.style.left = Math.round(r.left + 20) + "px"; box.style.width = Math.max(340, Math.min(460, r.width - 40)) + "px"; } } catch {}
     box.prepend(c);
-    while (box.children.length > 4) box.lastElementChild.remove();
+    while (box.children.length > 3) box.lastElementChild.remove();
     // 문제·확인이 필요한 알림은 사용자가 닫을 때까지 남겨 두고, 끝났다는 소식은 조금 뒤에 스스로 들어간다
     let t = null; const arm = () => { clearTimeout(t); if (n.mood !== "alert") t = setTimeout(() => close(c), 14000); };
     c.onmouseenter = () => clearTimeout(t); c.onmouseleave = arm; arm();
