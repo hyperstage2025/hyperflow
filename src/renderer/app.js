@@ -102,6 +102,7 @@ async function busy(text, fn) {
 let ES = null;
 function onEvent(e) {
     const d = JSON.parse(e.data);
+    if (d && typeof d === "object" && d.type === "gen" && d.engineAuto) { S.settings = Object.assign(S.settings || {}, { plannerEngine: d.engineAuto, adEngine: "" }); try { if (typeof GEN !== "undefined" && GEN.planner) GEN.planner.engine = GEN.planner.adEngine = d.engineAuto; } catch {} }
     if (d && typeof d === "object" && d.type === "gen") { if (window.onGenEvent) window.onGenEvent(d); return; }
     if (d && typeof d === "object" && d.type === "setup") { if (window.onSetupEvent) window.onSetupEvent(d); return; }
     if (d && typeof d === "object" && d.type === "plan2") { window.dispatchEvent(new Event("hf-plan2")); return; }

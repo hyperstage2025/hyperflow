@@ -49,6 +49,7 @@ function publicView() {
     textTool: s.textTool || "auto",
     plannerEngine: s.plannerEngine || "claude",
     adEngine: s.adEngine || "",
+    enginePicked: !!s.enginePicked,
     adModel: s.adModel || {},
     downloadDir: s.downloadDir || "",
     setupDone: !!s.setupDone,
@@ -86,7 +87,7 @@ function publicView() {
 
 function update(patch) {
   const s = load();
-  for (const k of ["workspace", "imageTool", "videoTool", "textTool", "plannerEngine", "adEngine", "adModel", "downloadDir", "setupDone", "flowSignedIn", "tourApp2", "tourProject5", "teamRoles", "flowModel", "videoModel", "videoCount", "videoRetry", "runwayModel", "runwayImageModel", "runwaySession", "gptModel", "imgTool", "vidTool", "hfImageModel", "hfVideoModel", "hfVideoDur", "roles", "plugins", "rolesDone", "company", "suggestLevel", "shareRoots", "teamRoot", "autopilot", "workWindow"]) if (patch[k] !== undefined) s[k] = patch[k];
+  for (const k of ["workspace", "imageTool", "videoTool", "textTool", "plannerEngine", "adEngine", "enginePicked", "adModel", "downloadDir", "setupDone", "flowSignedIn", "tourApp2", "tourProject5", "teamRoles", "flowModel", "videoModel", "videoCount", "videoRetry", "runwayModel", "runwayImageModel", "runwaySession", "gptModel", "imgTool", "vidTool", "hfImageModel", "hfVideoModel", "hfVideoDur", "roles", "plugins", "rolesDone", "company", "suggestLevel", "shareRoots", "teamRoot", "autopilot", "workWindow"]) if (patch[k] !== undefined) s[k] = patch[k];
   save(s);
   return publicView();
 }

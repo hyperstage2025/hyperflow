@@ -377,7 +377,7 @@ module.exports = function register({ handle, workspace, progress, settings, invo
     event({ log: "ChatGPT(Codex) 설치 완료 " + (st.version || "") });
     return Object.assign(planner.status(), { engine: engine(), codex: st });
   });
-  handle("planner:setEngine", ({ engine: e }) => { settings.update({ plannerEngine: e === "codex" || e === "gemini" ? e : "claude" }); return engine(); });
+  handle("planner:setEngine", ({ engine: e }) => { settings.update({ plannerEngine: e === "codex" || e === "gemini" ? e : "claude", enginePicked: true }); return engine(); });
   handle("plan:run", async ({ id, task, itemId, note, count }) => {
     // 같은 프로덕션의 기획이 돌고 있으면 막지 않고 끝날 때까지 순서를 기다린다 (동시 작업)
     if (plans.has(id)) event({ log: "같은 프로덕션의 기획이 끝나면 이어서 할게요 — 순서를 기다리는 중." });
@@ -833,8 +833,19 @@ module.exports = function register({ handle, workspace, progress, settings, invo
     st.flowSignedIn = st.flow.ready || !!settings.publicView().flowSignedIn;
     st.busy = setupBusy;
     st.setupDone = !!settings.publicView().setupDone;
+    // 기획·채팅 AI 기본값: 사용자가 직접 고르기 전까지는 이 PC에서 쓸 수 있는 구독을 따라 자동으로 맞춘다
+    //   Claude(로그인됨) → ChatGPT(Codex 로그인됨) → Gemini(구글 로그인만 있으면 됨, Flow와 같은 계정)
+    const s1 = settings.publicView();
+    const cl = st.claude || {}, cx = st.codex || {};
+    const auto = cl.found && cl.loggedIn !== false ? "claude" : cx.loggedIn ? "codex" : st.flowSignedIn ? "gemini" : "";
+    st.engine = { auto, picked: !!s1.enginePicked, planner: engine(), ad: adEngine() };
+    if (auto && !s1.enginePicked && (s1.plannerEngine !== auto || (s1.adEngine && s1.adEngine !== auto))) {
+      try { settings.update({ plannerEngine: auto, adEngine: "" }); st.engine.planner = st.engine.ad = auto; st.engine.changed = true; event({ engineAuto: auto, log: "기획·채팅 AI를 " + ({ claude: "Claude", codex: "ChatGPT", gemini: "Gemini" })[auto] + "로 맞췄어요 (이 PC에서 쓸 수 있는 구독 기준 · 설정에서 바꿀 수 있어요)" }); } catch {}
+    }
     return st;
   }
+  // 앱을 켤 때 한 번: 구독 상태를 보고 기본 AI를 맞춘다 (사용자가 고른 적이 있으면 건드리지 않음)
+  setTimeout(() => { try { if (!settings.publicView().enginePicked) setupStatus().catch(() => {}); } catch {} }, 9000);
   handle("setup:status", () => setupStatus());
   handle("setup:auto", async ({ codex: withCodex } = {}) => {
     if (setupBusy) throw new Error("이미 준비 중입니다.");
@@ -982,7 +993,7 @@ module.exports = function register({ handle, workspace, progress, settings, invo
   // AD 채팅 담당: 따로 고를 수 있다 (비워 두면 기획 담당과 같음)
   const adEngine = () => { const e = settings && settings.publicView().adEngine; return e === "codex" || e === "gemini" || e === "claude" ? e : engine(); };
   handle("planner:setAdEngine", ({ engine: e, model }) => {
-    const patch = { adEngine: e === "codex" || e === "gemini" || e === "claude" ? e : "" };
+    const patch = { adEngine: e === "codex" || e === "gemini" || e === "claude" ? e : "", enginePicked: true };
     if (model !== undefined && patch.adEngine) patch.adModel = Object.assign({}, settings.publicView().adModel || {}, { [patch.adEngine]: String(model || "").slice(0, 60) });
     settings.update(patch); return adEngine();
   });
