@@ -14,7 +14,7 @@ const adModelLabel = (e, m) => { const f = (AD_MODELS[e] || []).find((x) => x[0]
 const adEngLabel = () => { const e = adEngNow(), m = adModelNow(e); return AD_ENG[e] + (m ? " · " + adModelLabel(e, m) : ""); };
 const adEngSel = () => '<button class="wceng" data-act="wcEngMenu" title="AD 채팅 AI · 모델 바꾸기">' + esc(adEngLabel()) + ' <span aria-hidden="true">▾</span></button>';
 const CH = (window.CH = { open: false, msgs: [], busy: false, orders: {}, target: "auto", loaded: false, att: [] });
-  const ST = { "완료": "ok", "순서 대기": "run", "진행 중": "run", "정리 중": "run", "그리는 중": "run", "승인 대기": "warn", "멈춤": "err", "오류": "err" };
+  const ST = { "완료": "ok", "순서 대기": "run", "진행 중": "run", "정리 중": "run", "그리는 중": "run", "승인 대기": "warn", "확인 필요": "warn", "일부만 완료": "warn", "멈춤": "err", "오류": "err" };
   const ROLE = { direction: "AI 디렉터", planning: "기획", generate: "생성", review: "검수" };
   const el = document.createElement("aside"); el.id = "wchat"; document.body.appendChild(el);
 
@@ -33,7 +33,7 @@ const CH = (window.CH = { open: false, msgs: [], busy: false, orders: {}, target
   }
   const summary = () => {
     const all = Object.values(CH.orders).flat();
-    return { wait: all.filter((o) => o.status === "승인 대기").length, run: all.filter((o) => ["진행 중", "정리 중", "그리는 중"].includes(o.status)).length };
+    return { wait: all.filter((o) => o.status === "승인 대기" || o.status === "확인 필요").length, run: all.filter((o) => ["진행 중", "정리 중", "그리는 중"].includes(o.status)).length };
   };
 
   function orderCard(pid, oid) {
@@ -49,6 +49,7 @@ const CH = (window.CH = { open: false, msgs: [], busy: false, orders: {}, target
         : o.gate === "pick" ? A("wcGatePickOpen", "고르기 화면 열기", "", "check") + A("wcGatePicked", "고른 컷으로 계속", "primary", "arrow") : "")
       : o.status === "승인 대기"
       ? '<button class="btn small primary" data-act="wcDraw" data-pid="' + esc(pid) + '" data-order="' + esc(o.id) + '">' + ico("play") + (o.gate === "edit" ? "편집 보고 승인" : "승인하고 생성") + "</button>" + '<button class="btn small ghost" data-act="wcSkip" data-pid="' + esc(pid) + '" data-order="' + esc(o.id) + '">이번엔 생성하지 않기</button>'
+      : o.gate === "fix" && o.fix ? A("wcFix", esc(o.fix.allow || "허락하고 이어서"), "primary", "play") + A("wcFixSkip", "여기서 멈추기", "ghost")
       : o.status === "멈춤" ? '<button class="btn small" data-act="wcRetry" data-pid="' + esc(pid) + '" data-order="' + esc(o.id) + '">다시 이어서</button>' : "";
     return '<div class="wco ' + (ST[o.status] || "") + '"><div class="wcoh"><span class="pill ' + (ST[o.status] || "") + '">' + esc(o.status) + "</span>" +
       '<button class="wclink" data-act="wcOpen" data-pid="' + esc(pid) + '">' + esc(pname(pid)) + " 열기</button></div>" + steps + reps +
@@ -315,6 +316,16 @@ const CH = (window.CH = { open: false, msgs: [], busy: false, orders: {}, target
     },
     async wcOpen(d) { await openProject(d.pid); },
     async wcDraw(d) { await useProject(d.pid); await ACT.adDraw({ order: d.order }); CH.orders[d.pid] = HM.orders; paint(); },
+    // 막힘 해결: 허락하면 앱이 고치고 막힌 단계부터 이어서 한다
+    async wcFix(d) {
+      await useProject(d.pid);
+      const o = (CH.orders[d.pid] || []).find((x) => x.id === d.order) || {};
+      let file;
+      if (o.fix && o.fix.pick) { file = await call("dialog:pickApp", { title: o.fix.pick === "ae" ? "애프터 이펙트 실행 파일 고르기 (AfterFX.exe)" : "포토샵 실행 파일 고르기 (Photoshop.exe)" }).catch(() => null); if (!file) return toast("프로그램 위치를 고르지 않았어요.", true); }
+      try { CH.orders[d.pid] = await call("ad:fix", { id: d.pid, orderId: d.order, action: "go", file }); toast("고치고 이어서 할게요."); } catch (e) { toast(e.message || String(e), true); }
+      paint();
+    },
+    async wcFixSkip(d) { try { CH.orders[d.pid] = await call("ad:fix", { id: d.pid, orderId: d.order, action: "skip" }); } catch (e) { toast(e.message || String(e), true); } paint(); },
     async wcSkip(d) { await useProject(d.pid); await ACT.adSkip({ order: d.order }); CH.orders[d.pid] = HM.orders; paint(); },
     async wcGate(d) { await useProject(d.pid); if (window.autoGate) await window.autoGate(d.pid, d.order); CH.orders[d.pid] = await call("ad:list", { id: d.pid }); paint(); },
     async wcScenario(d) { if (await window.scenarioGate(d.pid, d.order)) { CH.orders[d.pid] = await call("ad:list", { id: d.pid }); paint(); } },

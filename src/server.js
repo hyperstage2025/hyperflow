@@ -96,6 +96,15 @@ handle("factory:launch", async () => {
 handle("shell:show", ({ target }) => platform.revealPath(workspace().inside(target)));
 handle("shell:url", ({ url }) => { if (/^https:\/\//.test(String(url))) platform.openUrl(url); return true; });
 // the system folder picker (only inside the desktop app)
+// 프로그램 위치 고르기 (포토샵·AE를 자동으로 못 찾을 때)
+handle("dialog:pickApp", async ({ title } = {}) => {
+  let dialog; try { dialog = require("electron").dialog; } catch { return null; }
+  if (!dialog || !dialog.showOpenDialog) return null;
+  let parent = null; try { const { BrowserWindow } = require("electron"); parent = BrowserWindow.getFocusedWindow() || BrowserWindow.getAllWindows().find((w) => w.isVisible()) || null; } catch {}
+  const opts = { title: title || "프로그램 고르기", properties: process.platform === "darwin" ? ["openFile", "treatPackageAsDirectory"] : ["openFile"], filters: process.platform === "win32" ? [{ name: "프로그램", extensions: ["exe"] }] : [] };
+  const r = parent ? await dialog.showOpenDialog(parent, opts) : await dialog.showOpenDialog(opts);
+  return r.canceled || !r.filePaths.length ? null : r.filePaths[0];
+});
 handle("dialog:pickFolder", async () => {
   let dialog;
   try { dialog = require("electron").dialog; } catch { return null; }
@@ -441,7 +450,7 @@ global.HF_CAPS = require("./toolcaps")({ handle, invoke, progress });
 require("./workchat")({ handle, invoke, progress, workspace });
 require("./share")({ handle, workspace, progress });
 require("./collab")({ handle, progress, workspace, settings, platform });
-require("./edit")({ handle, workspace, progress, invoke });
+require("./edit")({ handle, workspace, progress, invoke, settings });
 require("./feedback")({ handle, progress });
 require("./license")({ handle });
 // 데스크톱 앱 창 조작: 다른 앱(hyperflow ↔ hyperfactory) 열기 · 작게 보기 · 항상 위

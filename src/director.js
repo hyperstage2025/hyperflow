@@ -179,7 +179,7 @@ module.exports = function ({ handle, invoke, workspace, progress, settings }) {
   }
   const BRIEF_FIELDS = ["intent", "ratio", "seconds", "screen", "must", "avoid", "due", "purpose", "name"];
   async function applyOps(id, ops) {
-    const done = [], edits = [], after = [];
+    const done = [], edits = [], after = [], failed = [];
     let open = "";
     const hasEdit = (ops || []).some((x) => x && (x.op === "edit" || x.op === "layers"));
     for (const op of (ops || []).slice(0, 30)) {
@@ -188,6 +188,7 @@ module.exports = function ({ handle, invoke, workspace, progress, settings }) {
       if (!op || typeof op !== "object") continue;
       const g = await invoke("gen:read", { id });
       const items = g.items || [];
+      try {
       if (op.op === "trash") {
         const its = pickScenes(items, op);
         const picks = [];
@@ -261,6 +262,7 @@ module.exports = function ({ handle, invoke, workspace, progress, settings }) {
         }
         try { fs.mkdirSync(path.dirname(planF), { recursive: true }); fs.writeFileSync(planF, JSON.stringify(lp, null, 2), "utf8"); } catch {}
         done.push("레이어 분리 계획:\n" + lines2.map((l) => "  - " + l).join("\n"));
+        if (!Object.keys(lp).length || lines2.every((l) => /못했어요|건너뛰었어요/.test(l))) { const fl = lines2.find((l) => /못했어요/.test(l)); throw new Error(fl ? fl.replace(/^.*\(|\)$/g, "") : "레이어로 나눌 채택 컷이 없어요"); }
       } else if (op.op === "review") {
         const r = await reviewPick(id, op);
         done.push(...r); open = "pick";
@@ -274,8 +276,9 @@ module.exports = function ({ handle, invoke, workspace, progress, settings }) {
           edits.push({ itemId: it.id, title: it.title, mediaId: pickR.mediaId, file: pickR.file, action: String(op.action || "edit"), object: String(op.object || ""), prompt: String(op.prompt || ""), hex: String(op.hex || ""), why: String(op.why || "") });
         }
       }
+      } catch (e) { failed.push({ op, err: String(e && e.message || e) }); }
     }
-    return { done, open, edits, after };
+    return { done, open, edits, after, failed };
   }
 
   const SYNC_RULES = [
@@ -334,7 +337,11 @@ module.exports = function ({ handle, invoke, workspace, progress, settings }) {
           if (s.key === "ops") {
             const r = await applyOps(id, plan.ops);
             // 승인할 편집이 없으면 미뤄 둔 포토샵·AE·프리미어 작업을 바로 이어서 (버려지지 않게)
-            if (!r.edits.length && r.after.length) { try { const r2 = await applyOps(id, r.after); r.done.push(...r2.done); } catch (e) { r.done.push("이어서 하려던 작업 실패: " + (e.message || e)); update(id, orderId, (x) => report(x, "planning", "포토샵·애프터 이펙트 작업 실패: " + (e.message || e), "error")); } }
+            if (!r.edits.length && r.after.length) { const r2 = await applyOps(id, r.after); r.done.push(...r2.done); r.failed.push(...r2.failed); }
+            if (r.failed.length) {
+              update(id, orderId, (x) => { step(x, "ops").status = "오류"; if (r.done.length) report(x, "planning", r.done.map((t) => "· " + t).join("\n")); });
+              setFix(id, orderId, r.failed); return; // 막힌 이유·해결법을 보여 주고 허락을 기다린다 — '완료'로 넘어가지 않는다
+            }
             update(id, orderId, (x) => { step(x, "ops").status = "완료"; if (r.open) x.open = r.open; if (r.done.length || !r.edits.length) report(x, "planning", r.done.length ? r.done.map((t) => "· " + t).join("\n") : "정리할 게 없었어요."); });
             ping(id, null, { refresh: true, open: r.open || "" });
             if (r.edits.length) {
@@ -531,7 +538,8 @@ module.exports = function ({ handle, invoke, workspace, progress, settings }) {
           report(x, "direction", (plan.reply || "알겠어요. 팀에 나눠서 진행할게요.") + (Array.isArray(plan.plan) && plan.plan.length ? "\n" + plan.plan.map((p) => "· " + p).join("\n") : ""));
         });
       } catch (e) {
-        update(id, o.id, (x) => { x.steps[0].status = "오류"; x.status = "멈춤"; report(x, "direction", "지시를 정리하지 못했어요: " + (e.message || e) + " (설정에서 기획 담당 연결을 확인해 주세요)", "error"); });
+        update(id, o.id, (x) => { x.steps[0].status = "오류"; });
+        setFix(id, o.id, [{ op: null, err: e.message || String(e) }], { reorder: true });
         return;
       }
       run(id, o.id).catch(() => {});
@@ -560,6 +568,58 @@ module.exports = function ({ handle, invoke, workspace, progress, settings }) {
 
   // 그리기 담당이 기다리는 장면 (화면의 '확인하고 그리기'가 기존 승인 창을 연다)
   // Nano Banana 3 편집 승인 → 하나씩 실행
+  // ---------- 막힘 해결: 이유·해결법을 보여 주고, 허락하면 앱이 고친 뒤 막힌 단계부터 이어서 ----------
+  const FX = require("./fixes");
+  function setFix(id, orderId, failed, extra) {
+    const f0 = failed[0], d = FX.diagnose(f0 && f0.err);
+    update(id, orderId, (x) => {
+      x.fixN = (x.fixN || 0) + 1;
+      x.gate = "fix"; x.status = "확인 필요"; x.fix = { code: d.code, why: d.why, how: d.how, allow: d.allow, pick: d.pick || "", detail: d.detail || "" };
+      x.fixOps = failed.map((f) => f.op).filter(Boolean); if (extra && extra.reorder) x.fixReorder = true;
+      report(x, "direction", "막혔어요: " + d.why + (d.detail && d.detail !== d.why ? "\n(" + d.detail + ")" : "") + "\n해결: " + d.how + (failed.length > 1 ? "\n같이 막힌 작업: " + failed.map((f) => f.op && f.op.op).filter(Boolean).join(", ") : ""), "error");
+    });
+    ping(id, { title: "하이퍼 플로우 · 확인이 필요해요", body: d.why.slice(0, 90) }, { refresh: true });
+  }
+  async function finishOrder(id, orderId, done) {
+    update(id, orderId, (x) => { x.gate = null; x.fix = null; x.fixOps = null; if (done && done.length) report(x, "planning", done.map((t) => "· " + t).join("\n")); });
+    // 지시에 있던 일이 다 됐는지 다시 확인하고 끝낸다
+    const o2 = (read(id).orders || []).find((x) => x.id === orderId) || {};
+    const W = o2.want || intentsOf(o2.text);
+    const doneTxt = (o2.reports || []).map((r) => r.text).join("\n");
+    const miss = [];
+    if (W.layer && !/PSD|레이어/.test(doneTxt)) miss.push("레이어 분리");
+    if (W.ae && !/애프터 이펙트 프로젝트/.test(doneTxt)) miss.push("애프터 이펙트 장면");
+    if (miss.length) { setFix(id, orderId, [{ op: null, err: "아직 하지 못한 일: " + miss.join(", ") }]); return; }
+    update(id, orderId, (x) => { x.status = "완료"; report(x, "direction", "지시하신 일을 마쳤어요.", "done"); });
+    ping(id, { title: "하이퍼 플로우 · AI 디렉터", body: "지시하신 일을 마쳤어요." }, { refresh: true });
+  }
+  handle("ad:fix", async ({ id, orderId, action, file }) => {
+    const o = read(id).orders.find((x) => x.id === orderId);
+    if (!o || o.gate !== "fix") throw new Error("확인을 기다리는 작업이 없어요.");
+    if (action === "skip") { update(id, orderId, (x) => { x.gate = null; x.status = "멈춤"; report(x, "direction", "여기서 멈췄어요. 같은 지시를 다시 보내거나 [다시 이어서]를 누르면 막힌 단계부터 해요."); }); return read(id).orders.slice().reverse(); }
+    const d = FX.RULES.find((r) => r.code === (o.fix && o.fix.code)) || {};
+    update(id, orderId, (x) => { x.gate = null; x.status = "진행 중"; report(x, "direction", "허락 확인했어요. " + (d.how ? "고치는 중: " + d.how : "다시 시도할게요.")); });
+    (async () => {
+      try {
+        if (d.pick) { if (!file) throw new Error("프로그램 위치를 고르지 않았어요."); await invoke("edit:setAppPath", { kind: d.pick, file }); }
+        for (const a of d.act || []) await invoke(a, {}).catch((e) => { if (a !== "edit:psRestart") throw e; });
+        if (d.wait === "gemini") { const t0 = Date.now(); while (Date.now() - t0 < 180000) { const st = await invoke("planner:status", { force: true }).catch(() => ({})); if (st.gemini && st.gemini.ready) break; await new Promise((ok) => setTimeout(ok, 4000)); } }
+        if (d.engine) { const st = await invoke("setup:status", {}); const alt = st.codex && st.codex.loggedIn ? "codex" : "gemini"; await invoke("planner:setEngine", { engine: alt }); await invoke("planner:setAdEngine", { engine: alt }); update(id, orderId, (x) => report(x, "direction", "기획 담당을 " + (alt === "codex" ? "ChatGPT" : "Gemini") + "로 바꿨어요.")); }
+      } catch (e) { setFix(id, orderId, [{ op: (o.fixOps || [])[0] || null, err: e.message || String(e) }]); return; }
+      // 지시 해석 단계에서 막혔던 것은 지시를 다시 보낸다
+      if (o.fixReorder || !(o.fixOps || []).length && !(d.ops || []).length) {
+        update(id, orderId, (x) => { x.status = "완료"; report(x, "direction", "고쳤어요. 같은 지시를 다시 진행해요.", "done"); });
+        await invoke("ad:order", { id, text: o.text }); return;
+      }
+      if ((o.fixN || 0) >= 4) { update(id, orderId, (x) => { x.status = "멈춤"; report(x, "direction", "여러 번 고쳐 봤지만 같은 곳에서 막혀요. 진단 기록을 남겼어요 — 개발 요청이 필요해요: " + ((o.fix && o.fix.detail) || ""), "error"); }); return; }
+      const r = await applyOps(id, (d.ops || []).concat(o.fixOps || []));
+      if (!r.edits.length && r.after.length) { const r2 = await applyOps(id, r.after); r.done.push(...r2.done); r.failed.push(...r2.failed); }
+      if (r.failed.length) return setFix(id, orderId, r.failed);
+      if (r.edits.length) { update(id, orderId, (x) => { x.edits = r.edits; x.afterOps = r.after; x.gate = "edit"; x.status = "승인 대기"; report(x, "generate", "레이어로 뽑을 요소 " + r.edits.length + "개를 승인해 주세요 (Flow)."); }); ping(id, { title: "하이퍼 플로우 · 승인이 필요해요", body: "레이어 추출 " + r.edits.length + "건" }, { refresh: true }); return; }
+      await finishOrder(id, orderId, r.done);
+    })().catch((e) => setFix(id, orderId, [{ op: null, err: e.message || String(e) }]));
+    return read(id).orders.slice().reverse();
+  });
   handle("ad:editRun", async ({ id, orderId, skip }) => {
     const o = read(id).orders.find((x) => x.id === orderId);
     if (!o || o.gate !== "edit") throw new Error("편집 승인을 기다리는 작업이 없어요.");
@@ -571,11 +631,15 @@ module.exports = function ({ handle, invoke, workspace, progress, settings }) {
         try { await invoke("gen:flowEdit", { id, itemId: e.itemId, mediaId: e.mediaId, action: e.action, object: e.object, prompt: e.prompt, hex: e.hex, approved: true }); lines.push("· " + e.title + ": 완료"); }
         catch (err) { lines.push("· " + e.title + ": 실패 — " + (err.message || err)); }
       }
-      let tail = "";
-      if ((o.afterOps || []).length && lines.some((l) => /완료/.test(l))) {
-        try { const r2 = await applyOps(id, o.afterOps); tail = r2.done.length ? "\n이어서: " + r2.done.join(" / ") : ""; } catch (err) { tail = "\n이어서 하려던 작업 실패: " + (err.message || err); }
+      let tail = "", failed = [];
+      const okAny = lines.some((l) => /완료/.test(l));
+      if ((o.afterOps || []).length && okAny) {
+        try { const r2 = await applyOps(id, o.afterOps); tail = r2.done.length ? "\n이어서: " + r2.done.join(" / ") : ""; failed = r2.failed || []; } catch (err) { failed = [{ op: o.afterOps[0], err: err.message || String(err) }]; }
       }
-      update(id, orderId, (x) => { const s2 = step(x, "edit"); if (s2) s2.status = lines.some((l) => /완료/.test(l)) ? "완료" : "오류"; x.status = "완료"; x.open = "cands"; report(x, "review", "편집 결과를 고르기 화면에 넣었어요.\n" + lines.join("\n") + tail, "done"); });
+      if (!okAny) failed = [{ op: null, err: (lines.find((l) => /실패/.test(l)) || "편집이 하나도 되지 않았어요").replace(/^· [^:]+: 실패 — /, "") }];
+      update(id, orderId, (x) => { const s2 = step(x, "edit"); if (s2) s2.status = okAny ? "완료" : "오류"; x.open = "cands"; report(x, "review", "편집 결과를 고르기 화면에 넣었어요.\n" + lines.join("\n") + tail); });
+      if (failed.length) { setFix(id, orderId, failed); return; }
+      await finishOrder(id, orderId, []);
       ping(id, { title: "하이퍼 플로우 · 편집 완료", body: lines.join(" ").slice(0, 100) }, { refresh: true, open: "cands" });
     })().catch(() => {});
     return read(id).orders.slice().reverse();

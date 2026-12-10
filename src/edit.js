@@ -22,7 +22,9 @@ function adobeDirs() {
   if (isMac && fs.existsSync("/Applications")) for (const n of fs.readdirSync("/Applications")) if (/^Adobe /.test(n)) out.push(path.join("/Applications", n));
   return out.sort().reverse(); // 최신 버전 먼저
 }
+let APP_OVERRIDE = {}; // 설정에서 직접 고른 프로그램 위치 (자동으로 못 찾을 때)
 function findApp(kind) {
+  const o = APP_OVERRIDE[kind]; if (o && fs.existsSync(o)) return { name: path.basename(o), path: o };
   for (const d of adobeDirs()) {
     const n = path.basename(d);
     if (kind === "ps" && /^Adobe Photoshop( 20\d\d)?( \(Beta\))?$/i.test(n)) { const f = isWin ? path.join(d, "Photoshop.exe") : fs.readdirSync(d).find((x) => /\.app$/.test(x)); if (f && (isWin ? fs.existsSync(f) : true)) return { name: n, path: isWin ? f : path.join(d, f) }; }
@@ -67,7 +69,7 @@ function runAe(app, jsx) {
 const waitFile = (f, ms) => new Promise((ok, bad) => { const t0 = Date.now(); const tick = () => { if (fs.existsSync(f)) return ok(); if (Date.now() - t0 > ms) return bad(new Error("시간이 너무 오래 걸립니다. 프로그램 창에 확인 메시지가 떠 있는지 봐 주세요.")); setTimeout(tick, 1500); }; tick(); });
 
 // ---------- 포토샵: 레이어 분리 PSD ----------
-function psJsx(jobs, done, target) {
+function psJsx(jobs, done, target, live) {
   return `#target photoshop
 app.displayDialogs = DialogModes.NO;
 var jobs = ${JSON.stringify(jobs.map((j) => ({ src: j.src.replace(/\\/g, "/"), out: j.out.replace(/\\/g, "/"), layers: (j.layers || []).map((l) => ({ file: l.file.replace(/\\/g, "/"), name: l.name })) })))};
@@ -88,6 +90,7 @@ function placeLayers(doc, list, above){
       var nl = src.duplicate(doc, ElementPlacement.PLACEATBEGINNING);
       ld.close(SaveOptions.DONOTSAVECHANGES); app.activeDocument = doc;
       nl.name = "레이어 " + (q + 1) + " · " + (list[q].name || "물체"); nl.move(above, ElementPlacement.PLACEBEFORE); above = nl;
+      if (${live ? "true" : "false"}) { try { app.refresh(); } catch (er) {} } // 라이브 모드: 레이어가 하나씩 들어가는 과정을 보여 준다
       out.push(nl);
     } catch (e) { log.push({ out: list[q].file, ok: false, note: "NB3 레이어를 넣지 못함: " + e }); try { app.activeDocument = doc; } catch (e2) {} }
   }
@@ -178,7 +181,7 @@ for (var i = 0; i < jobs.length; i++) {
     base.visible = false; plate.visible = true; subj.visible = true; for (var t3 = 0; t3 < nb3.length; t3++) nb3[t3].visible = true;
     var o = new PhotoshopSaveOptions(); o.layers = true; o.alphaChannels = true;
     doc.saveAs(File(j.out), o, true);
-    doc.close(SaveOptions.DONOTSAVECHANGES);
+    if (${live ? "true" : "false"}) { try { app.refresh(); } catch (er) {} } else doc.close(SaveOptions.DONOTSAVECHANGES); // 라이브 모드: 만든 PSD를 열어 둔 채로 보여 준다
     log.push({ out: j.out, ok: true, note: note, fill: fill });
   } catch (e) { log.push({ out: j.out, ok: false, note: String(e) + " (line " + e.line + ")" }); try { app.activeDocument.close(SaveOptions.DONOTSAVECHANGES); } catch (e3) {} }
 }
@@ -188,16 +191,22 @@ log.toSource();
 }
 
 // ---------- 애프터 이펙트: PSD → 컴프 + 깊이감 카메라 ----------
-function aeJsx(jobs, aep, secs, fps, errf, target) {
+function aeJsx(jobs, aep, secs, fps, errf, target, opt) {
+  opt = opt || {};
   return `app.beginSuppressDialogs();
+try { app.preferences.savePrefAsLong("Main Pref Section", "Pref_SCRIPTING_FILE_NETWORK_SECURITY", 1); } catch (ep0) {}
+var KEEP = ${opt.append ? "true" : "false"}, LIVE = ${opt.live ? "true" : "false"};
 var errs = [];
 var jobs = ${JSON.stringify(jobs.map((j) => ({ psd: j.psd.replace(/\\/g, "/"), name: j.name, plan: j.plan || null })))};
 var loopLog = [];
 var proj = app.project;
 // 열려 있던 작업은 먼저 저장해 두고(제목 없는 작업은 임시 보관 파일로) 새 프로젝트에서 만든다
 try { if (proj.file !== null && proj.dirty) proj.save(); else if (proj.file === null && proj.numItems > 0) proj.save(File(${jsStr(aep.replace(/\.aep$/i, "_열려있던작업_보관.aep"))})); } catch (e0) { errs.push("keep: " + e0); }
-if (proj.numItems > 0 || proj.file !== null) { app.newProject(); proj = app.project; }
-var folder = proj.items.addFolder("하이퍼 플로우 장면");
+// 한 장면씩 나눠 만든다: 첫 장면은 새 프로젝트, 다음 장면부터는 같은 프로젝트를 열어 이어서
+if (KEEP) { var AF = File(${jsStr(aep)}); if (!(proj.file && proj.file.fsName === AF.fsName)) { if (AF.exists) { app.open(AF); proj = app.project; } } }
+else if (proj.numItems > 0 || proj.file !== null) { app.newProject(); proj = app.project; }
+var folder = null; for (var fi = 1; fi <= proj.numItems; fi++) if (proj.item(fi) instanceof FolderItem && proj.item(fi).name === "하이퍼 플로우 장면") folder = proj.item(fi);
+if (!folder) folder = proj.items.addFolder("하이퍼 플로우 장면");
 for (var i = 0; i < jobs.length; i++) {
   try {
     var io = new ImportOptions(File(jobs[i].psd)); io.importAs = ImportAsType.COMP;
@@ -261,11 +270,13 @@ for (var i = 0; i < jobs.length; i++) {
         if (diff > 0.5) bad.push(LL.name + " " + props[pi] + " 차이 " + diff.toFixed(2));
       }
     }
+    if (LIVE) { try { comp.openInViewer(); comp.time = 0; } catch (ev) {} }
     loopLog.push(jobs[i].name + ": " + (bad.length ? "이음새 확인 필요 — " + bad.join(", ") : "루프 이음새 OK (" + (comp.numLayers - 1) + "개 레이어)"));
   } catch (e) { errs.push(jobs[i].name + ": " + e); }
 }
 try { proj.save(File(${jsStr(aep)})); } catch (e4) { errs.push("save: " + e4); }
-try { var lf = File(${jsStr(aep.replace(/\.aep$/i, "_루프검사.txt"))}); lf.encoding = "UTF-8"; lf.open("w"); lf.write(loopLog.join("\\n")); lf.close(); } catch (el2) {}
+try { var lf = File(${jsStr(aep.replace(/\.aep$/i, "_루프검사.txt"))}); lf.encoding = "UTF-8"; lf.open(KEEP ? "a" : "w"); lf.write(loopLog.join("\\n")); lf.close(); } catch (el2) {}
+try { var okf = File(${jsStr(errf.replace(/\.txt$/, "_ok.txt"))}); okf.open("w"); okf.write("ok"); okf.close(); } catch (eo) {}
 if (errs.length) { var ef = File(${jsStr(errf)}); ef.encoding = "UTF-8"; ef.open("w"); ef.write(errs.join("\\n")); ef.close(); }
 app.endSuppressDialogs(false);
 `;
@@ -298,7 +309,26 @@ function premiereXml(name, clips, fps, w, h) {
     `<media><video><format><samplecharacteristics><width>${w}</width><height>${h}</height><rate><timebase>${tb}</timebase></rate></samplecharacteristics></format><track>${items}</track></video><audio><track/></audio></media></sequence></xmeml>\n`;
 }
 
-module.exports = function ({ handle, workspace, invoke, progress }) {
+module.exports = function ({ handle, workspace, invoke, progress, settings }) {
+  const pv = () => { try { return (settings && settings.publicView()) || {}; } catch { return {}; } };
+  const syncApps = () => { const v = pv(); APP_OVERRIDE = { ps: v.psPath || "", ae: v.aePath || "", pr: v.prPath || "" }; };
+  syncApps();
+  const liveMode = () => pv().workWindow !== "back"; // 라이브: 포토샵·AE 작업 과정을 보여 줌 / 사일런트: 뒤에서
+  // 자동으로 못 찾은 프로그램 위치를 사용자가 직접 고른다
+  handle("edit:setAppPath", ({ kind, file }) => {
+    if (!["ps", "ae", "pr"].includes(kind)) throw new Error("알 수 없는 프로그램");
+    if (!file || !fs.existsSync(file)) throw new Error("파일을 찾지 못했어요: " + file);
+    settings.update({ [kind + "Path"]: file }); syncApps(); return findApp(kind);
+  });
+  // 포토샵 끄기 (스크립트 확인창 설정을 적용하려면 다시 켜야 한다) — 사용자가 허락했을 때만
+  handle("edit:psRestart", async () => {
+    const ps = findApp("ps"); if (!ps) throw new Error("이 PC에서 포토샵을 찾지 못했습니다.");
+    await runPs("#target photoshop\ntry { executeAction(charIDToTypeID('quit'), undefined, DialogModes.NO); } catch (e) {}", ps).catch(() => {});
+    await new Promise((ok) => setTimeout(ok, 8000));
+    const p = spawn(ps.path, [], { detached: true, stdio: "ignore" }); p.on("error", () => {}); p.unref();
+    await new Promise((ok) => setTimeout(ok, 20000));
+    return { ok: true };
+  });
   const projDir = (id) => workspace().projDir(id);
   const outDir = (id) => { const d = path.join(projDir(id), EDIT_DIR); fs.mkdirSync(d, { recursive: true }); return d; };
   const fileUrl = (p) => "/file?p=" + encodeURIComponent(p) + "&t=" + Math.floor(fs.statSync(p).mtimeMs);
@@ -346,15 +376,22 @@ module.exports = function ({ handle, workspace, invoke, progress }) {
     const src = (await sources(id)).filter((x) => x.kind === "image" && (!keys || keys.includes(x.key)));
     if (!src.length) throw new Error("레이어로 나눌 A컷 이미지를 골라 주세요.");
     const od = outDir(id), jobs = src.map((x) => ({ src: x.file, layers: x.layers || [], out: path.join(od, unique(od, safe(x.scene) + "_레이어", ".psd")) }));
-    const done = path.join(tmpDir(), "ps_done_" + Date.now() + ".txt");
-    progress("포토샵에서 레이어를 나누는 중입니다… (" + jobs.length + "장)");
     const sz = /^(\d+)x(\d+)$/.exec(String(size || (await editDefaults(id, await sources(id))).size).replace(/\s*[x×]\s*/, "x"));
-    await runPs(psJsx(jobs, done, sz ? [+sz[1], +sz[2]] : null), ps);
-    await waitFile(done, 15 * 60000).catch(() => {});
+    // 한 번에 전부 넣지 않고 장면 하나씩: 한 장이 실패해도 나머지는 계속, 실패한 장은 한 번 더 시도
+    let notes = "";
+    for (let k = 0; k < jobs.length; k++) {
+      const j = jobs[k];
+      for (let tryN = 1; tryN <= 2 && !fs.existsSync(j.out); tryN++) {
+        const done = path.join(tmpDir(), "ps_done_" + Date.now() + "_" + k + ".txt");
+        progress("포토샵 " + (k + 1) + "/" + jobs.length + ": " + path.basename(j.out, ".psd") + (tryN > 1 ? " (다시 시도)" : "") + (liveMode() ? " — 포토샵 창에서 과정을 볼 수 있어요" : ""));
+        await runPs(psJsx([j], done, sz ? [+sz[1], +sz[2]] : null, liveMode()), ps);
+        await waitFile(done, 6 * 60000).catch(() => {});
+        try { notes += fs.readFileSync(done, "utf8"); } catch {}
+      }
+    }
     const made = jobs.filter((j) => fs.existsSync(j.out));
-    let notes = ""; try { notes = fs.readFileSync(done, "utf8"); } catch {}
     // 실패 이유를 그대로 알린다 (확인창 탓으로 돌리지 않기)
-    if (!made.length) { const why = (notes.match(/note:"([^"]+)"/) || [])[1]; throw new Error(why ? "포토샵 스크립트가 실패했어요: " + why : notes ? "포토샵이 PSD를 저장하지 못했어요." : "포토샵이 작업을 끝내지 못했어요. 포토샵 창에 확인 메시지가 떠 있으면 눌러 주시고 다시 시도해 주세요."); }
+    if (!made.length) { const why = (notes.match(/note:"([^"]+)"/) || [])[1]; throw new Error((why ? "포토샵 스크립트가 실패했어요: " + why : notes ? "포토샵이 PSD를 저장하지 못했어요." : "포토샵이 작업을 끝내지 못했어요 (응답 없음).") + " [PS_STUCK]"); }
     try { process.emit("hs-notify", { title: "하이퍼 플로우 · 포토샵 레이어", body: "PSD " + made.length + "개를 만들었어요. 05_편집 폴더", tag: "edit-ps", kind: "edit" }); } catch {}
     return { made: made.map((j) => j.out), notes: (notes.match(/note:"([^"]+)"/g) || []).map((x) => x.slice(6, -1)).filter(Boolean).join(" / "), outputs: listOut(id) };
   });
@@ -372,10 +409,25 @@ module.exports = function ({ handle, workspace, invoke, progress }) {
     const errf = path.join(tmpDir(), "ae_err_" + Date.now() + ".txt");
     const dflt = await editDefaults(id, await sources(id));
     const sz = /^(\d+)x(\d+)$/.exec(String(size || dflt.size).replace(/\s*[x×]\s*/, "x"));
-    runAe(ae, aeJsx(jobs, aep, secs || dflt.still, fps || dflt.fps, errf, sz ? [+sz[1], +sz[2]] : null));
-    await waitFile(aep, 15 * 60000).catch((e) => { let t = ""; try { t = fs.readFileSync(errf, "utf8"); } catch {} throw t ? new Error("애프터 이펙트 오류: " + t.slice(0, 200)) : e; });
+    // 장면 하나씩 컴프를 만든다 (첫 장면이 프로젝트를 만들고, 다음부터 같은 프로젝트에 이어서) — 실패한 장면만 한 번 더
+    const fails = [];
+    for (let k = 0; k < jobs.length; k++) {
+      let ok = false, why = "";
+      for (let tryN = 1; tryN <= 2 && !ok; tryN++) {
+        const ef = path.join(tmpDir(), "ae_err_" + Date.now() + "_" + k + ".txt"), okf = ef.replace(/\.txt$/, "_ok.txt");
+        progress("애프터 이펙트 " + (k + 1) + "/" + jobs.length + ": " + jobs[k].name + (tryN > 1 ? " (다시 시도)" : "") + (liveMode() ? " — AE 창에서 컴프가 열려요" : ""));
+        runAe(ae, aeJsx([jobs[k]], aep, secs || dflt.still, fps || dflt.fps, ef, sz ? [+sz[1], +sz[2]] : null, { append: k > 0 && fs.existsSync(aep), live: liveMode() }));
+        try { await waitFile(okf, (k === 0 && tryN === 1 ? 6 : 4) * 60000); } catch (e) { why = e.message; }
+        let t = ""; try { t = fs.readFileSync(ef, "utf8"); } catch {}
+        ok = fs.existsSync(okf) && fs.existsSync(aep); if (t) why = t.slice(0, 200);
+      }
+      if (!ok) fails.push(jobs[k].name + ": " + (why || "끝나지 않음"));
+    }
+    if (!fs.existsSync(aep)) throw new Error("애프터 이펙트가 프로젝트를 저장하지 못했어요. " + (fails[0] || "") + " [AE_STUCK]");
+    if (fails.length === jobs.length) throw new Error("애프터 이펙트에서 장면을 하나도 만들지 못했어요: " + fails[0] + " [AE_STUCK]");
     try { process.emit("hs-notify", { title: "하이퍼 플로우 · 애프터 이펙트", body: "컴프 " + jobs.length + "개를 담은 프로젝트를 만들었어요. 렌더는 확인 후에 걸어 주세요.", tag: "edit-ae", kind: "edit" }); } catch {}
-    return { aep, outputs: listOut(id) };
+    let loop = ""; try { loop = fs.readFileSync(aep.replace(/\.aep$/i, "_루프검사.txt"), "utf8"); } catch {}
+    return { aep, outputs: listOut(id), fails, loop };
   });
 
   handle("edit:premiere", async ({ id, keys, stillSec, videoSec, fps, size }) => {
