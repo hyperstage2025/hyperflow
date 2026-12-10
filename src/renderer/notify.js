@@ -26,10 +26,15 @@
     const m = /^\[([^\]]+)\]\s*(.*)$/.exec(n.title || ""), pj = m ? m[1] : "", what = m ? m[2] : n.title || "";
     c.innerHTML = '<div class="hfn-ch">' + face(n.mood === "alert" ? "alert" : n.mood === "happy" ? "happy" : "work") + "</div>" +
       '<div class="hfn-b">' + (pj ? '<span class="hfn-pj">' + esc2(pj) + "</span>" : "") + "<b>" + esc2(what) + "</b><p>" + esc2(n.body || "") + "</p>" +
-      '<div class="hfn-row">' + (n.project ? '<button class="btn small primary" data-go>바로 가기</button>' : "") + '<button class="btn small ghost" data-x>닫기</button><span class="sp"></span><button class="linkbtn hfn-cc" data-cc title="알림에 나오는 내 캐릭터 바꾸기">캐릭터 바꾸기</button></div></div>';
+      '<div class="hfn-row">' + (n.project && n.fix === "flowwin" ? '<button class="btn small primary" data-fx="new">Flow 새로 만들고 이어서</button><button class="btn small" data-fx="open">Flow 창에서 고르기</button>' : n.project ? '<button class="btn small primary" data-go>바로 가기</button>' : "") + '<button class="btn small ghost" data-x>닫기</button><span class="sp"></span><button class="linkbtn hfn-cc" data-cc title="알림에 나오는 내 캐릭터 바꾸기">캐릭터 바꾸기</button></div></div>';
     c.querySelector("[data-x]").onclick = () => close(c);
     c.querySelector("[data-cc]").onclick = () => window.hfPickChar();
     const go = c.querySelector("[data-go]"); if (go) go.onclick = () => window.hfNotifyGo(n);
+    // Flow 생성 창이 없어 멈춤: 그 프로젝트를 열고 곧바로 해결 창을 띄워 이어서 하게 한다
+    c.querySelectorAll("[data-fx]").forEach((b) => (b.onclick = async () => {
+      await window.hfNotifyGo(Object.assign({}, n, { tab: "queue" }));
+      if (window.openFlowWinDialog) openFlowWinDialog(b.dataset.fx);
+    }));
     // 본문 칸 왼쪽 아래에 맞춘다 (왼쪽 메뉴를 가리지 않게)
     try { const mn = document.getElementById("main"); if (mn && !document.body.classList.contains("phone")) { const r = mn.getBoundingClientRect(); box.style.left = Math.round(r.left + 20) + "px"; box.style.width = Math.max(340, Math.min(460, r.width - 40)) + "px"; } } catch {}
     box.prepend(c);

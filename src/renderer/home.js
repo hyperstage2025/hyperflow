@@ -42,7 +42,7 @@ window.homeSideHtml = function () {
   const badge = (n, hot) => (n ? '<em class="nb' + (hot ? " hot" : "") + '">' + esc(n) + "</em>" : "");
   const item = (tab, ko, ic, nk, extra) => { const act = S.tab === tab && (nk !== "image" || !vid) && (nk !== "video" || vid || tab !== "pick"); return '<button class="navi nvc' + (act ? " on" : "") + '" data-act="tab" data-tab="' + tab + '" data-nk="' + nk + '"><i class="nci">' + ico(ic) + "</i><span>" + ko + "</span>" + (extra || "") + "</button>"; };
   const tool = (tab, ko, ic, nk) => '<button class="navi' + (S.tab === tab ? " on" : "") + '" data-act="tab" data-tab="' + tab + '" data-nk="' + nk + '">' + ico(ic) + "<span>" + ko + "</span></button>";
-  return '<button class="navi nvc nvback" data-act="back"><i class="nci">' + ico("back") + "</i><span>모든 프로젝트</span></button>" +
+  return '<div class="nvrow"><button class="navi nvc nvback" data-act="back"><i class="nci">' + ico("back") + "</i><span>모든 프로젝트</span></button><span class=\"navslot\"></span></div>" +
     '<nav class="pnav hpnav"><div class="navg">PROJECT</div>' +
     item("home", "개요", "home", "home", badge(window.adWaiting && adWaiting() ? "승인" : "", true)) +
     item("scenes", "스토리보드", "storyb", "image", badge(st.scenes || "")) +
@@ -55,7 +55,7 @@ window.homeSideHtml = function () {
     (on("plan.multi") ? tool("plan2", "기획 스튜디오", "doc", "plan2") : "") +
     tool("concept", "시안", "image", "concept") + tool("board", "콘티 문서 (PPT)", "doc", "board") + "</details>" +
     '<div class="navg">TEAM</div>' +
-    '<button class="navi nvc" data-nav="factory"><i class="nci">' + ico("team") + "</i><span>하이퍼 팩토리</span></button>" +
+    '<div class="navwrap"><button class="navi nvc" data-nav="factory"><i class="nci">' + ico("team") + "</i><span>하이퍼 팩토리</span></button>" + (window.factoryOpenPill ? factoryOpenPill() : "") + "</div>" +
     '<button class="navi nvc" data-nav="overview"><i class="nci">' + ico("grid") + "</i><span>대시보드</span></button></nav>" +
     '<div class="hfoot"><button class="navi nvc" data-nav="settings"><i class="nci">' + ico("gear") + "</i><span>설정</span></button></div>" +
     (window.usageHtml && (!window.rsInSide || rsInSide()) ? usageHtml() : "");

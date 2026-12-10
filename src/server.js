@@ -88,11 +88,16 @@ function enrichNotify(n) {
   const what = String(n.title || "").replace(/^하이퍼\s*플로우\s*·\s*/, "").trim() || "알림";
   n.what = what; n.pname = pname;
   if (!n.mood) n.mood = /멈춤|멈췄|중단|오류|막혔|실패|확인이 필요|승인/.test(what + " " + (n.body || "")) ? "alert" : /끝|마쳤|완료|나왔/.test(what + " " + (n.body || "")) ? "happy" : "idle";
-  const where = n.tab && TAB_KO[n.tab] ? TAB_KO[n.tab] : "";
+  // Flow 생성 창이 없어서 멈춘 알림: 카드에서 바로 해결 버튼을 보여 준다 (메시지를 읽고 직접 찾아가지 않게)
+  if (/Flow 생성 창이 아직 없|FLOW_NOWIN|연결된 Flow 프로젝트가 없/.test(String(n.body || "") + " " + String(n.title || ""))) {
+    n.fix = "flowwin"; n.tab = "queue"; n.mood = "alert";
+    n.body = "이 프로젝트에서 그림을 만들 Flow 창이 아직 없어서 멈췄어요. 아래 버튼 한 번이면 만들고 바로 이어서 해요.";
+  }
+  const where = n.fix ? "" : n.tab && TAB_KO[n.tab] ? TAB_KO[n.tab] : "";
   n.title = (pname ? "[" + pname + "] " : "") + what;
   n.body = String(n.body || "") + (where && !/에서 확인|화면에서/.test(n.body || "") ? " · 확인할 곳: " + where : "");
   n.at = Date.now(); n.nid = n.at.toString(36) + Math.random().toString(36).slice(2, 5);
-  NOTI.push({ nid: n.nid, at: n.at, title: n.title, body: n.body, project: n.project || "", tab: n.tab || "", mood: n.mood, kind: n.kind || "" }); if (NOTI.length > 50) NOTI.shift();
+  NOTI.push({ nid: n.nid, at: n.at, title: n.title, body: n.body, project: n.project || "", tab: n.tab || "", mood: n.mood, kind: n.kind || "", fix: n.fix || "" }); if (NOTI.length > 50) NOTI.shift();
   return n;
 }
 global.HF_ENRICH = enrichNotify;

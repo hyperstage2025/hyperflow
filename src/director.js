@@ -682,6 +682,19 @@ module.exports = function ({ handle, invoke, workspace, progress, settings }) {
     run(id, orderId).catch(() => {});
     return read(id).orders.slice().reverse();
   });
+  // 알림 카드에서 한 번에: 이 프로젝트용 Flow 창을 만들고(또는 이미 정해졌으면 그대로) 그 때문에 멈춘 작업을 바로 이어서 한다
+  handle("flow:fixNoWin", async ({ id, make }) => {
+    const j0 = read(id);
+    if (!j0.flowUrl) { if (!make) throw new Error("이 프로젝트의 Flow 생성 창이 아직 없어요."); await invoke("gen:newFlowFor", { id }); }
+    const NOWIN = /Flow 생성 창이 아직 없|FLOW_NOWIN|연결된 Flow 프로젝트가 없/;
+    const hit = (o) => (o.fix && o.fix.code === "FLOW_NOWIN") || (o.status === "멈춤" && (o.steps || []).some((st) => st.status === "오류" && NOWIN.test(st.note || ""))) || (o.status === "멈춤" && NOWIN.test(((o.reports || []).slice(-1)[0] || {}).text || ""));
+    const list = (read(id).orders || []).filter((o) => o.status !== "완료" && hit(o));
+    for (const o of list) {
+      update(id, o.id, (x) => { if (x.gate === "fix") { x.gate = null; x.fix = null; } report(x, "direction", "이 프로젝트의 Flow 생성 창을 정했어요. 멈춘 단계부터 이어서 할게요."); });
+      try { await invoke("ad:retry", { id, orderId: o.id }); } catch {}
+    }
+    return { flowUrl: read(id).flowUrl || "", resumed: list.length };
+  });
   // 한 번에 맡기기 (자료 → 이미지 → A컷 → 영상 → 컷편집)
   const auto = require("./autopilot")({ handle, invoke, workspace, settings, read, write, update, report, step, ping, parseJson, context, busy, enqueue, kick, now, newId });
 };

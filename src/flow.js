@@ -982,17 +982,33 @@ class Flow {
   }
   // 이 앱 프로젝트 전용 Flow 프로젝트를 새로 만든다 (자기 탭에서 — 다른 생성은 멈추지 않음). 돌려주는 값: 새 프로젝트 주소
   async createProject(title) {
+    let to; const limit = new Promise((_, no) => { to = setTimeout(() => no(new Error("Flow에서 새 프로젝트를 만드는 데 너무 오래 걸려요(90초). Flow 창이 로그인됐는지 확인하거나, [Flow 창 열어서 고르기]로 직접 골라 주세요.")), 90000); });
+    try { return await Promise.race([this._createProject(title), limit]); } finally { clearTimeout(to); }
+  }
+  async _createProject(title) {
     const w = this.worker("new");
     try {
       await this.launch(undefined, { quiet: true });
       await w.page(FLOW_HOME);
       const cur = await w.eval("location.href");
       if (!/flow\.google\.com\/?(\?|$)|\/tools\/flow\/?(\?|$)/.test(cur)) await w.goto(FLOW_HOME);
-      const btn = "__qa('button, a, [role=button]').find((b) => /^(add\\s*)?(새 프로젝트|New project)$/i.test((b.innerText || b.getAttribute('aria-label') || '').trim().replace(/\\s+/g, ' ')))";
-      const ok = await w.waitUntil("return !!(" + btn + ");", 30000);
+      // 버튼 글자: 아이콘 글꼴 이름(add, add_2 …)을 떼고 '새 프로젝트'/'New project'가 들어 있는 짧은 버튼
+      const btn = "__qa('button, a, [role=button]').filter((b) => b.offsetParent !== null || b.getClientRects().length).map((b) => [b, (b.innerText || b.getAttribute('aria-label') || '').replace(/\\b(add|[a-z]+_[a-z0-9_]+)\\b/g, ' ').replace(/\\s+/g, ' ').trim()]).filter(([b, t]) => t.length <= 24 && /(새\\s*프로젝트|new\\s*project)/i.test(t)).map(([b]) => b)[0]";
+      const ok = await w.waitUntil("return !!(" + btn + ");", 25000);
       if (!ok) { const st = await w.status().catch(() => ({})); throw new Error(st.signIn ? "Flow 창에서 구글 로그인이 필요합니다." : "Flow 첫 화면에서 '새 프로젝트' 버튼을 찾지 못했습니다."); }
+      const before = new Set(((await this.cdp.send("Target.getTargets").catch(() => ({ targetInfos: [] }))).targetInfos || []).map((t) => t.targetId));
       await w.click(btn, "새 프로젝트");
-      const url = await w.waitUntil("return /\\/project\\//.test(location.href) ? location.href.split('?')[0] : '';", 30000);
+      // 새 프로젝트가 같은 탭에서 열리거나, 새 탭으로 열리는 경우 둘 다 본다
+      let url = "";
+      for (let i = 0; i < 25 && !url; i++) {
+        url = await w.eval("/\\/project\\//.test(location.href) ? location.href.split('?')[0] : ''").catch(() => "");
+        if (!url) {
+          const { targetInfos } = await this.cdp.send("Target.getTargets").catch(() => ({ targetInfos: [] }));
+          const nt = (targetInfos || []).find((t) => t.type === "page" && !before.has(t.targetId) && /\/project\//.test(t.url));
+          if (nt) url = nt.url.split("?")[0];
+        }
+        if (!url) await new Promise((r) => setTimeout(r, 1000));
+      }
       if (!url) throw new Error("새 Flow 프로젝트가 열리지 않았습니다.");
       // 제목을 앱 프로젝트 이름으로 (Flow 목록에서 알아보기 쉽게) — 실패해도 생성에는 지장 없음
       if (title) {

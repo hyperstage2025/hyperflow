@@ -973,7 +973,7 @@ window.flowWinHtml = function () {
   const u = (G() || {}).flowUrl || "", sh = (GEN.fwShared || []);
   return '<div class="fwin" id="fWin"><div class="fwin-h"><b>이 프로젝트의 Flow 생성 창</b>' + (u ? '<code title="' + esc(u) + '">' + esc(u.replace(/^https?:\/\//, "")) + "</code>" : '<em>아직 없어요 — 아래 버튼으로 정해 주세요</em>') + "</div>" +
     (u && sh.length ? '<p class="fwin-w">다른 프로젝트(' + esc(sh.slice(0, 3).join(", ")) + (sh.length > 3 ? " 외 " + (sh.length - 3) + "개" : "") + ")도 이 Flow 창을 같이 쓰고 있어요. 따로 쓰려면 [이 프로젝트용 Flow 새로 만들기]를 누르세요. 이미 만든 결과는 그대로 남아요.</p>" : "") +
-    '<div class="fwin-b"><button class="btn small' + (u ? "" : " primary") + '" data-fw="new">이 프로젝트용 Flow 새로 만들기</button><button class="btn small" data-fw="pick">열린 Flow 탭으로 지정</button><button class="btn small ghost" data-fw="paste">주소 붙여넣기</button></div>' +
+    '<div class="fwin-b"><button class="btn small' + (u ? "" : " primary") + '" data-fw="new">이 프로젝트용 Flow 새로 만들기</button><button class="btn small" data-fw="open">Flow 창 열어서 고르기</button><button class="btn small ghost" data-fw="pick">열린 Flow 탭으로 지정</button><button class="btn small ghost" data-fw="paste">주소 붙여넣기</button></div>' +
     '<div class="fwin-x" id="fwX"></div></div>';
 };
 window.bindFlowWin = function (root, onChange) {
@@ -981,13 +981,40 @@ window.bindFlowWin = function (root, onChange) {
   const redraw = () => { const n = document.createElement("div"); n.innerHTML = flowWinHtml(); box.replaceWith(n.firstElementChild); window.bindFlowWin(root, onChange); if (onChange) onChange(); };
   if (!GEN.fwFor || GEN.fwFor !== S.cur.id) { GEN.fwFor = S.cur.id; GEN.fwShared = []; call("gen:windows", { id: S.cur.id }).then((w) => { GEN.fwShared = w.flowShared || []; if (w.flowUrl !== G().flowUrl) G().flowUrl = w.flowUrl; if (root.querySelector("#fWin")) redraw(); }).catch(() => {}); }
   const x = box.querySelector("#fwX");
-  const done = async (msg) => { const w = await call("gen:windows", { id: S.cur.id }).catch(() => null); if (w) { G().flowUrl = w.flowUrl; GEN.fwShared = w.flowShared || []; } toast(msg); redraw(); };
+  // 창이 정해지면: 화면을 다시 그리고, 이 창이 없어서 멈췄던 작업은 바로 이어서 한다
+  const done = async (msg) => {
+    const w = await call("gen:windows", { id: S.cur.id }).catch(() => null); if (w) { G().flowUrl = w.flowUrl; GEN.fwShared = w.flowShared || []; }
+    let extra = ""; try { const r = await call("flow:fixNoWin", { id: S.cur.id }); if (r && r.resumed) extra = " 멈췄던 작업 " + r.resumed + "개를 이어서 해요."; } catch {}
+    GEN.fwDone = Date.now(); toast(msg + extra); redraw();
+  };
+  // Flow 창을 앞으로 띄우고, 사용자가 쓰고 싶은 Flow 프로젝트를 연 뒤 위쪽 분홍 버튼을 누르면 그 탭을 이 프로젝트 창으로 정한다
+  const openPick = async (lead) => {
+    const stop = () => { clearInterval(GEN.fwPoll); GEN.fwPoll = null; call("flow:disarm").catch(() => {}); };
+    stop();
+    x.innerHTML = '<div class="fwin-live"><i class="fwin-dot"></i><span>' + (lead ? esc(lead) + " " : "") + 'Flow 창을 여는 중…</span></div>';
+    try { await call("flow:open", { id: S.cur.id }); await call("flow:arm"); }
+    catch (er) { x.innerHTML = '<p class="fwin-w">' + esc(er.message || String(er)) + "</p>"; return; }
+    x.innerHTML = '<div class="fwin-live"><i class="fwin-dot"></i><span>' + (lead ? esc(lead) + "<br>" : "") + 'Flow 창이 열렸어요. 쓰고 싶은 Flow 프로젝트를 열고(새로 만들어도 돼요) 화면 위쪽 <b>분홍 버튼 「이 창에서 생성하기」</b>를 누르세요.</span><button class="btn small ghost" id="fwStop">그만</button></div>';
+    x.querySelector("#fwStop").onclick = () => { stop(); x.innerHTML = ""; };
+    const t0 = Date.now();
+    GEN.fwPoll = setInterval(async () => {
+      if (!document.body.contains(x) || Date.now() - t0 > 600000) return stop();
+      let r; try { r = await call("flow:picked"); } catch { return; }
+      if (!r || !r.targetId) return;
+      stop();
+      try { const info = await call("flow:pin", { id: S.cur.id, targetId: r.targetId }); if (info && info.pending) return toast("지금 생성 중이라, 진행 중인 장면이 끝나면 이 창으로 바꿔요."); if (info && !info.project) { x.innerHTML = '<p class="fwin-w">고른 탭이 아직 Flow 프로젝트 화면이 아니에요. 프로젝트를 연 뒤 다시 눌러 주세요.</p>'; return openPick(); } await done("이 프로젝트의 Flow 창을 연결했어요."); }
+      catch (er) { x.innerHTML = '<p class="fwin-w">' + esc(er.message || String(er)) + "</p>"; }
+    }, 1500);
+  };
+  window.__fwOpenPick = openPick;
   box.querySelectorAll("[data-fw]").forEach((b) => (b.onclick = async (e) => {
     e.preventDefault(); const k = b.dataset.fw;
     if (k === "new") {
       b.disabled = true; b.textContent = "Flow에서 새 프로젝트를 만드는 중…";
       try { await call("gen:newFlowFor", { id: S.cur.id }); await done("이 프로젝트 전용 Flow 프로젝트를 만들어 연결했어요."); }
-      catch (er) { toast(er.message || String(er), true); b.disabled = false; b.textContent = "이 프로젝트용 Flow 새로 만들기"; }
+      catch (er) { b.disabled = false; b.textContent = "이 프로젝트용 Flow 새로 만들기"; openPick("자동으로 만들지 못했어요(" + String(er.message || er).slice(0, 80) + "). 대신 직접 골라 주세요."); }
+    } else if (k === "open") {
+      openPick();
     } else if (k === "pick") {
       x.innerHTML = '<p class="muted">Flow 창의 탭을 확인하는 중…</p>';
       let r; try { r = await call("flow:arm"); } catch (er) { x.innerHTML = '<p class="fwin-w">' + esc(er.message || String(er)) + "</p>"; return; }
@@ -1000,4 +1027,17 @@ window.bindFlowWin = function (root, onChange) {
       x.querySelector("#fwSave").onclick = async () => { try { await call("gen:setWindows", { id: S.cur.id, flowUrl: i.value.trim() }); await done("이 프로젝트의 Flow 창을 연결했어요."); } catch (er) { toast(er.message || String(er), true); } };
     }
   }));
+};
+
+// 알림 등에서 바로: 이 프로젝트의 Flow 생성 창 정하기 창 (auto: "new"면 곧바로 새로 만들기, "open"이면 곧바로 Flow 창 열어 고르기)
+window.openFlowWinDialog = async function (auto) {
+  if (!S.cur) return;
+  // 최신 창 정보를 먼저 받아 두고 그린다 (그린 뒤에 다시 그리며 진행 표시가 지워지지 않게)
+  try { const w = await call("gen:windows", { id: S.cur.id }); if (G()) G().flowUrl = w.flowUrl; GEN.fwShared = w.flowShared || []; GEN.fwFor = S.cur.id; } catch {}
+  const m = dialogBox('<h3>이 프로젝트의 Flow 생성 창 정하기</h3><p class="sub">이 창이 정해지면 멈춘 작업은 바로 이어서 해요.</p>' + flowWinHtml() + '<div class="row end"><button class="btn" id="fwdClose">닫기</button></div>');
+  m.querySelector("#fwdClose").onclick = () => { clearInterval(GEN.fwPoll); closeDialog(); };
+  GEN.fwDone = 0;
+  const check = () => { if (GEN.fwDone && (G() || {}).flowUrl) setTimeout(() => { if (document.body.contains(m)) { clearInterval(GEN.fwPoll); closeDialog(); } }, 900); };
+  bindFlowWin(m, check);
+  const b = m.querySelector('[data-fw="' + (auto === "open" ? "open" : auto === "new" ? "new" : "") + '"]'); if (b) b.click();
 };

@@ -774,3 +774,9 @@ details.rsm-need ul { margin: 10px 0 0; padding-left: 18px; font-size: 13px; lin
 .rsm2 .rsm-dirs details.why p { font-size: 12.5px; line-height: 1.65; opacity: .8; } .rsm2 .rsm-dirs p.look2 { color: #c9cff5; }
 .zoomset .row { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; } .zoomset .btn.on { background: var(--acc, #7c8cff); color: #fff; border-color: transparent; } .zoomset #zoomV { margin-left: 6px; }
 /* 글자 크기를 키워도 방향 카드는 한 줄 그대로 */ .rsm-dirs { grid-template-columns: none !important; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); }
+.fwin-live { display: flex; align-items: flex-start; gap: 10px; padding: 10px 12px; border-radius: 12px; background: rgba(255, 77, 141, .08); border: 1px solid rgba(255, 77, 141, .28); font-size: 13px; line-height: 1.6; color: var(--text, #e8e9ec); }
+.fwin-live span { flex: 1; min-width: 0; }
+.fwin-live b { color: #ff8fb6; }
+.fwin-dot { flex: none; width: 8px; height: 8px; margin-top: 7px; border-radius: 50%; background: #ff4d8d; box-shadow: 0 0 0 0 rgba(255, 77, 141, .6); animation: fwinPulse 1.4s ease-out infinite; }
+@keyframes fwinPulse { 0% { box-shadow: 0 0 0 0 rgba(255, 77, 141, .55); } 100% { box-shadow: 0 0 0 9px rgba(255, 77, 141, 0); } }
+.fwin-b { flex-wrap: wrap; }

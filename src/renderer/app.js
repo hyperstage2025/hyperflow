@@ -279,15 +279,17 @@ const ico = (k) => '<svg class="ico" viewBox="0 0 24 24" aria-hidden="true">' + 
 
 // 아케이드 모드(하이퍼 팩토리 게임 화면) 켜기/끄기 — PC마다 저장
 window.arcadeOn = () => { try { return localStorage.getItem("hsArcade") !== "off"; } catch { return true; } };
+// 하이퍼 팩토리 메뉴 옆 작은 ↗ — 누르면 메신저(하이퍼 팩토리 앱) 창을 바로 연다. 메뉴 자체는 앱 안 팩토리 화면으로
+window.factoryOpenPill = () => '<button class="nvx" data-act="openOtherApp" title="메신저 창으로 열기 (하이퍼 팩토리 앱)" aria-label="메신저 창으로 열기"><svg viewBox="0 0 24 24" width="12" height="12" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M8 16L16 8M9 8h7v7"/></svg></button>';
 function sideHtml() {
   // 로고를 누르면 언제나 대시보드(홈)로
   const brand = '<div class="brandrow"><button class="brand" data-nav="overview" title="대시보드로" aria-label="hyperflow 대시보드로">' + hfLogo(32) + '<i class="bdiv"></i><span class="bt">' + hfWord() + (window.HF_VERSION ? '<small class="bver">v' + esc(window.HF_VERSION) + "</small>" : "") + "</span></button>" +
-    '<i class="bdiv b2"></i><button class="otherapp" data-act="openOtherApp" title="' + (window.HF_APP === "factory" ? "hyperflow 열기" : "hyperfactory 열기 (팀 메신저)") + '">' + hfLogo(26, window.HF_APP === "factory" ? "flow" : "factory") + "</button></div>";
+    (window.HF_APP === "factory" ? '<i class="bdiv b2"></i><button class="otherapp" data-act="openOtherApp" title="hyperflow 열기">' + hfLogo(26, "flow") + "</button>" : "") + "</div>";
   const ws = S.settings && S.settings.workspace ? '<div class="side-foot" title="' + esc(S.settings.workspace) + '">' + ico("folder") + "<span>" + esc(S.settings.workspace.split(/[\\/]/).filter(Boolean).slice(-2).join(" / ")) + "</span></div>" : "";
   if (S.view === "project" && S.cur && window.homeSideHtml) return brand + homeSideHtml();
   // 주 메뉴 — 설계안: 대시보드 · 프로덕션 · 렌더 큐 · 에셋 · 팀 허브 · 일정 · 설정
   const items = [["overview", "대시보드", "OVERVIEW", "grid"], ["projects", "프로덕션", "PRODUCTIONS", "film"], ["queue", "진행 중인 작업", "LIVE", "list"], ["library", "에셋 라이브러리", "ASSETS", "lib"], ["factory", "하이퍼 팩토리", "TEAM", "team"], ["board", "일정", "SCHEDULE", "calendar"], ["settings", "설정", "SETTINGS", "gear"]];
-  return brand + '<nav class="pnav">' + items.map(([k, label, en, ic]) => '<button class="navi' + (S.view === k ? " on" : "") + '" data-nav="' + k + '">' + ico(ic) + "<span>" + label + '</span><em class="nen">' + en + "</em></button>").join("") + "</nav>" +
+  return brand + '<nav class="pnav">' + items.map(([k, label, en, ic]) => { const b = '<button class="navi' + (S.view === k ? " on" : "") + '" data-nav="' + k + '">' + ico(ic) + "<span>" + label + '</span><em class="nen">' + en + "</em></button>"; return k === "factory" ? '<div class="navwrap">' + b + factoryOpenPill() + "</div>" : b; }).join("") + "</nav>" +
     (S.settings && S.settings.setupDone ? (window.teamSideHtml ? teamSideHtml() : "") + '<button class="navguide" data-act="tourOpen">' + ico("help") + "사용 가이드</button><button class=\"navguide\" data-act=\"fbOpen\" title=\"지금 화면과 함께 고칠 점 · 버그 · 아이디어 남기기\">" + ico("send") + "의견 보내기</button>" + (window.usageHtml && (!window.rsInSide || rsInSide()) ? usageHtml() : "") : "") + ws;
 }
 
@@ -327,10 +329,9 @@ function placeNav() {
   const off = window.HF_APP === "factory" || !S.settings || !S.settings.setupDone || S.view === "start" || S.view === "factory";
   const side = document.getElementById("side");
   if (off || !side) { navBtns.remove(); return; }
-  // 로고 줄 안, 다른 앱 버튼 바로 앞에 가로로 ‹ › (위쪽에 띠를 만들지 않는다)
-  const row = side.querySelector(".brandrow"); if (!row) { navBtns.remove(); return; }
-  const other = row.querySelector(".bdiv.b2") || row.querySelector(".otherapp");
-  if (navBtns.parentNode !== row || navBtns.nextSibling !== other) row.insertBefore(navBtns, other || null);
+  // 프로젝트 안: '모든 프로젝트' 줄 오른쪽 · 그 밖: 로고 줄 오른쪽 끝 — 늘 같은 크기의 ‹ › 한 쌍
+  const slot = side.querySelector(".navslot") || side.querySelector(".brandrow"); if (!slot) { navBtns.remove(); return; }
+  if (navBtns.parentNode !== slot) slot.appendChild(navBtns);
   const old = side.querySelector(":scope > .sidenav"); if (old) old.remove();
   navBtns.children[0].disabled = !NAVH.back.length; navBtns.children[1].disabled = !NAVH.fwd.length;
 }

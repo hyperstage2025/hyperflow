@@ -787,3 +787,22 @@ html.app-factory .brand .hflogo { box-shadow: 0 6px 16px rgba(70, 50, 210, .3); 
 .scn-q2 b { font-size: 13px; color: #ffd27a; } .scn-q2 ol { margin: 6px 0 0; padding-left: 20px; display: grid; gap: 4px; } .scn-q2 li { font-size: 13.5px; line-height: 1.6; }
 .scn2 .scn-fix span small { opacity: .6; font-weight: 400; }
 @media (max-width: 760px) { .scn-hd { grid-template-columns: 1fr; } .scn-stats { justify-content: flex-start; } }
+/* 1.41.3 — 사이드바 A안: 로고 줄은 로고만, ‹ › 는 한 쌍의 둥근 묶음, 하이퍼 팩토리 옆 ↗ */
+#side #navBtns { display: inline-flex !important; flex-direction: row; gap: 0 !important; flex: none; margin-left: auto; padding: 2px; border-radius: 10px; background: rgba(255, 255, 255, .06); border: 1px solid rgba(255, 255, 255, .08); -webkit-app-region: no-drag; }
+#side #navBtns button { width: 26px !important; height: 24px !important; border-radius: 8px !important; background: transparent !important; color: var(--text, #fff); border: 0; display: grid; place-items: center; }
+#side #navBtns button + button { box-shadow: -1px 0 0 rgba(255, 255, 255, .08); border-radius: 0 8px 8px 0 !important; }
+#side #navBtns button:first-child { border-radius: 8px 0 0 8px !important; }
+#side #navBtns button:hover:not(:disabled) { background: rgba(255, 255, 255, .10) !important; }
+#side #navBtns button:disabled { opacity: .3 !important; }
+#side #navBtns button svg { width: 12px; height: 12px; }
+#side .nvrow { display: flex; align-items: center; gap: 8px; }
+#side .nvrow .nvback { flex: 1; min-width: 0; }
+#side .navslot { display: contents; }
+#side .navwrap { position: relative; }
+#side .navwrap > .navi { width: 100%; padding-right: 40px; }
+#side .navwrap .nen { display: none; }
+#side .nvx { position: absolute; right: 8px; top: 50%; transform: translateY(-50%); width: 24px; height: 22px; border-radius: 7px; border: 1px solid rgba(255, 255, 255, .10); background: rgba(255, 255, 255, .05); color: var(--dim, #aab); display: grid; place-items: center; cursor: pointer; padding: 0; transition: background .12s, color .12s, border-color .12s; }
+#side .nvx:hover { background: rgba(143, 155, 255, .18); border-color: rgba(143, 155, 255, .45); color: #fff; }
+.hfn-row { flex-wrap: wrap; align-items: center; row-gap: 6px; }
+.hfn-row .btn { white-space: nowrap; height: auto; min-height: 30px; padding: 6px 14px; border-radius: 999px; flex: none; }
+.hfn-row .hfn-cc { white-space: nowrap; writing-mode: horizontal-tb; }
