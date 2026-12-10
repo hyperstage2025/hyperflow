@@ -1173,6 +1173,15 @@ class Flow {
   }
 
   // 지금 화면에 보이는 영상 결과들 [{key, src}]
+  // 영상 타일(완성 여부 포함): 완성된 영상이 <video> 없이 그림(포스터)으로만 보이는 경우도 잡는다
+  async videoTiles() {
+    return this.run("const out = [], seen = new Set(); for (const t of __qa('flow-video-tile, flow-grid-tile-container, [data-media-id]')) { const box = t.closest('flow-video-tile, flow-grid-tile-container') || t; if (seen.has(box)) continue; seen.add(box); const h = box.matches('[data-media-id]') ? box : box.querySelector('[data-media-id]'); const id = h && h.getAttribute('data-media-id'); if (!id) continue; const tx = (box.innerText || '').trim(); const isVid = !!box.querySelector('video') || box.tagName === 'FLOW-VIDEO-TILE' || /(^|\\s)\\d{1,2}:\\d{2}(\\s|$)|play_arrow|play_circle|videocam|movie/.test(tx); if (!isVid) continue; const busy = /\\d{1,3}\\s*%|생성 중|생성하는 중|대기 중|generating|queued|processing/i.test(tx) || !!box.querySelector('[role=progressbar], mat-progress-bar, mat-progress-spinner'); const v = box.querySelector('video'); out.push({ key: id, busy, src: v ? __vsrc(v) : '' }); } return out;");
+  }
+  // 완성된 영상 타일의 <video>가 아직 없으면 화면에 보이게 하고 마우스를 올려 불러오게 한다
+  async wakeTile(key) {
+    await this.run("const h = __qa('[data-media-id]').find((x) => x.getAttribute('data-media-id') === " + JSON.stringify(key) + "); if (!h) return false; const box = h.closest('flow-video-tile, flow-grid-tile-container') || h; box.scrollIntoView({ block: 'center' }); for (const ev of ['pointerover', 'pointerenter', 'mouseover', 'mouseenter', 'mousemove']) box.dispatchEvent(new MouseEvent(ev, { bubbles: true })); return true;").catch(() => false);
+    await sleep(1500);
+  }
   async videoKeys() {
     return this.run("return __qa('video').map((v) => ({ key: __vkey(v), src: __vsrc(v) })).filter((x) => x.key && x.src && !/^data:/.test(x.src));");
   }
@@ -1196,6 +1205,7 @@ class Flow {
     this.step = "프롬프트 입력";
     await this.typePrompt(prompt);
     const before = new Set((await this.videoKeys()).map((x) => x.key));
+    const beforeTiles = new Set((await this.videoTiles().catch(() => [])).map((x) => x.key));
     this.step = "생성 버튼 누르기";
     const enabled = await this.waitUntil("const b = __btn('생성 시작'); return !!b && !b.disabled && b.getAttribute('aria-disabled') !== 'true';", 8000);
     if (!enabled) throw new Error("Flow의 생성 버튼이 비활성 상태입니다. 프롬프트·시작 이미지 업로드가 끝났는지 Flow 창을 확인하세요.");
@@ -1208,7 +1218,13 @@ class Flow {
     let found = [], stableSince = 0;
     while (Date.now() < end) {
       await sleep(4000);
-      const fresh = (await this.videoKeys()).filter((x) => !before.has(x.key));
+      let fresh = (await this.videoKeys()).filter((x) => !before.has(x.key));
+      // <video>로 아직 안 보이지만 타일은 완성(진행 표시 없음)된 경우: 깨워서 영상 주소를 받는다 — 끝났는데 계속 기다리던 문제
+      if (!fresh.length) {
+        const done = (await this.videoTiles().catch(() => [])).filter((t) => !beforeTiles.has(t.key) && !before.has(t.key) && !t.busy);
+        for (const t of done.slice(0, 4)) { if (!t.src) await this.wakeTile(t.key); }
+        if (done.length) fresh = (await this.videoKeys()).filter((x) => !before.has(x.key));
+      }
       if (fresh.length !== found.length) { found = fresh; stableSince = Date.now(); }
       const nWant = [1, 2, 3, 4].includes(Number(count)) ? Number(count) : 1;
       if (found.length >= nWant && Date.now() - stableSince > 6000) break;

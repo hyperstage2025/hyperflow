@@ -780,3 +780,4 @@ details.rsm-need ul { margin: 10px 0 0; padding-left: 18px; font-size: 13px; lin
 .fwin-dot { flex: none; width: 8px; height: 8px; margin-top: 7px; border-radius: 50%; background: #ff4d8d; box-shadow: 0 0 0 0 rgba(255, 77, 141, .6); animation: fwinPulse 1.4s ease-out infinite; }
 @keyframes fwinPulse { 0% { box-shadow: 0 0 0 0 rgba(255, 77, 141, .55); } 100% { box-shadow: 0 0 0 9px rgba(255, 77, 141, 0); } }
 .fwin-b { flex-wrap: wrap; }
+.vpauto { border-color: rgba(143,155,255,.45) !important; box-shadow: 0 0 0 3px rgba(143,155,255,.12); }

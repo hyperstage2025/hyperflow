@@ -1245,7 +1245,7 @@ module.exports = function register({ handle, workspace, progress, settings, invo
                 try {
                   const url = await H.generate({ kind: "image", model, prompt, image: files[0], ratio, maxCost: Number(hfCost) });
                   img = await H.pull(url);
-                  if (H.lastSpend) { usage.spendHf(H.lastSpend.cost); usage.setHf({ balance: H.lastSpend.balance - H.lastSpend.cost }); ev({ log: "Higgsfield " + H.lastSpend.cost + " 크레딧 사용 · 남은 잔액 약 " + (H.lastSpend.balance - H.lastSpend.cost).toLocaleString() }); }
+                  if (H.lastSpend) { usage.spendHf(H.lastSpend.cost); usage.setHf({ balance: H.lastSpend.balance - H.lastSpend.cost }); setTimeout(() => readHfBalance(true).then(() => progress({ type: "usage", usage: usage.view() })).catch(() => {}), 25000); /* 계산값 대신 사이트의 실제 잔액으로 다시 맞춤 */ ev({ log: "Higgsfield " + H.lastSpend.cost + " 크레딧 사용 · 남은 잔액 약 " + (H.lastSpend.balance - H.lastSpend.cost).toLocaleString() }); }
                 } finally { hf.busy = false; }
               } else img = useGem ? await GM.image(prompt, { refs: files, ratio }) : await codex.image(prompt, { refs: files, ratio });
               const m = (useHf ? "hf-" : useGem ? "gem-" : "gpt-") + newId() + newId();
@@ -1362,7 +1362,7 @@ module.exports = function register({ handle, workspace, progress, settings, invo
       try {
         const srcUrl = await H.generate({ kind: "video", model, prompt: pr, image: src, ratio: ratio || readJson(path.join(projDir(id), "project.json"), {}).ratio || "", duration, maxCost: Number(hfCost) });
         out = await H.pull(srcUrl);
-        if (H.lastSpend) { usage.spendHf(H.lastSpend.cost); usage.setHf({ balance: H.lastSpend.balance - H.lastSpend.cost }); event({ log: "Higgsfield " + H.lastSpend.cost + " 크레딧 사용 · 남은 잔액 약 " + (H.lastSpend.balance - H.lastSpend.cost).toLocaleString() }); }
+        if (H.lastSpend) { usage.spendHf(H.lastSpend.cost); usage.setHf({ balance: H.lastSpend.balance - H.lastSpend.cost }); setTimeout(() => readHfBalance(true).then(() => progress({ type: "usage", usage: usage.view() })).catch(() => {}), 25000); /* 계산값 대신 사이트의 실제 잔액으로 다시 맞춤 */ event({ log: "Higgsfield " + H.lastSpend.cost + " 크레딧 사용 · 남은 잔액 약 " + (H.lastSpend.balance - H.lastSpend.cost).toLocaleString() }); }
       } catch (e) { await H.snapshot(diagDir(id), "영상실패", e); throw e; } finally { hf.busy = false; H.close(); }
       vkey = "hf-" + newId() + newId();
     } else if (tool === "runway") {
@@ -1428,6 +1428,30 @@ module.exports = function register({ handle, workspace, progress, settings, invo
     return { pass, last };
   }
   // 여러 개를 차례로 (중지 가능)
+  // 영상 움직임 프롬프트를 기획에서 채운다: 장면의 motion(기획안 움직임) → 콘티.json의 같은 장면 → 없으면 기획 담당 AI가 장면 설명·기획 흐름으로 짧게 작성
+  handle("vid:planPrompts", async ({ id, itemIds, ai }) => {
+    const job = read(id), out = {}, need = [];
+    let conti = null; try { conti = JSON.parse(fs.readFileSync(path.join(projDir(id), "00_기획", "콘티.json"), "utf8")); } catch {}
+    const norm = (t) => String(t || "").replace(/^[\d\s.#①-⑳]+/, "").replace(/[\s—\-·:()「」"']/g, "").toLowerCase();
+    for (const iid of itemIds || []) {
+      const it = job.items.find((x) => x.id === iid); if (!it) continue;
+      let p = it.motion || "";
+      if (!p && conti && Array.isArray(conti.scenes)) { const sc = conti.scenes.find((x) => norm(x.title) && norm(x.title) === norm(it.title)); if (sc) p = sc.motionPrompt || sc.motion || ""; }
+      if (/[가-힣]/.test(p) && !/[a-z]{4}/i.test(p)) p = ""; // 한글 설명만 있으면 영어로 다시
+      if (p) out[iid] = { prompt: p, from: "기획안" }; else need.push(it);
+    }
+    if (ai && need.length) {
+      try {
+        const brief = briefText(id), story = conti ? (conti.title || "") + " — " + (conti.logline || "") + "\n톤: " + (conti.tone || "") : "";
+        const r = await invoke("planner:ask", { id, rules: "너는 영상 연출가다. 각 장면의 이미지를 시작 프레임으로 5~8초 영상을 만들 '움직임 프롬프트'를 영어 12~30단어로 쓴다. 카메라 움직임(한 가지) + 화면 안 요소의 움직임 + 빛 변화만. 장면 설명·기획 흐름과 맞게, 새 사물·사람·글자를 등장시키지 않는다(일그러짐·갑자기 생기는 물체 방지). JSON만: {\"items\":[{\"id\":\"\",\"prompt\":\"\"}]}",
+          prompt: "## 기획\n" + story + "\n## 브리프\n" + String(brief).slice(0, 3000) + "\n## 장면\n" + need.map((x) => "- id " + x.id + " · " + x.title + " · " + (x.desc || "") + " · 이미지 프롬프트: " + String(x.prompt || "").slice(0, 300)).join("\n") });
+        const j = require("./jsonfix").parseLoose(r.text);
+        for (const x of (j.items || [])) if (x && x.id && x.prompt) { out[x.id] = { prompt: String(x.prompt).trim(), from: "AI 작성" }; const it = job.items.find((y) => y.id === x.id); if (it && !it.motion) it.motion = out[x.id].prompt; }
+        write(id, job);
+      } catch (e) { event({ log: "움직임 프롬프트를 자동으로 쓰지 못했어요: " + (e.message || e), error: true }); }
+    }
+    return out;
+  });
   handle("vid:run", ({ id, jobs, approved }) => {
     if (!approved) throw new Error("생성 승인이 확인되지 않았습니다.");
     jobs = (jobs || []).filter((j) => j && j.itemId);

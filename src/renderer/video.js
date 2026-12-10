@@ -137,6 +137,17 @@ function genVideoDialog(targets, opts) {
     $("#vDur", m).onchange = () => { if (hfp) hfp.clearEst(); summary(); };
     if (tool === "higgsfield" && !(S.settings && S.settings.hfVideoModel)) { $("#vSel", m).classList.remove("collapsed"); }
     summary();
+    // 움직임 프롬프트: 비어 있는 컷은 기획(기획안 움직임 → 없으면 AI가 장면 설명으로)에서 채운다 — 직접 고친 칸은 건드리지 않음
+    {
+      const empty = targets.map((t, i) => ({ t, i })).filter(({ t }) => !String(t.prompt || "").trim() && t.itemId);
+      const boxOf = (i) => targets.length > 1 ? m.querySelector('.vpEach[data-i="' + i + '"]') : $("#vPrompt", m);
+      if (empty.length && S.cur) {
+        empty.forEach(({ i }) => { const b = boxOf(i); if (b) { b.dataset.ph = b.placeholder; b.placeholder = "기획에서 움직임 프롬프트를 채우는 중…"; } });
+        call("vid:planPrompts", { id: S.cur.id, itemIds: empty.map(({ t }) => t.itemId), ai: true }).then((r) => {
+          empty.forEach(({ t, i }) => { const b = boxOf(i), x = r && r[t.itemId]; if (!b) return; b.placeholder = b.dataset.ph || ""; if (x && x.prompt && !b.value.trim()) { b.value = x.prompt; b.title = x.from + "에서 채움 — 고쳐도 돼요"; b.classList.add("vpauto"); } });
+        }).catch(() => empty.forEach(({ i }) => { const b = boxOf(i); if (b) b.placeholder = b.dataset.ph || ""; }));
+      }
+    }
     $("#vNo", m).onclick = () => { closeDialog(); resolve(null); };
     $("#vYes", m).onclick = () => {
       const common = $("#vPrompt", m).value.trim();
@@ -246,7 +257,7 @@ Object.assign(ACT, {
     await saveGen();
     const it = G().items.find((x) => x.id === d.item), r = it && it.results.find((x) => x.mediaId === d.media);
     if (!r) return;
-    await startVideos([{ itemId: it.id, mediaId: r.mediaId, title: it.title, img: r.fitUrl || r.aUrl || r.url, prompt: it.videoPrompt || "" }]);
+    await startVideos([{ itemId: it.id, mediaId: r.mediaId, title: it.title, img: r.fitUrl || r.aUrl || r.url, prompt: it.videoPrompt || it.motion || "" }]);
   },
   async genVideoAll() {
     await saveGen();
@@ -256,7 +267,7 @@ Object.assign(ACT, {
     for (const it of G().items) {
       if ((it.videos || []).length || making.has(it.id)) continue;
       const r = it.results.filter((x) => x.aFile || x.aPick).pop();
-      if (r) targets.push({ itemId: it.id, mediaId: r.mediaId, title: it.title, img: r.fitUrl || r.aUrl || r.url, prompt: it.videoPrompt || "" });
+      if (r) targets.push({ itemId: it.id, mediaId: r.mediaId, title: it.title, img: r.fitUrl || r.aUrl || r.url, prompt: it.videoPrompt || it.motion || "" });
     }
     if (!targets.length) return toast(making.size ? "남은 채택 컷은 모두 지금 만드는 중이에요." : "영상이 없는 채택 컷이 없습니다.", true);
     await startVideos(targets);

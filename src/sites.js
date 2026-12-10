@@ -742,7 +742,7 @@ function findCredits(obj, url) {
     if (typeof v !== "object") return;
     for (const k of Object.keys(v)) {
       const x = v[k], p = path.concat(k);
-      if ((typeof x === "number" || (typeof x === "string" && /^\d+(\.\d+)?$/.test(x))) && /credit|balance/i.test(k) && !/price|cost|per_|usage_|spent|used|limit|bonus_rate|plan/i.test(k)) {
+      if ((typeof x === "number" || (typeof x === "string" && /^\d+(\.\d+)?$/.test(x))) && /credit|balance/i.test(k) && !/price|cost|per_|usage_|spent|used|limit|bonus|plan|subscription|monthly|grant|reward|refer|daily|free|trial|reserved|pending/i.test(k)) {
         const score = (/balance|available|remaining|left|current/i.test(k) ? 3 : 1) + (/^credits?$/i.test(k) ? 2 : 0) - (/total|max|monthly|granted/i.test(k) ? 1.5 : 0) - depth * 0.1;
         if (!best || score + ub > best.score) best = { path: p, value: Number(x), score: score + ub };
       }
