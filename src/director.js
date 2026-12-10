@@ -349,7 +349,7 @@ module.exports = function ({ handle, invoke, workspace, progress, settings }) {
               update(id, orderId, (x) => {
                 x.edits = r.edits; x.afterOps = r.after; x.gate = "edit"; x.status = "승인 대기";
                 x.steps.push({ key: "edit", role: "generate", title: "Nano Banana 3 편집 (승인 후)", status: "승인 대기" });
-                report(x, "generate", "Nano Banana 3로 이렇게 고칠게요. 승인하면 시작해요 (새 이미지 " + r.edits.length + "장 · Flow).\n" + r.edits.map((e) => "· " + e.title + " — " + (AK[e.action] || e.action) + (e.object ? " (" + e.object + ")" : "") + (e.prompt ? ": " + e.prompt : "") + (e.hex ? " " + e.hex : "") + (e.why ? " — " + e.why : "")).join("\n"));
+                report(x, "generate", (r.edits.every((e) => e.action === "extract") ? "레이어 분리 방법을 골라 주세요.\n· 나노바나나 3 (Flow 구독): 요소마다 따로 깔끔하게 뽑아요 — 새 이미지 " + r.edits.length + "장, 품질이 가장 좋아요.\n· 포토샵 자동 분리: 생성 없이 무료·빠르지만 피사체/배경 위주라 요소별로는 덜 정교해요.\n뽑을 요소:" : "Nano Banana 3로 이렇게 고칠게요. 승인하면 시작해요 (새 이미지 " + r.edits.length + "장 · Flow).") + "\n" + r.edits.map((e) => "· " + e.title + " — " + (AK[e.action] || e.action) + (e.object ? " (" + e.object + ")" : "") + (e.prompt ? ": " + e.prompt : "") + (e.hex ? " " + e.hex : "") + (e.why ? " — " + e.why : "")).join("\n"));
               });
               ping(id, { title: "하이퍼 플로우 · 편집 승인이 필요해요", body: "Nano Banana 3 편집 " + r.edits.length + "건" }, { refresh: true });
               return;
@@ -620,9 +620,19 @@ module.exports = function ({ handle, invoke, workspace, progress, settings }) {
     })().catch((e) => setFix(id, orderId, [{ op: null, err: e.message || String(e) }]));
     return read(id).orders.slice().reverse();
   });
-  handle("ad:editRun", async ({ id, orderId, skip }) => {
+  handle("ad:editRun", async ({ id, orderId, skip, mode }) => {
     const o = read(id).orders.find((x) => x.id === orderId);
     if (!o || o.gate !== "edit") throw new Error("편집 승인을 기다리는 작업이 없어요.");
+    // 레이어 분리를 나노바나나 3 대신 포토샵 자동 분리로 (생성 없이 · 무료) — 피사체/배경 위주라 요소별 분리는 덜 정교하다
+    if (mode === "ps") {
+      update(id, orderId, (x) => { x.gate = null; x.status = "진행 중"; const s2 = step(x, "edit"); if (s2) s2.status = "건너뜀"; report(x, "generate", "나노바나나 3 생성 없이 포토샵 자동 분리로 진행할게요."); });
+      (async () => {
+        const r2 = await applyOps(id, (o.afterOps || []).length ? o.afterOps : [{ op: "psd" }]);
+        if (r2.failed.length) return setFix(id, orderId, r2.failed);
+        await finishOrder(id, orderId, r2.done);
+      })().catch((e) => setFix(id, orderId, [{ op: null, err: e.message || String(e) }]));
+      return read(id).orders.slice().reverse();
+    }
     if (skip) { update(id, orderId, (x) => { x.gate = null; x.status = "완료"; const s2 = step(x, "edit"); if (s2) s2.status = "건너뜀"; report(x, "generate", "이번엔 편집하지 않았어요."); }); return read(id).orders.slice().reverse(); }
     update(id, orderId, (x) => { x.gate = null; x.status = "그리는 중"; const s2 = step(x, "edit"); if (s2) s2.status = "진행 중"; report(x, "generate", "승인 확인했어요. Flow에서 편집을 시작해요."); });
     (async () => {

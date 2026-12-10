@@ -48,7 +48,7 @@ const CH = (window.CH = { open: false, msgs: [], busy: false, orders: {}, target
         : o.gate === "video" ? A("wcGateVideo", "영상 승인", "primary", "play") + A("wcGateStop", "여기서 멈추기", "ghost")
         : o.gate === "pick" ? A("wcGatePickOpen", "고르기 화면 열기", "", "check") + A("wcGatePicked", "고른 컷으로 계속", "primary", "arrow") : "")
       : o.status === "승인 대기"
-      ? '<button class="btn small primary" data-act="wcDraw" data-pid="' + esc(pid) + '" data-order="' + esc(o.id) + '">' + ico("play") + (o.gate === "edit" ? "편집 보고 승인" : "승인하고 생성") + "</button>" + '<button class="btn small ghost" data-act="wcSkip" data-pid="' + esc(pid) + '" data-order="' + esc(o.id) + '">이번엔 생성하지 않기</button>'
+      ? '<button class="btn small primary" data-act="wcDraw" data-pid="' + esc(pid) + '" data-order="' + esc(o.id) + '">' + ico("play") + (o.gate === "edit" ? ((o.edits || []).length && (o.edits || []).every((e) => e.action === "extract") ? "나노바나나 3로 레이어 분리 (고품질)" : "편집 보고 승인") : "승인하고 생성") + "</button>" + (o.gate === "edit" && (o.edits || []).length && (o.edits || []).every((e) => e.action === "extract") ? '<button class="btn small" data-act="wcEditPs" data-pid="' + esc(pid) + '" data-order="' + esc(o.id) + '" title="생성 없이 포토샵 자동 누끼로 — 빠르고 무료지만 요소별로는 덜 정교해요">포토샵 자동 분리로</button>' : "") + '<button class="btn small ghost" data-act="wcSkip" data-pid="' + esc(pid) + '" data-order="' + esc(o.id) + '">이번엔 생성하지 않기</button>'
       : o.gate === "fix" && o.fix ? A("wcFix", esc(o.fix.allow || "허락하고 이어서"), "primary", "play") + A("wcFixSkip", "여기서 멈추기", "ghost")
       : o.status === "멈춤" ? '<button class="btn small" data-act="wcRetry" data-pid="' + esc(pid) + '" data-order="' + esc(o.id) + '">다시 이어서</button>' : "";
     return '<div class="wco ' + (ST[o.status] || "") + '"><div class="wcoh"><span class="pill ' + (ST[o.status] || "") + '">' + esc(o.status) + "</span>" +
@@ -325,6 +325,7 @@ const CH = (window.CH = { open: false, msgs: [], busy: false, orders: {}, target
       try { CH.orders[d.pid] = await call("ad:fix", { id: d.pid, orderId: d.order, action: "go", file }); toast("고치고 이어서 할게요."); } catch (e) { toast(e.message || String(e), true); }
       paint();
     },
+    async wcEditPs(d) { try { CH.orders[d.pid] = await call("ad:editRun", { id: d.pid, orderId: d.order, mode: "ps" }); toast("포토샵 자동 분리로 진행할게요."); } catch (e) { toast(e.message || String(e), true); } paint(); },
     async wcFixSkip(d) { try { CH.orders[d.pid] = await call("ad:fix", { id: d.pid, orderId: d.order, action: "skip" }); } catch (e) { toast(e.message || String(e), true); } paint(); },
     async wcSkip(d) { await useProject(d.pid); await ACT.adSkip({ order: d.order }); CH.orders[d.pid] = HM.orders; paint(); },
     async wcGate(d) { await useProject(d.pid); if (window.autoGate) await window.autoGate(d.pid, d.order); CH.orders[d.pid] = await call("ad:list", { id: d.pid }); paint(); },
