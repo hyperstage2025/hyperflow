@@ -15,7 +15,7 @@ const ENG = { claude: "Claude", gpt: "ChatGPT", gemini: "Gemini" };
 const KO = { time: "시간", item: "항목", media: "영상 · 소스", when: "시점", what: "할 일", amount: "금액" };
 const kk = (k) => KO[k] || k;
 
-module.exports = function register({ handle, workspace, progress, planner, codex, gemini }) {
+module.exports = function register({ handle, workspace, progress, planner, codex, gemini, invoke }) {
   const projDir = (id) => workspace().projDir(id);
   const dir = (id) => { const d = path.join(projDir(id), "00_기획"); fs.mkdirSync(d, { recursive: true }); return d; };
   const file = (id) => path.join(dir(id), "기획안_비교.json");
@@ -156,7 +156,61 @@ module.exports = function register({ handle, workspace, progress, planner, codex
     tplCache = { key: f + st.mtimeMs, v }; return v;
   }
   const pname = (id) => { try { return workspace().readProjectMeta(id).name || id; } catch { return id; } };
-  handle("plan2:paper", async ({ id, orient, company, fontUrl, title }) => {
+  // ---------- 페이퍼 스튜디오: 디자인(테마)·폰트·배치·로고·글 고치기 ----------
+  const PS = require("./paperstudio");
+  const cfgFile = (id) => path.join(dir(id), "페이퍼설정.json");
+  const readCfg = (id) => { try { return JSON.parse(fs.readFileSync(cfgFile(id), "utf8")); } catch { return { theme: "company", edits: {}, layouts: {} }; } };
+  const writeCfg = (id, c) => { fs.writeFileSync(cfgFile(id), JSON.stringify(c, null, 2), "utf8"); return c; };
+  handle("plan2:paperCfg", ({ id }) => Object.assign(readCfg(id), { themes: PS.THEMES.map((t) => ({ id: t.id, name: t.name, desc: t.desc, accent: t.accent || "#404040", bg: t.bg || "#fff", ink: t.ink || "#333", font: t.font })), fonts: Object.entries(PS.FONTS).map(([k, f]) => ({ id: k, name: f.name, family: f.family, css: f.css })), layoutNames: PS.LAYOUTS }));
+  handle("plan2:paperSet", ({ id, patch }) => { const c = readCfg(id); for (const k of ["theme", "font", "bodyFont", "accent", "company"]) if (patch && patch[k] !== undefined) c[k] = patch[k]; if (patch && patch.layout) { c.layouts = c.layouts || {}; c.layouts[patch.layout.i] = patch.layout.v; } if (patch && patch.resetEdits) c.edits = {}; return writeCfg(id, c); });
+  handle("plan2:paperEdit", ({ id, key, text }) => { const c = readCfg(id); c.edits = c.edits || {}; c.edits[String(key)] = String(text == null ? "" : text); return writeCfg(id, c); });
+  handle("plan2:paperLogo", ({ id, file, clear }) => {
+    const c = readCfg(id);
+    if (clear) { delete c.logo; return writeCfg(id, c); }
+    if (!file || !fs.existsSync(file)) throw new Error("로고 파일을 찾지 못했어요.");
+    const ext = path.extname(file).toLowerCase(), mime = ext === ".svg" ? "image/svg+xml" : ext === ".jpg" || ext === ".jpeg" ? "image/jpeg" : "image/png";
+    if (fs.statSync(file).size > 3e6) throw new Error("로고 파일이 너무 커요 (3MB 이하).");
+    c.logo = "data:" + mime + ";base64," + fs.readFileSync(file).toString("base64"); return writeCfg(id, c);
+  });
+  // AI 디자인 모드: 내용(장마다 글 양·이미지 수)을 보고 테마·폰트·포인트 색과 장마다 배치를 스스로 고른다
+  handle("plan2:paperAi", async ({ id, title, note }) => {
+    const dk = deckFor(id, title, false, "landscape"), slides = TPL.slidesFor(dk.pages, { project: dk.ex.project, kk });
+    const sum = slides.map((sd, i) => ({ i, kind: sd.kind, heading: sd.heading || sd.title || "", chars: String((sd.program || "") + (sd.desc || "")).length, images: (sd.images || []).length, table: sd.table ? sd.table.rows.length : 0 })).filter((x) => x.kind === "content");
+    const R = "너는 기획서 편집 디자이너다. 장마다 글 양과 이미지 수를 보고 읽기 쉽고 아름다운 배치를 고른다. JSON만 답한다: {\"theme\":\"" + PS.THEMES.filter((t) => t.id !== "company").map((t) => t.id).join("|") + "\",\"font\":\"" + Object.keys(PS.FONTS).join("|") + "\",\"bodyFont\":\"(본문 폰트, 같으면 빈 문자열)\",\"accent\":\"#RRGGBB\",\"layouts\":{\"장번호\":\"top|side|hero|cards|text\"},\"why\":\"한국어 한두 문장\"}\n" +
+      "배치 규칙: 글이 많고 이미지가 없으면 text, 글이 짧고 이미지 1장이면 hero나 side, 이미지 3장 이상이면 top이나 cards, 표가 있으면 text. 연속한 장이 같은 배치만 되지 않게 리듬을 준다. 공연·영상 회사의 기획서답게 고급스럽게.";
+    // 사용자가 고른 기획 AI(Claude·ChatGPT·Gemini)로
+    const r = (await invoke("planner:ask", { id, rules: R, prompt: "프로젝트: " + dk.ex.project + "\n" + (note ? "요청: " + note + "\n" : "") + "장 목록: " + JSON.stringify(sum) })).text;
+    const j = parse(r), c = readCfg(id);
+    if (PS.THEMES.some((t) => t.id === j.theme)) c.theme = j.theme;
+    if (PS.FONTS[j.font]) c.font = j.font;
+    c.bodyFont = PS.FONTS[j.bodyFont] ? j.bodyFont : "";
+    if (/^#[0-9a-f]{6}$/i.test(j.accent || "")) c.accent = j.accent;
+    c.layouts = {}; for (const [k, v] of Object.entries(j.layouts || {})) if (PS.LAYOUTS[v]) c.layouts[k] = v;
+    c.aiWhy = String(j.why || ""); return writeCfg(id, c);
+  });
+  handle("plan2:paperExport", async ({ id, title, format }) => {
+    const d = dir(id), doc = merged(id, title), base = "기획서_" + String(doc.title).replace(/[\\/:*?"<>|]/g, "_").slice(0, 40);
+    const r = await (handlers_paper)({ id, title, orient: "landscape", company: "", inline: true });
+    if (format === "html") { const out = path.join(d, unique(d, base, ".html")); fs.writeFileSync(out, r.html, "utf8"); return { path: out, name: path.basename(out) }; }
+    let electron = null; try { electron = require("electron"); } catch {}
+    if (!electron || !electron.BrowserWindow) throw new Error("PDF 저장은 설치한 앱에서만 됩니다");
+    const os = require("os"), tmp = path.join(os.tmpdir(), "hf-paper-" + Date.now() + ".html"); fs.writeFileSync(tmp, r.html, "utf8");
+    const win = new electron.BrowserWindow({ show: false, width: 1400, height: 900, webPreferences: { sandbox: true } });
+    try {
+      await win.loadFile(tmp); await new Promise((ok) => setTimeout(ok, 2500)); // 폰트·이미지·글 맞춤이 끝나도록
+      const pdf = await win.webContents.printToPDF({ preferCSSPageSize: true, printBackground: true, margins: { marginType: "none" } });
+      const out = path.join(d, unique(d, base, ".pdf")); fs.writeFileSync(out, pdf); return { path: out, name: path.basename(out) };
+    } finally { try { win.destroy(); } catch {} try { fs.unlinkSync(tmp); } catch {} }
+  });
+  const handlers_paper = async ({ id, orient, company, fontUrl, title, editable, inline }) => {
+    const cfg = readCfg(id), dk = deckFor(id, title, !!inline, orient);
+    if ((cfg.theme || "company") === "company" && tplPath()) return { html: TPL.renderTemplateHtml(dk.pages, Object.assign({ project: dk.ex.project, fontFace: fontFace(inline ? "" : fontUrl), kk }, await tplAssets())) };
+    const slides = TPL.slidesFor(dk.pages, { project: dk.ex.project, kk });
+    const ta = tplPath() ? await tplAssets().catch(() => ({})) : {};
+    return { html: PS.renderHtml(slides, Object.assign({}, cfg, { theme: cfg.theme === "company" ? "swiss" : cfg.theme }), { fontFace: fontFace(inline ? "" : fontUrl), company: cfg.company || company || "HYPERSTAGE", address: ta.address || "", editable: !!editable }) };
+  };
+  handle("plan2:paper", async (a) => handlers_paper(a));
+  handle("plan2:paperOld", async ({ id, orient, company, fontUrl, title }) => {
     const doc = merged(id, title);
     const dk = deckFor(id, title, false, orient);
     if (tplPath()) return { html: TPL.renderTemplateHtml(dk.pages, Object.assign({ project: dk.ex.project, fontFace: fontFace(fontUrl), kk }, await tplAssets())) };

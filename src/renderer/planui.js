@@ -30,8 +30,8 @@
     const d = PL.d, plans = d.plans || {}, picks = d.picks || {}, secs = d.sections || [];
     const head = '<div class="cad-head"><div><span class="nen">PLANNING STUDIO · ' + esc(S.cur.project.name || "") + "</span><h1>" + (PL.view === "paper" ? "기획서 페이퍼" : "기획안 비교 · 합치기") + "</h1></div>" +
       '<div class="cad-seg" role="tablist"><button role="tab" class="' + (PL.view === "compare" ? "on" : "") + '" data-act="plView" data-v="compare">비교</button><button role="tab" class="' + (PL.view === "paper" ? "on" : "") + '" data-act="plView" data-v="paper">페이퍼</button></div>' +
-      '<div class="cad-hbtn">' + (PL.view === "paper" ? ["md", "pptx", "docx"].map((f) => '<button class="btn" data-act="plExport" data-f="' + f + '">' + f.toUpperCase() + "</button>").join("") + '<button class="btn primary" data-act="plExport" data-f="pdf">PDF 내보내기</button>' : '<button class="btn" data-act="plRun">세 AI에 다시 받기</button><button class="btn primary" data-act="plView" data-v="paper">합친 안으로 페이퍼 만들기</button>') + "</div></div>";
-    if (PL.view === "paper") return '<div class="cadw">' + head + paper(d) + "</div>";
+      '<div class="cad-hbtn">' + (PL.view === "paper" ? (PL.cfg && PL.cfg.theme && PL.cfg.theme !== "company" ? '<button class="btn" data-act="plPaperExport" data-f="html">HTML</button><button class="btn primary" data-act="plPaperExport" data-f="pdf">PDF 내보내기</button>' : ["md", "pptx", "docx"].map((f) => '<button class="btn" data-act="plExport" data-f="' + f + '">' + f.toUpperCase() + "</button>").join("") + '<button class="btn primary" data-act="plExport" data-f="pdf">PDF 내보내기</button>') : '<button class="btn" data-act="plRun">세 AI에 다시 받기</button><button class="btn primary" data-act="plView" data-v="paper">합친 안으로 페이퍼 만들기</button>') + "</div></div>";
+    if (PL.view === "paper") { if (!PL.cfg) { call("plan2:paperCfg", { id: S.cur.id }).then((c) => { PL.cfg = c; render(); }).catch(() => {}); } return '<div class="cadw">' + head + paperBar() + paper(d) + "</div>"; }
     const brief = '<div class="pl-brief"><div class="nen">세 AI에 같은 내용을 보내요 · 프로젝트 정보는 자동으로 붙어요</div><textarea id="plBrief" rows="2" placeholder="추가로 전할 말만 적어 주세요 (비워 두면 프로젝트 정보만 보내요)">' + esc(d.brief && d.brief !== d.defaultBrief && !/^#\s.*\n-\s*상태:/.test(d.brief) ? d.brief : "") + '</textarea><button class="btn primary" data-act="plRun">세 AI에 보내기</button></div>';
     // 보기 방식: 나란히(넓은 화면) / 한 안씩 크게(좁은 화면 기본) — 한 안씩일 때는 위 탭으로 바꿔 본다
     const mainW = (document.getElementById("main") || {}).clientWidth || 1400;
@@ -57,14 +57,36 @@
     return '<div class="cadw">' + head + brief + tabs + '<div class="pl-cols' + (one ? " one" : "") + '">' + cols + '</div><div class="pl-merge"><span class="nen">MERGED · 합친 안</span><span>' + merged + '</span><span class="muted pl-mnote">체크한 항목만 페이퍼에 들어갑니다</span></div></div>';
   };
   // 페이퍼 미리보기 — 서버가 만든 디자인 페이지(프리텐다드 · 표지 · 목차 · 문장 · 표 · 타임라인 · 예산 · 스토리보드)를 그대로 보여준다
+  // 페이퍼 스튜디오 도구줄: 디자인 · 폰트 · 포인트 색 · 로고 · 글 고치기 · AI 디자인 · 장별 배치
+  function paperBar() {
+    const c = PL.cfg; if (!c) return '<div class="ps-bar muted">디자인을 불러오는 중…</div>';
+    const th = c.theme || "company", fonts = c.fonts || [];
+    const fsel = (key, cur, ph) => '<select class="ps-sel" data-ps="' + key + '">' + (ph ? '<option value="">' + ph + "</option>" : "") + fonts.map((f) => '<option value="' + f.id + '"' + (f.id === cur ? " selected" : "") + ">" + esc(f.name) + "</option>").join("") + "</select>";
+    const lay = PL.page != null && th !== "company" ? '<div class="ps-lay"><span>' + (Number(PL.page) + 1) + "번째 장 배치</span>" + Object.entries(c.layoutNames || {}).map(([k, v]) => '<button class="' + ((c.layouts || {})[PL.page] === k || (!(c.layouts || {})[PL.page] && PL.pageLay === k) ? "on" : "") + '" data-act="plPaperLay" data-v="' + k + '">' + esc(v) + "</button>").join("") + "</div>" : "";
+    return '<div class="ps-bar"><div class="ps-themes">' + (c.themes || []).map((t) => '<button class="ps-th' + (t.id === th ? " on" : "") + '" data-act="plPaperTheme" data-v="' + t.id + '" title="' + esc(t.desc) + '"><svg class="ps-mini" viewBox="0 0 100 56" aria-hidden="true"><rect width="100" height="56" rx="4" fill="' + esc(t.bg) + '"/><rect x="8" y="9" width="16" height="3" rx="1" fill="' + esc(t.accent) + '"/><rect x="8" y="17" width="58" height="6" rx="1.5" fill="' + esc(t.ink) + '"/><rect x="8" y="27" width="42" height="2.4" rx="1" fill="' + esc(t.ink) + '" opacity=".45"/><rect x="8" y="32" width="48" height="2.4" rx="1" fill="' + esc(t.ink) + '" opacity=".45"/><rect x="62" y="30" width="30" height="18" rx="2" fill="' + esc(t.accent) + '" opacity=".35"/></svg><b>' + esc(t.name) + "</b></button>").join("") + "</div>" +
+      (th === "company" ? '<p class="ps-note">회사 양식은 PPT 양식 그대로예요. 다른 디자인을 고르면 폰트·색·배치·로고·글을 바꿀 수 있어요.</p>' :
+      '<div class="ps-row"><label>제목 폰트' + fsel("font", c.font || "", "디자인 기본") + "</label><label>본문 폰트" + fsel("bodyFont", c.bodyFont || "", "제목과 같게") + '</label><label>포인트 색<input type="color" data-ps="accent" value="' + esc(c.accent || "#2f5bff") + '"></label>' +
+        '<button class="btn small" data-act="plPaperLogo">' + (c.logo ? "로고 바꾸기" : "로고 넣기") + "</button>" + (c.logo ? '<button class="btn small ghost" data-act="plPaperLogoClear">로고 빼기</button>' : "") +
+        '<button class="btn small' + (PL.editing ? " primary" : "") + '" data-act="plPaperEditMode">' + (PL.editing ? "글 고치는 중 — 끄기" : "글 바로 고치기") + "</button>" +
+        '<button class="btn small primary" data-act="plPaperAi" title="AI가 내용에 맞게 디자인·폰트·색·장마다 배치를 골라요">AI 디자인</button>' + (Object.keys(c.edits || {}).length ? '<button class="btn small ghost" data-act="plPaperReset">고친 글 되돌리기</button>' : "") + "</div>" +
+        (c.aiWhy ? '<p class="ps-note">AI: ' + esc(c.aiWhy) + "</p>" : "") + lay) + "</div>";
+  }
   function paper(d) {
     const key = [S.cur.id, PL.orient, JSON.stringify(d.picks || {}), Object.keys(d.plans || {}).map((k) => (d.plans[k] && d.plans[k].at) || "").join(",")].join("|");
     if (PL.htmlKey !== key) { PL.htmlKey = key; PL.ver = Date.now(); }
-    const src = "/paper?id=" + encodeURIComponent(S.cur.id) + "&o=" + PL.orient + "&c=" + encodeURIComponent((S.settings && S.settings.company) || "") + "&v=" + PL.ver;
+    const src = "/paper?id=" + encodeURIComponent(S.cur.id) + "&o=" + PL.orient + "&c=" + encodeURIComponent((S.settings && S.settings.company) || "") + "&e=1&v=" + PL.ver + "_" + (PL.cfgVer || 0);
     return '<div class="pl-paper pl-fr"><iframe id="plFrame" title="기획서 페이퍼 미리보기" src="' + esc(src) + '"></iframe></div>';
   }
   Object.assign(ACT, {
     plView(d) { PL.view = d.v; render(); },
+    async plPaperTheme(d) { await psSet({ theme: d.v }); },
+    async plPaperLay(d) { await psSet({ layout: { i: PL.page, v: d.v } }); PL.pageLay = d.v; },
+    async plPaperReset() { await psSet({ resetEdits: true }); },
+    plPaperEditMode() { PL.editing = !PL.editing; const f = $("#plFrame"); if (f && f.contentWindow) f.contentWindow.postMessage({ type: "paper-edit", on: PL.editing }, "*"); render(); },
+    async plPaperLogo() { const f = await call("dialog:pickApp", { title: "로고 이미지 고르기 (PNG · SVG · JPG)" }).catch(() => null); if (!f) return; try { PL.cfg = Object.assign(PL.cfg, await call("plan2:paperLogo", { id: S.cur.id, file: f })); PL.cfgVer = Date.now(); render(); } catch (e) { toast(e.message, true); } },
+    async plPaperLogoClear() { PL.cfg = Object.assign(PL.cfg, await call("plan2:paperLogo", { id: S.cur.id, clear: true })); PL.cfgVer = Date.now(); render(); },
+    async plPaperAi() { try { const c = await busy("AI가 내용을 보고 디자인·폰트·배치를 고르는 중이에요…", () => call("plan2:paperAi", { id: S.cur.id })); PL.cfg = Object.assign(PL.cfg || {}, c); PL.cfgVer = Date.now(); toast("AI가 디자인을 골랐어요. 마음에 안 드는 장은 눌러서 배치를 바꿀 수 있어요."); render(); } catch (e) { toast("AI 디자인을 하지 못했어요: " + (e.message || e), true); } },
+    async plPaperExport(d) { try { const r = await busy("기획서를 " + d.f.toUpperCase() + "로 만드는 중…", () => call("plan2:paperExport", { id: S.cur.id, format: d.f })); toast("저장했어요: " + r.name); call("shell:show", { target: r.path }).catch(() => {}); } catch (e) { toast("내보내지 못했어요: " + e.message, true); } },
     plLayout(d) { PL.layout = d.v; render(); },
     plFocus(d) { PL.focus = d.k; PL.fb = ""; render(); },
     plFb(d) { PL.fb = d.k ? d.k + ":" + d.s : ""; render(); setTimeout(() => { const t = $("#plFbText"); if (t) t.focus(); }, 30); },
@@ -79,9 +101,27 @@
     async plPick(d) { const pk = Object.assign({}, PL.d.picks || {}); pk[d.s] = pk[d.s] === d.k ? "" : d.k; PL.d.picks = pk; render(); try { await call("plan2:pick", { id: S.cur.id, picks: pk }); } catch {} },
     async plExport(d) { try { const r = await busy("기획서를 " + d.f.toUpperCase() + "로 만드는 중…", () => call("plan2:export", { id: S.cur.id, format: d.f, orient: PL.orient, company: (S.settings && S.settings.company) || "" })); toast("저장했어요: " + r.name); call("shell:show", { target: r.path }).catch(() => {}); } catch (e) { toast("내보내지 못했어요: " + e.message, true); } },
   });
+  async function psSet(patch) { try { PL.cfg = Object.assign(PL.cfg || {}, await call("plan2:paperSet", { id: S.cur.id, patch })); PL.cfgVer = Date.now(); render(); } catch (e) { toast(e.message, true); } }
+  document.addEventListener("change", (e) => { const t = e.target; if (!t || !t.dataset || !t.dataset.ps || !S.cur) return; psSet({ [t.dataset.ps]: t.value }); });
+  // 페이퍼 안에서 고친 글·누른 장·로고
+  window.addEventListener("message", async (e) => {
+    const m = e.data || {}; if (!S.cur || PL.view !== "paper") return;
+    if (m.type === "paper-text") { try { PL.cfg = Object.assign(PL.cfg || {}, await call("plan2:paperEdit", { id: S.cur.id, key: m.key, text: m.text })); } catch (er) { toast(er.message, true); } }
+    if (m.type === "paper-page") { if (String(PL.page) !== String(m.i)) { PL.page = m.i; PL.pageLay = m.lay; const b = document.querySelector(".ps-bar"); if (b) b.outerHTML = paperBar(); } }
+    if (m.type === "paper-logo") ACT.plPaperLogo();
+  });
   // 기획안이 도착하면 다시 읽기
   const _ev = window.onServerEvent;
   window.addEventListener("hf-plan2", () => load(true));
   const _render = window.render;
-  window.render = function () { const r = _render.apply(this, arguments); if (S.view === "project" && S.tab === "plan2") document.getElementById("main").classList.add("fit"); return r; };
+  window.render = function () {
+    const r = _render.apply(this, arguments);
+    if (S.view === "project" && S.tab === "plan2") {
+      document.getElementById("main").classList.add("fit");
+      // 페이퍼를 다시 불러와도 보던 장·글 고치기 상태를 그대로
+      const f = document.getElementById("plFrame");
+      if (f && !f.dataset.hook) { f.dataset.hook = "1"; f.addEventListener("load", () => { try { if (PL.editing) f.contentWindow.postMessage({ type: "paper-edit", on: true }, "*"); if (PL.page != null) f.contentWindow.postMessage({ type: "paper-scroll", i: PL.page }, "*"); } catch {} }); }
+    }
+    return r;
+  };
 })();

@@ -982,7 +982,7 @@ module.exports = function register({ handle, workspace, progress, settings, invo
     return reply;
   });
   // 아트디렉터 등 다른 기능이 기획 엔진에 직접 묻는다 (생성 아님). 답은 글자 그대로 돌려준다.
-  require("./plan2")({ handle, workspace, progress, planner, codex, gemini });
+  require("./plan2")({ handle, workspace, progress, planner, codex, gemini, invoke });
   const askPlanner = async ({ id, prompt, rules, images }) => {
     const eng = engine(), cwd = id ? projDir(id) : os.tmpdir(), imgs = Array.isArray(images) ? images : [];
     const R = (rules ? rules + "\n\n" : "") + require("./house").HOUSE + "\n\n";

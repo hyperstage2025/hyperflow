@@ -683,3 +683,24 @@ html.shell-win.app-factory .fxtop { padding-right: 132px !important; }
 .pl-tabs button.on { border-color: #6d7be0; background: #1b2042; }
 .pl-tabs .tag { font-size: 11px; }
 .pl-sec .pl-body p { font-size: inherit; line-height: 1.7; white-space: normal; }
+
+/* 페이퍼 스튜디오 도구줄 */
+.ps-bar { display: grid; gap: 10px; margin: 0 0 10px; padding: 12px 14px; border-radius: 14px; border: 1px solid #262a38; background: #10121d; }
+.ps-themes { display: flex; gap: 8px; overflow-x: auto; padding-bottom: 2px; }
+.ps-th { flex: 0 0 auto; display: flex; flex-direction: column; gap: 6px; align-items: flex-start; padding: 8px; border-radius: 12px; border: 1px solid #2a2f45; background: #141726; color: inherit; font: inherit; cursor: pointer; width: 118px; }
+.ps-th.on { border-color: #8b9bff; background: #1a1f3a; box-shadow: 0 0 0 1px #8b9bff inset; }
+.ps-th i { display: block; width: 100%; height: 52px; border-radius: 7px; border: 1.5px solid; position: relative; overflow: hidden; }
+.ps-th i em { position: absolute; left: 8px; top: 8px; width: 22px; height: 5px; border-radius: 2px; }
+.ps-th i u { position: absolute; left: 8px; top: 20px; width: 60%; height: 4px; border-radius: 2px; opacity: .8; box-shadow: 0 8px 0 0 currentColor; }
+.ps-th b { font-size: 12px; font-weight: 700; white-space: nowrap; }
+.ps-row { display: flex; flex-wrap: wrap; gap: 8px 12px; align-items: center; }
+.ps-row label { display: inline-flex; align-items: center; gap: 6px; font-size: 12px; opacity: .85; }
+.ps-sel { background: #0d0f1c; color: inherit; border: 1px solid #2f3550; border-radius: 8px; padding: 5px 8px; font: inherit; font-size: 12.5px; }
+.ps-row input[type=color] { width: 32px; height: 26px; border: 1px solid #2f3550; border-radius: 6px; background: none; padding: 1px; }
+.ps-note { margin: 0; font-size: 12px; opacity: .65; }
+.ps-lay { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; font-size: 12px; }
+.ps-lay span { opacity: .7; margin-right: 4px; }
+.ps-lay button { border: 1px solid #2f3550; background: #141726; color: inherit; font: inherit; font-size: 12px; padding: 4px 10px; border-radius: 99px; cursor: pointer; }
+.ps-lay button.on { border-color: #8b9bff; background: #232a55; }
+.ps-mini { width: 100%; height: auto; display: block; border-radius: 6px; border: 1px solid #2a2f45; }
+.ps-row label { white-space: nowrap; }

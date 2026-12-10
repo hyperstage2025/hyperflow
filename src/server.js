@@ -544,7 +544,7 @@ const server = http.createServer(async (req, res) => {
     // 기획서 페이퍼 미리보기 (앱 화면의 보안 규칙과 따로 — 페이퍼 안의 스타일이 그대로 보이게)
     if (req.method === "GET" && u.pathname === "/paper") {
       const fn = handlers.get("plan2:paper"); if (!fn) { res.writeHead(404); return res.end(); }
-      try { const r = await fn({ id: u.searchParams.get("id"), orient: u.searchParams.get("o") || "landscape", company: u.searchParams.get("c") || "", fontUrl: "/fonts/PretendardVariable.woff2" }); res.writeHead(200, { "Content-Type": "text/html; charset=utf-8", "Cache-Control": "no-store" }); return res.end(r.html.replace("</body>", '<script>(function(){function fit(){var p=document.querySelector(".pg");if(!p)return;document.body.style.zoom=1;var w=p.getBoundingClientRect().width+40;document.body.style.zoom=Math.min(1,innerWidth/w);}addEventListener("resize",fit);fit();})()</script></body>')); }
+      try { const r = await fn({ id: u.searchParams.get("id"), orient: u.searchParams.get("o") || "landscape", company: u.searchParams.get("c") || "", fontUrl: "/fonts/PretendardVariable.woff2", editable: u.searchParams.get("e") === "1" }); res.writeHead(200, { "Content-Type": "text/html; charset=utf-8", "Cache-Control": "no-store" }); return res.end(r.html.replace("</body>", '<script>(function(){function fit(){var p=document.querySelector(".pg");if(!p)return;document.body.style.zoom=1;var w=p.getBoundingClientRect().width+40;document.body.style.zoom=Math.min(1,innerWidth/w);}addEventListener("resize",fit);fit();})()</script></body>')); }
       catch (e) { res.writeHead(500, { "Content-Type": "text/plain; charset=utf-8" }); return res.end(String(e.message || e)); }
     }
     // images and videos from the workspace (or just-uploaded files)
