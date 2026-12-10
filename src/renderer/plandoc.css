@@ -59,3 +59,20 @@
 @media (max-width: 900px) { .pd-doc { padding: 32px 24px; } .pd-meta { grid-template-columns: repeat(2, 1fr); } .pd-fields, .pd-two, .pd-sc { grid-template-columns: 1fr; } }
 /* 인쇄: 문서만 흰 종이로 */
 @media print { html.pd-print body > *:not(#plandoc) { display: none !important; } html.pd-print #plandoc { position: static; background: #fff; padding: 0; backdrop-filter: none; } html.pd-print .pd-top { display: none; } html.pd-print .pd-doc { background: #fff; color: #111; border: 0; box-shadow: none; padding: 0; } html.pd-print .pd-sc, html.pd-print .pd-meta > div { background: #f6f6f8; border-color: #e5e5ea; } html.pd-print .pd-sc { break-inside: avoid; } }
+
+.pd-files { display: grid; grid-template-columns: repeat(auto-fill, minmax(280px, 1fr)); gap: 8px; margin: 10px 0 18px; }
+.pd-files > div { display: flex; gap: 10px; padding: 10px 12px; border-radius: 12px; background: rgba(255,255,255,.035); border: 1px solid rgba(255,255,255,.06); font-size: 13.5px; }
+.pd-files b { color: #8be0b4; } .pd-files .no b { color: #ff9c86; } .pd-files .no { border-color: rgba(255,120,90,.3); }
+.pd-files em { display: block; font-style: normal; font-size: 12px; opacity: .6; margin-top: 2px; }
+.pd-facts { width: 100%; border-collapse: collapse; font-size: 14px; margin: 6px 0 16px; }
+.pd-facts th { text-align: left; width: 140px; padding: 8px 10px 8px 0; opacity: .65; font-weight: 600; vertical-align: top; border-top: 1px solid rgba(255,255,255,.07); }
+.pd-facts td { padding: 8px 10px 8px 0; border-top: 1px solid rgba(255,255,255,.07); line-height: 1.6; }
+.pd-facts td.src { font-size: 12px; opacity: .5; width: 200px; }
+.pd-warn { padding: 12px 16px; border-radius: 12px; background: rgba(255,120,90,.08); border: 1px solid rgba(255,120,90,.25); margin-bottom: 16px; font-size: 14px; }
+.pd-warn ul { margin: 6px 0 0; padding-left: 18px; }
+.pd-dirs2 { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 12px; }
+.pd-dirs2 > div { padding: 16px; border-radius: 14px; border: 1px solid rgba(143,155,255,.28); background: rgba(143,155,255,.06); }
+.pd-dirs2 i { font-style: normal; font-size: 12px; font-weight: 700; color: #8f9bff; }
+.pd-dirs2 b { display: block; font-size: 16px; margin: 4px 0 6px; }
+.pd-dirs2 p { margin: 0 0 6px; font-size: 14px; line-height: 1.65; }
+.pd-dirs2 .why { font-size: 12.5px; opacity: .65; }

@@ -43,7 +43,8 @@ const CH = (window.CH = { open: false, msgs: [], busy: false, orders: {}, target
     const reps = o.reports.slice(-3).map((r) => '<div class="wcrep' + (r.kind === "error" ? " err" : "") + '"><b>' + esc(ROLE[r.role] || "팀") + "</b> " + esc(r.text).replace(/\n/g, "<br>") + "</div>").join("");
     const A = (act, label, cls, ic, extra) => '<button class="btn small ' + (cls || "") + '" data-act="' + act + '" data-pid="' + esc(pid) + '" data-order="' + esc(o.id) + '"' + (extra || "") + ">" + (ic ? ico(ic) : "") + label + "</button>";
     const acts = o.auto && o.status === "승인 대기"
-      ? (o.gate === "text" ? A("wcScenario", "시나리오 보고 확인", "primary", "check") + A("wcGateStop", "여기서 멈추기", "ghost")
+      ? (o.gate === "read" ? ((o.readRep && o.readRep.directions) || []).map((d, k) => A("wcReadPick", esc((k + 1) + "안으로 · " + String(d.title || "").slice(0, 18)), k === 0 ? "primary" : "", "arrow", ' data-k="' + k + '"')).join("") + A("wcGateStop", "여기서 멈추기", "ghost")
+        : o.gate === "text" ? A("wcScenario", "시나리오 보고 확인", "primary", "check") + A("wcGateStop", "여기서 멈추기", "ghost")
         : o.gate === "plan" ? A("wcGate", "계획 보고 승인", "primary", "play") + A("wcGateStop", "여기서 멈추기", "ghost")
         : o.gate === "video" ? A("wcGateVideo", "영상 승인", "primary", "play") + A("wcGateStop", "여기서 멈추기", "ghost")
         : o.gate === "pick" ? A("wcGatePickOpen", "고르기 화면 열기", "", "check") + A("wcGatePicked", "고른 컷으로 계속", "primary", "arrow") : "")
@@ -327,6 +328,7 @@ const CH = (window.CH = { open: false, msgs: [], busy: false, orders: {}, target
       paint();
     },
     async wcEditPs(d) { try { CH.orders[d.pid] = await call("ad:editRun", { id: d.pid, orderId: d.order, mode: "ps" }); toast("포토샵 자동 분리로 진행할게요."); } catch (e) { toast(e.message || String(e), true); } paint(); },
+    async wcReadPick(d) { try { await useProject(d.pid); CH.orders[d.pid] = await call("ad:gate", { id: d.pid, orderId: d.order, action: "approve", pick: Number(d.k) || 0 }); toast("고른 방향으로 기획을 시작해요."); } catch (e) { toast(e.message || String(e), true); } paint(); },
     async wcFixSkip(d) { try { CH.orders[d.pid] = await call("ad:fix", { id: d.pid, orderId: d.order, action: "skip" }); } catch (e) { toast(e.message || String(e), true); } paint(); },
     async wcSkip(d) { await useProject(d.pid); await ACT.adSkip({ order: d.order }); CH.orders[d.pid] = HM.orders; paint(); },
     async wcGate(d) { await useProject(d.pid); if (window.autoGate) await window.autoGate(d.pid, d.order); CH.orders[d.pid] = await call("ad:list", { id: d.pid }); paint(); },

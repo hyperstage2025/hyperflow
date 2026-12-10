@@ -2,7 +2,7 @@
 // 작업 설명(project.json) · 디렉션 · 스타일 가이드 · 장면 구성(제목·설명·프롬프트)을 한 장의 문서로.
 (function () {
   const E = (s) => String(s == null ? "" : s).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]);
-  const PD = { pid: null, pj: null, g: null, saving: 0 };
+  const PD = { pid: null, pj: null, g: null, rep: null, saving: 0 };
   const FIELDS = [["intent", "기획 의도", "어떤 장면·분위기를 만들지"], ["purpose", "목적·쓰임", "어디에 어떻게 쓰일지"], ["must", "꼭 넣을 것", "반드시 들어가야 할 요소"], ["avoid", "피할 것", "넣지 말아야 할 것"]];
   const META = [["screen", "화면 규격"], ["ratio", "비율"], ["seconds", "길이(초)"], ["resolution", "해상도"], ["due", "마감"]];
 
@@ -24,6 +24,11 @@
       '<article class="pd-doc">' +
       '<header class="pd-cover"><h1>' + E(pj.name || PD.pid) + '</h1>' +
         '<div class="pd-meta">' + META.map(([k, l]) => '<div><span>' + l + "</span>" + ed("pj", k, pj[k], "확인 필요", "pd-one") + "</div>").join("") + "</div></header>" +
+      (PD.rep ? '<section class="pd-sec pd-rep"><h2><i>00</i>올린 자료 확인 <small>' + E(new Date(PD.rep.at || Date.now()).toLocaleString("ko-KR")) + "</small></h2>" + (PD.rep.summary ? '<p class="pd-lead">' + E(PD.rep.summary) + "</p>" : "") +
+        '<div class="pd-files">' + (PD.rep.files || []).map((f) => '<div class="' + (f.read === false ? "no" : "ok") + '"><b>' + (f.read === false ? "✗" : "✓") + "</b><span>" + E(f.name) + (f.gist ? "<em>" + E(f.gist) + "</em>" : "") + "</span></div>").join("") + "</div>" +
+        ((PD.rep.facts || []).length ? '<table class="pd-facts">' + PD.rep.facts.map((x) => "<tr><th>" + E(x.k) + "</th><td>" + E(x.v) + "</td><td class=\"src\">" + E(x.src || "") + "</td></tr>").join("") + "</table>" : "") +
+        ((PD.rep.conflicts || []).length ? '<div class="pd-warn"><b>자료끼리 다른 점</b><ul>' + PD.rep.conflicts.map((x) => "<li>" + E(x) + "</li>").join("") + "</ul></div>" : "") +
+        ((PD.rep.directions || []).length ? '<div class="pd-dirs2">' + PD.rep.directions.map((d, k) => '<div><i>' + (k + 1) + '안</i><b>' + E(d.title) + "</b><p>" + E(d.idea) + "</p>" + (d.why ? '<p class="why">근거: ' + E(d.why) + "</p>" : "") + (d.look ? '<p class="why">느낌: ' + E(d.look) + "</p>" : "") + "</div>").join("") + "</div>" : "") + "</section>" : "") +
       (need.length ? '<section class="pd-need"><b>확인이 필요한 것</b> ' + need.map((x) => "<em>" + E(x) + "</em>").join("") + "</section>" : "") +
       '<section class="pd-sec"><h2><i>01</i>작업 설명</h2><div class="pd-fields">' + FIELDS.map(([k, l, ph]) => '<div class="pd-f"><label>' + l + "</label>" + ed("pj", k, pj[k], ph) + "</div>").join("") + "</div></section>" +
       '<section class="pd-sec"><h2><i>02</i>디렉션 <small>모든 기획·생성에 먼저 반영돼요</small></h2>' + (notes.length ? '<ol class="pd-dirs">' + notes.map((n) => "<li>" + E(n.text) + "</li>").join("") + "</ol>" : '<p class="pd-muted">아직 정한 디렉션이 없어요. AD 채팅에 방향을 말하면 여기에 쌓여요.</p>') + "</section>" +
@@ -78,8 +83,8 @@
   window.openPlanDoc = async function (pid) {
     pid = pid || (S.cur && S.cur.id); if (!pid) return toast("프로젝트를 먼저 열어 주세요.", true);
     try {
-      const [d, g] = await Promise.all([call("project:read", { id: pid }), call("gen:read", { id: pid })]);
-      Object.assign(PD, { pid, pj: d.project || d, g }); paint();
+      const [d, g, rep] = await Promise.all([call("project:read", { id: pid }), call("gen:read", { id: pid }), call("ad:readRep", { id: pid }).catch(() => null)]);
+      Object.assign(PD, { pid, pj: d.project || d, g, rep }); paint();
     } catch (e) { toast("기획안을 불러오지 못했어요: " + (e.message || e), true); }
   };
   Object.assign(ACT, {
