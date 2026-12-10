@@ -1095,6 +1095,7 @@ module.exports = function register({ handle, workspace, progress, settings, invo
   // 아트디렉터 등 다른 기능이 기획 엔진에 직접 묻는다 (생성 아님). 답은 글자 그대로 돌려준다.
   require("./plan2")({ handle, workspace, progress, planner, codex, gemini, invoke });
   const askPlanner = async ({ id, prompt, rules, images }) => {
+    const mdl = ""; // 기획 담당은 계정 기본 모델 (AD만 따로 고른 모델을 쓴다)
     const eng = engine(), cwd = id ? projDir(id) : os.tmpdir(), imgs = Array.isArray(images) ? images : [];
     const R = (rules ? rules + "\n\n" : "") + require("./house").HOUSE + "\n\n";
     if (eng === "codex") return { engine: eng, model: mdl, text: await codex.exec(R + prompt, mdl ? { cwd, images: imgs, model: mdl } : { cwd, images: imgs }) };
