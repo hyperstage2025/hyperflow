@@ -68,10 +68,10 @@
       '<button class="btn" data-act="cadMenu" data-m="app">' + svg('<rect x="2.5" y="3" width="13" height="10" rx="2"/><path d="M6 16h6"/>', 15) + "외부 앱</button>" +
       (v === "model" ? '<button class="btn" data-act="cadFs" title="전체화면 (F11)">' + svg('<path d="M3 7V3h4M15 7V3h-4M3 11v4h4M15 11v4h-4"/>', 15) + '전체화면</button>' : '<button class="btn primary" data-act="cadPrint">PDF로 저장 · 인쇄</button>') + "</div></div>" +
       (v === "sheet" ? sheetHtml() :
-      '<div class="cad-body">' +
+      '<div class="cad-body' + (cadLibFold() ? " libfold" : "") + '">' +
         '<div class="cad-tools" role="toolbar" aria-label="모델링 도구">' + TOOLS.map(([k, l, key, d]) => '<button class="cad-tb" data-act="cadTool" data-t="' + k + '" title="' + l + " (" + key + ')" aria-label="' + l + '">' + svg(d) + "</button>").join("") +
-          '<span class="cad-tsep"></span><button class="cad-tb" data-act="cadUndo" title="실행 취소 (Ctrl+Z)" aria-label="실행 취소">' + svg('<path d="M6 5L3 8l3 3M3 8h8a4 4 0 010 8H8"/>') + '</button><button class="cad-tb" data-act="cadRedo" title="다시 실행 (Ctrl+Y)" aria-label="다시 실행">' + svg('<path d="M12 5l3 3-3 3M15 8H7a4 4 0 000 8h3"/>') + "</button></div>" +
-        '<aside class="cad-lib" aria-label="부재 라이브러리"><div class="nen">COMPONENTS · 무대 부재</div>' +
+          '<span class="cad-tsep"></span><button class="cad-tb cad-libopen" data-act="cadLibFold" title="무대 부재 목록 펼치기" aria-label="무대 부재 목록 펼치기">' + svg('<path d="M3 3h5v12H3zM11 6l3 3-3 3"/>') + '</button><button class="cad-tb" data-act="cadUndo" title="실행 취소 (Ctrl+Z)" aria-label="실행 취소">' + svg('<path d="M6 5L3 8l3 3M3 8h8a4 4 0 010 8H8"/>') + '</button><button class="cad-tb" data-act="cadRedo" title="다시 실행 (Ctrl+Y)" aria-label="다시 실행">' + svg('<path d="M12 5l3 3-3 3M15 8H7a4 4 0 000 8h3"/>') + "</button></div>" +
+        '<aside class="cad-lib" aria-label="부재 라이브러리"><div class="cad-libh"><div class="nen">COMPONENTS · 무대 부재</div><button class="cad-libfold" data-act="cadLibFold" title="접기 — 3D 화면을 넓게" aria-label="무대 부재 목록 접기">' + svg('<path d="M11 4L6 9l5 5"/>') + "</button></div>" +
           COMPS.map(([t, n, sub, p], i) => '<button class="cad-comp" data-act="cadPlace" data-i="' + i + '"><b>' + n + "</b><span>" + sub + "</span></button>").join("") +
           '<p class="cad-note">누르고 3D 화면에 클릭하면 실제 치수로 놓여요. Shift를 누르고 클릭하면 계속 놓을 수 있어요.</p></aside>' +
         '<section class="cad-vp" data-slot="cadvp" aria-label="3D 화면"></section>' +
@@ -82,7 +82,8 @@
         '<div class="cad-vb"><button data-act="cadCam" data-v="top">위</button><button data-act="cadCam" data-v="front">정면</button><button data-act="cadCam" data-v="right">측면</button><button data-act="cadCam" data-v="iso">ISO</button><button data-act="cadCam" data-v="fit" title="전체 보기 (Shift+Z)">전체</button><button data-act="cadOrtho" id="cadOrthoB">평행 투영</button><button data-act="cadSection" id="cadSecB">단면</button></div></div>') +
       "</div>";
   };
-  function sheetHtml() {
+  function cadLibFold() { try { return localStorage.getItem("hf.cadLibFold") === "1"; } catch { return false; } }
+function sheetHtml() {
     if (!CU.ed) return '<div class="card muted">3D 모델을 먼저 열어 주세요.</div>';
     const svgs = CAD.sheetSVG(CU.ed.m, { project: (S.cur && S.cur.project && S.cur.project.name) || "", title: "무대 일반도" });
     CU.lastSvg = svgs;
@@ -346,6 +347,15 @@
 
   // ---------- 동작 ----------
   Object.assign(ACT, {
+    // 왼쪽 무대 부재 목록 접기/펼치기 (3D 화면을 넓게)
+    cadLibFold() {
+      const b = document.querySelector(".cad-body"), l = document.querySelector(".cad-lib");
+      // 화면이 좁아 목록이 자동으로 숨은 상태면: 3D 화면 위에 잠깐 띄웠다 닫는다
+      if (b && l && !b.classList.contains("libfold") && (b.classList.contains("libpop") || getComputedStyle(l).visibility === "hidden")) { b.classList.toggle("libpop"); return; }
+      const on = !cadLibFold(); try { localStorage.setItem("hf.cadLibFold", on ? "1" : "0"); } catch {}
+      if (b) { b.classList.toggle("libfold", on); b.classList.remove("libpop"); }
+      setTimeout(() => window.dispatchEvent(new Event("resize")), 260);
+    },
     cadView(d) { CU.view = d.v; render(); },
     cadTool(d) { if (CU.ed) CU.ed.setTool(d.t); },
     cadUndo() { CU.ed && CU.ed.undo(); },
