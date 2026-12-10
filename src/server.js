@@ -594,7 +594,9 @@ const server = http.createServer(async (req, res) => {
     // images and videos from the workspace (or just-uploaded files)
     if (req.method === "GET" && u.pathname === "/file") {
       let p = path.resolve(u.searchParams.get("p") || "");
-      if (!p.startsWith(UPLOADS + path.sep)) p = workspace().inside(p);
+      // 포스트 프로덕션에 연결한 영상 폴더는 그 폴더 안 파일만 보여 준다
+      const extra = [...(global.HF_EXTRA_ROOTS || [])].some((r) => p.startsWith(path.resolve(r) + path.sep));
+      if (!p.startsWith(UPLOADS + path.sep) && !extra) p = workspace().inside(p);
       if (!fs.existsSync(p) || !fs.statSync(p).isFile()) { res.writeHead(404); return res.end(); }
       return sendFile(req, res, p, true);
     }

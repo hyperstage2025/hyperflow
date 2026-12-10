@@ -9,6 +9,7 @@ const os = require("os");
 const { spawn, spawnSync } = require("child_process");
 
 const EDIT_DIR = "05_편집";
+const IMPORT_SUB = "가져온 소스";
 const isWin = process.platform === "win32", isMac = process.platform === "darwin";
 const now = () => new Date().toLocaleString("ko-KR", { hour12: false });
 const unique = (dir, base, ext) => { let n = base + ext, k = 1; while (fs.existsSync(path.join(dir, n))) n = base + "_v" + ++k + ext; return n; };
@@ -301,8 +302,9 @@ function premiereXml(name, clips, fps, w, h) {
     const d = Math.max(1, Math.round(c.sec * tb)), dims = c.dims || imgSize(c.file) || [w, h];
     // 시퀀스와 크기가 다르면 화면에 꽉 차게 맞춘다 (잘리지 않게: 긴 쪽 기준)
     const fit = dims[0] === w && dims[1] === h ? "" : `<filter><effect><name>Basic Motion</name><effectid>basic</effectid><effectcategory>motion</effectcategory><effecttype>motion</effecttype><mediatype>video</mediatype><parameter><parameterid>scale</parameterid><name>Scale</name><valuemin>0</valuemin><valuemax>1000</valuemax><value>${Math.round(Math.min(w / dims[0], h / dims[1]) * 10000) / 100}</value></parameter></effect></filter>`;
-    const x = `<clipitem id="c${i + 1}"><name>${esc(c.name)}</name><duration>${d}</duration><rate><timebase>${tb}</timebase></rate><start>${t}</start><end>${t + d}</end><in>0</in><out>${d}</out>` +
-      `<file id="f${i + 1}"><name>${esc(path.basename(c.file))}</name><pathurl>${esc(url(c.file))}</pathurl><rate><timebase>${tb}</timebase></rate><duration>${d}</duration><media><video><samplecharacteristics><width>${dims[0]}</width><height>${dims[1]}</height></samplecharacteristics></video></media></file>${fit}</clipitem>`;
+    const inF = Math.max(0, Math.round((c.inSec || 0) * tb)), fd = Math.max(d + inF, Math.round((c.fileSec || 0) * tb));
+    const x = `<clipitem id="c${i + 1}"><name>${esc(c.name)}</name><duration>${fd}</duration><rate><timebase>${tb}</timebase></rate><start>${t}</start><end>${t + d}</end><in>${inF}</in><out>${inF + d}</out>` +
+      `<file id="f${i + 1}"><name>${esc(path.basename(c.file))}</name><pathurl>${esc(url(c.file))}</pathurl><rate><timebase>${tb}</timebase></rate><duration>${fd}</duration><media><video><samplecharacteristics><width>${dims[0]}</width><height>${dims[1]}</height></samplecharacteristics></video></media></file>${fit}</clipitem>`;
     t += d; return x;
   }).join("");
   return `<?xml version="1.0" encoding="UTF-8"?>\n<!DOCTYPE xmeml>\n<xmeml version="4"><sequence id="seq1"><name>${esc(name)}</name><duration>${t}</duration><rate><timebase>${tb}</timebase></rate>` +
@@ -342,6 +344,21 @@ module.exports = function ({ handle, workspace, invoke, progress, settings }) {
       for (const r of it.results || []) if (r.aFile) { const f = path.join(dir, "01_시안", r.aFile); if (fs.existsSync(f)) out.push({ kind: "image", layers: alphaOf(r.mediaId), scene: it.title, order: idx, file: f, url: fileUrl(f), name: r.aFile, key: "i:" + r.aFile }); }
       for (const v of it.videos || []) { const fn = v.aFile || (v.liked ? v.file : ""); if (!fn) continue; const f = path.join(dir, "03_영상", fn); if (fs.existsSync(f)) out.push({ kind: "video", scene: it.title, order: idx, file: f, url: fileUrl(f), name: fn, key: "v:" + fn, a: !!v.aFile }); }
     });
+    // 내가 가져온 이미지·영상 (05_편집/가져온 소스) + 연결한 영상 폴더(복사하지 않고 그 자리에서 씀)
+    const IMGX = /\.(png|jpe?g|webp|tiff?|psd)$/i, VIDX = /\.(mp4|mov|m4v|webm|mkv|avi|mxf)$/i;
+    const addDir = (d, tag, depth) => {
+      let names = []; try { names = fs.readdirSync(d).sort((a, b) => a.localeCompare(b, undefined, { numeric: true })); } catch { return; }
+      for (const n of names) {
+        if (n.startsWith(".") || n.startsWith("~$")) continue;
+        const f = path.join(d, n); let st; try { st = fs.statSync(f); } catch { continue; }
+        if (st.isDirectory()) { if (depth < 2) addDir(f, tag, depth + 1); continue; }
+        if (out.length > 400) return;
+        const kind = VIDX.test(n) ? "video" : IMGX.test(n) && !/\.psd$/i.test(n) ? "image" : ""; if (!kind) continue;
+        out.push({ kind, scene: path.basename(n, path.extname(n)), order: 1000 + out.length, file: f, url: fileUrl(f), name: n, key: tag + ":" + path.relative(d === f ? d : d, f), imported: tag, src: d });
+      }
+    };
+    addDir(path.join(dir, EDIT_DIR, IMPORT_SUB), "f", 0);
+    try { const pj = JSON.parse(fs.readFileSync(path.join(dir, "project.json"), "utf8")); for (const fd of (pj.editFolders || [])) if (fd && fs.existsSync(fd) && (global.HF_EXTRA_ROOTS = global.HF_EXTRA_ROOTS || new Set()).add(fd)) addDir(fd, "d" + (pj.editFolders.indexOf(fd)), 0); } catch {}
     return out;
   }
   function listOut(id) {
@@ -361,8 +378,40 @@ module.exports = function ({ handle, workspace, invoke, progress, settings }) {
     const sec = Number(pj.seconds) > 0 && scenes ? Math.max(1, Math.round(Number(pj.seconds) / scenes)) : 5;
     return { size, still: sec, video: Math.max(sec, 5), fps: Number(pj.fps) || 30, total: Number(pj.seconds) || 0 };
   }
-  handle("edit:status", async ({ id }) => { const src = id ? await sources(id) : []; return { ps: findApp("ps"), ae: findApp("ae"), pr: findApp("pr"), sources: src, outputs: id ? listOut(id) : [], dir: id ? path.join(projDir(id), EDIT_DIR) : "", defaults: id ? await editDefaults(id, src) : null }; });
+  handle("edit:status", async ({ id }) => { const src = id ? await sources(id) : []; let fol = []; try { fol = id ? JSON.parse(fs.readFileSync(path.join(projDir(id), "project.json"), "utf8")).editFolders || [] : []; } catch {} return { folders: fol, ps: findApp("ps"), ae: findApp("ae"), pr: findApp("pr"), sources: src, outputs: id ? listOut(id) : [], dir: id ? path.join(projDir(id), EDIT_DIR) : "", defaults: id ? await editDefaults(id, src) : null }; });
 
+  // 내 파일 가져오기 (Ctrl+V · 끌어다 놓기 · 버튼): 05_편집/가져온 소스 로 복사
+  handle("edit:import", ({ id, paths }) => {
+    const d = path.join(projDir(id), EDIT_DIR, IMPORT_SUB); fs.mkdirSync(d, { recursive: true });
+    const up = path.resolve(process.env.HS_UPLOADS || path.join(require("os").tmpdir(), "hs-uploads"));
+    const made = [];
+    for (const p0 of paths || []) {
+      const f = path.resolve(String(p0 || "")); if (!fs.existsSync(f) || !fs.statSync(f).isFile()) continue;
+      const ext = path.extname(f), base = path.basename(f, ext).replace(/[\\/:*?"<>|]+/g, "_").slice(0, 60) || "가져온";
+      let n = base + ext, k = 1; while (fs.existsSync(path.join(d, n))) n = base + "_" + ++k + ext;
+      fs.copyFileSync(f, path.join(d, n)); made.push(n);
+    }
+    void up;
+    return { made, dir: d };
+  });
+  handle("edit:unimport", ({ id, key }) => {
+    const m = /^f:(.+)$/.exec(String(key || "")); if (!m) throw new Error("가져온 파일만 뺄 수 있어요.");
+    const d = path.join(projDir(id), EDIT_DIR, IMPORT_SUB), f = path.resolve(d, m[1]);
+    if (!f.startsWith(d + path.sep)) throw new Error("잘못된 경로");
+    const bk = path.join(d, "_뺀 파일"); fs.mkdirSync(bk, { recursive: true });
+    if (fs.existsSync(f)) fs.renameSync(f, path.join(bk, path.basename(f)));
+    return true;
+  });
+  // 영상·이미지가 모여 있는 폴더 연결 (복사하지 않음) — 컷편집·AE·PS에서 그 폴더의 파일을 그대로 씀
+  handle("edit:linkFolder", ({ id, folder, remove }) => {
+    const pf = path.join(projDir(id), "project.json"); let pj = {}; try { pj = JSON.parse(fs.readFileSync(pf, "utf8")); } catch {}
+    const list = (pj.editFolders || []).filter(Boolean);
+    const f = String(folder || "").trim().replace(/^"(.*)"$/, "$1");
+    if (remove) pj.editFolders = list.filter((x) => x !== f);
+    else { if (!f || !fs.existsSync(f) || !fs.statSync(f).isDirectory()) throw new Error("폴더를 찾지 못했어요: " + f); if (!list.includes(f)) list.push(f); pj.editFolders = list; }
+    fs.writeFileSync(pf, JSON.stringify(pj, null, 2), "utf8");
+    return pj.editFolders;
+  });
   handle("edit:psAllow", () => {
     const files = psConfigFiles(); if (!files.length) throw new Error("포토샵 설정 폴더를 찾지 못했어요. 포토샵을 한 번 켰다 끈 뒤 다시 해 주세요.");
     for (const f of files) { let t = ""; try { t = fs.readFileSync(f, "utf8"); } catch {} if (/WarnRunningScripts\s+0/.test(t)) continue; t = t.replace(/WarnRunningScripts\s+\d+\s*/g, ""); fs.writeFileSync(f, t + (t && !/\n$/.test(t) ? "\n" : "") + "WarnRunningScripts 0\n"); }
@@ -490,6 +539,43 @@ module.exports = function ({ handle, workspace, invoke, progress, settings }) {
     for (const k of Object.keys(SIZE)) { const x = Math.abs(Math.log(r / (SIZE[k][0] / SIZE[k][1]))); if (x < d) { d = x; best = k; } }
     return SIZE[best];
   }
+  // ---------- 폴더 컷편집: 가져온 영상·연결한 폴더의 영상을 AI가 직접 보고(장면마다 3장) 쓸 구간·순서를 정해 프리미어 시퀀스 + 미리보기 mp4 ----------
+  const probeSec = async (ff, f) => new Promise((ok) => { let err = ""; const p = spawn(ff, ["-hide_banner", "-i", f], { windowsHide: true }); p.stderr.on("data", (b) => (err += b)); p.on("close", () => { const m = /Duration:\s*(\d+):(\d+):(\d+(?:\.\d+)?)/.exec(err); ok(m ? +m[1] * 3600 + +m[2] * 60 + +m[3] : 0); }); p.on("error", () => ok(0)); });
+  async function folderCut(id, { keys, brief, seconds } = {}) {
+    const all = (await sources(id)).filter((x) => x.kind === "video" && x.imported && (!keys || !keys.length || keys.includes(x.key)));
+    if (!all.length) throw new Error("컷편집할 영상이 없어요. 포스트 프로덕션에서 영상을 넣거나 영상 폴더를 연결해 주세요.");
+    const vids = all.slice(0, 24), ff = await ensureFfmpeg().catch(() => "");
+    if (!ff) throw new Error("영상 도구(ffmpeg)를 찾지 못해 영상을 볼 수 없어요.");
+    let pj = {}; try { pj = JSON.parse(fs.readFileSync(path.join(projDir(id), "project.json"), "utf8")); } catch {}
+    const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "hffold-")), frames = [];
+    try {
+      for (let k = 0; k < vids.length; k++) {
+        const v = vids[k]; progress("영상 살펴보는 중… (" + (k + 1) + "/" + vids.length + ") " + v.name);
+        v.sec = await probeSec(ff, v.file);
+        for (const [j, at] of [0.15, 0.5, 0.85].entries()) { const o = path.join(tmp, "v" + k + "_" + j + ".jpg"); await run(ff, ["-y", "-ss", String(Math.max(0, (v.sec || 3) * at)), "-i", v.file, "-frames:v", "1", "-vf", "scale=480:-2", o]).catch(() => {}); if (fs.existsSync(o)) frames.push(o); }
+      }
+      const total = Number(seconds) > 0 ? Number(seconds) : Number(pj.seconds) > 0 ? Number(pj.seconds) : 0;
+      const R = "너는 영상 편집자다. 받은 영상 클립(각 클립마다 앞·가운데·끝 3장 그림, 순서대로 v번호_0/1/2)을 직접 보고 사용자 의도에 맞게 컷편집 순서와 쓸 구간을 정한다. 흔들리거나 초점이 나간 구간·같은 내용 반복은 뺀다. 장면 흐름(도입-전개-절정-마무리)이 보이게. JSON만: {\"title\":\"\",\"cuts\":[{\"v\":클립번호,\"in\":시작초,\"out\":끝초,\"why\":\"한 줄\"}],\"note\":\"한 줄 요약\"}";
+      const prompt = "## 사용자 의도\n" + (brief || pj.intent || "자연스러운 흐름으로 컷편집") + (total ? "\n## 목표 길이\n약 " + total + "초" : "") + "\n## 클립\n" + vids.map((v, k) => "v" + k + ": " + v.name + " · 길이 " + (v.sec ? v.sec.toFixed(1) + "초" : "모름")).join("\n");
+      const r = await invoke("planner:ask", { id, rules: R, images: frames.slice(0, 60), prompt });
+      const j = require("./jsonfix").parseLoose(r.text);
+      const cuts = (j.cuts || []).map((c) => { const v = vids[Number(c.v)]; if (!v) return null; const a = Math.max(0, Number(c.in) || 0), b = Math.min(v.sec || 9999, Number(c.out) || (v.sec || a + 4)); return b - a >= 0.5 ? { name: v.scene, file: v.file, inSec: a, sec: b - a, fileSec: v.sec, why: c.why || "" } : null; }).filter(Boolean);
+      if (!cuts.length) throw new Error("AI가 컷 순서를 정하지 못했어요. 의도를 조금 더 구체적으로 적어 다시 해 주세요.");
+      const scr = /^(\d+)\s*[x×]\s*(\d+)$/.exec(String(pj.screen || "")), [W, H] = scr ? [+scr[1] + (+scr[1] % 2), +scr[2] + (+scr[2] % 2)] : outSize(pj.ratio);
+      const od = outDir(id), base = safe(j.title || pj.name || "폴더") + "_컷편집_" + new Date().toISOString().slice(2, 10).replace(/-/g, "");
+      const parts = [];
+      for (let k = 0; k < cuts.length; k++) { const c = cuts[k], o = path.join(tmp, "p" + k + ".mp4"); progress("컷 잘라 붙이는 중… (" + (k + 1) + "/" + cuts.length + ")"); await run(ff, ["-y", "-ss", String(c.inSec), "-i", c.file, "-t", String(c.sec), "-an", "-vf", "scale=" + W + ":" + H + ":force_original_aspect_ratio=decrease,pad=" + W + ":" + H + ":(ow-iw)/2:(oh-ih)/2,setsar=1,fps=30", "-c:v", "libx264", "-preset", "veryfast", "-crf", "18", "-pix_fmt", "yuv420p", o]); parts.push(o); }
+      const list = path.join(tmp, "list.txt"); fs.writeFileSync(list, parts.map((f) => "file '" + f.replace(/\\/g, "/").replace(/'/g, "'\\''") + "'").join("\n"), "utf8");
+      const mp4 = path.join(od, unique(od, base, ".mp4")); await run(ff, ["-y", "-f", "concat", "-safe", "0", "-i", list, "-c", "copy", "-movflags", "+faststart", mp4]);
+      const xml = path.join(od, unique(od, base + "_프리미어", ".xml"));
+      fs.writeFileSync(xml, premiereXml((j.title || pj.name || "컷편집"), cuts, 30, W, H), "utf8");
+      const md = path.join(od, unique(od, base + "_컷리스트", ".md"));
+      fs.writeFileSync(md, "# " + (j.title || "컷편집") + "\n\n" + (j.note || "") + "\n\n" + cuts.map((c, k) => (k + 1) + ". " + c.name + " — " + c.inSec.toFixed(1) + "~" + (c.inSec + c.sec).toFixed(1) + "초 · " + c.why).join("\n"), "utf8");
+      try { process.emit("hs-notify", { title: "하이퍼 플로우 · 폴더 컷편집", body: "컷 " + cuts.length + "개 · 약 " + Math.round(cuts.reduce((n, c) => n + c.sec, 0)) + "초로 정리했어요. 05_편집 폴더", kind: "edit", project: id, tab: "edit" }); } catch {}
+      return { mp4, xml, md, clips: cuts.length, total: Math.round(cuts.reduce((n, c) => n + c.sec, 0)), note: j.note || "", outputs: listOut(id) };
+    } finally { try { fs.rmSync(tmp, { recursive: true, force: true }); } catch {} }
+  }
+  handle("edit:folderCut", (a) => folderCut(a.id, a || {}));
   handle("edit:auto", async ({ id, seconds }) => {
     const g = await invoke("gen:read", { id });
     const dir = projDir(id), vdir = path.join(dir, "03_영상");
@@ -499,7 +585,8 @@ module.exports = function ({ handle, workspace, invoke, progress, settings }) {
       const v = vs.find((x) => x.aFile) || vs.find((x) => x.liked) || vs[vs.length - 1];
       if (v) clips.push({ name: it.title, file: path.join(vdir, v.aFile || v.file) });
     }
-    if (!clips.length) throw new Error("이어 붙일 영상이 없어요.");
+    // 생성한 장면 영상이 없으면: 가져온 영상·연결한 폴더의 영상으로 AI 컷편집 (플로우 데스크 명령 '컷편집해줘'도 여기로)
+    if (!clips.length) return folderCut(id, { seconds });
     let pj = {}; try { pj = JSON.parse(fs.readFileSync(path.join(dir, "project.json"), "utf8")); } catch {}
     const scr = /^(\d+)\s*[x×]\s*(\d+)$/.exec(String(pj.screen || ""));
     const [W, H] = scr ? [+scr[1] + (+scr[1] % 2), +scr[2] + (+scr[2] % 2)] : outSize(pj.ratio), sec = Number(seconds) > 0 ? Number(seconds) : (Number(pj.seconds) > 0 && clips.length ? Math.max(1, Math.round(Number(pj.seconds) / clips.length)) : 0);

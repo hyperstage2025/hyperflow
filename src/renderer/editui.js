@@ -49,7 +49,7 @@ window.tabEdit = function () {
     panel = '<div class="card"><b>AI 영상 그대로</b><p class="muted">채택 컷을 시작 컷으로 만든 영상을 그대로 써요. 손으로 고칠 곳이 많다면 아래 다른 방식을 골라 주세요.</p>' +
       btn("영상 만들기로", "sugGo", { cls: "primary", data: { go: "acuts", k: "_" } }) + "</div>";
   } else if (method === "ps") {
-    const list = imgs.length ? '<div class="edgrid">' + imgs.map((x) => '<label class="edpick' + (ED.sel.has(x.key) ? " on" : "") + '"><input type="checkbox" class="edSel" data-k="' + esc(x.key) + '"' + (ED.sel.has(x.key) ? " checked" : "") + '><img src="' + esc(x.url) + '" alt="">' + ((x.layers || []).length ? '<em class="nb3tag">NB3 레이어 ' + x.layers.length + "</em>" : "") + '<span>' + esc(x.scene) + "</span></label>").join("") + "</div>" : '<p class="muted">아직 채택 이미지가 없어요. 고르기에서 채택 컷을 먼저 정해 주세요.</p>';
+    const list = imgs.length ? '<div class="edgrid">' + imgs.map((x) => '<label class="edpick' + (ED.sel.has(x.key) ? " on" : "") + '"><input type="checkbox" class="edSel" data-k="' + esc(x.key) + '"' + (ED.sel.has(x.key) ? " checked" : "") + '><img src="' + esc(x.url) + '" alt="">' + (x.imported ? '<em class="edimptag">가져온 것</em>' + (x.imported === "f" ? '<button class="edx" data-act="edUnimp" data-k="' + esc(x.key) + '" title="빼기">×</button>' : "") : "") + ((x.layers || []).length ? '<em class="nb3tag">NB3 레이어 ' + x.layers.length + "</em>" : "") + '<span>' + esc(x.scene) + "</span></label>").join("") + "</div>" : '<p class="muted">아직 채택 이미지가 없어요. 고르기에서 채택 컷을 먼저 정해 주세요.</p>';
     panel = '<div class="card"><div class="row spread"><b>채택 컷 → 레이어 PSD</b><span class="muted">' + ED.sel.size + "장 고름</span></div>" +
       '<p class="muted">포토샵이 열려 장마다 <b>피사체(레이어 마스크) · 배경(빈 자리 채움) · 원본(숨김)</b> 레이어로 나눠 저장해요. 픽셀을 잘라내지 않고 마스크라서, 잘못 잘린 곳은 마스크로 바로 고치면 돼요. <b>NB3 레이어</b> 표시가 있는 컷은 Flow(Nano Banana 3)로 뽑은 물체 컷을 그대로 레이어로 넣어 더 정확해요 — 고르기 화면 › 이미지 크게 보기 › NB3 편집 › 투명 컷 추출로 만들 수 있어요.</p>' + list +
       '<div class="ofrow">' + ofField("size", "화면 (PSD 크기)") + "</div>" + (ED.ofOpen === "size" ? ofPanel() : "") +
@@ -61,7 +61,7 @@ window.tabEdit = function () {
       '<div class="ofrow">' + ofField("size", "화면") + ofField("aeSec", "컷 길이") + ofField("fps", "프레임") + "</div>" + (["size", "aeSec", "fps"].includes(ED.ofOpen) ? ofPanel() : "") +
       '<div class="row end">' + (psds.length ? "" : btn("채택 컷을 먼저 레이어로 나누기", "edMethod", { cls: "ghost", data: { k: "ps" } })) + btn("애프터 이펙트 프로젝트 만들기", "edAe", { cls: "primary", ic: "film" }) + "</div></div>";
   } else {
-    if (!ED.order) { const by = new Map(); for (const x of st.sources) { const c = by.get(x.order); if (!c || (x.kind === "video" && (c.kind !== "video" || x.a))) by.set(x.order, x); } ED.order = [...by.values()].sort((a, b) => a.order - b.order).map((x) => x.key); }
+    if (!ED.order) { const by = new Map(); const base = st.sources.some((x) => !x.imported) ? st.sources.filter((x) => !x.imported) : st.sources; for (const x of base) { const c = by.get(x.order); if (!c || (x.kind === "video" && (c.kind !== "video" || x.a))) by.set(x.order, x); } ED.order = [...by.values()].sort((a, b) => a.order - b.order).map((x) => x.key); }
     const byKey = new Map(st.sources.map((x) => [x.key, x]));
     const rows = ED.order.map((k, i) => { const x = byKey.get(k); if (!x) return ""; return '<div class="edrow2">' + (x.kind === "video" ? '<span class="edk v">영상</span>' : '<span class="edk">컷</span>') + '<img src="' + esc(x.kind === "image" ? x.url : "") + '" alt="" class="' + (x.kind === "video" ? "hidden" : "") + '"><b>' + (i + 1) + ". " + esc(x.scene) + '</b><span class="muted grow">' + esc(x.name) + "</span>" + btn("↑", "edUp", { cls: "ghost small", data: { i } }) + btn("↓", "edDown", { cls: "ghost small", data: { i } }) + btn("빼기", "edDrop", { cls: "ghost small", data: { i } }) + "</div>"; }).join("");
     const unused = st.sources.filter((x) => !ED.order.includes(x.key));
@@ -71,8 +71,15 @@ window.tabEdit = function () {
       '<div class="ofrow">' + ofField("size", "화면") + ofField("still", "컷(이미지) 길이") + ofField("video", "영상 길이") + ofField("fps", "프레임") + "</div>" + (["size", "still", "video", "fps"].includes(ED.ofOpen) ? ofPanel() : "") +
       '<div class="row end">' + btn("프리미어 시퀀스 만들기", "edPr", { cls: "primary", ic: "board" }) + "</div></div>";
   }
+  const imp = st.sources.filter((x) => x.imported), impV = imp.filter((x) => x.kind === "video"), folders = st.folders || (S.cur.project && S.cur.project.editFolders) || [];
+  const importCard = '<div class="card edimp" id="edImp"><div class="row spread"><b>내 파일로 작업하기</b><span class="muted">가져온 이미지 ' + imp.filter((x) => x.kind === "image").length + " · 영상 " + impV.length + "</span></div>" +
+    '<p class="muted">가지고 있던 이미지·영상을 넣으면 레이어 분리(포토샵) · 애프터 이펙트 · 프리미어 컷편집에 그대로 쓸 수 있어요. <b>Ctrl+V</b>로 붙여넣거나 이 칸에 <b>끌어다 놓아도</b> 돼요. 플로우 데스크에 "가져온 영상으로 컷편집해줘"처럼 말해도 돼요.</p>' +
+    '<div class="row">' + btn("＋ 이미지·영상 넣기", "edImpPick", { cls: "primary small" }) + '<input id="edFolder" class="edfin" placeholder="영상이 모인 폴더 경로를 붙여넣기 (예: D:\\촬영\\1일차)">' + btn("폴더 연결", "edFolderAdd", { cls: "small" }) + "</div>" +
+    (folders.length ? '<div class="edfl">' + folders.map((f) => '<span class="edfc" title="' + esc(f) + '">' + ico("folder") + "<b>" + esc(String(f).split(/[\\/]/).filter(Boolean).slice(-2).join(" / ")) + '</b><button data-act="edFolderDel" data-f="' + esc(f) + '" title="연결 풀기">×</button></span>').join("") + "</div>" : "") + "</div>";
+  const folderCut = method === "premiere" && impV.length ? '<div class="card"><b>폴더 컷편집 (AI)</b><p class="muted">가져온 영상 ' + impV.length + "개를 AI가 직접 보고(클립마다 3장) 쓸 구간과 순서를 정해, 프리미어 시퀀스(XML) · 미리보기 mp4 · 컷 리스트를 만들어요. 생성은 하지 않아요.</p>" +
+    '<textarea id="edCutBrief" rows="2" placeholder="예) 행사 하이라이트 60초. 입장 → 공연 → 관객 반응 → 마무리 순서, 흔들린 컷 빼기"></textarea><div class="row end"><input id="edCutSec" class="edsec" type="number" min="0" placeholder="목표 초">' + btn("AI 컷편집 하기", "edFolderCut", { cls: "primary", ic: "film" }) + "</div></div>" : "";
   const outs = st.outputs.length ? '<div class="sect"><h2>만든 편집 파일 <span class="muted">05_편집</span></h2><div class="edlist">' + st.outputs.map((x) => '<div class="edrow2"><span class="edk ' + x.kind + '">' + { ps: "PS", ae: "AE", pr: "PR", mp4: "MP4" }[x.kind] + '</span><b class="grow">' + esc(x.name) + "</b>" + btn(x.kind === "pr" ? "프리미어로 열기" : "열기", "edOpen", { cls: "small", data: { p: x.path } }) + btn("폴더", "genShow", { cls: "ghost small", data: { path: x.path } }) + "</div>").join("") + "</div></div>" : "";
-  return '<p class="sub edlead">AI로 끝내지 않고, 우리가 고치기 쉬운 파일로 넘겨요. 방식을 고르세요.</p><div class="edms">' + cards + "</div>" + panel + outs;
+  return '<p class="sub edlead">AI로 끝내지 않고, 우리가 고치기 쉬운 파일로 넘겨요. 방식을 고르세요.</p><div class="edms">' + cards + "</div>" + importCard + folderCut + panel + outs;
 };
 document.addEventListener("change", (e) => {
   const t = e.target; if (!t || !t.classList) return;
@@ -93,7 +100,23 @@ Object.assign(ACT, {
   async edMethod(d) { S.cur.project.method = d.k; await saveProject(); render(); },
   edAll() { for (const x of ED.st.sources) if (x.kind === "image") ED.sel.add(x.key); render(); },
   async edPsd() {
-    const keys = [...ED.sel]; if (!keys.length) return toast("나눌 채택 컷을 골라 주세요.", true);
+    const keys = [...ED.sel]; if (!keys.length) return toast("나눌 이미지를 골라 주세요.", true);
+    // 분리 방식 묻기: 포토샵(생성 없음) / 나노바나나 3(요소별 · Flow 생성 — 승인 필요)
+    const how = await new Promise((ok) => {
+      const own = keys.filter((k) => /^i:/.test(k)).length, imp = keys.length - own;
+      const m = dialogBox('<h2>레이어를 어떻게 나눌까요?</h2><div class="edhow">' +
+        '<button class="edhw" data-h="ps"><b>포토샵으로 분리</b><span>피사체(마스크) · 배경(빈 자리 채움) · 원본 3장 레이어. 생성 없음 · 무료 · 장당 20~40초</span></button>' +
+        '<button class="edhw" data-h="nb3"' + (own ? "" : " disabled") + '><b>나노바나나 3로 요소별 분리</b><span>건물·소품·인물 등 요소마다 투명 레이어로. Flow에서 생성해요 — 장 수만큼 승인 받고 진행' + (imp ? " · 가져온 이미지 " + imp + "장은 포토샵으로만 나눌 수 있어요" : "") + "</span></button></div>" +
+        '<div class="row end"><button class="btn" id="edHowNo">취소</button></div>');
+      m.querySelectorAll(".edhw").forEach((b) => (b.onclick = () => { closeDialog(); ok(b.dataset.h); }));
+      $("#edHowNo", m).onclick = () => { closeDialog(); ok(null); };
+    });
+    if (!how) return;
+    if (how === "nb3") {
+      const own = keys.filter((k) => /^i:/.test(k)).map((k) => k.slice(2));
+      try { await call("ad:order", { id: S.cur.id, text: "채택 컷 " + own.length + "장(" + own.join(", ") + ")을 나노바나나 3로 요소별 레이어 분리해서 레이어 PSD로 만들어줘" }); toast("플로우 데스크에 보냈어요. 생성 전에 승인을 물어봐요."); if (window.wchatOpen) wchatOpen("work"); } catch (e) { toast(e.message, true); }
+      return;
+    }
     if (!ED.st.ps) return toast("이 PC에서 포토샵을 찾지 못했어요.", true);
     const go = () => busy("포토샵에서 레이어를 나누는 중입니다. 장당 20~40초 걸려요. 다른 작업을 하셔도 돼요.", () => call("edit:psd", { id: S.cur.id, keys, size: edOpts().size }));
     try { const r = await go(); ED.st.outputs = r.outputs; toast("PSD " + r.made.length + "개와 영상용 PNG(피사체·배경·알파)를 만들었어요." + (r.notes ? " " + r.notes : "")); }
@@ -120,9 +143,49 @@ Object.assign(ACT, {
     } catch { /* 표시됨 */ }
     render();
   },
+  async edImpPick() { const ps = await pickUpload("image/*,video/*", true); if (ps && ps.length) await edImportPaths(ps); },
+  async edUnimp(d) { try { await call("edit:unimport", { id: S.cur.id, key: d.k }); ED.sel.delete(d.k); await edLoad(true); } catch (e) { toast(e.message, true); } },
+  async edFolderAdd() {
+    const v = String(($("#edFolder") || {}).value || "").trim(); if (!v) return toast("폴더 경로를 붙여넣어 주세요.", true);
+    try { const list = await call("edit:linkFolder", { id: S.cur.id, folder: v }); S.cur.project.editFolders = list; await edLoad(true); toast("폴더를 연결했어요. 그 안의 영상·이미지를 그대로 써요(복사하지 않아요)."); } catch (e) { toast(e.message, true); }
+  },
+  async edFolderDel(d) { try { const list = await call("edit:linkFolder", { id: S.cur.id, folder: d.f, remove: true }); S.cur.project.editFolders = list; await edLoad(true); } catch (e) { toast(e.message, true); } },
+  async edFolderCut() {
+    const brief = String(($("#edCutBrief") || {}).value || "").trim(), seconds = Number(($("#edCutSec") || {}).value) || 0;
+    try { const r = await busy("AI가 영상을 보고 컷을 정리하는 중이에요. 클립 수에 따라 몇 분 걸려요. (생성하지 않아요)", () => call("edit:folderCut", { id: S.cur.id, brief, seconds })); ED.st.outputs = r.outputs; toast("컷 " + r.clips + "개 · 약 " + r.total + "초로 정리했어요. 프리미어 XML · 미리보기 mp4 · 컷 리스트를 05_편집에 저장했어요."); } catch { /* 표시됨 */ }
+    render();
+  },
   edUp(d) { const i = +d.i; if (i > 0) { const o = ED.order; [o[i - 1], o[i]] = [o[i], o[i - 1]]; render(); } },
   edDown(d) { const i = +d.i, o = ED.order; if (i < o.length - 1) { [o[i + 1], o[i]] = [o[i], o[i + 1]]; render(); } },
   edDrop(d) { ED.order.splice(+d.i, 1); render(); },
   edAdd(d) { ED.order.push(d.k); render(); },
   async edOpen(d) { try { await call("edit:open", { file: d.p }); toast("여는 중이에요. 프리미어는 처음 열 때 '가져오기' 창이 뜰 수 있어요."); } catch { /* 표시됨 */ } },
 });
+
+// ---------- 포스트 프로덕션: 내 파일 넣기 (버튼 · Ctrl+V · 끌어다 놓기) ----------
+async function edImportPaths(paths) {
+  try { const r = await call("edit:import", { id: S.cur.id, paths }); toast((r.made || []).length + "개를 넣었어요."); await edLoad(true); } catch (e) { toast(e.message, true); }
+}
+async function edImportFiles(files) {
+  const ok = files.filter((f) => /^(image|video)\//.test(f.type || "") || /\.(png|jpe?g|webp|tiff?|mp4|mov|m4v|webm|mkv|avi)$/i.test(f.name || ""));
+  if (!ok.length) return toast("이미지나 영상 파일만 넣을 수 있어요.", true);
+  const paths = await busy("파일을 넣는 중…", () => Promise.all(ok.map((f, i) => upload(f, f.name && !/^image\.(png|jpe?g)$/i.test(f.name) ? f.name : "붙여넣기_" + Date.now() + "_" + i + ".png"))));
+  await edImportPaths(paths);
+}
+const edHere = () => S.view === "project" && S.tab === "edit";
+document.addEventListener("paste", (e) => {
+  if (!edHere() || e.defaultPrevented) return;
+  const t = e.target; if (t && (t.id === "edFolder" || t.id === "edCutBrief" || t.closest && t.closest("#wchat"))) return;
+  const dt = e.clipboardData; if (!dt) return;
+  const files = [...(dt.files || [])]; for (const it of [...(dt.items || [])]) if (it.kind === "file") { const f = it.getAsFile(); if (f && !files.some((x) => x.name === f.name && x.size === f.size)) files.push(f); }
+  if (!files.length) return;
+  e.preventDefault(); e.stopImmediatePropagation(); edImportFiles(files);
+}, true);
+document.addEventListener("dragover", (e) => { if (!edHere() || !e.target.closest || !e.target.closest("#main")) return; e.preventDefault(); const c = document.getElementById("edImp"); if (c) c.classList.add("drop"); }, true);
+document.addEventListener("dragleave", (e) => { const c = document.getElementById("edImp"); if (c && !e.relatedTarget) c.classList.remove("drop"); }, true);
+document.addEventListener("drop", (e) => {
+  if (!edHere() || !e.target.closest || !e.target.closest("#main")) return;
+  const c = document.getElementById("edImp"); if (c) c.classList.remove("drop");
+  const files = [...((e.dataTransfer && e.dataTransfer.files) || [])]; if (!files.length) return;
+  e.preventDefault(); e.stopImmediatePropagation(); edImportFiles(files);
+}, true);
