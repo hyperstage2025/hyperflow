@@ -1,7 +1,7 @@
 {
   "name": "hyperstudio",
   "productName": "HyperStudio",
-  "version": "1.42.0",
+  "version": "1.43.0",
   "description": "HYPERSTAGE 공연·영상 제작 자동화",
   "author": "HYPERSTAGE",
   "private": true,

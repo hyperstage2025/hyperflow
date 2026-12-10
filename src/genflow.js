@@ -1320,7 +1320,7 @@ module.exports = function register({ handle, workspace, progress, settings, invo
   // ================= 영상 (Flow · Veo 3.1 Lite / Runway · Unlimited) =================
   const vidDir = (id, make) => { const d = path.join(projDir(id), VID_DIR); if (make) fs.mkdirSync(d, { recursive: true }); return d; };
   // 고르지 않았으면 Runway 대표 모델로 (화면에 우연히 골라져 있던 모델에 맡기지 않는다)
-  const RUNWAY_MODEL = () => (settings && settings.publicView().runwayModel) || "Gen-4.5";
+  const RUNWAY_MODEL = () => { const m = (settings && settings.publicView().runwayModel) || ""; return m && !/^(keyframes|references|edit|extend|multishot|audio|auto)$/i.test(m) ? m : "Seedance 2.5"; }; // 모드 이름(Keyframes 등)이 모델로 저장됐던 문제 방지
   // Runway 화면에서 목록을 못 읽을 때도 고를 수 있게: Runway 공식 모델 목록(2026-12 기준) — 화면에서 읽으면 그 목록이 우선
   const RW_BUILTIN = {
     video: [["Runway", "Gen-4.5", "텍스트·이미지 → 영상 · Runway 대표"], ["Runway", "Gen-4 Turbo", "이미지 → 영상 · 빠름"], ["Runway", "Aleph 2.0", "영상 편집 · 키프레임"], ["Runway", "Act-Two", "연기·표정 옮기기"],
@@ -1679,7 +1679,14 @@ module.exports = function register({ handle, workspace, progress, settings, invo
     if (!ratio && id) ratio = readJson(path.join(projDir(id), "project.json"), {}).ratio || "";
     hf.busy = true;
     try {
-      const p = await hf.queue(() => hf.prepare({ kind, model, ratio, duration }));
+      // 조회는 자기 탭(일꾼)에서 — 다른 Higgsfield 작업(생성 대기·잔액 읽기)이 줄을 막고 있어도 바로 시작, 2분 넘으면 이유와 함께 멈춤
+      const W = hf.worker("est");
+      let p;
+      try {
+        p = await Promise.race([W.prepare({ kind, model, ratio, duration }), new Promise((_, rej) => setTimeout(() => rej(new Error("2분 안에 Higgsfield 화면에서 크레딧을 읽지 못했어요 (현재 단계: " + (W.step || "화면 여는 중") + ")")), 120000))]);
+        if (p.cost == null && id) { const b = await W.snapshot(diagDir(id), "크레딧조회", new Error(p.notes.join(" · "))); if (b) p.notes.push("진단 기록: 04_생성/_진단/" + b); }
+      } catch (e) { if (id) await W.snapshot(diagDir(id), "크레딧조회실패", e).catch(() => {}); throw e; }
+      finally { W.close().catch(() => {}); }
       if (p.balance == null) { const hv = usage.view().hf; if (hv && hv.balance != null) { p.balance = hv.balance; p.notes.push("잔액은 마지막으로 읽은 값 기준"); } }
       if (p.balance != null) usage.setHf({ balance: p.balance });
       const n = Math.max(1, Number(count) || 1);
@@ -1721,6 +1728,14 @@ module.exports = function register({ handle, workspace, progress, settings, invo
     settings.update({ runwaySession: cur }); runway.setSessions(cur);
     event({ log: "Runway " + (k === "image" ? "이미지" : "영상") + " 세션 지정: " + (t.title || t.url), changed: true });
     return cur[k];
+  });
+  // 세션 목록·새 세션·세션 고르기 (영상 만들기 창에서)
+  handle("runway:sessions", async () => { const list = await Promise.race([runway.listSessions(), new Promise((_, rej) => setTimeout(() => rej(new Error("Runway 창에서 세션 목록을 읽지 못했어요 (40초). Runway 창이 열려 있고 로그인되어 있는지 확인해 주세요.")), 40000))]); const cur = ((settings.publicView().runwaySession) || {}).video || null; return { list, current: cur }; });
+  handle("runway:newSession", async () => { const ses = await runway.newSession(); const cur = Object.assign({}, (settings.publicView().runwaySession) || {}); cur.video = { url: ses.url, title: ses.title }; settings.update({ runwaySession: cur }); runway.setSessions(cur); event({ log: "Runway 새 세션을 만들어 영상 세션으로 정했어요.", changed: true }); return ses; });
+  handle("runway:setSession", ({ kind, url, title }) => {
+    if (!/^https:\/\/app\.runwayml\.com\/.*sessionId=/.test(String(url || ""))) throw new Error("Runway 세션 주소가 아니에요.");
+    const k = kind === "image" ? "image" : "video"; const cur = Object.assign({}, (settings.publicView().runwaySession) || {}); cur[k] = { url, title: String(title || "").slice(0, 80) };
+    settings.update({ runwaySession: cur }); runway.setSessions(cur); return cur[k];
   });
   handle("runway:unpin", ({ kind }) => { const cur = Object.assign({}, (settings.publicView().runwaySession) || {}); delete cur[kind === "image" ? "image" : "video"]; settings.update({ runwaySession: cur }); runway.setSessions(cur); return true; });
   handle("runway:setImageModel", ({ model }) => { settings.update({ runwayImageModel: String(model || "").trim() }); return settings.publicView().runwayImageModel; });

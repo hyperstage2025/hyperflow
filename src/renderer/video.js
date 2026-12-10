@@ -84,30 +84,47 @@ function genVideoDialog(targets, opts) {
     let model = VID_MODELS.some((x) => x.id === (S.settings && S.settings.videoModel)) ? S.settings.videoModel : VID_MODELS[0].id;
     let vcount = [1, 2, 4].includes(Number(S.settings && S.settings.videoCount)) ? Number(S.settings.videoCount) : 1;
     let vretry = S.settings && S.settings.videoRetry != null && S.settings.videoRetry !== "" ? Number(S.settings.videoRetry) : 3;
-    const rwModel = (GEN.sites && GEN.sites.runwayModel) || "";
+    const rwModel0 = (GEN.sites && GEN.sites.runwayModel) || "", rwModel = /^(keyframes|references|edit|extend|multishot|audio|auto)$/i.test(rwModel0) ? "" : rwModel0;
     const shared = targets.length === 1 ? (targets[0].prompt || "") : "";
     const rows = targets.map((t, i) => '<div class="vrow">' + (t.img ? '<img src="' + esc(t.img) + '" alt="">' : "") + '<div class="vrowb"><div class="vrowt"><span class="muted">' + String(i + 1).padStart(2, "0") + "</span> <b>" + esc(t.title || "컷") + "</b></div>" +
       (targets.length > 1 ? '<textarea class="vpEach" data-i="' + i + '" rows="2" placeholder="움직임 프롬프트(영어) — 비우면 아래 공통 프롬프트">' + esc(t.prompt || "") + "</textarea>" : "") + "</div></div>").join("");
     const m = dialogBox("<h2>영상을 만들까요?</h2>" +
       '<div class="tsum" id="vSum"></div><div class="tsel" id="vSel">' +
       '<div class="toolpick"><button class="tp' + (tool === "flow" ? " on" : "") + '" data-tool="flow"><b>Google Flow</b><span id="vFlowSub">' + esc(model + (vcount > 1 ? " · 장면당 " + vcount + "개" : "")) + "</span></button>" +
-      '<button class="tp' + (tool === "runway" ? " on" : "") + '" data-tool="runway"><b>Runway</b><span id="vRwSub">Unlimited 모드 · ' + esc(rwModel || "Gen-4.5") + "</span></button>" +
+      '<button class="tp' + (tool === "runway" ? " on" : "") + '" data-tool="runway"><b>Runway</b><span id="vRwSub">Unlimited 모드 · ' + esc(rwModel || "Seedance 2.5") + "</span></button>" +
       '<button class="tp' + (tool === "higgsfield" ? " on" : "") + '" data-tool="higgsfield"><b>Higgsfield</b><span>웹 구독 크레딧 · 모든 모델</span></button></div>' +
       '<div class="hfdur hidden" id="vDurRow"><span class="mdlh">길이</span><select id="vDur"><option value="">화면 설정</option><option>3</option><option>4</option><option>5</option><option>6</option><option>8</option><option>10</option><option>12</option><option>15</option></select><span class="muted small">초 · 모델이 지원하는 길이만 맞춰져요</span></div>' +
-      '<div class="mdlpick" id="vModels"></div></div><p class="sub" id="vNote"></p>' +
+      '<div class="rwses hidden" id="vRwSes"></div><div class="mdlpick" id="vModels"></div></div><p class="sub" id="vNote"></p>' +
       '<div class="gwhere" id="vWhere">' + (window.flowWinHtml ? flowWinHtml() : "") + "</div>" +
       '<label class="f"><span>' + (targets.length > 1 ? "공통 " : "") + '움직임 프롬프트 (영어 · 카메라와 움직임 위주로 짧게)</span><textarea id="vPrompt" rows="3" placeholder="slow push-in, petals drifting, soft light flicker">' + esc(shared) + "</textarea></label>" +
       '<div class="vrows">' + rows + "</div>" +
       '<div class="row end"><button class="btn" id="vNo">취소</button><button class="btn primary" id="vYes">' + ico("play") + "영상 만들기 · " + targets.length + "개</button></div>", "wide");
     let rwPick = rwModel, hfp = null, rwp = null;
+    // Runway: 어느 세션에서 만들지 고른다 (왼쪽 Recents 목록 · 새 세션)
+    const RS = { list: null, cur: (GEN.sites && GEN.sites.runwaySession && GEN.sites.runwaySession.video) || null, busy: "", err: "" };
+    const rwSes = () => {
+      const box = $("#vRwSes", m); if (!box) return;
+      const cur = RS.cur, list = RS.list || [];
+      box.innerHTML = '<div class="rwses-h"><b>Runway 세션</b><span>영상을 만들 세션 — 결과도 그 세션에 쌓여요</span>' +
+        '<button class="btn small ghost" data-rs="reload">' + (RS.busy === "list" ? "읽는 중…" : "목록 새로 읽기") + '</button><button class="btn small" data-rs="new">' + (RS.busy === "new" ? "만드는 중…" : "+ 새 세션") + "</button></div>" +
+        (RS.err ? '<p class="mp-why">' + esc(RS.err) + "</p>" : "") +
+        '<div class="rwses-list">' + (list.length ? list.slice(0, 24).map((x) => '<button class="rws' + (cur && cur.url && cur.url.includes(x.id) ? " on" : "") + '" data-id="' + esc(x.id) + '">' + '<i>' + esc((x.title || "?").trim().charAt(0)) + '</i>' + "<b>" + esc(x.title) + "</b></button>").join("")
+          : cur ? '<button class="rws on"><i></i><b>' + esc(cur.title || "지정한 세션") + "</b></button>" : '<span class="muted">' + (RS.busy === "list" ? "Runway에서 세션 목록을 읽는 중…" : "세션 목록을 읽지 못했어요. [목록 새로 읽기]를 누르거나 [+ 새 세션]으로 만들어요.") + "</span>") + "</div>";
+      box.querySelectorAll(".rws[data-id]").forEach((b) => (b.onclick = async () => { const x = list.find((y) => y.id === b.dataset.id); if (!x) return; try { RS.cur = await call("runway:setSession", { kind: "video", url: x.url, title: x.title }); if (GEN.sites) { GEN.sites.runwaySession = Object.assign({}, GEN.sites.runwaySession || {}, { video: RS.cur }); } RS.err = ""; } catch (e) { RS.err = e.message; } rwSes(); yesState(); }));
+      box.querySelector('[data-rs="reload"]').onclick = () => loadSes();
+      box.querySelector('[data-rs="new"]').onclick = async () => { RS.busy = "new"; RS.err = ""; rwSes(); try { const x = await call("runway:newSession"); RS.cur = { url: x.url, title: x.title }; if (GEN.sites) GEN.sites.runwaySession = Object.assign({}, GEN.sites.runwaySession || {}, { video: RS.cur }); RS.busy = ""; await loadSes(); } catch (e) { RS.err = e.message; RS.busy = ""; rwSes(); } yesState(); };
+    };
+    const loadSes = async () => { RS.busy = "list"; RS.err = ""; rwSes(); try { const r = await call("runway:sessions"); RS.list = r.list || []; if (r.current) RS.cur = r.current; } catch (e) { RS.err = e.message; } RS.busy = ""; rwSes(); yesState(); };
     const yesState = () => { const y = $("#vYes", m); if (!y) return; const isHf = tool === "higgsfield", est = isHf && hfp ? hfp.est : null;
       const noWin = tool === "flow" && !G().flowUrl;
-      y.disabled = noWin || (isHf && (!hfp || !hfp.model || (hfp.busy) || (est && !est.ok)));
-      y.title = noWin ? "이 프로젝트의 Flow 생성 창을 먼저 정해 주세요" : isHf && (!hfp || !hfp.model) ? "Higgsfield 모델을 고르세요" : "";
+      const noSes = tool === "runway" && !(RS.cur && RS.cur.url);
+      y.disabled = noWin || noSes || (isHf && (!hfp || !hfp.model || (hfp.busy) || (est && !est.ok)));
+      y.title = noWin ? "이 프로젝트의 Flow 생성 창을 먼저 정해 주세요" : noSes ? "Runway 세션을 먼저 고르세요" : isHf && (!hfp || !hfp.model) ? "Higgsfield 모델을 고르세요" : "";
       if (!y.dataset.base) y.dataset.base = y.innerHTML;
-      y.innerHTML = isHf && hfp && hfp.model ? (est && est.ok ? "승인 · 총 " + Number(est.total).toLocaleString() + " 크레딧으로 생성" : hfp.busy ? "크레딧 확인 중…" : "예상 크레딧 확인") : y.dataset.base; };
+      y.innerHTML = noSes ? "위에서 Runway 세션을 먼저 고르세요" : isHf && hfp && hfp.model ? (est && est.ok ? ico("play") + "생성하기 · 총 " + Number(est.total).toLocaleString() + " 크레딧" : hfp.busy ? "크레딧 조회 중…" : est ? "생성할 수 없어요 · 위 카드 확인" : "위에서 크레딧을 먼저 조회하세요") : y.dataset.base;
+      if (isHf && hfp && hfp.model && !est && !hfp.busy) y.disabled = true; };
     const TN = { flow: "Google Flow", runway: "Runway · Unlimited", higgsfield: "Higgsfield" };
-    const summary = () => { const md = tool === "flow" ? model + (vcount > 1 ? " · 장면당 " + vcount + "개" : "") : tool === "runway" ? rwPick || "Gen-4.5" : (hfp && hfp.model) || (S.settings && S.settings.hfVideoModel) || "모델 미정";
+    const summary = () => { const md = tool === "flow" ? model + (vcount > 1 ? " · 장면당 " + vcount + "개" : "") : tool === "runway" ? rwPick || "Seedance 2.5" : (hfp && hfp.model) || (S.settings && S.settings.hfVideoModel) || "모델 미정";
       const open = !$("#vSel", m).classList.contains("collapsed");
       $("#vSum", m).innerHTML = '<span class="muted">도구 · 모델</span><b>' + esc(TN[tool] + " · " + md + (tool === "higgsfield" && $("#vDur", m).value ? " · " + $("#vDur", m).value + "초" : "")) + '</b><button class="btn small ghost" id="vSw">' + (open ? "접기" : "바꾸기") + "</button>";
       $("#vSw", m).onclick = () => { $("#vSel", m).classList.toggle("collapsed"); summary(); }; };
@@ -115,7 +132,9 @@ function genVideoDialog(targets, opts) {
       setTimeout(summary, 0);
       $("#vDurRow", m).classList.toggle("hidden", tool !== "higgsfield");
       if (tool === "higgsfield") { hfp = modelPicker($("#vModels", m), { site: "hf", kind: "video", model: (S.settings && S.settings.hfVideoModel) || "", count: targets.length, projectId: S.cur && S.cur.id, duration: () => $("#vDur", m).value, onPick: () => { yesState(); summary(); }, onEstimate: yesState }); yesState(); return; }
-      if (tool === "runway") { rwp = modelPicker($("#vModels", m), { site: "runway", kind: "video", model: rwPick, onPick: (x) => { rwPick = x; $("#vRwSub", m).textContent = "Unlimited 모드 · " + (x || "Gen-4.5"); note(); } }); yesState(); return; }
+      $("#vRwSes", m).classList.toggle("hidden", tool !== "runway");
+      if (tool === "runway") { rwSes(); if (!RS.list && !RS.busy) loadSes(); }
+      if (tool === "runway") { rwp = modelPicker($("#vModels", m), { site: "runway", kind: "video", model: rwPick, onPick: (x) => { rwPick = x; $("#vRwSub", m).textContent = "Unlimited 모드 · " + (x || "Seedance 2.5"); note(); } }); yesState(); return; }
       yesState();
       $("#vModels", m).innerHTML = tool === "flow" ? '<span class="mdlh">모델</span>' + VID_MODELS.map((x) => '<button class="mdl' + (x.id === model ? " on" : "") + '" data-model="' + esc(x.id) + '"><b>' + esc(x.id) + (x.def ? " <em>기본</em>" : "") + "</b><span>" + esc(x.desc) + "</span></button>").join("") +
         '<span class="mdlh">장면당 영상</span>' + [1, 2, 4].map((n) => '<button class="mdl vcnt' + (n === vcount ? " on" : "") + '" data-cnt="' + n + '"><b>' + n + "개</b><span>" + (n === 1 ? "기본" : "골라 쓰기 · 크레딧 " + n + "배") + "</span></button>").join("") : "";
@@ -128,7 +147,7 @@ function genVideoDialog(targets, opts) {
       $("#vNote", m).textContent = tool === "flow"
         ? "Google Flow · " + model + " · 채택 컷을 시작 프레임으로 · 장면 " + targets.length + "개 × " + vcount + " = 영상 " + targets.length * vcount + "개" + (vretry ? " · 나올 때마다 AI가 채택 컷·디렉션과 비교해 안 맞으면 프롬프트를 고쳐 장면당 최대 " + vretry + "번 다시 만들어요 (가장 많이 쓰면 영상 " + targets.length * vcount * (vretry + 1) + "개)" : "") + " · 크레딧은 Flow 화면 표시 기준입니다. 결과는 03_영상에 저장됩니다."
         : tool === "higgsfield" ? "Higgsfield · 웹 구독 크레딧 · 총 " + targets.length + "개, 한 개씩 순서대로 · 생성 직전에 화면의 크레딧을 다시 읽어, 확인한 금액보다 비싸거나 잔액이 모자라면 멈춥니다. 결과는 03_영상에 저장됩니다."
-        : "Runway · Unlimited(Explore) 모드 전용 · 총 " + targets.length + "개 · 크레딧 모드로 보이면 생성하지 않고 멈춥니다. 모델: " + (rwPick ? rwPick + " (Runway 창에서 이 모델로 바꿔서 만들어요)" : "Gen-4.5 (Runway 창에서 이 모델로 바꿔서 만들어요)") + " · 대기열에 따라 오래 걸릴 수 있습니다.";
+        : "Runway · Unlimited 모드 전용 · 총 " + targets.length + "개 · 아래 이미지를 첫 프레임(Keyframes)으로 넣어 만들어요 · 모델 " + (rwPick || "Seedance 2.5") + " · Unlimited가 안 되는 모델이면 생성하지 않고 멈춰요 · 대기열에 따라 오래 걸릴 수 있어요.";
     };
     m.querySelectorAll(".tp").forEach((b) => (b.onclick = () => { tool = b.dataset.tool; m.querySelectorAll(".tp").forEach((x) => x.classList.toggle("on", x === b)); models(); note(); $("#vWhere", m).classList.toggle("hidden", tool !== "flow"); yesState(); }));
     $("#vWhere", m).classList.toggle("hidden", tool !== "flow"); if (window.bindFlowWin) bindFlowWin(m, yesState); yesState();

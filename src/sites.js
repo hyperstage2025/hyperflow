@@ -221,15 +221,23 @@ const R = {
       for (let k = 0; k < 4 && ctx; k++, ctx = ctx.parentElement) { if (RE.test(H.txt(ctx).slice(0, 200))) { hit = true; break; } }
       if (hit && (H.vis(e) || H.vis(e.parentElement))) { toggle = { on: isOn(e), label: H.txt(e).slice(0, 60) }; break; }
     }
+    // 2026-12 Runway 화면: 세션 머리줄의 모드 버튼("∞ Unlimited" / "246 credits")을 누르면 Unlimited·Credits 라디오가 나온다
+    const radio = H.qa("[role=radio]").filter(H.vis).find((e) => /^unlimited$/i.test(H.words(e)));
+    if (radio) toggle = { on: radio.getAttribute("aria-checked") === "true" || radio.getAttribute("data-selected") === "true", label: "Unlimited", radio: true };
+    const modeBtn = H.qa("button[aria-expanded], button[aria-haspopup]").filter((b) => H.vis(b) && b.getAttribute("data-testid") !== "account-switcher" && !b.closest("nav, aside")).find((b) => /^(∞\s*)?unlimited$/i.test(H.words(b)) || /^[\d,]+\s*credits?(\s|$)/i.test(H.words(b)));
+    const mode = modeBtn ? (/unlimited/i.test(H.words(modeBtn)) ? "unlimited" : "credits") : "";
+    if (mode && !(toggle && toggle.radio)) toggle = { on: mode === "unlimited", label: H.words(modeBtn).slice(0, 40), header: true };
     const signIn = /\/(login|signin|sign-in|signup)/i.test(location.pathname) || !!H.find("button, a", /^(log in|sign in|로그인)$/i);
-    const model = H.qa("button, [role=combobox]").filter(H.vis).map(H.txt).find((t) => t.length < 60 && /(gen-?\d|seedance|veo|kling|aleph|wan\b|hailuo|act-?two|frames)/i.test(t)) || "";
+    const mb = H.qa("button").filter(H.vis).find((b) => /^(video|image) models$/i.test(b.getAttribute("aria-label") || ""));
+    const model = mb ? H.words(mb) : H.qa("button, [role=combobox]").filter(H.vis).map(H.txt).find((t) => t.length < 60 && /(gen-?\d|seedance|veo|kling|aleph|wan\b|hailuo|act-?two|frames)/i.test(t)) || "";
     const costText = genText.replace(/gen-?\d(\.\d)?/ig, "");
     return {
       url: location.href, signIn, hasPrompt: !!document.querySelector("textarea, [contenteditable=true]"), hasGen: !!gen, genDisabled: gen ? H.disabled(gen) : null, genText,
-      cost: /\d/.test(costText) || /credit|크레딧/i.test(costText), toggle, unlimitedText: RE.test((document.body.innerText || "").slice(0, 200000)), model, alerts: H.alerts(),
+      cost: /\d/.test(costText) || /credit|크레딧/i.test(costText), toggle, mode, getCredits: !gen && !!H.qa("button").filter(H.vis).find((b) => /^get credits$/i.test(H.words(b))), unlimitedText: false, model, alerts: H.alerts(),
       videos: H.qa("video").map((v) => v.currentSrc || v.src || (v.querySelector("source") || {}).src || "").filter((s) => s && !/^data:/.test(s)),
     };
   },
+  modeBtn: (H) => H.qa("button[aria-expanded], button[aria-haspopup]").filter((b) => H.vis(b) && b.getAttribute("data-testid") !== "account-switcher" && !b.closest("nav, aside")).find((b) => /^(∞\s*)?unlimited$/i.test(H.words(b)) || /^[\d,]+\s*credits?(\s|$)/i.test(H.words(b))) || null,
   toggle: (H) => {
     const RE = /explore\s*mode|unlimited|무제한|탐색\s*모드|익스플로어/i;
     for (const e of H.qa("[role=switch], input[type=checkbox], button[aria-pressed], button[data-state], [role=checkbox]")) {
@@ -266,21 +274,28 @@ class Runway extends Site {
       return { running: true, open: true, url: i.url, signIn: i.signIn, ready: i.hasPrompt && i.hasGen, unlimited: this.unlimitedOk(i), unlimitedText: i.toggle ? (i.toggle.on ? "켜짐" : "꺼짐") : i.unlimitedText ? "표시 있음" : "확인 안 됨", cost: i.cost, model: i.model };
     } catch (e) { return { running: true, open: true, error: e.message }; }
   }
-  unlimitedOk(i) { return !i.cost && ((i.toggle && i.toggle.on) || (!i.toggle && i.unlimitedText)); }
+  unlimitedOk(i) { return !i.cost && !i.getCredits && !!(i.toggle && i.toggle.on); }
 
   // Unlimited가 꺼져 있으면 켜 보고, 그래도 확인이 안 되면 멈춘다 (생성하지 않음)
   async ensureUnlimited() {
     this.step = "Unlimited 모드 확인";
     let i = await this.run(R.inspect);
-    if (i.toggle && !i.toggle.on) {
-      this.log("· Runway Unlimited(Explore) 모드를 켭니다");
-      await this.click(R.toggle, [], "Unlimited 모드 스위치");
+    if (i.toggle && !i.toggle.on && !i.getCredits) {
+      this.log("· Runway Unlimited 모드로 바꿉니다");
+      if (i.toggle.header || i.toggle.radio) {
+        // 머리줄 모드 버튼 → Unlimited 라디오
+        if (!i.toggle.radio) await this.click(R.modeBtn, [], "Unlimited/Credits 모드 버튼");
+        await this.waitUntil((H) => !!H.qa("[role=radio]").filter(H.vis).find((e) => /^unlimited$/i.test(H.words(e))), [], 4000, 250);
+        await this.click((H) => H.qa("[role=radio]").filter(H.vis).find((e) => /^unlimited$/i.test(H.words(e))) || null, [], "Unlimited").catch(() => {});
+        await sleep(900);
+        await this.key("Escape", "Escape", 27);
+      } else await this.click(R.toggle, [], "Unlimited 모드 스위치");
       await sleep(900);
       i = await this.run(R.inspect);
     }
     if (!this.unlimitedOk(i)) {
-      const why = i.cost ? "생성 버튼에 크레딧 표시가 있습니다(" + i.genText + ")" : i.toggle ? "Unlimited 스위치가 꺼져 있습니다" : "화면에서 Unlimited(Explore) 모드를 확인할 수 없습니다";
-      throw new Error("Runway를 크레딧 모드로 생성하지 않도록 멈췄습니다 — " + why + ". Runway 창에서 Unlimited(Explore) 모드를 켠 뒤 다시 실행하세요.");
+      const why = i.getCredits ? "지금 모델(" + (i.model || "?") + ")은 Unlimited로 만들 수 없어 'Get Credits'만 보입니다 — Unlimited가 되는 모델(예: Seedance 2.5, Kling 4.0, Gen-4 Turbo)을 고르세요" : i.cost ? "생성 버튼에 크레딧 표시가 있습니다(" + i.genText + ")" : i.toggle ? "Unlimited 모드가 꺼져 있습니다" : "화면에서 Unlimited 모드를 확인할 수 없습니다";
+      throw new Error("Runway를 크레딧 모드로 생성하지 않도록 멈췄습니다 — " + why + ".");
     }
     this.log("· Runway Unlimited 모드 확인됨");
     return i;
@@ -305,7 +320,7 @@ class Runway extends Site {
   async openModelPicker() {
     await this.run(pickerLib);
     // 생성 도구의 모델 버튼만 (런웨이 채팅창의 Sonnet·GPT 같은 대화 모델 버튼은 제외)
-    const opener = (H) => H.qa("button, [role=combobox]").filter((b) => H.vis(b) && !b.closest("[role=dialog], [role=listbox], [role=menu]")).find((b) => { const t = H.txt(b); return t.length < 60 && !/(sonnet|opus|haiku|fable|gpt|claude|gemini \d|reasoning|responses)/i.test(t) && /(gen-?\d|seedance|veo|kling|aleph|wan\b|hailuo|act-?two|frames|nano ?banana|imagen|flux|seedream|ideogram|gpt-?image|model)/i.test(t); }) || null;
+    const opener = (H) => H.qa("button").filter(H.vis).find((b) => /^(video|image) models$/i.test(b.getAttribute("aria-label") || "")) || H.qa("button, [role=combobox]").filter((b) => H.vis(b) && !b.closest("[role=dialog], [role=listbox], [role=menu]")).find((b) => { const t = H.txt(b); return t.length < 60 && !/(sonnet|opus|haiku|fable|gpt|claude|gemini \d|reasoning|responses)/i.test(t) && /(gen-?\d|seedance|veo|kling|aleph|wan\b|hailuo|act-?two|frames|nano ?banana|imagen|flux|seedream|ideogram|gpt-?image|model)/i.test(t); }) || null;
     for (let k = 0; k < 3; k++) { if (!(await this.run((H) => H.layers().length).catch(() => 0))) break; await this.key("Escape", "Escape", 27); await sleep(250); }
     await this.click(opener, [], "모델 고르기");
     let ok = await this.waitUntil((H) => H.layers().some((l) => H.optsIn(l).length > 1), [], 6000, 300);
@@ -319,10 +334,22 @@ class Runway extends Site {
       const i = await this.run(R.inspect);
       if (i.signIn) throw new Error("Runway 창에서 로그인이 필요합니다.");
       await this.openModelPicker();
-      const opts = await this.run((H) => { const seen = new Set(), out = []; for (const l of H.layers()) for (const b of H.optsIn(l)) { const o = H.optInfo(b); const k = o.name.toLowerCase(); if (!o.name || seen.has(k) || o.name.length > 50) continue; seen.add(k); out.push(o); } return out; });
+      const readOpts = () => this.run((H) => { const out = []; const opts = H.qa("[role=option]").filter(H.vis); const src = opts.length ? opts : H.layers().flatMap((l) => H.optsIn(l)); for (const b of src) { const name = H.leafName(b); const all = H.words(b); out.push({ name, desc: all.replace(name, "").replace(/^\s*•\s*/, "").replace(/\s*•\s*/g, " · ").trim().slice(0, 80) }); } return out; });
+      // 모델 창 위쪽 분류(Recent · Featured · Runway · ByteDance …)를 하나씩 눌러 전체 목록을 모은다
+      const chips = await this.run((H) => { const box = H.qa("input").filter(H.vis).find((x) => /search (video|image)? ?models/i.test(x.placeholder || "")); const dlg = box && box.closest("[role=dialog], section, [data-radix-popper-content-wrapper]"); if (!dlg) return []; return H.qa("button", dlg).filter((b) => H.vis(b) && !b.closest("[role=listbox]") && H.words(b) && H.words(b).length < 24).map((b) => H.words(b)); }).catch(() => []);
+      const seen = new Map();
+      const addAll = (arr, grp) => arr.forEach((o) => { const k = (o.name || "").toLowerCase(); if (!o.name || o.name.length > 50 || seen.has(k)) return; seen.set(k, Object.assign({ group: grp }, o)); });
+      addAll(await readOpts(), "");
+      for (const c of chips) {
+        if (/^recent$/i.test(c)) continue;
+        await this.click((H, c) => { const box = H.qa("input").filter(H.vis).find((x) => /search (video|image)? ?models/i.test(x.placeholder || "")); const dlg = box && box.closest("[role=dialog], section, [data-radix-popper-content-wrapper]"); return dlg ? H.qa("button", dlg).filter((b) => H.vis(b) && !b.closest("[role=listbox]")).find((b) => H.words(b) === c) || null : null; }, [c], c).catch(() => {});
+        await sleep(500);
+        addAll(await readOpts(), /^featured$/i.test(c) ? "" : c);
+      }
+      const opts = [...seen.values()];
       await this.key("Escape", "Escape", 27);
       const LLM = /(sonnet|opus|haiku|fable|gpt-?\d|claude|gemini \d|astra|reasoning|responses)/i;
-      const list = opts.filter((o) => !LLM.test(o.name + " " + (o.desc || ""))).map((o) => ({ id: o.name, name: o.name, desc: o.desc || o.spec || "", tag: o.tag }));
+      const list = opts.filter((o) => !LLM.test(o.name + " " + (o.desc || ""))).map((o) => ({ id: o.name, name: o.name, desc: o.desc || o.spec || "", tag: o.tag, group: o.group || "" }));
       if (!list.length) throw new Error("이 탭은 Runway " + (this.kind === "image" ? "이미지" : "영상") + " 생성 화면이 아니에요 (채팅 화면의 대화 모델만 보여요). Runway에서 " + (this.kind === "image" ? "이미지(Generate Image)" : "영상(Generate Video)") + " 화면을 연 뒤 [세션 지정]을 해 주세요.");
       this.models = { list, at: Date.now() };
       return list;
@@ -330,36 +357,125 @@ class Runway extends Site {
   }
   async selectModel(name) {
     const i = await this.run(R.inspect);
-    if (normName(i.model).includes(normName(name))) return true;
+    if (normName(i.model) === normName(name)) return true;
     await this.openModelPicker();
-    const finder = (H, w) => { const norm = (x) => String(x || "").toLowerCase().replace(/[^a-z0-9.가-힣]+/g, ""); for (const l of H.layers().reverse()) { const b = H.optsIn(l).find((x) => norm(H.leafName(x)) === w) || H.optsIn(l).find((x) => norm(H.txt(x)).startsWith(w)); if (b) return b; } return null; };
-    if (!(await this.has(finder, [normName(name)]))) { await this.key("Escape", "Escape", 27); throw new Error("Runway 모델 목록에서 '" + name + "'을(를) 찾지 못했습니다. 모델 목록을 새로 읽어 보세요."); }
-    await this.click(finder, [normName(name)], name);
+    const w = normName(name);
+    const finder = (H, w) => { const norm = (x) => String(x || "").toLowerCase().replace(/[^a-z0-9.가-힣]+/g, ""); const opts = H.qa("[role=option]").filter(H.vis); const all = opts.length ? opts : H.layers().reverse().flatMap((l) => H.optsIn(l)); return all.find((x) => norm(H.leafName(x)) === w) || null; };
+    if (!(await this.has(finder, [w]))) {
+      // 'Recent' 탭에 없으면 검색칸에 이름을 넣어 찾는다
+      const box = (H) => H.qa("input").filter(H.vis).find((x) => /search (video|image)? ?models|모델 검색/i.test(x.placeholder || x.getAttribute("aria-label") || "")) || null;
+      if (await this.has(box)) { await this.click(box, [], "모델 검색칸"); await this.send("Input.insertText", { text: name }); await sleep(900); }
+    }
+    if (!(await this.has(finder, [w]))) { await this.key("Escape", "Escape", 27); throw new Error("Runway 모델 목록에서 '" + name + "'을(를) 찾지 못했습니다. 모델 목록을 새로 읽어 보세요."); }
+    await this.click(finder, [w], name);
     await sleep(1200);
+    await this.key("Escape", "Escape", 27).catch(() => {});
     return true;
+  }
+  // 내 Runway 세션 목록 (왼쪽 Recents) — 생성하지 않음
+  async listSessions() {
+    return this.queue(async () => {
+      this.kind = "video"; await this.page(true, "video");
+      const read = () => this.run((H) => { const out = [], seen = new Set(); for (const a of H.qa("a[href*='sessionId=']")) { const u = new URL(a.href, location.href); const id = u.searchParams.get("sessionId"); if (!id || seen.has(id)) continue; seen.add(id); const t = (a.innerText || a.getAttribute("aria-label") || "").replace(/\s+/g, " ").trim(); out.push({ id, title: t || "이름 없는 세션", url: u.origin + u.pathname + "?sessionId=" + id + "&mode=tools", thumb: (a.querySelector("img") || {}).src || "" }); } return { out, here: location.href, signIn: /\/(login|signin)/i.test(location.pathname) }; });
+      let r = await this.waitUntil(async (H) => H.qa("a[href*='sessionId=']").length > 0, [], 12000, 500).then(() => read());
+      if ((!r || !r.out.length) && !(r && r.signIn)) { await this.goto(this.home); await this.waitUntil((H) => H.qa("a[href*='sessionId=']").length > 0, [], 15000, 500); r = await read(); }
+      if (r && r.signIn) throw new Error("Runway 창에서 로그인이 필요합니다.");
+      return (r && r.out) || [];
+    });
+  }
+  // 새 세션 만들기 → { id, title, url }
+  async newSession() {
+    return this.queue(async () => {
+      this.kind = "video"; await this.page(true, "video"); await this.front();
+      const cur = () => this.run(() => new URL(location.href).searchParams.get("sessionId") || "");
+      const nb = (H) => H.qa("button, a").filter(H.vis).find((b) => /^new session$/i.test(H.words(b))) || null;
+      if (!(await this.has(nb))) {
+        // 홈(채팅) 화면이면 기존 세션이나 Tool 화면으로 가서 'New Session' 버튼을 쓴다
+        const link = await this.run((H) => { const a = H.qa("a[href*='sessionId=']")[0]; return a ? a.href : ""; });
+        if (link) await this.goto(link);
+        else await this.click((H) => H.qa("a, button").filter(H.vis).find((b) => /^tool$/i.test(H.words(b))) || null, [], "Tool").catch(() => {});
+        await this.waitUntil(nb, [], 15000, 500);
+      }
+      const before = await cur();
+      await this.click(nb, [], "New Session");
+      const ok = await this.waitUntil((H, b) => { const id = new URL(location.href).searchParams.get("sessionId"); return id && id !== b ? id : null; }, [before], 20000, 500);
+      if (!ok) throw new Error("Runway에서 새 세션을 만들지 못했어요. Runway 창에서 'New Session'을 직접 누른 뒤 목록을 새로 읽어 주세요.");
+      const href = await this.run(() => location.origin + location.pathname + "?sessionId=" + new URL(location.href).searchParams.get("sessionId") + "&mode=tools");
+      return { id: ok, title: "새 세션", url: href };
+    });
+  }
+  // 입력줄 '출력 종류'(Video/Image) 맞추기
+  async setOutput(kind) {
+    const cur = await this.run((H) => { const b = H.qa("button").filter(H.vis).find((x) => /^output type/i.test(x.getAttribute("aria-label") || "")); return b ? b.getAttribute("aria-label") : ""; });
+    if (!cur || new RegExp(kind, "i").test(cur)) return true;
+    await this.click((H) => H.qa("button").filter(H.vis).find((x) => /^output type/i.test(x.getAttribute("aria-label") || "")) || null, [], "출력 종류");
+    await sleep(500);
+    await this.click((H, k) => H.qa("[role=option], [role=menuitem], [role=menuitemradio], button").filter(H.vis).find((x) => new RegExp("^" + k + "$", "i").test(H.words(x))) || null, [kind], kind);
+    await sleep(800);
+    return true;
+  }
+  // 시작 이미지: Keyframes 모드의 First Frame 칸에 넣는다 (지금 만든 이미지가 그대로 첫 장면). Keyframes가 없는 모델이면 레퍼런스로.
+  async putFirstFrame(image) {
+    const modeOf = () => this.run((H) => { const b = H.qa("button").filter(H.vis).find((x) => /^model mode/i.test(x.getAttribute("aria-label") || "")); return b ? H.words(b) : ""; });
+    let mode = await modeOf();
+    if (mode && !/keyframe/i.test(mode)) {
+      await this.click((H) => H.qa("button").filter(H.vis).find((x) => /^model mode/i.test(x.getAttribute("aria-label") || "")) || null, [], "모드");
+      await sleep(600);
+      const has = await this.has((H) => H.qa("[role=option], [role=menuitem], [role=menuitemradio], [role=radio], button").filter(H.vis).find((x) => /^keyframes?$/i.test(H.words(x))) || null);
+      if (has) { await this.click((H) => H.qa("[role=option], [role=menuitem], [role=menuitemradio], [role=radio], button").filter(H.vis).find((x) => /^keyframes?$/i.test(H.words(x))) || null, [], "Keyframes"); await sleep(900); }
+      else await this.key("Escape", "Escape", 27);
+      mode = await modeOf();
+    }
+    const up = asciiCopy(image), base = path.basename(up);
+    const slot = /keyframe/i.test(mode) ? "Add First Frame" : "Add reference";
+    this.log("· Runway: 시작 이미지를 " + (/keyframe/i.test(mode) ? "첫 프레임(First Frame)" : "레퍼런스") + "으로 올리는 중");
+    const opener = (H, lab) => H.qa("button").filter(H.vis).find((b) => (b.getAttribute("aria-label") || "") === lab) || null;
+    const openPanel = async () => { await this.click(opener, [slot], slot); return this.waitUntil((H) => !!H.qa("[role=row]").find((r) => /^upload files$/i.test(r.getAttribute("aria-label") || "")), [], 6000, 300); };
+    const attachBtn = (H, b) => { const row = H.qa("[role=row]").find((r) => (r.getAttribute("aria-label") || "").startsWith(b)); return row ? H.qa("button", row).find((x) => /^attach /i.test(x.getAttribute("aria-label") || "")) || null : null; };
+    let panel = await openPanel();
+    if (!panel) throw new Error("Runway에서 '" + slot + "' 칸을 열지 못했어요.");
+    // 같은 파일이 이미 올라가 있으면 다시 올리지 않고 붙인다
+    if (!(await this.has(attachBtn, [base]))) {
+      const put = await this.setFiles([image], (H) => { const r = H.qa("[role=row]").find((x) => /^upload files$/i.test(x.getAttribute("aria-label") || "")); return r ? (r.querySelector("[role=gridcell]") || r) : null; });
+      if (!put) throw new Error("Runway에 시작 이미지를 올리지 못했어요.");
+      const done = await this.waitUntil((H, b) => { const row = H.qa("[role=row]").find((r) => (r.getAttribute("aria-label") || "").startsWith(b)); if (row) return true; return H.qa("button").filter(H.vis).some((x) => /^(remove|clear) (first frame|reference)/i.test(x.getAttribute("aria-label") || "")); }, [base], 90000, 1000);
+      if (!done) this.log("· 업로드 목록에서 올린 이미지를 아직 못 찾았어요. 계속 확인합니다.");
+    }
+    // 업로드 뒤 칸에 바로 들어갔는지 확인 → 아니면 업로드 목록에서 Attach
+    const filled = (H, lab) => !H.qa("button").filter(H.vis).some((b) => (b.getAttribute("aria-label") || "") === lab) || H.qa("img").filter(H.vis).some((im) => { const c = im.closest("[aria-label]"); return c && /first frame|reference/i.test(c.getAttribute("aria-label") || "") && !/^add /i.test(c.getAttribute("aria-label") || ""); });
+    await sleep(1500);
+    if (!(await this.has(filled, [slot]))) {
+      if (!(await this.has(attachBtn, [base]))) { await this.key("Escape", "Escape", 27); await sleep(300); panel = await openPanel(); }
+      if (await this.has(attachBtn, [base])) { await this.click(attachBtn, [base], "Attach " + base); await sleep(1500); }
+    }
+    await this.key("Escape", "Escape", 27).catch(() => {});
+    await sleep(500);
+    if (slot === "Add First Frame" && !(await this.has(filled, [slot]))) throw new Error("Runway 첫 프레임 칸에 이미지가 들어가지 않았어요. Runway 창을 확인해 주세요.");
+    this.log("· 시작 이미지를 넣었어요 (" + (slot === "Add First Frame" ? "첫 프레임" : "레퍼런스") + ")");
   }
   // 이미지(시작 프레임) + 프롬프트로 영상 한 개 → 영상 주소
   async generateVideo({ prompt, image, model, timeoutMs }) {
+    const ses = (this.sessions || {}).video;
+    if (!ses || !ses.url) throw new Error("영상을 만들 Runway 세션을 먼저 고르세요. (영상 만들기 창의 'Runway 세션'에서 고르거나 새로 만들 수 있어요)");
     this.kind = "video"; await this.page(true, "video"); await this.front();
-    this.step = "Runway 화면 확인";
-    const ok = await this.waitUntil((H) => !!document.querySelector("textarea, [contenteditable=true]"), [], 30000);
+    this.step = "Runway 세션 화면 확인";
+    // 세션 주소가 아닌 곳(홈·채팅)에 있으면 세션으로 이동
+    const here = await this.run(() => location.href).catch(() => "");
+    const sid = (ses.url.match(/sessionId=([\w-]+)/) || [])[1];
+    if (sid && !here.includes(sid)) await this.goto(ses.url);
+    const ok = await this.waitUntil((H) => !!document.querySelector("textarea, [contenteditable=true]") && !!H.qa("button").find((b) => /^(video|image) models$|^output type/i.test(b.getAttribute("aria-label") || "")), [], 40000);
     let i = await this.run(R.inspect);
     if (i.signIn) throw new Error("Runway 창에서 로그인이 필요합니다. 열린 창에서 로그인한 뒤 다시 실행하세요.");
-    if (!ok || !i.hasGen) throw new Error("Runway 영상 생성 화면이 아닙니다. Runway 창에서 영상 생성 화면을 연 뒤 다시 실행하세요.");
+    if (!ok) throw new Error("Runway 세션 화면(영상 만들기 입력줄)이 열리지 않았어요. 고른 세션이 맞는지 확인해 주세요: " + (ses.title || ses.url));
+    // 출력 종류가 이미지로 되어 있으면 영상으로
+    await this.setOutput("video").catch((e) => this.log("· " + e.message));
     if (model) {
-      const n = (t) => String(t || "").toLowerCase().replace(/[^a-z0-9.]/g, "");
-      if (!n(i.model).includes(n(model))) { this.step = "모델 고르기"; this.log("· Runway 모델을 " + model + "(으)로 바꿉니다"); await this.selectModel(model).catch((e) => this.log("· " + e.message)); i = await this.run(R.inspect); }
-      if (!n(i.model).includes(n(model))) throw new Error("Runway 화면의 모델이 " + model + "이(가) 아닙니다 (현재: " + (i.model || "확인 불가") + "). Runway 창에서 " + model + "을(를) 고른 뒤 다시 실행하세요.");
+      if (normName(i.model) !== normName(model)) { this.step = "모델 고르기"; this.log("· Runway 모델을 " + model + "(으)로 바꿉니다"); await this.selectModel(model).catch((e) => this.log("· " + e.message)); i = await this.run(R.inspect); }
+      if (normName(i.model) !== normName(model)) throw new Error("Runway 화면의 모델이 " + model + "이(가) 아닙니다 (현재: " + (i.model || "확인 불가") + "). 모델 목록을 새로 읽거나 Runway 창에서 직접 골라 주세요.");
     }
     if (image) {
-      this.step = "시작 이미지 올리기";
-      this.log("· Runway: 시작 이미지 올리는 중");
-      const imgsBefore = await this.run((H) => H.qa("img").filter(H.vis).length);
-      const put = await this.setFiles([image]);
-      if (!put) throw new Error("Runway 화면에서 이미지 올리는 곳을 찾지 못했습니다.");
-      const up = await this.waitUntil((H, n) => H.qa("img").filter(H.vis).length > n, [imgsBefore], 60000, 1000);
-      if (!up) this.log("· 시작 이미지 미리보기가 보이지 않습니다. 계속 진행합니다.");
-      await sleep(2500);
+      this.step = "시작 이미지 넣기";
+      await this.putFirstFrame(image);
     }
     this.step = "프롬프트 입력";
     if (prompt) await this.typeInto(R.prompt, prompt, "프롬프트 입력칸");
@@ -691,18 +807,18 @@ const HF_FLOOR = 0;
 const HF_URL = { image: "https://higgsfield.ai/ai/image", video: "https://higgsfield.ai/ai/video" };
 const HFP = {
   opener: (H, kind) => {
-    if (kind === "video") return H.qa("button").filter(H.vis).find((b) => /^model$/i.test((b.getAttribute("aria-label") || "").trim()) || /^Model\s/.test(H.words(b))) || null;
+    if (kind === "video") return H.qa("button").filter(H.vis).find((b) => /^(model|모델)$/i.test((b.getAttribute("aria-label") || "").trim()) || /^(Model|모델)\s/.test(H.words(b))) || null;
     // 이미지: 아래 입력줄의 모델 이름 버튼 (비율·화질 버튼 앞)
-    const ratio = H.qa("button").filter(H.vis).find((b) => /aspect ratio|^ratio$/i.test(b.getAttribute("aria-label") || ""));
+    const ratio = H.qa("button").filter(H.vis).find((b) => /aspect ratio|^ratio$|종횡비|^비율$/i.test(b.getAttribute("aria-label") || ""));
     const bar = ratio ? ratio.closest("form, [role=group], div") : document;
     const cands = H.qa("button", (ratio && ratio.parentElement && ratio.parentElement.parentElement) || bar).filter((b) => H.vis(b) && !b.getAttribute("aria-label") && H.txt(b).length > 2 && H.txt(b).length < 40 && !/^\d|generate|draw/i.test(H.txt(b)));
     return cands[0] || H.qa("button").filter(H.vis).find((b) => /nano banana|seedream|soul|gpt image|flux|kling|ideogram|recraft|grok|z-image|wan|imagen/i.test(H.txt(b)) && H.txt(b).length < 40 && !b.closest("[role=dialog]")) || null;
   },
-  gen: (H) => H.qa("button").filter((b) => H.vis(b) && /^generate(?![a-z])/i.test(H.words(b).replace(/^[^A-Za-z]+/, ""))).pop() || null,
+  gen: (H) => H.qa("button").filter((b) => H.vis(b) && /^(generate(?![a-z])|draft\b|초안\s*생성|생성하기|생성(?![물중]))/i.test(H.words(b).replace(/^[^A-Za-z가-힣]+/, ""))).pop() || null,
   prompt: (H) => H.qa("textarea, [contenteditable=true]").filter((e) => H.vis(e) && !e.closest("[role=dialog]")).sort((a, b) => ((/prompt/i.test(H.txt(b) + (b.getAttribute("aria-label") || "")) ? 1 : 0) - (/prompt/i.test(H.txt(a) + (a.getAttribute("aria-label") || "")) ? 1 : 0)) || b.getBoundingClientRect().width - a.getBoundingClientRect().width)[0] || null,
-  refBtn: (H) => H.qa("button").filter(H.vis).find((b) => /^(add references|references|upload image|upload)$/i.test((b.getAttribute("aria-label") || H.txt(b)).trim())) || null,
+  refBtn: (H) => H.qa("button").filter(H.vis).find((b) => /^(add references|references|upload image|upload|add media|미디어 추가하기|미디어 추가|레퍼런스|이미지 추가|업로드)$/i.test((b.getAttribute("aria-label") || H.txt(b)).trim())) || null,
   inspect: (H, kind) => {
-    const gen = H.qa("button").filter((b) => H.vis(b) && /^generate(?![a-z])/i.test(H.words(b).replace(/^[^A-Za-z]+/, ""))).pop();
+    const gen = H.qa("button").filter((b) => H.vis(b) && /^(generate(?![a-z])|draft\b|초안\s*생성|생성하기|생성(?![물중]))/i.test(H.words(b).replace(/^[^A-Za-z가-힣]+/, ""))).pop();
     const gt = gen ? H.words(gen) : "";
     const cm = gt.replace(/,/g, "").match(/(\d+(?:\.\d+)?)\s*$/) || gt.replace(/,/g, "").match(/(\d+(?:\.\d+)?)/);
     // 잔액: 'credit' 이 들어간 요소 → 숫자, 없으면 머리줄의 숫자만 있는 작은 글자
@@ -723,8 +839,8 @@ const HFP = {
         const m = t.match(/^([\d,]+(?:\.\d+)?)\s*(credits?|크레딧)$/i); if (m) { balance = Number(m[1].replace(/,/g, "")); break; }
       }
     }
-    const signIn = !!H.qa("button, a").filter(H.vis).find((b) => /^(get started|sign in|log in|sign up|로그인)$/i.test(H.txt(b))) || /\/(auth|login|sign)/i.test(location.pathname);
-    const op = (() => { const b = H.qa("button").filter(H.vis).find((x) => /^model$/i.test((x.getAttribute("aria-label") || "").trim())); return b ? H.words(b).replace(/^Model\s*/i, "") : ""; })();
+    const signIn = !!H.qa("button, a").filter(H.vis).find((b) => /^(get started|sign in|log in|sign up|로그인|가입하기|회원가입|지금 시작하기)$/i.test(H.txt(b))) || /\/(auth|login|sign)/i.test(location.pathname);
+    const op = (() => { const b = H.qa("button").filter(H.vis).find((x) => /^(model|모델)$/i.test((x.getAttribute("aria-label") || "").trim())); return b ? H.words(b).replace(/^(Model|모델)\s*/i, "") : ""; })();
     const media = kind === "video"
       ? H.qa("video").map((v) => v.currentSrc || v.src || (v.querySelector("source") || {}).src || "").filter((s) => s && !/^(data|blob):/.test(s))
       : H.qa("img").filter((im) => im.naturalWidth >= 400 && !im.closest("header, [role=dialog], nav")).map((im) => im.currentSrc || im.src).filter((s) => s && !/^data:/.test(s));
@@ -910,8 +1026,8 @@ class Higgsfield extends Site {
     if (i.signIn) throw new Error("Higgsfield 창에서 로그인이 필요합니다. 열린 창에서 로그인한 뒤 다시 하세요.");
     if (model) await this.selectModel(kind, model);
     const notes = [];
-    if (ratio && !(await this.pickSetting("^(aspect ratio|ratio)$", ratio))) notes.push("비율 " + ratio + "을 고르지 못해 화면 설정을 씁니다");
-    if (kind === "video" && duration && !(await this.pickSetting("^duration$", String(duration).replace(/s?$/, "s")))) notes.push("길이 " + duration + "초를 고르지 못해 화면 설정을 씁니다");
+    if (ratio && !(await this.pickSetting("^(aspect ratio|ratio|종횡비|비율)$", ratio))) notes.push("비율 " + ratio + "을 고르지 못해 화면 설정을 씁니다");
+    if (kind === "video" && duration && !(await this.pickSetting("^(duration|길이)$", String(duration).replace(/s?$/, "s")))) notes.push("길이 " + duration + "초를 고르지 못해 화면 설정을 씁니다");
     if (prompt) await this.typeInto(HFP.prompt, prompt, "프롬프트 입력칸").catch(() => {});
     await sleep(800);
     i = await this.run(HFP.inspect, [kind]);
@@ -926,7 +1042,7 @@ class Higgsfield extends Site {
     const p = await this.prepare({ kind, model, ratio, duration });
     p.notes.forEach((n) => this.log("· Higgsfield: " + n));
     // 결과 쪽을 '내 생성물'로
-    await this.click((H) => H.qa("[role=tab], button").filter(H.vis).find((b) => /my generations|history|내 생성/i.test(H.txt(b))), [], "My generations").catch(() => {});
+    await this.click((H) => H.qa("[role=tab], button").filter(H.vis).find((b) => /^(my generations|history|내 생성|내 생성물|기록)$/i.test(H.txt(b))), [], "My generations").catch(() => {});
     await sleep(1200);
     if (image) {
       this.step = "레퍼런스 올리기";
@@ -938,7 +1054,7 @@ class Higgsfield extends Site {
     }
     this.step = "프롬프트 입력";
     if (prompt) await this.typeInto(HFP.prompt, prompt, "프롬프트 입력칸");
-    await this.waitUntil((H) => { const b = H.qa("button").filter((x) => H.vis(x) && /^generate(?![a-z])/i.test(H.words(x).replace(/^[^A-Za-z]+/, ""))).pop(); return !!b && !H.disabled(b); }, [], 90000, 1000);
+    await this.waitUntil((H) => { const b = H.qa("button").filter((x) => H.vis(x) && /^(generate(?![a-z])|draft\b|초안\s*생성|생성하기|생성(?![물중]))/i.test(H.words(x).replace(/^[^A-Za-z가-힣]+/, ""))).pop(); return !!b && !H.disabled(b); }, [], 90000, 1000);
     const i = await this.run(HFP.inspect, [kind]);
     // 잔액은 두 곳(사이트 API · 화면)에서 읽고, 다르면 작은 쪽을 믿는다 
     { if (i.balance == null) { const b = await this.apiBalance(); if (b != null) i.balance = b; else if (this.lastBalance != null) i.balance = this.lastBalance; } }

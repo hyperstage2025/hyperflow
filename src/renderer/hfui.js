@@ -30,12 +30,17 @@ function modelPicker(box, opts) {
       '<div class="mp-list">' + groups.map((g) => '<div class="mp-g"><div class="mp-gh">' + esc(g.g) + "</div>" + g.items.map((m) =>
         '<button class="mdl mp-it' + (m.name === st.model ? " on" : "") + (m.locked ? " lock" : "") + '" data-m="' + esc(m.name) + '"><b>' + esc(m.name) + (m.tag ? " <em>" + esc(m.tag) + "</em>" : "") + "</b><span>" + esc([m.spec, m.desc].filter(Boolean).join(" · ") || " ") + "</span></button>").join("") + "</div>").join("") + "</div>" +
       (st.at ? '<p class="mdlnote">목록 ' + st.list.length + "개 · " + new Date(st.at).toLocaleString("ko-KR", { month: "numeric", day: "numeric", hour: "2-digit", minute: "2-digit" }) + " 기준</p>" : "") +
-      (isHf && !opts.noEst ? '<div class="mp-est' + (est ? (est.ok ? " ok" : " bad") : "") + '">' +
-        (!st.model ? "<span>모델을 고르면 예상 크레딧을 확인할 수 있어요.</span>"
-          : st.estBusy ? "<span>Higgsfield 창에서 모델을 맞추고 크레딧을 읽는 중… (생성하지 않아요)</span>"
-          : est ? "<span><b>" + esc(est.model) + "</b> · 한 번에 <b>" + fmtN(est.cost) + "</b> 크레딧 × " + est.count + " = 총 <b>" + fmtN(est.total) + "</b><br>지금 잔액 " + fmtN(est.balance) + " → 생성 후 약 <b>" + fmtN(est.after) + "</b>" + (est.ok ? "" : est.cost == null ? " · 크레딧을 읽지 못했어요" : est.balance == null ? " · 잔액을 읽지 못했어요 (왼쪽 Higgsfield 줄에서 연결해 주세요)" : " · 잔액이 " + fmtN(est.floor) + " 아래로 내려가서 생성할 수 없어요") + (est.notes && est.notes.length ? "<br><small>" + esc(est.notes.join(" · ")) + "</small>" : "") + "</span>"
-          : "<span>생성 전에 예상 크레딧과 잔액을 먼저 확인해야 해요.</span>") +
-        '<button class="btn small mp-est-b"' + (!st.model || st.estBusy ? " disabled" : "") + ">예상 크레딧 확인</button></div>" : "");
+      (isHf && !opts.noEst ? '<div class="mp-est' + (est ? (est.ok ? " ok" : " bad") : st.estErr ? " bad" : "") + '">' +
+        '<div class="mp-est-h"><b>크레딧 조회</b><span>생성 전에 Higgsfield 화면의 실제 차감 크레딧과 잔액을 읽어요 · 생성하지 않아요</span>' +
+        '<button class="btn small primary mp-est-b"' + (!st.model || st.estBusy ? " disabled" : "") + ">" + (st.estBusy ? "조회 중…" : est ? "다시 조회" : "조회") + "</button></div>" +
+        '<div class="mp-est-v">' +
+        (!st.model ? "<span>모델을 먼저 고르세요.</span>"
+          : st.estBusy ? '<span><span class="spin"></span> Higgsfield 창에서 ' + esc(st.model) + " 모델·설정을 맞추고 생성 버튼의 크레딧을 읽는 중… <span class=\"mp-sec\"></span></span>"
+          : est ? '<div class="mp-nums"><div><small>한 개</small><b>' + fmtN(est.cost) + '</b></div><div><small>× 개수</small><b>' + est.count + '</b></div><div class="t"><small>총 차감</small><b>' + fmtN(est.total) + '</b></div><div><small>지금 잔액</small><b>' + fmtN(est.balance) + '</b></div><div><small>생성 후</small><b>' + fmtN(est.after) + "</b></div></div>" +
+            (est.ok ? "" : '<p class="mp-why">' + (est.cost == null ? "생성 버튼에서 크레딧 숫자를 읽지 못했어요." : est.balance == null ? "잔액을 읽지 못했어요. Higgsfield 창에 로그인되어 있는지 확인해 주세요." : "잔액이 모자라요.") + "</p>") +
+            (est.notes && est.notes.length ? "<small class=\"mp-notes\">" + esc(est.notes.join(" · ")) + "</small>" : "")
+          : st.estErr ? '<p class="mp-why">조회하지 못했어요 — ' + esc(st.estErr) + "</p>"
+          : "<span>[조회]를 누르면 실제 값이 여기 들어와요. 값이 들어오면 아래 버튼으로 바로 생성해요.</span>") + "</div></div>" : "");
     const qi = box.querySelector(".mp-q");
     qi.oninput = () => { st.q = qi.value; const pos = qi.selectionStart; draw(); const n = box.querySelector(".mp-q"); n.focus(); try { n.setSelectionRange(pos, pos); } catch {} };
     box.querySelector(".mp-re").onclick = () => load(true);
@@ -47,15 +52,16 @@ function modelPicker(box, opts) {
     st.loading = true; st.err = ""; draw();
     try { const r = await siteModels(opts.site, opts.kind, refresh); st.list = r.list || []; st.at = r.at || 0; st.note = r.note || (r.builtin ? (isHf ? "Higgsfield" : "Runway") + " 공식 모델 목록이에요. [목록 새로 읽기]를 누르면 내 화면의 목록으로 바꿔요." : "");
       // Runway: 고른 게 없으면 대표 모델을 기본으로 (화면에 우연히 골라져 있던 모델에 맡기지 않음)
-      if (!isHf && !st.model && st.list.length) { const d = st.list.find((m) => /^gen-4(\.5)?( image)?$/i.test(m.name) && (opts.kind === "image" ? /image/i.test(m.name) : !/image/i.test(m.name))) || st.list[0]; st.model = d.name; if (opts.onPick) opts.onPick(st.model); } }
+      if (!isHf && !st.model && st.list.length) { const d = (opts.kind === "image" ? st.list.find((m) => /^gen-4 image$/i.test(m.name)) : st.list.find((m) => /^seedance 2\.5$/i.test(m.name)) || st.list.find((m) => /^gen-4 turbo$/i.test(m.name))) || st.list[0]; st.model = d.name; if (opts.onPick) opts.onPick(st.model); } }
     catch (e) { st.err = (e && e.message) || String(e); }
     st.loading = false; draw();
   };
   const estimate = async () => {
-    st.estBusy = true; draw();
+    st.estBusy = true; st.estErr = ""; st.estSec = 0; st.est = null; draw(); if (opts.onEstimate) opts.onEstimate(null);
+    const t0 = Date.now(), tick = setInterval(() => { st.estSec = Math.round((Date.now() - t0) / 1000); const v = box.querySelector(".mp-sec"); if (v) v.textContent = st.estSec + "초"; }, 1000);
     try { st.est = await call("hf:estimate", { kind: opts.kind, model: st.model, count: typeof opts.count === "function" ? opts.count() : opts.count || 1, id: opts.projectId, duration: opts.duration ? opts.duration() : undefined }); if (st.est) st.est.req = st.model; }
-    catch (e) { st.est = null; st.err = (e && e.message) || String(e); }
-    st.estBusy = false; draw();
+    catch (e) { st.est = null; st.estErr = String((e && e.message) || e).replace(/^Error:\s*/, ""); }
+    clearInterval(tick); st.estBusy = false; draw();
     if (opts.onEstimate) opts.onEstimate(st.est);
   };
   draw();

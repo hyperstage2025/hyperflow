@@ -546,7 +546,8 @@ function genRunDialog(items) {
       y.disabled = noWin || (isHf && (!hfp || !hfp.model || (hfp.busy) || (est && !est.ok)));
       y.title = noWin ? "이 프로젝트의 Flow 생성 창을 먼저 정해 주세요" : isHf && (!hfp || !hfp.model) ? "Higgsfield 모델을 고르세요" : "";
       if (!y.dataset.base) y.dataset.base = y.innerHTML;
-      y.innerHTML = isHf && hfp && hfp.model ? (est && est.ok ? "승인 · 총 " + Number(est.total).toLocaleString() + " 크레딧으로 생성" : hfp.busy ? "크레딧 확인 중…" : "예상 크레딧 확인") : y.dataset.base; };
+      y.innerHTML = isHf && hfp && hfp.model ? (est && est.ok ? "생성하기 · 총 " + Number(est.total).toLocaleString() + " 크레딧" : hfp.busy ? "크레딧 조회 중…" : est ? "생성할 수 없어요 · 위 카드 확인" : "위에서 크레딧을 먼저 조회하세요") : y.dataset.base;
+      if (isHf && hfp && hfp.model && !est && !hfp.busy) y.disabled = true; };
     const TN = { flow: "Google Flow", codex: "ChatGPT", gemini: "Gemini", higgsfield: "Higgsfield" };
     const summary = () => { const md = tool === "flow" ? fModel : tool === "higgsfield" ? (hfp && hfp.model) || (S.settings && S.settings.hfImageModel) || "모델 미정" : tool === "gemini" ? GEM_MODELS[0].id : GPT_MODELS[0].id;
       const open = !$("#gSel", m).classList.contains("collapsed");
