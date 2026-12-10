@@ -77,24 +77,38 @@ const CH = (window.CH = { open: false, msgs: [], busy: false, orders: {}, target
   }
   // 채팅 안 정리 카드 (작업 설명 · 스타일 방향)
   function cardHtml(c) {
-    if (c.type === "brief") return '<div class="wccard"><div class="wck">' + esc(c.title || "작업 설명") + '</div><div class="wcgrid">' + (c.fields || []).map(([k, v]) => '<div><span>' + esc(k) + "</span>" + (v === "확인 필요" ? '<em class="need">확인 필요</em>' : esc(v)) + "</div>").join("") + "</div>" + (c.note ? '<p class="wcnote">' + esc(c.note) + "</p>" : "") + "</div>";
+    if (c.type === "brief") return '<div class="wccard"><div class="wck">' + esc(c.title || "작업 설명") + '</div><div class="wcgrid">' + (c.fields || []).map(([k, v]) => '<div' + (String(v).length > 40 ? ' class="wide"' : "") + '><span>' + esc(k) + "</span>" + (v === "확인 필요" ? '<em class="need">확인 필요</em>' : '<p class="wcv" data-act="wcExpand" title="눌러서 전체 보기">' + esc(v) + "</p>") + "</div>").join("") + "</div>" + (c.note ? '<p class="wcnote" data-act="wcExpand" title="눌러서 전체 보기">' + esc(c.note) + "</p>" : "") + "</div>";
     if (c.type === "style") return '<div class="wccard"><div class="wck">' + esc(c.title || "스타일 방향") + (c.locked ? " · 확정됨" : " · 초안") + "</div>" +
       ((c.palette || []).length ? '<div class="wcsw">' + c.palette.map((p) => '<i data-hex="' + esc(p.hex || p) + '" title="' + esc(p.name || p.hex || "") + '"></i>').join("") + "</div>" : "") +
-      (c.summary ? '<p class="wcnote">' + esc(c.summary) + "</p>" : "") +
+      (c.summary ? '<p class="wcnote" data-act="wcExpand" title="눌러서 전체 보기">' + esc(c.summary) + "</p>" : "") +
       ((c.must || []).length ? '<div class="wcli"><span>살릴 것</span>' + c.must.map(esc).join(" · ") + "</div>" : "") +
       ((c.avoid || []).length ? '<div class="wcli"><span>피할 것</span>' + c.avoid.map(esc).join(" · ") + "</div>" : "") + "</div>";
-    if (c.type === "plan") return '<div class="wccard">' + (c.fields && c.fields.length ? '<div class="wck">' + esc(c.title || "기획 정리") + '</div><div class="wcgrid">' + c.fields.map(([k, v]) => '<div><span>' + esc(k) + "</span>" + (v === "확인 필요" ? '<em class="need">확인 필요</em>' : esc(v)) + "</div>").join("") + "</div>" + (c.note ? '<p class="wcnote">' + esc(c.note) + "</p>" : "") : "") +
+    if (c.type === "plan") return '<div class="wccard">' + (c.fields && c.fields.length ? '<div class="wck">' + esc(c.title || "기획 정리") + '</div><div class="wcgrid">' + c.fields.map(([k, v]) => '<div' + (String(v).length > 40 ? ' class="wide"' : "") + '><span>' + esc(k) + "</span>" + (v === "확인 필요" ? '<em class="need">확인 필요</em>' : '<p class="wcv" data-act="wcExpand" title="눌러서 전체 보기">' + esc(v) + "</p>") + "</div>").join("") + "</div>" + (c.note ? '<p class="wcnote" data-act="wcExpand" title="눌러서 전체 보기">' + esc(c.note) + "</p>" : "") : "") +
       '<div class="wck' + (c.fields && c.fields.length ? " wck2" : "") + '">' + (c.fields && c.fields.length ? "이렇게 이어서 할게요" : esc(c.title || "이렇게 진행할게요")) + '</div><div class="wcplan">' +
       (c.steps || []).map((x, k) => '<div class="wcpl' + (x.done ? " ok" : "") + '"><i>' + (x.done ? "✓" : k + 1) + "</i><span>" + esc(x.t) + "</span>" + (x.gate ? '<em class="gate">확인 필요</em>' : x.auto ? '<em class="auto">자동 진행</em>' : "") + "</div>").join("") + "</div>" +
       (c.legend ? '<p class="wclegend"><em class="auto">자동 진행</em> 단계는 바로 진행하고, <em class="gate">확인 필요</em> 단계에서만 멈춰서 장면 설명·프롬프트·비용을 보여 드리고 승인을 받아요.</p>' : "") + "</div>";
     return "";
+  }
+  // 긴 한 줄을 읽기 쉽게: "확인할 것: a? / b? / c?" 처럼 ' / '로 이어 붙인 글은 번호 목록으로
+  function fmtText(t) {
+    const md = (x) => (typeof mdLite === "function" ? mdLite(x) : esc(x));
+    return String(t || "").split(/\n/).map((line) => {
+      const parts = line.split(/\s+\/\s+/);
+      if (parts.length >= 2 && line.length > 70) {
+        const m0 = /^([^:：]{2,16})[:：]\s*(.*)$/.exec(parts[0]);
+        const head = m0 ? m0[1] : "", first = m0 ? m0[2] : parts[0];
+        const items = [first].concat(parts.slice(1)).filter((x) => x.trim());
+        return (head ? '<div class="wcl-h">' + esc(head) + "</div>" : "") + '<ol class="wcl">' + items.map((x) => "<li>" + md(x.trim()) + "</li>").join("") + "</ol>";
+      }
+      return md(line);
+    }).join("\n");
   }
   function msgHtml(m, i) {
     if (m.role === "user") return '<div class="wcm me">' + (m.files && m.files.length ? '<div class="wcatt sent">' + m.files.slice(0, 8).map((f) => '<span class="wcchip">' + ico("clip") + esc(f.name) + "</span>").join("") + (m.files.length > 8 ? '<span class="wcchip">+' + (m.files.length - 8) + "</span>" : "") + "</div>" : "") + '<div class="wcb">' + esc(m.text).replace(/\n/g, "<br>") + "</div>" + (m.queued ? '<div class="wctag">지금 답이 끝나면 이어서 전달돼요</div>' : m.pid ? '<div class="wctag">' + esc(pname(m.pid)) + "</div>" : "") + "</div>";
     const acts = m.actions && m.actions.length ? '<div class="wcacts">' + m.actions.map((a, k) => '<button class="btn small' + (a.primary ? " primary" : "") + '" data-act="wcAction" data-i="' + i + '" data-k="' + k + '">' + esc(a.label || "열기") + "</button>").join("") + "</div>" : "";
     const docBtn = m.pid && (m.card || (m.text && m.text.length > 280)) ? '<button class="wcdoc" data-act="planDocOpen" data-pid="' + esc(m.pid) + '" title="기획 내용을 읽기 좋은 문서로 보고 바로 고쳐요">' + ico("doc") + '기획안으로 보기</button>' : "";
     const isLong = m.text && (m.text.length > 280 || (m.text.match(/\n/g) || []).length > 5);
-    return '<div class="wcm ai">' + (m.card ? cardHtml(m.card) : "") + (m.text ? '<div class="wcb' + (isLong ? " clamp" : "") + '">' + (typeof mdLite === "function" ? mdLite(m.text) : esc(m.text)) + "</div>" + (isLong ? '<button class="wcmore" data-act="wcMore">펼치기</button>' : "") : "") + acts + docBtn + fileList(m.files) + (m.order ? orderCard(m.pid, m.order) : "") + "</div>";
+    return '<div class="wcm ai">' + (m.card ? cardHtml(m.card) : "") + (m.text ? '<div class="wcb' + (isLong ? " clamp" : "") + '">' + fmtText(m.text) + "</div>" + (isLong ? '<button class="wcmore" data-act="wcMore">펼치기</button>' : "") : "") + acts + docBtn + fileList(m.files) + (m.order ? orderCard(m.pid, m.order) : "") + "</div>";
   }
   // 프로젝트마다 대화를 따로: 지금 지시를 받는 곳(프로젝트 또는 전체)의 대화만 보여 준다
   const threadOf = (m) => m.pid || null;
@@ -339,6 +353,7 @@ const CH = (window.CH = { open: false, msgs: [], busy: false, orders: {}, target
       delete CH.inflight[key]; CH.busy = Object.keys(CH.inflight).length > 0; CH.open = true; paint(); if (!CH.busy) armIdle();
       const n = el.querySelector("#wcText"); if (n && !typing()) n.focus();
     },
+    wcExpand(d, el) { if (el) el.classList.toggle("open"); },
     wcMore(d, el) { const b = (el || (window.event && window.event.target)); const btn = b && b.closest ? b.closest(".wcmore") : null; const box = btn && btn.previousElementSibling; if (!box) return; const on = box.classList.toggle("clamp"); btn.textContent = on ? "펼치기" : "접기"; },
     async wcOpen(d) { await openProject(d.pid); },
     async wcDraw(d) { await useProject(d.pid); await ACT.adDraw({ order: d.order }); CH.orders[d.pid] = HM.orders; paint(); },

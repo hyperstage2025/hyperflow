@@ -56,15 +56,25 @@
     if (!o) { toast("작업을 찾지 못했어요.", true); return false; }
     const d = o.planDoc || {}, sc = d.scenes || [];
     const total = sc.reduce((n, x) => n + (Number(x.seconds) || 0), 0);
+    // 읽기 쉬운 시나리오: 제목·한 줄 → 시간 막대 → 장면 카드(제목·한 줄·그림 요약) → 콘셉트·톤·확인할 것은 접어 두기
+    const hexes = (t) => [...new Set((String(t || "").match(/#[0-9a-fA-F]{6}\b/g) || []).map((x) => x.toUpperCase()))];
+    const pal = hexes((d.tone || "") + " " + (d.concept || "") + " " + sc.map((x) => x.visual || "").join(" ")).slice(0, 8);
+    const first = (t, n) => { t = String(t || "").replace(/\s+/g, " ").trim(); const m1 = /^(.{10,}?[.。!?](?=\s|$))/.exec(t); t = m1 ? m1[1] : t; return t.length > n ? t.slice(0, n - 1) + "…" : t; };
+    const sw = (arr) => arr.length ? '<span class="scn-sw">' + arr.map((h) => '<i data-hex="' + h + '" title="' + h + '"></i>').join("") + "</span>" : "";
+    const qs = d.questions || [];
     const m = dialogBox(
-      "<h2>" + esc(d.title || "시나리오") + "</h2>" +
-      '<p class="sub">대략적인 시나리오예요. 괜찮으면 이대로 장면(그릴 이미지)을 만들고, 별로면 다시 짜요.' + (total ? " · 전체 약 " + total + "초" : "") + "</p>" +
-      (d.logline ? '<p class="scn-log">' + esc(d.logline) + "</p>" : "") +
-      (d.concept || d.tone ? '<div class="scn-meta">' + (d.concept ? "<div><b>콘셉트</b><span>" + esc(d.concept) + "</span></div>" : "") + (d.tone ? "<div><b>톤</b><span>" + esc(d.tone) + "</span></div>" : "") + "</div>" : "") +
-      '<ol class="aplist scn-list">' + sc.map((x) => "<li><b>" + esc(x.title || "") + (x.seconds ? ' <em class="muted">' + esc(x.seconds) + "초</em>" : "") + "</b><span>" + esc(x.content || "") + "</span>" + (x.visual ? '<span class="muted">그림: ' + esc(x.visual) + "</span>" : "") + "</li>").join("") + "</ol>" +
-      ((d.questions || []).length ? '<div class="scn-q"><b>확인할 것</b>' + d.questions.map((q) => "<span>· " + esc(q) + "</span>").join("") + "</div>" : "") +
-      '<label class="f scn-fix"><span>다시 짤 때 고칠 점 (비워 두면 새 방향으로 다시)</span><textarea id="scnFix" rows="2" placeholder="예: 3번 장면은 바다로, 전체 톤은 더 밝게"></textarea></label>' +
+      '<div class="scn2"><div class="scn-hd"><div><span class="scn-kick">시나리오 초안</span><h2>' + esc(d.title || "시나리오") + "</h2>" + (d.logline ? '<p class="scn-log">' + esc(d.logline) + "</p>" : "") + "</div>" +
+      '<div class="scn-stats"><span><b>' + (total || "—") + "</b>초</span><span><b>" + sc.length + "</b>장면</span>" + (pal.length ? "<span>" + sw(pal) + "</span>" : "") + "</div></div>" +
+      (sc.length ? '<div class="scn-tl">' + sc.map((x, i) => '<div data-w="' + Math.max(1, Number(x.seconds) || 1) + '"><b>' + (i + 1) + "</b><span>" + esc(first(x.title, 14)) + "</span></div>").join("") + "</div>" : "") +
+      '<div class="scn-cards">' + sc.map((x, i) => '<div class="scn-c"><div class="scn-ch"><em>' + String(i + 1).padStart(2, "0") + "</em>" + (x.seconds ? "<small>" + esc(x.seconds) + "초</small>" : "") + sw(hexes(x.visual).slice(0, 4)) + "</div>" +
+        "<b>" + esc(x.title || "장면") + "</b><p>" + esc(first(x.content, 90)) + "</p>" +
+        (x.visual ? '<details><summary>그림 설명</summary><p>' + esc(x.visual) + "</p>" + (x.content && first(x.content, 90) !== x.content ? '<p class="muted">' + esc(x.content) + "</p>" : "") + "</details>" : "") + "</div>").join("") + "</div>" +
+      (d.concept || d.tone ? '<details class="scn-more"><summary>콘셉트 · 톤 보기</summary>' + (d.concept ? "<div><b>콘셉트</b><p>" + esc(d.concept) + "</p></div>" : "") + (d.tone ? "<div><b>톤</b><p>" + esc(d.tone) + "</p></div>" : "") + "</details>" : "") +
+      (qs.length ? '<div class="scn-q2"><b>확인할 것 ' + qs.length + "</b><ol>" + qs.map((q) => "<li>" + esc(q) + "</li>").join("") + "</ol></div>" : "") +
+      '<label class="f scn-fix"><span>다시 짤 때 고칠 점 <small>(비워 두면 새 방향으로 다시)</small></span><textarea id="scnFix" rows="2" placeholder="예: 3번 장면은 바다로, 전체 톤은 더 밝게"></textarea></label></div>' +
       '<div class="row end"><button class="btn ghost" id="scnClose">닫기</button><button class="btn" id="scnRedo">' + ico("refresh") + '다시 짜기</button><button class="btn primary" id="scnOk">' + ico("check") + "이대로 장면 만들기</button></div>", "wide");
+    m.querySelectorAll("[data-hex]").forEach((x) => { x.style.background = x.dataset.hex; });
+    m.querySelectorAll(".scn-tl > div[data-w]").forEach((x) => { x.style.flex = x.dataset.w + " 1 0"; });
     return new Promise((resolve) => {
       $("#scnClose", m).onclick = () => { closeDialog(); resolve(false); };
       $("#scnRedo", m).onclick = async () => {

@@ -758,3 +758,32 @@ html.app-factory .brand .hflogo { box-shadow: 0 6px 16px rgba(70, 50, 210, .3); 
 .fxcard-go { position: absolute; right: 10px; bottom: 10px; font-size: 12px; font-weight: 600; padding: 6px 12px; border-radius: 99px; background: rgba(255, 255, 255, .92); color: #1b1d33; pointer-events: none; transition: transform .15s; }
 .fxscene.card:hover .fxcard-go { transform: translateY(-1px); }
 .fxscene.card::after { content: ""; position: absolute; inset: 0; border-radius: 16px; box-shadow: inset 0 0 0 1px rgba(255, 255, 255, .08), inset 0 -40px 50px -30px rgba(0, 0, 0, .5); pointer-events: none; }
+/* 시나리오 초안 v2 — 한눈에 (2026-12-10) */
+.scn2 { display: grid; gap: 16px; }
+.scn-hd { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 20px; align-items: end; }
+.scn-kick { font-size: 12px; font-weight: 700; color: #9aa6ff; }
+.scn2 h2 { font-size: 24px; line-height: 1.25; margin: 4px 0 0; letter-spacing: -.02em; }
+.scn2 .scn-log { font-size: 15.5px; font-weight: 500; line-height: 1.6; margin: 8px 0 0; color: var(--text); opacity: .92; max-width: 70ch; }
+.scn-stats { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; justify-content: flex-end; }
+.scn-stats > span { display: inline-flex; align-items: baseline; gap: 3px; padding: 6px 12px; border-radius: 12px; background: rgba(255,255,255,.05); border: 1px solid rgba(255,255,255,.08); font-size: 12.5px; color: var(--dim); }
+.scn-stats b { font-size: 20px; color: var(--text); font-variant-numeric: tabular-nums; }
+.scn-sw { display: inline-flex; gap: 3px; vertical-align: middle; } .scn-sw i { width: 14px; height: 14px; border-radius: 4px; border: 1px solid rgba(255,255,255,.18); }
+.scn-tl { display: flex; gap: 3px; }
+.scn-tl > div { min-width: 0; padding: 7px 9px; border-radius: 8px; background: rgba(139,155,255,.12); border-top: 3px solid #8f9bff; display: flex; gap: 6px; align-items: baseline; }
+.scn-tl > div:nth-child(even) { background: rgba(139,155,255,.07); border-top-color: #6a7cf0; }
+.scn-tl b { font-size: 12px; color: #c3cbff; } .scn-tl span { font-size: 12px; color: var(--dim); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.scn-cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); gap: 10px; max-height: 44vh; overflow: auto; padding-right: 4px; }
+.scn-c { padding: 14px; border-radius: 14px; background: rgba(255,255,255,.04); border: 1px solid rgba(255,255,255,.08); display: flex; flex-direction: column; gap: 6px; }
+.scn-ch { display: flex; align-items: center; gap: 8px; } .scn-ch em { font-style: normal; font-weight: 800; color: #9aa6ff; font-size: 13px; } .scn-ch small { font-size: 12px; color: var(--dim); } .scn-ch .scn-sw { margin-left: auto; }
+.scn-c > b { font-size: 15.5px; line-height: 1.35; }
+.scn-c > p { margin: 0; font-size: 13.5px; line-height: 1.6; color: var(--dim); }
+.scn-c details summary { font-size: 12px; color: #9aa6ff; cursor: pointer; list-style: none; } .scn-c details summary::-webkit-details-marker { display: none; }
+.scn-c details summary::before { content: "▸ "; } .scn-c details[open] summary::before { content: "▾ "; }
+.scn-c details p { margin: 6px 0 0; font-size: 12.5px; line-height: 1.65; color: var(--dim); }
+.scn-more { border-radius: 12px; border: 1px solid rgba(255,255,255,.08); padding: 10px 14px; }
+.scn-more summary { cursor: pointer; font-size: 13px; color: var(--dim); }
+.scn-more > div { display: grid; grid-template-columns: 64px minmax(0, 1fr); gap: 10px; margin-top: 10px; } .scn-more b { font-size: 12.5px; color: var(--dim); } .scn-more p { margin: 0; font-size: 13.5px; line-height: 1.7; }
+.scn-q2 { padding: 12px 16px; border-radius: 12px; background: rgba(255, 210, 120, .07); border: 1px solid rgba(255, 210, 120, .18); }
+.scn-q2 b { font-size: 13px; color: #ffd27a; } .scn-q2 ol { margin: 6px 0 0; padding-left: 20px; display: grid; gap: 4px; } .scn-q2 li { font-size: 13.5px; line-height: 1.6; }
+.scn2 .scn-fix span small { opacity: .6; font-weight: 400; }
+@media (max-width: 760px) { .scn-hd { grid-template-columns: 1fr; } .scn-stats { justify-content: flex-start; } }
