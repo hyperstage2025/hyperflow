@@ -211,3 +211,6 @@ body.wc-bottom .setupgo { position: static !important; }
 #wchat .wcb.clamp { display: -webkit-box; -webkit-line-clamp: 5; -webkit-box-orient: vertical; overflow: hidden; }
 #wchat .wcmore { align-self: flex-start; border: 0; background: none; color: #9aa6ff; font: inherit; font-size: 12px; padding: 2px 4px; cursor: pointer; }
 #wchat .wco .wcdoc, #wchat .wcrep + .wcdoc { margin-top: 6px; }
+
+#wchat .wctabs i.warn { cursor: pointer; }
+#wchat .wcm.flash { animation: wcFlash 1.6s ease; } @keyframes wcFlash { 0%, 60% { box-shadow: 0 0 0 2px #ffcf6a; border-radius: 14px; } 100% { box-shadow: none; } }

@@ -31,9 +31,19 @@ const CH = (window.CH = { open: false, msgs: [], busy: false, orders: {}, target
     await Promise.all(pids.map((p) => call("ad:list", { id: p }).then((os) => { CH.orders[p] = os; }).catch(() => {})));
     CH.loaded = true;
   }
+  // 숫자 = '내가 눌러야 다음으로 넘어가는 일' (읽음 표시가 아님). 같은 프로젝트에서 그 뒤에 새 지시가 끝났으면 예전 대기는 세지 않는다
+  const waiting = () => {
+    const out = [];
+    for (const [pid, os] of Object.entries(CH.orders)) {
+      const list = (os || []).slice(); // 최신이 앞
+      const lastDone = list.findIndex((o) => o.status === "완료");
+      list.forEach((o, i) => { if ((o.status === "승인 대기" || o.status === "확인 필요") && (lastDone < 0 || i < lastDone)) out.push({ pid, o }); });
+    }
+    return out;
+  };
   const summary = () => {
     const all = Object.values(CH.orders).flat();
-    return { wait: all.filter((o) => o.status === "승인 대기" || o.status === "확인 필요").length, run: all.filter((o) => ["진행 중", "정리 중", "그리는 중"].includes(o.status)).length };
+    return { wait: waiting().length, run: all.filter((o) => ["진행 중", "정리 중", "그리는 중"].includes(o.status)).length };
   };
 
   function orderCard(pid, oid) {
@@ -240,7 +250,7 @@ const CH = (window.CH = { open: false, msgs: [], busy: false, orders: {}, target
     const box = el.querySelector("#wcMsgs"); if (!box) return paint();
     box.innerHTML = threadMsgs().length || CH.busy ? threadHtml() + (CH.busy ? '<div class="wcm ai"><div class="wcb typing"><span></span><span></span><span></span></div></div>' : "") : box.innerHTML;
     box.scrollTop = box.scrollHeight;
-    const w = el.querySelector('.wctabs [data-t="work"]'), sm = summary(); if (w) w.innerHTML = '<span class="wcav">AD</span><span class="wcti"><b>AD · 채팅</b><small>● ' + esc(adEngLabel()) + '</small></span>' + (sm.wait ? ' <i class="warn">' + sm.wait + "</i>" : "");
+    const w = el.querySelector('.wctabs [data-t="work"]'), sm = summary(); if (w) w.innerHTML = '<span class="wcav">AD</span><span class="wcti"><b>AD · 채팅</b><small>● ' + esc(adEngLabel()) + '</small></span>' + (sm.wait ? ' <i class="warn" data-act="wcWaitGo" title="확인을 기다리는 일 ' + sm.wait + '개 — 눌러서 바로 가기 (승인하거나 멈추면 사라져요)">' + sm.wait + "</i>" : "");
   }
   window.wchatPaint = paint;
 
@@ -254,6 +264,13 @@ const CH = (window.CH = { open: false, msgs: [], busy: false, orders: {}, target
     wcDock() { CH.dock = CH.dock === "bottom" ? "side" : "bottom"; store("hfWcDock", CH.dock); CH.open = true; paint(); },
     wcFold() { CH.open = false; CH.pin = false; store("hfWcPin", "0"); store("hfWcOpen", "0"); paint(); },
     wcRail(d) { openPanel(d.t || CH.tab); if ((d.t || CH.tab) === "work") setTimeout(() => { const t = el.querySelector("#wcText"); if (t) t.focus(); }, 30); },
+    // 숫자를 누르면 확인을 기다리는 가장 최근 일로 바로 간다
+    wcWaitGo() {
+      const w = waiting(); if (!w.length) return;
+      const { pid, o } = w[0];
+      CH.open = true; CH.tab = "work"; CH.target = pid; paint();
+      setTimeout(() => { const card = [...el.querySelectorAll("[data-order]")].find((b) => b.dataset.order === o.id); const box = card && card.closest(".wcm"); if (box) { box.scrollIntoView({ block: "center", behavior: "smooth" }); box.classList.add("flash"); setTimeout(() => box.classList.remove("flash"), 1600); } else toast("확인을 기다리는 일: " + (o.text || "").slice(0, 40)); }, 120);
+    },
     wcTab(d) { CH.tab = d.t; store("hfWcTab", d.t); paint(); armIdle(); },
     wcPin() { CH.pin = !CH.pin; store("hfWcPin", CH.pin ? "1" : "0"); if (CH.pin) CH.open = true; paint(); armIdle(); toast(CH.pin ? "채팅창을 펼친 채로 고정했어요." : "쓰지 않으면 저절로 접혀요."); },
     wcTeamPick() { if (typeof teamPicker === "function") teamPicker(); },
