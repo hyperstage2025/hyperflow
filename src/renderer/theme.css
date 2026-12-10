@@ -861,3 +861,16 @@ body.wc-fold #main, body.wc-fold #main.fit { padding-bottom: 24px; }
 #wchat.fold .an-idle:hover { animation-play-state: paused; }
 @keyframes fdPeek2 { 0%, 6% { transform: translateY(60px); } 14%, 46% { transform: translateY(0) rotate(0); } 20% { transform: translateY(0) rotate(-7deg); } 26% { transform: translateY(0) rotate(6deg); } 32% { transform: translateY(0) rotate(-3deg); } 38% { transform: translateY(0); } 56%, 100% { transform: translateY(60px); } }
 #wchat.fold .fdconf { left: 40px; right: 40px; top: -10px; }
+/* 기획 스튜디오 첨부 */
+.pl-brief { position: relative; flex-wrap: wrap; }
+.pl-brief.drop { outline: 2px dashed rgba(143,155,255,.7); outline-offset: 4px; background: rgba(143,155,255,.06); }
+.pl-att { flex-basis: 100%; display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 10px; }
+.pl-chip { display: inline-flex; align-items: center; gap: 7px; max-width: 240px; height: 32px; padding: 0 6px 0 4px; border-radius: 9px; background: rgba(255,255,255,.06); border: 1px solid rgba(255,255,255,.1); font-size: 12px; }
+.pl-chip img, .pl-chip i { width: 24px; height: 24px; border-radius: 6px; object-fit: cover; flex: none; }
+.pl-chip i { display: grid; place-items: center; font-style: normal; font-size: 8.5px; font-weight: 800; background: rgba(143,155,255,.2); color: #c9ceff; }
+.pl-chip b { font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+.pl-x { border: 0; background: none; color: var(--dim, #aab); cursor: pointer; font-size: 15px; line-height: 1; padding: 0 2px; }
+.pl-x:hover { color: #fff; }
+.pl-add { height: 32px; padding: 0 12px; border-radius: 9px; border: 1px dashed rgba(143,155,255,.5); background: rgba(143,155,255,.08); color: #d4d8ff; font: 600 12.5px Pretendard, sans-serif; cursor: pointer; }
+.pl-add:hover { background: rgba(143,155,255,.16); }
+.pl-atth { font-size: 11.5px; color: var(--dim, #9aa0b8); }

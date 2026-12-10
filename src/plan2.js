@@ -25,18 +25,25 @@ module.exports = function register({ handle, workspace, progress, planner, codex
   const briefText = (id) => { try { return fs.readFileSync(path.join(projDir(id), "brief.md"), "utf8").slice(0, 6000); } catch { return ""; } };
 
   handle("plan2:get", ({ id }) => Object.assign(read(id), { sections: SECTIONS, engines: ENG, defaultBrief: briefText(id) }));
-  handle("plan2:run", ({ id, brief, engines }) => {
+  handle("plan2:run", ({ id, brief, engines, files }) => {
     // 사용자가 적은 건 '추가로 전할 말'만 — 프로젝트 정보(brief.md·자료)는 여기서 자동으로 붙인다 (입력칸에 미리 채우지 않음)
     const st = read(id); st.brief = String(brief == null ? st.brief || "" : brief).trim(); if (/^#\s.*\n-\s*상태:/.test(st.brief)) st.brief = ""; // 예전에 입력칸에 미리 채워졌던 프로젝트 정보는 버린다 st.at = Date.now(); st.plans = st.plans || {};
     const list = (Array.isArray(engines) && engines.length ? engines : Object.keys(ENG)).filter((k) => ENG[k]);
     for (const k of list) st.plans[k] = { status: "작성 중", at: Date.now() };
     write(id, st);
-    const prompt = "# 프로젝트 정보\n" + briefText(id) + (st.brief ? "\n\n# 이번에 추가로 전하는 말\n" + st.brief : "") + "\n\n(프로젝트 폴더의 brief.md 와 00_자료 · 레퍼런스가 있으면 함께 참고)\n\n위 내용으로 기획안 JSON을 만들어 줘.";
+    // 이번에 첨부한 자료·사진: 문서는 글을 뽑아 넣고, 그림은 경로를 알려 직접 보게 한다 (Gemini에는 그림 자체를 붙임)
+    const dir = projDir(id), att = (Array.isArray(files) ? files : []).map((r) => String(r)).filter((r) => { const f = require("path").resolve(dir, r); return f.startsWith(dir) && require("fs").existsSync(f); }).slice(0, 20);
+    const attImgs = att.filter((r) => /\.(png|jpe?g|webp|gif)$/i.test(r)), attDocs = att.filter((r) => !attImgs.includes(r));
+    let attText = "";
+    for (const r of attDocs) { try { const e = require("./docs").extract(require("path").join(dir, r)); if (e && e.text) attText += "\n\n## 첨부: " + r + "\n" + String(e.text).slice(0, 12000); else attText += "\n\n## 첨부: " + r + " (직접 열어서 읽을 것)"; } catch { attText += "\n\n## 첨부: " + r + " (직접 열어서 읽을 것)"; } }
+    if (attImgs.length) attText += "\n\n## 첨부 사진 (직접 열어서 볼 것 — 프로젝트 폴더 기준)\n" + attImgs.map((r) => "- " + r).join("\n");
+    const prompt = "# 프로젝트 정보\n" + briefText(id) + (st.brief ? "\n\n# 이번에 추가로 전하는 말\n" + st.brief : "") + (attText ? "\n\n# 이번에 함께 보낸 자료" + attText : "") + "\n\n(프로젝트 폴더의 brief.md 와 00_자료 · 레퍼런스가 있으면 함께 참고)\n\n위 내용으로 기획안 JSON을 만들어 줘.";
+    const attAbs = attImgs.map((r) => require("path").join(dir, r));
     for (const k of list) {
       const t0 = Date.now();
       const run = k === "claude" ? () => planner.runPrompt(prompt, { cwd: projDir(id), rules: RULES, timeoutMs: 300000 })
         : k === "gpt" ? () => codex.exec(RULES + "\n\n" + prompt, { cwd: projDir(id) })
-        : () => gemini.ask(RULES + "\n\n" + prompt, {});
+        : () => gemini.ask(RULES + "\n\n" + prompt, { images: attAbs });
       run().then((text) => {
         const s2 = read(id); let data = null, error = "";
         try { data = parse(text); } catch { error = "답을 정리하지 못했어요."; }

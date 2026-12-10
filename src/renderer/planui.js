@@ -32,7 +32,9 @@
       '<div class="cad-seg" role="tablist"><button role="tab" class="' + (PL.view === "compare" ? "on" : "") + '" data-act="plView" data-v="compare">비교</button><button role="tab" class="' + (PL.view === "paper" ? "on" : "") + '" data-act="plView" data-v="paper">페이퍼</button></div>' +
       '<div class="cad-hbtn">' + (PL.view === "paper" ? (PL.cfg && PL.cfg.theme && PL.cfg.theme !== "company" ? '<button class="btn" data-act="plPaperExport" data-f="html">HTML</button><button class="btn primary" data-act="plPaperExport" data-f="pdf">PDF 내보내기</button>' : ["md", "pptx", "docx"].map((f) => '<button class="btn" data-act="plExport" data-f="' + f + '">' + f.toUpperCase() + "</button>").join("") + '<button class="btn primary" data-act="plExport" data-f="pdf">PDF 내보내기</button>') : '<button class="btn" data-act="plRun">세 AI에 다시 받기</button><button class="btn primary" data-act="plView" data-v="paper">합친 안으로 페이퍼 만들기</button>') + "</div></div>";
     if (PL.view === "paper") { if (!PL.cfg) { call("plan2:paperCfg", { id: S.cur.id }).then((c) => { PL.cfg = c; render(); }).catch(() => {}); } return '<div class="cadw">' + head + paperBar() + paper(d) + "</div>"; }
-    const brief = '<div class="pl-brief"><div class="nen">세 AI에 같은 내용을 보내요 · 프로젝트 정보는 자동으로 붙어요</div><textarea id="plBrief" rows="2" placeholder="추가로 전할 말만 적어 주세요 (비워 두면 프로젝트 정보만 보내요)">' + esc(d.brief && d.brief !== d.defaultBrief && !/^#\s.*\n-\s*상태:/.test(d.brief) ? d.brief : "") + '</textarea><button class="btn primary" data-act="plRun">세 AI에 보내기</button></div>';
+    const brief = '<div class="pl-brief"><div class="nen">세 AI에 같은 내용을 보내요 · 프로젝트 정보는 자동으로 붙어요</div><textarea id="plBrief" rows="2" placeholder="추가로 전할 말만 적어 주세요 (비워 두면 프로젝트 정보만 보내요)">' + esc(d.brief && d.brief !== d.defaultBrief && !/^#\s.*\n-\s*상태:/.test(d.brief) ? d.brief : "") + '</textarea><button class="btn primary" data-act="plRun">세 AI에 보내기</button>' +
+      '<div class="pl-att">' + (PL.att || []).map((a, i) => '<span class="pl-chip" title="' + esc(a.rel) + '">' + (a.thumb ? '<img src="' + esc(a.thumb) + '" alt="">' : '<i>' + esc((a.name.split(".").pop() || "").toUpperCase().slice(0, 4)) + "</i>") + "<b>" + esc(a.name) + '</b><button class="pl-x" data-act="plAttDel" data-i="' + i + '" title="빼기">×</button></span>').join("") +
+      '<button class="pl-add" data-act="plAttPick" title="자료·사진 추가 — 끌어다 놓거나 Ctrl+V로 붙여넣어도 돼요">＋ 자료 · 사진</button><span class="pl-atth">끌어다 놓기 · Ctrl+V로도 넣을 수 있어요 · 넣은 파일은 프로젝트 자료에도 저장돼요</span></div></div>';
     // 보기 방식: 나란히(넓은 화면) / 한 안씩 크게(좁은 화면 기본) — 한 안씩일 때는 위 탭으로 바꿔 본다
     const mainW = (document.getElementById("main") || {}).clientWidth || 1400;
     const one = PL.layout ? PL.layout === "one" : mainW < 1250;
@@ -97,7 +99,9 @@
     },
     async plUndo(d) { try { PL.d = Object.assign(PL.d || {}, await call("plan2:undo", { id: S.cur.id, engine: d.k })); } catch (e) { toast(e.message, true); } render(); },
     plOrient(d) { PL.orient = d.v; try { localStorage.setItem("hfPlOrient", d.v); } catch {} render(); },
-    async plRun() { const b = $("#plBrief"); const brief = b ? b.value.trim() : ""; PL.d = Object.assign(PL.d || {}, await call("plan2:run", { id: S.cur.id, brief })); toast("세 AI에 기획안을 요청했어요. 오는 대로 여기에 보여요."); render(); },
+    async plAttPick() { const ps = await pickUpload("*/*", true); if (ps && ps.length) await plAddPaths(ps.map((p) => ({ path: p, name: String(p).split(/[\\/]/).pop() }))); },
+    plAttDel(d) { (PL.att || []).splice(Number(d.i), 1); render(); },
+    async plRun() { const b = $("#plBrief"); const brief = b ? b.value.trim() : ""; PL.d = Object.assign(PL.d || {}, await call("plan2:run", { id: S.cur.id, brief, files: (PL.att || []).map((a) => a.rel) })); toast("세 AI에 기획안을 요청했어요. 오는 대로 여기에 보여요."); render(); },
     async plPick(d) { const pk = Object.assign({}, PL.d.picks || {}); pk[d.s] = pk[d.s] === d.k ? "" : d.k; PL.d.picks = pk; render(); try { await call("plan2:pick", { id: S.cur.id, picks: pk }); } catch {} },
     async plExport(d) { try { const r = await busy("기획서를 " + d.f.toUpperCase() + "로 만드는 중…", () => call("plan2:export", { id: S.cur.id, format: d.f, orient: PL.orient, company: (S.settings && S.settings.company) || "" })); toast("저장했어요: " + r.name); call("shell:show", { target: r.path }).catch(() => {}); } catch (e) { toast("내보내지 못했어요: " + e.message, true); } },
   });
@@ -125,3 +129,48 @@
     return r;
   };
 })();
+
+// ---------- 기획 스튜디오: 자료·사진 첨부 (버튼 · 끌어다 놓기 · Ctrl+V) ----------
+// 넣은 파일은 프로젝트에 저장(그림 → 레퍼런스, 문서 → 00_자료)하고, 세 AI에 보낼 때 함께 전달한다
+async function plAddPaths(items) {
+  if (!S.cur) return;
+  const r = await call("project:addMaterials", { id: S.cur.id, paths: items.map((x) => x.path) });
+  const saved = [].concat((r && r.refs) || [], (r && r.materials) || []);
+  PL.att = PL.att || [];
+  items.forEach((x, i) => {
+    const sp = saved.find((p) => String(p).split(/[\\/]/).pop() === x.name) || saved[i] || x.path;
+    const base = String(sp).split(/[\\/]/).pop(), img = /\.(png|jpe?g|webp|gif)$/i.test(base);
+    const rel = (img ? "레퍼런스/" : "00_자료/") + base;
+    if (!PL.att.some((a) => a.rel === rel)) PL.att.push({ name: base, rel, thumb: x.thumb || "" });
+  });
+  render(); toast("자료 " + items.length + "개를 넣었어요. 세 AI에 보낼 때 함께 전달돼요.");
+}
+async function plAddFiles(files) {
+  const st = () => { const d = new Date(), t = (n) => String(n).padStart(2, "0"); return t(d.getHours()) + t(d.getMinutes()) + t(d.getSeconds()); };
+  const items = [];
+  await busy("자료를 넣는 중…", async () => {
+    for (let i = 0; i < files.length && i < 20; i++) {
+      const f = files[i], name = f.name && !/^image\.(png|jpe?g)$/i.test(f.name) ? f.name : "붙여넣기_" + st() + (i ? "_" + (i + 1) : "") + ".png";
+      const p = await upload(f, name);
+      items.push({ path: p, name, thumb: /^image\//.test(f.type || "") ? URL.createObjectURL(f) : "" });
+    }
+  });
+  if (items.length) await plAddPaths(items);
+}
+const plHere = (t) => S.view === "project" && S.tab === "plan2" && PL.view !== "paper" && t && t.closest && t.closest(".pl-brief, .pl-cols, .cadw");
+document.addEventListener("paste", (e) => {
+  if (!plHere(e.target) && !plHere(document.activeElement)) return;
+  const dt = e.clipboardData; if (!dt) return;
+  const files = [...(dt.files || [])].concat([...(dt.items || [])].filter((x) => x.kind === "file").map((x) => x.getAsFile()).filter(Boolean));
+  const uniq = []; const seen = new Set(); for (const f of files) { const k = f.name + "|" + f.size; if (!seen.has(k)) { seen.add(k); uniq.push(f); } }
+  if (!uniq.length) return; // 글자만 붙여넣으면 그대로
+  e.preventDefault(); e.stopImmediatePropagation(); plAddFiles(uniq);
+}, true);
+document.addEventListener("dragover", (e) => { const b = plHere(e.target) && document.querySelector(".pl-brief"); if (!b) return; e.preventDefault(); b.classList.add("drop"); }, true);
+document.addEventListener("dragleave", (e) => { const b = document.querySelector(".pl-brief.drop"); if (b && !b.contains(e.relatedTarget)) b.classList.remove("drop"); }, true);
+document.addEventListener("drop", (e) => {
+  if (!plHere(e.target)) return;
+  const b = document.querySelector(".pl-brief"); if (b) b.classList.remove("drop");
+  const files = [...((e.dataTransfer && e.dataTransfer.files) || [])]; if (!files.length) return;
+  e.preventDefault(); e.stopImmediatePropagation(); plAddFiles(files);
+}, true);
