@@ -149,7 +149,8 @@ module.exports = function teamclient({ handle, progress }) {
   handle("team:join", async ({ name, avatar }) => { const r = await api("join", { name, avatar }); cfg.meId = r.data.user.id; saveCfg(); disconnect(); connect(); return r.data.user; });
   handle("team:pick", async ({ userId, autoJoin }) => { cfg.meId = userId; if (autoJoin !== undefined) cfg.autoJoin = !!autoJoin; saveCfg(); disconnect(); connect(); return true; });
   handle("team:logout", () => { disconnect(); cfg.meId = ""; saveCfg(); return true; });
-  handle("team:send", (obj) => sendWs(obj));
+  // 읽음: 한 창(플로우 · 팩토리)에서 읽으면 같은 PC의 다른 창 숫자도 같이 지운다
+  handle("team:send", (obj) => { const r = sendWs(obj); if (obj && obj.t === "read" && obj.with) { try { if (welcome && welcome.unread) welcome.unread[obj.with] = 0; } catch {} emit({ t: "readSelf", with: obj.with }); } return r; });
   // 다른 모듈(함께 작업·파일 보내기)이 팀 서버로 보낼 때
   process.on("hs-team-send", (obj, cb) => { let ok = false; try { sendWs(obj); ok = true; } catch {} if (typeof cb === "function") cb(ok); });
   process.on("hs-team-buffered", (cb) => cb(ws ? ws.bufferedAmount : 0));

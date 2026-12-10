@@ -50,6 +50,7 @@ window.onTeamEvent = (d) => {
   if (m.t === "cheer") { const u = tmUser(m.from); miniPop(m.from, "📣 응원을 보냈어요! 힘내요 💪"); if (window.onTeamEmo) window.onTeamEmo(m.from, "📣"); chimeT([660, 880, 1100]); notifyOs("📣 " + u.name, "응원을 보냈어요! 힘내요 💪"); return; }
   if (m.t === "typing") { TM.typing[m.from] = Date.now(); renderTyping(); return; }
   if (m.t === "read") { TM.peerRead[m.by] = m.ts; if (TM.open === m.by) renderChat(); return; }
+  if (m.t === "readSelf") { if (TM.unread[m.with]) { TM.unread[m.with] = 0; renderSideTeam(); renderDrawer(); } return; }
   if (m.t === "knock") { addMsg(m.msg); knockFx(m.from); return; }
   if (m.t === "msg") { onMsg(m.msg); return; }
 };
