@@ -1,7 +1,7 @@
 // 이미지 미감 기준 — 프롬프트를 쓰거나, 레퍼런스를 읽거나, 결과를 고르는 모든 AI 담당에 붙는다.
 // 목표: 사람이 Flow에서 직접 만든 것보다 나은 그림. '예쁜 단어'가 아니라 사진·미술 감독의 언어로 쓴다.
 const ART = [
-  "[HYPERSTAGE 미감 기준 — 이미지 프롬프트·레퍼런스 분석·결과 검수 때 항상 적용]",
+  "[미감 기준 — 이미지 프롬프트·레퍼런스 분석·결과 검수 때 항상 적용]",
   "A) 레퍼런스는 먼저 직접 열어 '왜 좋은지'를 해부한다: 주된 색 2~4개(hex)와 채도·명도 대비, 빛의 방향·질(하드/소프트)·색온도·명암비, 카메라(샷 크기·렌즈 mm·높이·각도), 구도(시선 흐름·대칭/비대칭·여백 비율·전경/중경/배경 레이어), 재질·표면, 공기감(헤이즈·깊이), 후보정(그레인·그레이딩). 레퍼런스의 소재가 아니라 이 기법을 가져온다.",
   "B) 영어 프롬프트는 짧지만 정확하게(30~60단어): ①주제와 핵심 형태 ②구도·카메라(예: symmetrical wide shot, 24mm, low camera, subject in lower third, 60% negative space) ③빛(예: single hard backlight from top-left, warm 3200K rim, deep shadows) ④색(이름이 있는 2~4색, 예: oxblood red and bone white on near-black) ⑤재질·공기(예: brushed bronze, thin haze, volumetric beams) ⑥마감(예: subtle film grain, muted highlights). 'beautiful, stunning, amazing, 8k, masterpiece, highly detailed' 같은 빈말은 쓰지 않는다.",
   "C) 장면마다 시각적 위계가 있어야 한다: 주인공 형태 하나, 그것을 받치는 보조 요소, 나머지는 비운다. 요소를 늘어놓지 않는다. 형태가 LED에서 멀리서도 읽히게 큰 덩어리와 강한 명암으로.",
