@@ -797,8 +797,10 @@ class Editor {
     };
     const dbl = (ev) => { if (this.tool !== "select") return; const f = this.facePick(ev); if (f) { this.setTool("push"); } };
     const key = (ev) => {
-      if (/INPUT|TEXTAREA|SELECT/.test((ev.target && ev.target.tagName) || "")) return;
-      if (!this.host.isConnected) return;
+      if (/INPUT|TEXTAREA|SELECT/.test((ev.target && ev.target.tagName) || "") || (ev.target && ev.target.isContentEditable)) return;
+      if (!this.host.isConnected || !this.host.offsetParent) return;
+      // 화면 다른 곳(채팅·문서)의 글을 고르고 있으면 복사·붙여넣기·되돌리기는 브라우저 기본 동작으로
+      { const sel = window.getSelection && String(window.getSelection() || ""); if ((ev.ctrlKey || ev.metaKey) && sel && !this.hover && document.activeElement !== cv) return; }
       if ((this.keymap !== "sketchup" || this.modal) && (this.modal || document.activeElement === cv || this.hover) && (this.keymap === "c4d" ? this.c4dKey(ev) : this.blenderKey(ev))) { ev.preventDefault(); ev.stopPropagation(); return; }
       const k = ev.key, ctrl = ev.ctrlKey || ev.metaKey;
       if (ctrl && k.toLowerCase() === "z") { ev.preventDefault(); ev.shiftKey ? this.redo() : this.undo(); return; }

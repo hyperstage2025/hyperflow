@@ -341,14 +341,14 @@ Object.assign(ACT, {
     $("#ppFile", m).onclick = async () => { closeDialog(); const f = await pickUpload("image/png,image/jpeg,image/webp,video/mp4,video/quicktime,video/webm", false); if (f.length) go("/file?p=" + encodeURIComponent(f[0])); };
   },
   s3ProjOff() { S3.proj = null; S3.projInfo = null; if (window.S3D_VIEW) S3D_VIEW.setProjector(null); render(); },
-  s3ProjModel(d) { if (!S3.proj || !window.S3D_VIEW) return; const M = S3D_VIEW.PROJ_MODELS[d.v]; if (!M) return; Object.assign(S3.proj, { model: d.v, lm: M.lm, resW: M.res[0], resH: M.res[1] }); S3.projInfo = S3D_VIEW.setProjector(S3.proj); render(); },
+  s3ProjModel(d) { s3Begin(); if (!S3.proj || !window.S3D_VIEW) return; const M = S3D_VIEW.PROJ_MODELS[d.v]; if (!M) return; Object.assign(S3.proj, { model: d.v, lm: M.lm, resW: M.res[0], resH: M.res[1] }); S3.projInfo = S3D_VIEW.setProjector(S3.proj); render(); },
   s3ProjGrab(d) { if (!window.S3D_VIEW) return; const m = d && d.m; if (!m || (S3.projGrab && S3.projMode === m)) { S3.projGrab = false; S3D_VIEW.projGrab(false); } else { S3.projGrab = true; S3.projMode = m; S3D_VIEW.projGrab(true, m); } s3PanelRefresh(); },
-  s3ProjTarget(d) { if (!S3.proj || !window.S3D_VIEW) return; S3.proj.target = d.v; S3.projInfo = S3D_VIEW.setProjector(S3.proj); if (S3.projGrab) S3D_VIEW.projGrab(true, S3.projMode); s3PanelRefresh(); },
+  s3ProjTarget(d) { s3Begin(); if (!S3.proj || !window.S3D_VIEW) return; S3.proj.target = d.v; S3.projInfo = S3D_VIEW.setProjector(S3.proj); if (S3.projGrab) S3D_VIEW.projGrab(true, S3.projMode); s3PanelRefresh(); },
   s3Lock(d) { const k = d.k; S3[k] = S3[k] === false; s3PanelRefresh(); },
-  s3LedFit(d) { if (!window.S3D_VIEW) return; const f = Object.assign({ sx: 1, sy: 1 }, S3.ledFx || {}); if (d.v === "fill") { f.sx = 1; f.sy = 1; } else { const I = S3D_VIEW.ledInfo && S3D_VIEW.ledInfo(); if (!I || !I.imgAspect || !I.scrAspect) return toast("그림 크기를 아직 읽지 못했어요."); f.sy = +(f.sx * I.scrAspect / I.imgAspect).toFixed(4); } S3.ledFx = Object.assign({}, S3.ledFx || {}, { sx: f.sx, sy: f.sy }); S3D_VIEW.setLedFx(S3.ledFx); s3PanelRefresh(); },
-  s3ProjSnap() { if (!window.S3D_VIEW) return; S3.projInfo = S3D_VIEW.projSnap(); if (S3.projInfo) Object.assign(S3.proj, S3.projInfo.o); render(); toast("아래 구조물 위에 올렸어요."); },
-  s3ProjReset() { if (!S3.proj || !window.S3D_VIEW) return; const url = S3.proj.url; S3.proj = { url, model: S3.proj.model }; S3.projInfo = S3D_VIEW.setProjector(S3.proj); if (S3.projInfo) Object.assign(S3.proj, S3.projInfo.o); render(); },
-  s3LedFxReset() { S3.ledFx = {}; if (window.S3D_VIEW) S3D_VIEW.setLedFx({ bright: 1, glow: 0.5, ox: 0, oy: 0, sx: 1, sy: 1, cl: 0, cr: 0, ct: 0, cb: 0 }); render(); },
+  s3LedFit(d) { s3Begin(); if (!window.S3D_VIEW) return; const f = Object.assign({ sx: 1, sy: 1 }, S3.ledFx || {}); if (d.v === "fill") { f.sx = 1; f.sy = 1; } else { const I = S3D_VIEW.ledInfo && S3D_VIEW.ledInfo(); if (!I || !I.imgAspect || !I.scrAspect) return toast("그림 크기를 아직 읽지 못했어요."); f.sy = +(f.sx * I.scrAspect / I.imgAspect).toFixed(4); } S3.ledFx = Object.assign({}, S3.ledFx || {}, { sx: f.sx, sy: f.sy }); S3D_VIEW.setLedFx(S3.ledFx); s3PanelRefresh(); },
+  s3ProjSnap() { s3Begin(); if (!window.S3D_VIEW) return; S3.projInfo = S3D_VIEW.projSnap(); if (S3.projInfo) Object.assign(S3.proj, S3.projInfo.o); render(); toast("아래 구조물 위에 올렸어요."); },
+  s3ProjReset() { s3Begin(); if (!S3.proj || !window.S3D_VIEW) return; const url = S3.proj.url; S3.proj = { url, model: S3.proj.model }; S3.projInfo = S3D_VIEW.setProjector(S3.proj); if (S3.projInfo) Object.assign(S3.proj, S3.projInfo.o); render(); },
+  s3LedFxReset() { s3Begin(); S3.ledFx = {}; if (window.S3D_VIEW) S3D_VIEW.setLedFx({ bright: 1, glow: 0.5, ox: 0, oy: 0, sx: 1, sy: 1, cl: 0, cr: 0, ct: 0, cb: 0 }); render(); },
   // 어디서든 '무대에 띄워 보기' → 무대 3D의 LED에 얹는다
   async s3OnLed(d) {
     S3.ledSrc = d.url || null;
@@ -606,7 +606,45 @@ async function s3PartSave(fromDrag) {
   if (fromDrag && P.kind === "leds" && prev && P.data && Math.abs((prev.bottom || 0) - (P.data.bottom || 0)) > 0.01) { S3.keepPart = { kind: P.kind, i: P.i }; s3Remount(0); } else s3PanelPaint();
 }
 function s3PanelPaint() { const p = document.getElementById("s3Panel"); if (p) p.innerHTML = s3PanelHtml(); }
+// ---- 3D 되돌리기 · 다시 실행 (Ctrl+Z / Ctrl+Y · Ctrl+Shift+Z) ----
+// 프로젝터 · LED 그림 · 무대 배치(조명기 · 부품)를 한 묶음으로 기록한다. 연달아 바꾸는 것(끌기·숫자 끌기)은 한 번으로 묶는다.
+function s3State() { const V = window.S3D_VIEW; let spec = null; try { spec = V && V.getSpec ? V.getSpec() : S3.spec; } catch { spec = S3.spec; } return JSON.stringify({ proj: S3.proj || null, ledFx: S3.ledFx || null, spec: spec || null }); }
+// 기록 방식: 바꾸기 '직전' 상태를 쌓는다. 숫자 칸·LED·프로젝터는 바꾸기 직전에 s3Begin(),
+// 무대 배치(끌어서 옮기기 등)는 저장할 때 '마지막으로 저장된 배치'를 쌓는다. 0.7초 안의 연속 변경은 한 번으로 묶는다.
+function s3HistReset() { if (S3.histPid !== (S.cur && S.cur.id)) { S3.histPid = S.cur && S.cur.id; S3.hist = []; S3.redo = []; S3.savedSpec = null; } }
+function s3Push(st) { s3HistReset(); const now = Date.now(); if (now - (S3.snapAt || 0) < 700) { S3.snapAt = now; return; } S3.snapAt = now; if (S3.hist[S3.hist.length - 1] === st) return; S3.hist.push(st); if (S3.hist.length > 60) S3.hist.shift(); S3.redo = []; }
+function s3Begin() { s3Push(s3State()); }
+function s3SpecChanged() {
+  s3HistReset(); const prev = S3.savedSpec; const V = window.S3D_VIEW; let now = null; try { now = V.getSpec(); } catch {}
+  if (prev) { const j = JSON.parse(s3State()); j.spec = JSON.parse(prev); s3Push(JSON.stringify(j)); }
+  if (now) S3.savedSpec = JSON.stringify(now);
+}
+function s3Snap() {}
+async function s3Apply(st) {
+  const j = JSON.parse(st), V = window.S3D_VIEW; if (!V) return;
+  S3.proj = j.proj; S3.ledFx = j.ledFx;
+  if (j.ledFx) V.setLedFx(j.ledFx); else V.setLedFx({ bright: 1, glow: 0.5, ox: 0, oy: 0, sx: 1, sy: 1, cl: 0, cr: 0, ct: 0, cb: 0 });
+  S3.projInfo = j.proj && j.proj.url ? V.setProjector(j.proj) : V.setProjector(null);
+  if (S3.projGrab && j.proj) V.projGrab(true, S3.projMode);
+  const cur = V.getSpec ? JSON.stringify(V.getSpec()) : "";
+  if (j.spec && cur !== JSON.stringify(j.spec)) { const sp = j.spec; sp.userRig = true; try { S3.spec = await call("s3d:saveSpec", { id: S.cur.id, spec: sp }); S3.hostSpec = S3.spec; } catch {} S3.part = null; s3Remount(0); }
+  else if (typeof s3PanelRefresh === "function") s3PanelRefresh();
+}
+async function s3UndoKey(redo) {
+  S3.hist = S3.hist || []; S3.redo = S3.redo || [];
+  const from = redo ? S3.redo : S3.hist, to = redo ? S3.hist : S3.redo; if (!from.length) return toast(redo ? "다시 실행할 것이 없어요." : "되돌릴 것이 없어요.");
+  to.push(s3State()); const st = from.pop(); await s3Apply(st); S3.snapAt = Date.now(); try { S3.savedSpec = JSON.stringify(window.S3D_VIEW.getSpec()); } catch {} toast(redo ? "다시 실행했어요." : "되돌렸어요.");
+}
+document.addEventListener("keydown", (e) => {
+  if (typeof S === "undefined" || S.view !== "project" || S.tab !== "stage3d" || !window.S3D_VIEW) return;
+  const a = document.activeElement; if (a && (/^(INPUT|TEXTAREA|SELECT)$/.test(a.tagName) || a.isContentEditable)) return;
+  if (!(e.ctrlKey || e.metaKey) || e.altKey) return;
+  const k = e.key.toLowerCase();
+  if (k === "z" && !e.shiftKey) { e.preventDefault(); e.stopPropagation(); s3UndoKey(false); }
+  else if (k === "y" || (k === "z" && e.shiftKey)) { e.preventDefault(); e.stopPropagation(); s3UndoKey(true); }
+}, true);
 function s3SaveSoon() {
+  s3SpecChanged();
   S3.saveState = "저장 대기…"; const el = document.getElementById("s3Save"); if (el) el.textContent = S3.saveState;
   clearTimeout(S3.saveT);
   S3.saveT = setTimeout(async () => {
@@ -620,6 +658,7 @@ function s3SaveSoon() {
 
 // 3D 화면: 한 번 만든 것은 그대로 다시 붙인다 (시점·조명 유지). 사양이 바뀌면 새로 세운다.
 function s3Mount3D(force) {
+  setTimeout(() => { s3HistReset(); if (!S3.savedSpec && window.S3D_VIEW) { try { S3.savedSpec = JSON.stringify(S3D_VIEW.getSpec()); } catch {} } }, 1500);
   const box = document.getElementById("s3View");
   if (!box || !S3.spec) return;
   // 반짝임(검게 깜빡임) 방지: 같은 사양이면 새로 세우지 않고 그대로 다시 붙인다 (내용 비교 — 다시 읽어 온 같은 사양도 같은 것으로)
@@ -639,6 +678,7 @@ function s3Mount3D(force) {
     if (S3.cam && V.setCam) { V.setCam(S3.cam); S3.cam = null; }
     if (S3.keepPart && V.selectPart) { V.selectPart(S3.keepPart.kind, S3.keepPart.i); S3.part = V.getPart(); S3.keepPart = null; } else S3.part = null;
     { const n0 = V.ledCount ? V.ledCount() : 0; if (n0 !== (S3.ledN || 0)) { S3.ledN = n0; setTimeout(() => render(), 0); } }
+    V.on("projDragStart", () => s3Begin());
     V.on("projMove", (r) => { if (!r || !S3.proj) return; if (!r.live) S3.projInfo = r; Object.assign(S3.proj, r.o); const inf = document.getElementById("s3pjInfo"); if (inf && !r.live) inf.innerHTML = s3PjInfo(); document.querySelectorAll(".s3pj.nfi").forEach((el) => { if (el === document.activeElement) return; const k = el.dataset.k, sc = Number(el.dataset.sc) || 1; if (S3.proj[k] != null) el.value = Math.round(Number(S3.proj[k]) * sc * 100) / 100; }); });
     V.on("projSel", (x) => { S3.projGrab = !!(x && x.on); if (x && x.mode) S3.projMode = x.mode; s3PanelRefresh(); if (S3.projGrab) toast("프로젝터를 잡았어요 — W 이동 · E 회전 · R 화면 크기 · Esc 놓기"); });
     V.on("select", (f) => { S3.sel = f ? f.id : null; if (f) S3.part = null; s3PanelPaint(); });
@@ -881,6 +921,7 @@ document.addEventListener("input", (e) => {
   const t = e.target; if (!t || !t.classList) return;
   if (t.classList.contains("s3sp")) { s3SpecSet(t.dataset.p, t.value); s3Remount(); }
   if (t.classList.contains("s3pj") && S3.proj && window.S3D_VIEW) {
+    s3Begin();
     const v = Number(t.value) / (Number(t.dataset.sc) || 1); if (!Number.isFinite(v)) return;
     const k0 = t.dataset.k, old0 = Number(S3.proj[k0]);
     if ((k0 === "resW" || k0 === "resH") && S3.pjResLock !== false && old0 > 0) { const o2 = k0 === "resW" ? "resH" : "resW", nv = Math.max(1, Math.round(Number(S3.proj[o2] || (o2 === "resH" ? 1080 : 1920)) * v / old0)); S3.proj[o2] = nv; const oi = document.querySelector('.s3pj[data-k="' + o2 + '"]'); if (oi) oi.value = nv; }
@@ -889,6 +930,7 @@ document.addEventListener("input", (e) => {
     clearTimeout(S3.pjT); S3.pjT = setTimeout(() => { S3.projInfo = S3D_VIEW.setProjector(S3.proj); if (S3.projGrab) S3D_VIEW.projGrab(true, S3.projMode); const inf = document.getElementById("s3pjInfo"); if (inf) inf.innerHTML = s3PjInfo(); }, 60);
   }
   if (t.classList.contains("s3lf") && window.S3D_VIEW) {
+    s3Begin();
     const v = Number(t.value) / (Number(t.dataset.sc) || 1); if (!Number.isFinite(v)) return; const k0 = t.dataset.k;
     const F0 = Object.assign({ sx: 1, sy: 1 }, S3.ledFx || {}); if (S3.ledFx && S3.ledFx.zoom != null && S3.ledFx.sx == null) F0.sx = F0.sy = S3.ledFx.zoom;
     const add = { [k0]: v };

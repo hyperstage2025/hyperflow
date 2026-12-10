@@ -540,7 +540,7 @@ function mount(container, model) {
   const tc = new TransformControls(camera, renderer.domElement); tc.setSize(0.8); tc.setSpace("world");
   const helper = tc.getHelper ? tc.getHelper() : tc; scene.add(helper); c.tc = tc;
   tc.addEventListener("dragging-changed", (e) => {
-    if (c.proj && tc.object === c.proj.body) { controls.enabled = !e.value; if (e.value) c.projTr0 = c.proj.o.tr; else { c.proj.body.scale.set(1, 1, 1); c.projTr0 = 0; const r = setProjector(c.proj.o); if (c.proj) projGrab(true); emit(c, "projMove", r); } return; }
+    if (c.proj && tc.object === c.proj.body) { controls.enabled = !e.value; if (e.value) { emit(c, "projDragStart"); c.projTr0 = c.proj.o.tr; } else { c.proj.body.scale.set(1, 1, 1); c.projTr0 = 0; const r = setProjector(c.proj.o); if (c.proj) projGrab(true); emit(c, "projMove", r); } return; }
     controls.enabled = !e.value; if (!e.value && c.multi.length > 1) { attachSel(c); emit(c, "change", null); } if (!e.value && c.sel) emit(c, "change", c.sel.f); if (!e.value && c.part) { partBox(c); emit(c, "partChange", partInfo(c)); } });
   tc.addEventListener("objectChange", () => {
     if (c.proj && c.tc.object === c.proj.body) {

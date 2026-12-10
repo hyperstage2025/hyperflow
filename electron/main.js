@@ -238,6 +238,7 @@ function createWindow() {
     webPreferences: { contextIsolation: true, nodeIntegration: false, sandbox: true },
   }));
   // 작업 표시줄·독에서도 하이퍼 팩토리는 자기 이름과 로고로 보이게
+  try { win.setMenuBarVisibility(false); } catch {}
   win.on("page-title-updated", (e) => { e.preventDefault(); win.setTitle(FACTORY ? "HyperFactory" : "HyperFlow"); });
   win.setTitle(FACTORY ? "HyperFactory" : "HyperFlow");
   if (FACTORY && process.platform === "win32") {
@@ -333,7 +334,11 @@ if (!gotLock) {
         { label: "윈도우", submenu: [{ role: "minimize", label: "최소화" }, { role: "zoom", label: "확대/축소" }, { role: "close", label: "닫기" }] },
       ]));
     } else {
-      Menu.setApplicationMenu(null);
+      // 윈도우·리눅스도 편집 메뉴(숨김)를 둔다 — 메뉴가 없으면 Ctrl+Z · Ctrl+Y · Ctrl+X/C/V · Ctrl+A가 일부 화면에서 먹지 않는다.
+      // 창에는 메뉴 막대를 보이지 않게 한다(setMenuBarVisibility(false)); 단축키만 살아 있다.
+      Menu.setApplicationMenu(Menu.buildFromTemplate([
+        { label: "편집", submenu: [{ role: "undo", label: "실행 취소" }, { role: "redo", label: "다시 실행", accelerator: "CmdOrCtrl+Y" }, { role: "redo", label: "다시 실행", accelerator: "CmdOrCtrl+Shift+Z", visible: false }, { type: "separator" }, { role: "cut", label: "잘라내기" }, { role: "copy", label: "복사" }, { role: "paste", label: "붙여넣기" }, { role: "selectAll", label: "모두 선택" }] },
+      ]));
     }
     if (await ping()) {
       dialog.showErrorBox(APP_NAME, "이미 실행 중인 " + APP_NAME + "가 있습니다" + (process.platform === "win32" ? "(검은 명령 창)" : "") + ".\n그 창을 닫은 뒤 다시 실행하세요.");
