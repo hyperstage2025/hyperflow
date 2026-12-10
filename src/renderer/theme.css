@@ -713,3 +713,32 @@ html.theme-black #toasts .toast { background: rgba(22, 22, 26, .98) !important; 
 /* 캐릭터 알림은 본문 왼쪽 아래 (가운데 버튼·다음 단계 막대를 가리지 않게) */
 #hfNoti { left: calc(var(--sidew, 300px) + 24px); transform: none; bottom: 22px; width: min(460px, calc(100vw - var(--sidew, 300px) - 460px)); min-width: 340px; }
 body.phone #hfNoti { left: 12px; right: 12px; width: auto; min-width: 0; bottom: calc(80px + env(safe-area-inset-bottom)); }
+
+/* ===== 로고 머리 (2026-12): 마크 | hyperflow + 버전 알약 | ‹ › | 다른 앱 마크 ===== */
+@font-face { font-family: "HF Mont"; src: url("fonts/Montserrat-800.woff2") format("woff2"); font-weight: 800; font-display: block; }
+@font-face { font-family: "HF Mont"; src: url("fonts/Montserrat-500.woff2") format("woff2"); font-weight: 500; font-display: block; }
+#side .brandrow { gap: 10px; padding-left: 6px; padding-right: 6px; }
+#side .brandrow .brand { gap: 10px; padding: 0; align-items: center; }
+#side .brand .hflogo, .brand .hflogo { border-radius: 0; box-shadow: 0 6px 16px rgba(10, 40, 200, .28); }
+html.app-factory .brand .hflogo { box-shadow: 0 6px 16px rgba(90, 10, 210, .3); }
+.brandrow .bdiv { flex: none; width: 1px; height: 32px; background: rgba(255, 255, 255, .16); }
+.brand .bt { display: flex; flex-direction: column; align-items: flex-start; justify-content: center; gap: 5px; min-width: 0; }
+.hfword, .fxbrand .hfword { font-family: "HF Mont", "Pretendard Variable", sans-serif !important; font-weight: 800 !important; font-size: 19px !important; letter-spacing: -0.01em !important; line-height: 1 !important; color: #fff; }
+.hfword.fx { font-size: 16.5px !important; }
+.brand .bt small.bver { font-family: "HF Mont", sans-serif; font-weight: 500; font-size: 9.5px; letter-spacing: 0; line-height: 1; color: #e3e6ef; padding: 3px 7px; border-radius: 99px; background: rgba(255, 255, 255, .13); }
+#side .brandrow #navBtns { gap: 5px; }
+#side #navBtns button { width: 24px; height: 24px; border-radius: 50%; background: rgba(255, 255, 255, .08); color: #fff; }
+#side #navBtns button svg { width: 12px; height: 12px; stroke-width: 2.8; }
+.otherapp { width: auto; height: auto; border: 0 !important; background: none !important; padding: 0; border-radius: 0; }
+.otherapp .hflogo { border-radius: 0; transition: transform .12s ease; }
+.otherapp:hover .hflogo { transform: translateY(-1px) scale(1.04); }
+#side #navBtns button:disabled { opacity: .38 !important; }
+/* 사이드바 폭(약 250px)에 맞춘 크기 — 글자와 ‹ › 가 겹치지 않게 */
+#side .brandrow { gap: 8px; padding-left: 4px; padding-right: 4px; }
+#side .brandrow .brand { gap: 8px; flex: 1 1 auto; min-width: 0; }
+#side .brand .hflogo { width: 32px; height: 32px; }
+#side .hfword { font-size: 16.5px !important; }
+#side .brandrow .bdiv { height: 28px; }
+#side .brandrow #navBtns { gap: 4px; }
+#side #navBtns button { width: 22px; height: 22px; }
+#side .otherapp .hflogo { width: 26px; height: 26px; }

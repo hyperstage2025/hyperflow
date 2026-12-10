@@ -74,7 +74,7 @@ const __vkey = (v) => { const box = v.closest('flow-video-tile, flow-grid-tile-c
 const PICK_HOOK = `(() => {
   if (window.__hsPickHook) return true; window.__hsPickHook = 1;
   const hit = (e) => { const d = document.getElementById('__hsPick'); if (!d) return false; const r = d.getBoundingClientRect(); const x = e.clientX, y = e.clientY; return r.width > 0 && x >= r.left && x <= r.right && y >= r.top && y <= r.bottom; };
-  const mark = (e) => { if (!hit(e)) return; e.preventDefault(); e.stopImmediatePropagation(); window.__hsPicked = Date.now(); try { sessionStorage.setItem('__hsPicked', '1'); } catch (x) {} const d = document.getElementById('__hsPick'); if (d) { d.textContent = '✓ 지정됨 — 하이퍼 플로우로 돌아가세요'; d.style.background = '#22a565'; } };
+  const mark = (e) => { if (!hit(e)) return; e.preventDefault(); e.stopImmediatePropagation(); window.__hsPicked = Date.now(); try { sessionStorage.setItem('__hsPicked', '1'); } catch (x) {} const d = document.getElementById('__hsPick'); if (d) { d.textContent = '✓ 지정됨 — 하이퍼 플로우로 돌아가세요'; d.style.background = '#22a565'; setTimeout(() => { try { sessionStorage.removeItem('__hsArm'); } catch (x) {} const z = document.getElementById('__hsPick'); if (z) { try { if (z.hidePopover) z.hidePopover(); } catch (x) {} z.remove(); } if (window.__hsPickTop) { clearInterval(window.__hsPickTop); window.__hsPickTop = 0; } }, 3500); } };
   for (const t of ['pointerdown', 'mousedown', 'click', 'touchstart']) window.addEventListener(t, mark, true);
   return true;
 })()`;
@@ -993,6 +993,8 @@ class Flow {
     this.pinned = targetId;
     this.session = null; this.targetId = null;
     await this.page();
+    // 지정이 끝났으면 '지정됨' 표시를 그 탭에서 바로 걷어 낸다 (다시 열어도 남지 않게)
+    try { await this.send("Runtime.evaluate", { expression: "try { sessionStorage.removeItem('__hsArm'); sessionStorage.removeItem('__hsPicked'); } catch (e) {} var z = document.getElementById('__hsPick'); if (z) { try { z.hidePopover && z.hidePopover(); } catch (e) {} z.remove(); } if (window.__hsPickTop) { clearInterval(window.__hsPickTop); window.__hsPickTop = 0; }" }); } catch {}
     try { await this.send("Page.addScriptToEvaluateOnNewDocument", { source: "window.addEventListener('DOMContentLoaded',()=>{" + PIN_JS + "});" }); } catch {}
     try { await this.send("Runtime.evaluate", { expression: PIN_JS }); } catch {}
     const url = await this.eval("location.href");

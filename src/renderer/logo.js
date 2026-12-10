@@ -1,23 +1,18 @@
-/* 새 로고 — 굵은 F(빛의 흐름) · hyperflow 블루 / hyperfactory 블랙+앰버 */
+/* 로고 (2026-12) — hyperflow: 파란 바탕 + 빛의 막대 3줄 F / hyperfactory: 보라 바탕 + 블록 6개 F
+   두 마크 모두 96 단위 둥근 정사각형(rx 21.5), 흰 마크는 아이콘 정중앙(기울어진 막대는 시각 보정) */
 (function () {
-  const F = "M80 0H496V536H1159V874H496V1138H1199V1490H80Z";
-  const T = 'translate(48 48) skewX(-10) translate(-48 -48) translate(23.97 76) scale(0.03758 -0.03758)';
-  const C = { flow: ["#1c2458", "#05070f", "#a9b8ff", "#6e87ff"], factory: ["#2c2f36", "#050506", "#a9b8ff", "#6e87ff"] };
+  const FLOW = "M42.43 24.12L77.94 24.12Q78.79 24.12 78.35 24.85L74.54 31.21Q71.35 36.53 65.14 36.53L29.63 36.53Q28.78 36.53 29.22 35.80L33.03 29.44Q36.23 24.12 42.43 24.12ZM35.29 41.80L66.75 41.80Q67.60 41.80 67.17 42.52L63.35 48.88Q60.16 54.20 53.96 54.20L22.49 54.20Q21.64 54.20 22.08 53.48L25.89 47.12Q29.08 41.80 35.29 41.80ZM29.46 59.47L47.01 59.47Q47.86 59.47 47.43 60.20L43.61 66.56Q40.42 71.88 34.22 71.88L16.66 71.88Q15.81 71.88 16.25 71.15L20.06 64.79Q23.25 59.47 29.46 59.47Z";
+  const COL = { flow: ["#0646f9", "#002ddf"], factory: ["#7517fa", "#5807d8"] };
+  const BLOCKS = [[0, 0], [1, 0], [2, 0], [0, 1], [1, 1], [0, 2]], X = [22.15, 40.75, 59.35], S = 14.5;
   let n = 0;
-  // hyperfactory: 같은 형식(굵게 기운 이니셜) · 이니셜 FX · 블랙 + 앰버
-  const FX = "M17 25H45V35H29V44H42V54H29V71H17Z M45 25H57.5L63 38L68.5 25H81L70 48L81 71H68.5L63 58L57.5 71H45L56 48Z";
-  const factoryLogo = (size, id) => '<svg class="hflogo" width="' + size + '" height="' + size + '" viewBox="0 0 96 96" aria-hidden="true"><defs><linearGradient id="' + id + 'b" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#3a2a12"/><stop offset="1" stop-color="#070605"/></linearGradient>' +
-    '<linearGradient id="' + id + 't" x1="0" y1="0" x2="1" y2="0"><stop offset="0" stop-color="#fff"/><stop offset=".42" stop-color="#fff"/><stop offset=".75" stop-color="#ffc36a"/><stop offset="1" stop-color="#ff8a1a" stop-opacity=".35"/></linearGradient></defs>' +
-    '<rect width="96" height="96" rx="24" fill="url(#' + id + 'b)"/><rect x=".5" y=".5" width="95" height="95" rx="23.5" fill="none" stroke="rgba(255,255,255,.18)"/><path d="' + FX + '" transform="translate(48 48) skewX(-10) translate(-48 -48)" fill="url(#' + id + 't)"/></svg>';
-  window.hfLogo = function (size, app) {
-    const which = app || (window.HF_APP === "factory" ? "factory" : "flow");
-    if (which === "factory") return factoryLogo(size, "hl" + (++n));
-    const c = C[which] || C.flow, id = "hl" + (++n);
-    return '<svg class="hflogo" width="' + size + '" height="' + size + '" viewBox="0 0 96 96" aria-hidden="true"><defs><linearGradient id="' + id + 'b" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="' + c[0] + '"/><stop offset="1" stop-color="' + c[1] + '"/></linearGradient>' +
-      '<linearGradient id="' + id + 't" x1="0" y1="0" x2="1" y2="0"><stop offset="0" stop-color="#fff"/><stop offset=".45" stop-color="#fff"/><stop offset=".78" stop-color="' + c[2] + '"/><stop offset="1" stop-color="' + c[3] + '" stop-opacity=".2"/></linearGradient></defs>' +
-      '<rect width="96" height="96" rx="24" fill="url(#' + id + 'b)"/><rect x=".5" y=".5" width="95" height="95" rx="23.5" fill="none" stroke="rgba(255,255,255,.18)"/><path d="' + F + '" transform="' + T + '" fill="url(#' + id + 't)"/></svg>';
+  const mark = (size, which) => {
+    const c = COL[which] || COL.flow, id = "hl" + (++n);
+    const body = which === "factory" ? BLOCKS.map(([a, b]) => '<rect x="' + X[a] + '" y="' + X[b] + '" width="' + S + '" height="' + S + '" rx=".6" fill="#fff"/>').join("") : '<path d="' + FLOW + '" fill="#fff"/>';
+    return '<svg class="hflogo" width="' + size + '" height="' + size + '" viewBox="0 0 96 96" aria-hidden="true"><defs><linearGradient id="' + id + '" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="' + c[0] + '"/><stop offset="1" stop-color="' + c[1] + '"/></linearGradient></defs>' +
+      '<rect width="96" height="96" rx="21.5" fill="url(#' + id + ')"/>' + body + "</svg>";
   };
-  window.hfWord = (app) => (app === "factory" || (!app && window.HF_APP === "factory") ? '<span class="hfword fx">hyper<b>factory</b></span>' : '<span class="hfword">hyperflow</span>');
+  window.hfLogo = function (size, app) { return mark(size, app || (window.HF_APP === "factory" ? "factory" : "flow")); };
+  window.hfWord = (app) => (app === "factory" || (!app && window.HF_APP === "factory") ? '<span class="hfword fx">hyperfactory</span>' : '<span class="hfword">hyperflow</span>');
 })();
 
 // 화면 색: 블루(기본) / 블랙 — hyperfactory는 블랙 바탕이 기본

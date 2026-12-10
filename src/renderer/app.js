@@ -281,8 +281,8 @@ const ico = (k) => '<svg class="ico" viewBox="0 0 24 24" aria-hidden="true">' + 
 window.arcadeOn = () => { try { return localStorage.getItem("hsArcade") !== "off"; } catch { return true; } };
 function sideHtml() {
   // 로고를 누르면 언제나 대시보드(홈)로
-  const brand = '<div class="brandrow"><button class="brand" data-nav="overview" title="대시보드로" aria-label="hyperflow 대시보드로">' + hfLogo(30) + '<span class="bt">' + hfWord() + '<small>' + (window.HF_VERSION ? "v" + esc(window.HF_VERSION) : "") + "</small></span></button>" +
-    '<button class="otherapp" data-act="openOtherApp" title="' + (window.HF_APP === "factory" ? "hyperflow 열기" : "hyperfactory 열기 (팀 메신저)") + '">' + hfLogo(22, window.HF_APP === "factory" ? "flow" : "factory") + "</button></div>";
+  const brand = '<div class="brandrow"><button class="brand" data-nav="overview" title="대시보드로" aria-label="hyperflow 대시보드로">' + hfLogo(32) + '<i class="bdiv"></i><span class="bt">' + hfWord() + (window.HF_VERSION ? '<small class="bver">v' + esc(window.HF_VERSION) + "</small>" : "") + "</span></button>" +
+    '<i class="bdiv b2"></i><button class="otherapp" data-act="openOtherApp" title="' + (window.HF_APP === "factory" ? "hyperflow 열기" : "hyperfactory 열기 (팀 메신저)") + '">' + hfLogo(26, window.HF_APP === "factory" ? "flow" : "factory") + "</button></div>";
   const ws = S.settings && S.settings.workspace ? '<div class="side-foot" title="' + esc(S.settings.workspace) + '">' + ico("folder") + "<span>" + esc(S.settings.workspace.split(/[\\/]/).filter(Boolean).slice(-2).join(" / ")) + "</span></div>" : "";
   if (S.view === "project" && S.cur && window.homeSideHtml) return brand + homeSideHtml();
   // 주 메뉴 — 설계안: 대시보드 · 프로덕션 · 렌더 큐 · 에셋 · 팀 허브 · 일정 · 설정
@@ -329,8 +329,8 @@ function placeNav() {
   if (off || !side) { navBtns.remove(); return; }
   // 로고 줄 안, 다른 앱 버튼 바로 앞에 가로로 ‹ › (위쪽에 띠를 만들지 않는다)
   const row = side.querySelector(".brandrow"); if (!row) { navBtns.remove(); return; }
-  const other = row.querySelector(".otherapp");
-  if (navBtns.parentNode !== row) row.insertBefore(navBtns, other || null);
+  const other = row.querySelector(".bdiv.b2") || row.querySelector(".otherapp");
+  if (navBtns.parentNode !== row || navBtns.nextSibling !== other) row.insertBefore(navBtns, other || null);
   const old = side.querySelector(":scope > .sidenav"); if (old) old.remove();
   navBtns.children[0].disabled = !NAVH.back.length; navBtns.children[1].disabled = !NAVH.fwd.length;
 }
