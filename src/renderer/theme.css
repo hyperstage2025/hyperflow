@@ -941,3 +941,8 @@ body.wc-fold #main, body.wc-fold #main.fit { padding-bottom: 24px; }
 .pl-cols.one .pl-title { font-size: 28px !important; margin: 6px 0 4px; }
 .pl-cols.one .pl-body { font-size: 15.5px !important; }
 .pl-cols.one .pl-lead { font-size: 17.5px; }
+
+/* 하이퍼 팩토리 창 위쪽: 윈도우의 최소화·최대화·닫기 버튼(오른쪽 약 140px)과 겹치지 않게 비워 둔다 · 맥은 왼쪽 신호등 자리 */
+html.shell-win .fxtop { padding-right: 150px !important; }
+html.shell-mac .fxtop { padding-left: 84px !important; }
+.fxtop { -webkit-app-region: drag; } .fxtop button, .fxtop a, .fxtop select { -webkit-app-region: no-drag; }
