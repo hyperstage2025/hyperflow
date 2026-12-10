@@ -31,7 +31,7 @@
         '<div class="fxt"><b>' + esc(u.name) + (me ? " (나)" : "") + "</b><span>" + esc(w && w.pid ? (w.name + " · " + (w.total || 0) + "%") : (STATUS_LABEL[st] || "").replace(/^\S+\s/, "")) + "</span></div>" + (n ? "<em>" + n + "</em>" : "") + "</div>";
     };
     const d = new Date();
-    return '<div class="fxh"><b>오늘의 공장</b><span>' + (d.getMonth() + 1) + "월 " + d.getDate() + "일</span></div>" + scene() +
+    return '<div class="fxh"><b>오늘의 공장</b><span>' + (d.getMonth() + 1) + "월 " + d.getDate() + "일</span></div>" + sceneCard(on, work) +
       (lines || '<div class="fxline muted">지금 돌아가는 작업이 없어요.</div>') +
       '<div class="fxsec">팀 · ' + on + "명 접속</div>" +
       '<div class="fxrow" data-act="fxOpen" data-id="all"><span class="fxav all">🏭</span><div class="fxt"><b>전체방</b><span>팀 모두에게</span></div>' + (TM.unread.all ? "<em>" + TM.unread.all + "</em>" : "") + "</div>" +
@@ -43,8 +43,24 @@
     let h = ""; try { h = teamFactory({ global: true }); } catch { return ""; }
     return '<div class="fxscene"><div class="fxsin">' + h + "</div></div>";
   }
+  // 메신저(홈)용 공장 카드: 바닥만 크게 잘라 보여 주는 미리보기 — 계기판·이모티콘 줄·미니맵은 숨기고, 누르면 크게 보기
+  function sceneCard(on, work) {
+    const h = scene(); if (!h) return "";
+    const rate = work.length ? Math.round(work.reduce((n, [, w]) => n + (w.total || 0), 0) / work.length) : 0;
+    return h.replace('class="fxscene"', 'class="fxscene card" data-act="fxMode" title="공장 크게 보기"') .replace(/<\/div><\/div>$/, "") +
+      '</div><div class="fxcard-top"><span>가동률 <b>' + rate + '%</b></span><span>' + on + '명 출근</span></div><span class="fxcard-go">크게 보기 ⤢</span></div>';
+  }
   function fitScene() {
-    document.querySelectorAll(".fxscene").forEach((box) => {
+    document.querySelectorAll(".fxscene.card").forEach((box) => {
+      const inner = box.firstElementChild; if (!inner) return;
+      const W = box.clientWidth || 1, H = Math.round(Math.max(170, Math.min(360, W * 0.58)));
+      box.style.height = H + "px";
+      const z = Math.max(W / 760, H / 428) * 1.18; // 바닥이 꽉 차게 조금 더 당겨서
+      inner.style.zoom = "";
+      inner.style.transform = "translate(" + Math.round((W - 760 * z) / 2) + "px," + Math.round((H - 428 * z) / 2) + "px) scale(" + z.toFixed(3) + ")";
+      box.classList.toggle("tiny", W < 560);
+    });
+    document.querySelectorAll(".fxscene:not(.card)").forEach((box) => {
       const inner = box.firstElementChild; if (!inner) return;
       const nat = 760, w = box.clientWidth || 1;
       const big = box.classList.contains("big"), h = box.clientHeight || 1;
