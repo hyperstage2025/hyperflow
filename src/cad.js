@@ -382,6 +382,46 @@ module.exports = function register({ handle, workspace, progress, invoke }) {
     if (!Array.isArray(out.ops) || !out.ops.length) throw new Error(out.reply || "만들 부재를 찾지 못했어요.");
     return { reply: String(out.reply || ""), ops: out.ops.slice(0, 80) };
   });
+  // ---------- AI 모델링 (Blender로 정교하게) ----------
+  // AI가 Blender 파이썬(bpy)으로 모디파이어(베벨·서브디비전·불리언·배열)·커브·PBR 재질까지 써서 모델을 만들고,
+  // 이 PC의 Blender가 뒤에서 실행해 GLB로 내보낸다 → 3D 화면에 그대로 들어온다. 실행 오류가 나면 오류를 AI에게 보여 주고 고쳐서 다시.
+  const BL_RULES = [
+    "너는 Blender 4.x 파이썬(bpy) 전문 3D 아티스트다. 사용자의 설명(과 참고 그림)대로 고품질 3D 모델을 만드는 파이썬 코드만 답한다 (```python 코드 블록 하나).",
+    "참고 그림이 있으면 먼저 그림을 직접 열어 보고 비율(가로·세로·깊이), 부품 구성, 곡면, 재질, 색을 꼼꼼히 읽은 뒤 그대로 만든다. 대충 상자로 때우지 않는다.",
+    "품질 규칙: 모서리는 Bevel 모디파이어(segments 2~4)로 둥글게, 곡면은 Subdivision Surface + shade_smooth, 반복 부품은 Array, 구멍·홈은 Boolean, 파이프·케이블은 커브(bevel_depth), 원통은 충분한 vertices(48 이상).",
+    "재질: Principled BSDF로 금속(metallic 1, roughness 0.2~0.4), 플라스틱, 나무, 천, 유리(transmission), 발광(Emission Strength)을 실제처럼. 색은 참고 그림에서 뽑는다. 이미지 텍스처 파일은 쓰지 말고 노이즈·보로노이 같은 절차적 노드로 질감을 준다.",
+    "단위는 미터, Z가 위, 바닥은 z=0, 정면은 -Y. 실제 크기로 만든다 (모르면 일반적인 크기로 가정).",
+    "코드 규칙: import bpy, math 로 시작. 장면은 이미 비어 있다. 카메라·조명·렌더 설정·파일 저장·export 코드는 넣지 않는다 (앱이 붙인다). 모디파이어는 그대로 두어도 된다(내보낼 때 적용됨). 오브젝트 이름은 영어로 의미 있게.",
+  ].join("\n");
+  handle("cad:aiBlender", async ({ id, text, image }) => {
+    if (!invoke) throw new Error("이 버전에서는 AI 모델링을 쓸 수 없어요.");
+    const exe = findApp("blender"); if (!exe) throw new Error("이 PC에서 블렌더를 찾지 못했어요. blender.org에서 설치하면 AI 모델링이 블렌더로 정교하게 만들어요. [BLENDER_MISSING]");
+    text = String(text || "").trim(); if (!text) throw new Error("무엇을 만들지 적어 주세요.");
+    const imgs = []; if (image && fs.existsSync(image)) { const d0 = dir(id, "원본/AI모델링"), saved = path.join(d0, unique(d0, "참고", path.extname(image) || ".png")); fs.copyFileSync(image, saved); imgs.push(saved); }
+    const d = dir(id, "AI모델링"), base = "AI_" + text.replace(/[\\/:*?"<>|\s]+/g, "_").slice(0, 24) + "_" + new Date().toISOString().slice(5, 16).replace(/[-:T]/g, "");
+    const glb = path.join(d, unique(d, base, ".glb")), py = glb.replace(/\.glb$/, ".py"), log = glb.replace(/\.glb$/, "_log.txt");
+    let prompt = (imgs.length ? "## 참고 그림 (프로젝트 폴더 기준): " + path.relative(projDir(id), imgs[0]).replace(/\\/g, "/") + " — 먼저 열어서 자세히 보고 만든다\n\n" : "") + "## 만들 것\n" + text;
+    let lastErr = "";
+    for (let tryN = 1; tryN <= 3; tryN++) {
+      progress && progress(tryN === 1 ? "AI가 블렌더로 3D 모델을 짜는 중이에요… (보통 1~3분)" : "블렌더 오류를 보고 AI가 고쳐서 다시 만드는 중이에요 (" + tryN + "/3)");
+      const r = await invoke("planner:ask", { id, rules: BL_RULES, images: imgs, prompt });
+      const t = String(r.text || ""), m = /```(?:python|py)?\s*([\s\S]*?)```/.exec(t), code = (m ? m[1] : t).trim();
+      if (!/import\s+bpy/.test(code)) { lastErr = "AI 답에 블렌더 코드가 없었어요"; prompt += "\n\n(이전 답에 파이썬 코드가 없었다. ```python 코드 블록 하나로만 답하라.)"; continue; }
+      const full = ["import bpy, sys, traceback", "bpy.ops.wm.read_factory_settings(use_empty=True)", "try:", ...code.split("\n").map((l) => "    " + l),
+        "except Exception as e:", "    open(" + JSON.stringify(log) + ", 'w', encoding='utf-8').write(traceback.format_exc()); sys.exit(1)",
+        "for o in bpy.data.objects:", "    o.select_set(o.type in ('MESH','CURVE','SURFACE','META','FONT'))",
+        "bpy.ops.export_scene.gltf(filepath=" + JSON.stringify(glb) + ", export_format='GLB', use_selection=True, export_apply=True)"].join("\n");
+      fs.writeFileSync(py, full, "utf8"); try { fs.unlinkSync(log); } catch {}
+      const res = await new Promise((ok) => { const ch = spawn(exe.path || exe, ["-b", "--factory-startup", "--python", py], { windowsHide: true }); let err = ""; ch.stderr.on("data", (b) => (err += b)); ch.stdout.on("data", (b) => (err += b)); const to = setTimeout(() => { try { ch.kill(); } catch {} ok({ code: -1, err: "시간 초과(4분)" }); }, 240000); ch.on("close", (c) => { clearTimeout(to); ok({ code: c, err }); }); ch.on("error", (e) => { clearTimeout(to); ok({ code: -1, err: String(e) }); }); });
+      if (res.code === 0 && fs.existsSync(glb) && fs.statSync(glb).size > 200) {
+        return { model: { url: fileUrl(glb), path: glb, rel: path.relative(projDir(id), glb), ext: ".glb", name: path.basename(glb) }, tries: tryN, reply: "블렌더로 만들었어요" + (tryN > 1 ? " (" + (tryN - 1) + "번 고쳐서)" : "") };
+      }
+      let tb = ""; try { tb = fs.readFileSync(log, "utf8"); } catch {}
+      lastErr = (tb || res.err || "").split("\n").filter((l) => /Error|error|Traceback|line \d+/.test(l)).slice(-6).join("\n").slice(0, 900) || "블렌더가 모델을 내보내지 못했어요";
+      prompt += "\n\n## 지난 코드\n```python\n" + code.slice(0, 6000) + "\n```\n## 블렌더 실행 오류 (고쳐서 전체 코드를 다시 답하라)\n" + lastErr;
+    }
+    throw new Error("블렌더로 만들지 못했어요: " + lastErr.split("\n").pop());
+  });
   // 러프 스케치 → 무대 사양 (Claude가 그림을 보고 비례로 잡음)
   handle("cad:fromSketch", async ({ id, file: img, widthM, note }) => {
     if (!invoke) throw new Error("이 버전에서는 스케치를 읽을 수 없습니다.");

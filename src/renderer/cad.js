@@ -1687,6 +1687,13 @@ function buildRef(g, e, sel) {
 }
 Object.assign(Editor.prototype, {
   // 3D 파일을 화면에 끌어다 놓으면: 올리고 → 프로젝트 폴더에 복사 → 놓은 자리에 '가져온 모델'로
+  // 이미 만들어진 모델 파일(GLB 등)을 장면에 넣는다 — AI 모델링(블렌더) 결과용
+  addModels(models, at) {
+    this.push();
+    const ids = [];
+    models.forEach((m, i) => { const e = { id: uid(), type: "ref", name: String(m.name || "모델").replace(/\.[^.]+$/, ""), layer: (this.m.layers[0] || {}).name || "기본", x: Math.round(at ? at.x : 0) + i * 500, y: Math.round(at ? at.y : 0), z: 0, rz: 0, mat: "", p: { rel: m.rel, ext: m.ext } }; this.m.ents.push(e); ids.push(e.id); });
+    this.sel = new Set(ids); this.changed(); return ids.length;
+  },
   async importDrop(ev, files) {
     const arr = [...files]; if (!arr.length) return;
     const pid = window.CU && CU.pid; if (!pid) return;

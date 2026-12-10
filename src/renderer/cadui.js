@@ -510,6 +510,8 @@ function sheetHtml() {
         '<label class="f"><span>무엇을 만들까요?</span><textarea id="aiT" rows="4" class="autogrow" placeholder="예) 가로 14m 깊이 8m 높이 1.2m 무대, 뒤에 가로 12m×세로 5m LED, 양옆 계단, 무대 위에 가로 트러스 2줄&#10;예) 선택한 LED를 2m 올리고 양옆에 세로 LED 하나씩 추가&#10;예) 둥근 아치형 게이트 (지름 6m)"></textarea></label>' +
         (sel.length ? '<p class="muted small">선택한 부재 ' + sel.length + "개를 기준으로 고칠 수 있어요.</p>" : "") +
         '<div class="row"><button class="btn small" id="aiImg">' + ico("image") + '참고 그림 넣기 (선택)</button><span class="muted small" id="aiImgN"></span></div>' +
+        '<div class="aimode"><label><input type="radio" name="aiMode" value="blender" checked><b>블렌더로 정교하게</b><small>사물·조형물·소품 — 곡면·베벨·재질까지 실제처럼 (이 PC의 블렌더 사용, 1~3분)</small></label>' +
+        '<label><input type="radio" name="aiMode" value="quick"><b>무대 부재로 빠르게</b><small>덱·트러스·LED·객석처럼 치수가 중요한 구조물 — 숫자로 바로 고칠 수 있어요</small></label></div>' +
         '<div class="row end"><button class="btn" id="aiNo">취소</button><button class="btn primary" id="aiGo">' + ico("send") + "만들기</button></div>");
       $("#aiNo", m).onclick = closeDialog;
       $("#aiImg", m).onclick = async () => { const f = await pickUpload("image/png,image/jpeg,image/webp", false); if (f.length) { img = f[0]; $("#aiImgN", m).textContent = String(img).split(/[\\/]/).pop(); } };
@@ -518,6 +520,16 @@ function sheetHtml() {
         const text = $("#aiT", m).value.trim(); if (!text) return toast("무엇을 만들지 적어 주세요.", true);
         closeDialog();
         const scene = ed.m.ents.filter((e) => e.type !== "ref").map((e) => ({ id: e.id, type: e.type, name: e.name, x: Math.round(e.x || 0), y: Math.round(e.y || 0), z: Math.round(e.z || 0), rz: e.rz || 0, mat: e.mat, p: e.type === "mesh" ? { v: (e.p.v || []).length + "점" } : e.p }));
+        const mode = (document.querySelector('input[name="aiMode"]:checked') || {}).value || "blender";
+        if (mode === "blender") {
+          try {
+            const r = await busy("AI가 블렌더로 3D 모델을 만드는 중이에요. 참고 그림을 보고 비율·재질까지 맞춰요. 보통 1~3분.", () => call("cad:aiBlender", { id: CU.pid, text, image: img }));
+            ed.addModels([r.model]); return toast(r.reply + " — 위치·크기는 오른쪽 패널에서 바로 고칠 수 있어요. (되돌리기 Ctrl+Z)");
+          } catch (e) {
+            if (!/BLENDER_MISSING/.test(e.message || "")) return toast("AI 모델링을 하지 못했어요: " + (e.message || e), true);
+            toast("이 PC에 블렌더가 없어서 '무대 부재로 빠르게'로 만들게요. 블렌더(blender.org, 무료)를 설치하면 훨씬 정교하게 만들어요.", true);
+          }
+        }
         try {
           const r = await busy("AI가 3D 모델을 짜는 중이에요. 보통 30초~2분.", () => call("cad:ai", { id: CU.pid, text, scene, image: img, selected: sel }));
           const n = applyAiOps(ed, r.ops);

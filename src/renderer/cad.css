@@ -228,3 +228,11 @@ html.cad-fs .cadw.fs .cad-body.libfold { grid-template-columns: 48px 0 minmax(0,
 @media (max-width: 1200px) { .cad-tb.cad-libopen { display: grid; } }
 .cad-body { position: relative; }
 .cad-body.libpop > .cad-lib { display: flex !important; flex-direction: column; gap: 6px; visibility: visible !important; position: absolute; left: 48px; top: 0; bottom: 0; width: 200px; z-index: 6; padding: 12px 10px !important; background: #111217; border-right: 1px solid var(--line) !important; overflow: auto !important; box-shadow: 8px 0 24px rgba(0,0,0,.4); }
+
+/* AI 모델링 방식 고르기 */
+.aimode { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin: 8px 0; }
+.aimode label { position: relative; display: flex; flex-direction: column; gap: 3px; padding: 10px 12px; border-radius: 12px; border: 1px solid rgba(255,255,255,.12); background: rgba(255,255,255,.04); cursor: pointer; }
+.aimode label:has(input:checked) { border-color: var(--accent, #7c8cff); background: rgba(124,140,255,.12); }
+.aimode input { position: absolute; opacity: 0; pointer-events: none; }
+.aimode b { font-size: 13px; }
+.aimode small { font-size: 11.5px; opacity: .7; line-height: 1.45; }
