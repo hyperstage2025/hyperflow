@@ -202,3 +202,7 @@ body.wc-bottom .setupgo { position: static !important; }
 .engm.on { background: rgba(143,155,255,.22); color: #fff; font-weight: 600; }
 .engm.ghost { color: #8f95bb; }
 @media (max-width: 700px) { .engcols { grid-template-columns: 1fr; } }
+
+.wcdoc { display: inline-flex; align-items: center; gap: 6px; margin-top: 8px; padding: 6px 12px; border-radius: 99px; border: 1px solid rgba(143,155,255,.35); background: rgba(143,155,255,.1); color: #c9cfff; font: inherit; font-size: 12.5px; cursor: pointer; }
+.wcdoc:hover { background: rgba(143,155,255,.18); }
+.wcdoc svg { width: 14px; height: 14px; }
