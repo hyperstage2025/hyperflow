@@ -397,7 +397,7 @@ class Runway extends Site {
 // ======================= Gemini (구글 구독, 웹) =======================
 const G = {
   // 2026-12 Gemini 화면 개편: 입력칸이 aria-label "Gemini 프롬프트 입력" 인 contenteditable DIV 로 바뀜
-  editor: (H) => H.qa("rich-textarea [contenteditable], div.ql-editor[contenteditable], [role=textbox][contenteditable], [contenteditable][aria-label*=프롬프트], [contenteditable][aria-label*=prompt i], [contenteditable][aria-label*=Gemini], textarea[aria-label*=Gemini], textarea[aria-label*=프롬프트]").filter((e) => e.getAttribute("contenteditable") !== "false").find(H.vis) || null,
+  editor: (H) => H.qa("rich-textarea [contenteditable], div.ql-editor[contenteditable], [role=textbox][contenteditable], [contenteditable][aria-label*=프롬프트], [contenteditable][aria-label*=prompt i], [contenteditable][aria-label*=Gemini], textarea[aria-label*=Gemini], textarea[aria-label*=프롬프트]").filter((e) => e.getAttribute("contenteditable") !== "false").reduce((best, e) => best && H.vis(best) ? best : (H.vis(e) || (!best && getComputedStyle(e).display !== "none" && e.isConnected)) ? e : best, null), // 창이 뒤에 숨어 크기가 0이어도 입력칸 자체는 쓸 수 있다
   send: (H) => H.qa("button").filter(H.vis).find((b) => /메시지 보내기|보내기|send message|^send$/i.test(b.getAttribute("aria-label") || "") ) || null,
   stop: (H) => H.qa("button").filter(H.vis).find((b) => /대답 생성 중지|생성 중지|stop response|stop generating|^stop$/i.test(b.getAttribute("aria-label") || "")) || null,
   uploadMenu: (H) => H.qa("button").filter(H.vis).find((b) => /파일 업로드 메뉴|업로드 메뉴|업로드 및 도구|upload file menu|upload and tools|open upload|파일 추가|add files|도구 추가/i.test(b.getAttribute("aria-label") || "")) || null,
@@ -410,7 +410,7 @@ const G = {
     const stop = H.qa("button").filter(H.vis).find((b) => /대답 생성 중지|생성 중지|stop response|stop generating|^stop$/i.test(b.getAttribute("aria-label") || ""));
     const signIn = /accounts\.google\.com/.test(location.href) || !!H.find("a, button", /^(로그인|sign in)$/i);
     return { n: rs.length, text: body ? (body.innerText || "").trim() : "", busy: !!stop, imgs: imgs.map((im) => im.currentSrc || im.src), signIn, alerts: H.alerts(),
-      editor: !!H.qa("rich-textarea [contenteditable], div.ql-editor[contenteditable], [role=textbox][contenteditable], [contenteditable][aria-label*=프롬프트], [contenteditable][aria-label*=prompt i], [contenteditable][aria-label*=Gemini], textarea[aria-label*=Gemini], textarea[aria-label*=프롬프트]").filter((e) => e.getAttribute("contenteditable") !== "false").find(H.vis),
+      editor: !!H.qa("rich-textarea [contenteditable], div.ql-editor[contenteditable], [role=textbox][contenteditable], [contenteditable][aria-label*=프롬프트], [contenteditable][aria-label*=prompt i], [contenteditable][aria-label*=Gemini], textarea[aria-label*=Gemini], textarea[aria-label*=프롬프트]").filter((e) => e.getAttribute("contenteditable") !== "false").some((e) => H.vis(e) || (e.isConnected && getComputedStyle(e).display !== "none")),
       chips: H.qa("uploader-file-preview, [data-test-id*=file-preview], .file-preview, img[src^='blob:']").filter(H.vis).length };
   },
   imgDownload: (H) => {
