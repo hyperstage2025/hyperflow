@@ -81,7 +81,7 @@ module.exports = function ({ handle, invoke, workspace, progress, settings }) {
   function kick(id) { setTimeout(() => { if (busy.has(id)) return; const q = queue.get(id); const fn = q && q.shift(); if (fn) fn(); }, 300); }
   const ping = (id, notify, extra) => {
     progress(Object.assign({ type: "ad", project: id }, extra || {}));
-    if (notify) try { process.emit("hs-notify", notify); } catch {}
+    if (notify) try { process.emit("hs-notify", Object.assign({ project: id, tab: (extra && extra.open) || "home", kind: "ad" }, notify)); } catch {}
   };
 
   function update(id, orderId, fn) {
@@ -603,7 +603,7 @@ module.exports = function ({ handle, invoke, workspace, progress, settings }) {
       try {
         if (d.pick) { if (!file) throw new Error("프로그램 위치를 고르지 않았어요."); await invoke("edit:setAppPath", { kind: d.pick, file }); }
         for (const a of d.act || []) await invoke(a, {}).catch((e) => { if (a !== "edit:psRestart") throw e; });
-        if (d.wait === "gemini") { const t0 = Date.now(); while (Date.now() - t0 < 180000) { const st = await invoke("planner:status", { force: true }).catch(() => ({})); if (st.gemini && st.gemini.ready) break; await new Promise((ok) => setTimeout(ok, 4000)); } }
+        if (d.wait === "gemini") { const t0 = Date.now(); while (Date.now() - t0 < 180000) { const gs = await invoke("gemini:state", {}).catch(() => ({})); if (gs && gs.ready) break; await new Promise((ok) => setTimeout(ok, 4000)); } }
         if (d.engine) { const st = await invoke("setup:status", {}); const alt = st.codex && st.codex.loggedIn ? "codex" : "gemini"; await invoke("planner:setEngine", { engine: alt }); await invoke("planner:setAdEngine", { engine: alt }); update(id, orderId, (x) => report(x, "direction", "기획 담당을 " + (alt === "codex" ? "ChatGPT" : "Gemini") + "로 바꿨어요.")); }
       } catch (e) { setFix(id, orderId, [{ op: (o.fixOps || [])[0] || null, err: e.message || String(e) }]); return; }
       // 지시 해석 단계에서 막혔던 것은 지시를 다시 보낸다

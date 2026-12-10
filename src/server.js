@@ -65,7 +65,40 @@ platform.fixPath();
 
 const handlers = new Map();
 // Every handler returns {ok, data} or {ok:false, error} so the UI can show a plain message
-function handle(channel, fn) { handlers.set(channel, fn); }
+// 느려지는 곳 찾기: 요청마다 '앱을 붙잡고 있던 시간(동기)'을 재서 오래 걸린 것을 기록한다
+const { performance } = require("perf_hooks");
+const PERF = { slow: [], lag: [], counts: {} };
+function perfNote(ch, ms, kind) { PERF.slow.push({ at: Date.now(), ch, ms: Math.round(ms), kind }); if (PERF.slow.length > 200) PERF.slow.shift(); }
+function handle(channel, fn) {
+  handlers.set(channel, function (a) {
+    const t0 = performance.now(); let r;
+    try { r = fn.apply(this, arguments); } finally { const ms = performance.now() - t0; PERF.counts[channel] = (PERF.counts[channel] || 0) + 1; if (ms > 60) perfNote(channel, ms, "sync"); }
+    return r;
+  });
+}
+{ let last = performance.now(); setInterval(() => { const n = performance.now(), lag = n - last - 250; last = n; if (lag > 120) { PERF.lag.push({ at: Date.now(), ms: Math.round(lag) }); if (PERF.lag.length > 200) PERF.lag.shift(); } }, 250).unref(); }
+// ---------- 알림: 어느 프로젝트의 무엇인지, 어디를 보면 되는지 + 누르면 그 화면으로 ----------
+const TAB_KO = { home: "개요", scenes: "스토리보드", queue: "생성", pick: "고르기", videos: "영상", edit: "포스트 프로덕션", cands: "고르기" };
+const NOTI = [];
+function enrichNotify(n) {
+  if (!n || n.__e) return n; n.__e = true;
+  if (n.kind === "chat") return n;
+  let pname = "";
+  if (n.project) { try { pname = (workspace().readProject(n.project).project || {}).name || ""; } catch {} if (!pname) pname = String(n.project).replace(/^\d{6}_/, ""); }
+  const what = String(n.title || "").replace(/^하이퍼\s*플로우\s*·\s*/, "").trim() || "알림";
+  n.what = what; n.pname = pname;
+  if (!n.mood) n.mood = /멈춤|멈췄|중단|오류|막혔|실패|확인이 필요|승인/.test(what + " " + (n.body || "")) ? "alert" : /끝|마쳤|완료|나왔/.test(what + " " + (n.body || "")) ? "happy" : "idle";
+  const where = n.tab && TAB_KO[n.tab] ? TAB_KO[n.tab] : "";
+  n.title = (pname ? "[" + pname + "] " : "") + what;
+  n.body = String(n.body || "") + (where && !/에서 확인|화면에서/.test(n.body || "") ? " · 확인할 곳: " + where : "");
+  n.at = Date.now(); n.nid = n.at.toString(36) + Math.random().toString(36).slice(2, 5);
+  NOTI.push({ nid: n.nid, at: n.at, title: n.title, body: n.body, project: n.project || "", tab: n.tab || "", mood: n.mood, kind: n.kind || "" }); if (NOTI.length > 50) NOTI.shift();
+  return n;
+}
+global.HF_ENRICH = enrichNotify;
+process.on("hs-notify", (n) => { enrichNotify(n); if (n && n.kind !== "chat") progress({ type: "notify", n: NOTI[NOTI.length - 1] }); });
+handle("notify:list", () => NOTI.slice(-20).reverse());
+handle("perf:report", () => ({ slow: PERF.slow.slice(-60), lag: PERF.lag.slice(-60), counts: PERF.counts }));
 
 handle("setup:defaultWorkspace", () => path.join(require("os").homedir(), "Documents", "HyperStudio"));
 handle("settings:setWorkspace", ({ folder, create }) => {
@@ -458,7 +491,7 @@ handle("app:win", ({ cmd }) => new Promise((ok, bad) => {
   if (!process.listenerCount("hs-win")) return bad(new Error("이 기능은 PC 앱에서만 쓸 수 있어요."));
   process.emit("hs-win", String(cmd || ""), (err, res) => (err ? bad(new Error(err)) : ok(res || {})));
 }));
-handle("suggest:notify", ({ title, body }) => { try { process.emit("hs-notify", { title: String(title || "하이퍼 플로우 · 제안").slice(0, 80), body: String(body || "").slice(0, 200), tag: "suggest", kind: "suggest" }); } catch {} return true; });
+handle("suggest:notify", ({ title, body, project, tab }) => { try { process.emit("hs-notify", { title: String(title || "하이퍼 플로우 · 제안").slice(0, 80), body: String(body || "").slice(0, 200), tag: "suggest", kind: "suggest", project: project ? String(project) : undefined, tab: tab ? String(tab) : undefined }); } catch {} return true; });
 
 // ---------- http ----------
 const MIME = { ".html": "text/html; charset=utf-8", ".js": "text/javascript; charset=utf-8", ".mjs": "text/javascript; charset=utf-8", ".css": "text/css; charset=utf-8", ".png": "image/png", ".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".webp": "image/webp", ".mp4": "video/mp4", ".mov": "video/quicktime", ".webm": "video/webm", ".json": "application/json", ".woff2": "font/woff2", ".svg": "image/svg+xml" };

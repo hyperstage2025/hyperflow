@@ -960,6 +960,30 @@ class Flow {
     }
     this.pickSessions = {};
   }
+  // 이 앱 프로젝트 전용 Flow 프로젝트를 새로 만든다 (자기 탭에서 — 다른 생성은 멈추지 않음). 돌려주는 값: 새 프로젝트 주소
+  async createProject(title) {
+    const w = this.worker("new");
+    try {
+      await this.launch(undefined, { quiet: true });
+      await w.page(FLOW_HOME);
+      const cur = await w.eval("location.href");
+      if (!/flow\.google\.com\/?(\?|$)|\/tools\/flow\/?(\?|$)/.test(cur)) await w.goto(FLOW_HOME);
+      const btn = "__qa('button, a, [role=button]').find((b) => /^(add\\s*)?(새 프로젝트|New project)$/i.test((b.innerText || b.getAttribute('aria-label') || '').trim().replace(/\\s+/g, ' ')))";
+      const ok = await w.waitUntil("return !!(" + btn + ");", 30000);
+      if (!ok) { const st = await w.status().catch(() => ({})); throw new Error(st.signIn ? "Flow 창에서 구글 로그인이 필요합니다." : "Flow 첫 화면에서 '새 프로젝트' 버튼을 찾지 못했습니다."); }
+      await w.click(btn, "새 프로젝트");
+      const url = await w.waitUntil("return /\\/project\\//.test(location.href) ? location.href.split('?')[0] : '';", 30000);
+      if (!url) throw new Error("새 Flow 프로젝트가 열리지 않았습니다.");
+      // 제목을 앱 프로젝트 이름으로 (Flow 목록에서 알아보기 쉽게) — 실패해도 생성에는 지장 없음
+      if (title) {
+        try {
+          await w.waitUntil("return !!__qa('input, [contenteditable=true]').find((e) => /제목|title|프로젝트 이름|project name/i.test((e.getAttribute('aria-label') || e.placeholder || '')));", 6000);
+          await w.run("const e = __qa('input, [contenteditable=true]').find((x) => /제목|title|프로젝트 이름|project name/i.test((x.getAttribute('aria-label') || x.placeholder || ''))); if (!e) return false; e.focus(); if ('value' in e) { const set = Object.getOwnPropertyDescriptor(Object.getPrototypeOf(e), 'value').set; set.call(e, " + JSON.stringify(String(title).slice(0, 60)) + "); e.dispatchEvent(new Event('input', { bubbles: true })); e.dispatchEvent(new Event('change', { bubbles: true })); } else { e.textContent = " + JSON.stringify(String(title).slice(0, 60)) + "; e.dispatchEvent(new InputEvent('input', { bubbles: true })); } e.blur(); return true;");
+        } catch {}
+      }
+      return url;
+    } finally { await w.close().catch(() => {}); }
+  }
   // make this tab the place where every generation happens; it gets a small label so it can be told apart
   async pin(targetId) {
     await this.connect();

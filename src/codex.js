@@ -107,8 +107,41 @@ function savedAuth() {
 }
 
 let cache = { at: 0, v: null };
+// 프로그램을 실행해서 묻는 일은 앱을 멈추지 않게 따로 돌린다 (윈도우에서는 한 번에 1~3초씩 걸림)
+function runAsync(c, args, timeout) {
+  return new Promise((ok) => {
+    let out = "", err = "", done = false;
+    let ch; try { ch = spawn(c.cmd, c.pre.concat(args), { windowsHide: true, env: envFor(c) }); } catch (e) { return ok({ code: -1, out: "", text: String(e.message) }); }
+    const t = setTimeout(() => { if (!done) { done = true; try { ch.kill(); } catch {} ok({ code: -1, out, text: out + "\n" + err }); } }, timeout || 15000);
+    ch.stdout.on("data", (d) => { out += d; }); ch.stderr.on("data", (d) => { err += d; });
+    ch.on("error", () => { if (!done) { done = true; clearTimeout(t); ok({ code: -1, out, text: out + "\n" + err }); } });
+    ch.on("close", (code) => { if (!done) { done = true; clearTimeout(t); ok({ code, out, text: out + "\n" + err }); } });
+  });
+}
+let refreshing = null;
+function statusAsync(force) {
+  if (!force && cache.v && Date.now() - cache.at < 120000) return Promise.resolve(cache.v);
+  if (refreshing) return refreshing;
+  refreshing = (async () => {
+    const c = findCodex();
+    const v = { found: !!c, version: "", loggedIn: false, account: "" };
+    if (c) {
+      const [ver, r] = await Promise.all([runAsync(c, ["--version"], 10000), runAsync(c, ["login", "status"], 15000)]);
+      v.version = String(ver.out || "").trim();
+      const out = r.text, said = /logged in/i.test(out);
+      if (/not logged in/i.test(out)) v.loggedIn = false; else if (said) v.loggedIn = true;
+      v.account = /chatgpt/i.test(out) ? "ChatGPT" : /api key/i.test(out) ? "API 키" : "";
+      const saved = savedAuth(); if (!v.loggedIn && saved && !said) { v.loggedIn = true; v.account = v.account || saved; }
+    }
+    cache = { at: Date.now(), v };
+    return v;
+  })().finally(() => { refreshing = null; });
+  return refreshing;
+}
 function status(force) {
   if (!force && cache.v && Date.now() - cache.at < 120000) return cache.v;
+  // 예전 값이 있으면 그것을 바로 돌려주고 새 값은 뒤에서 확인 (앱이 멈추지 않게)
+  if (cache.v) { statusAsync(true).catch(() => {}); return cache.v; }
   const c = findCodex();
   let v = { found: !!c, version: "", loggedIn: false, account: "" };
   if (c) {
@@ -197,13 +230,15 @@ function install({ onLog } = {}) {
   });
 }
 
-let running = null;
+let running = null; // (예전 호환) 마지막으로 시작한 실행
+let active = 0; const MAX_PAR = 3; // 글 작업은 프로젝트마다 동시에 — ChatGPT 구독은 여러 대화를 함께 돌릴 수 있다
+let imgLock = Promise.resolve(); // 이미지 생성은 '가장 최근에 만든 그림'을 찾아야 해서 하나씩
 // 고른 ChatGPT 모델 (설정 › ChatGPT 모델). 비우면 계정 기본 모델.
 function gptModel() { try { return String(require("./settings").load().gptModel || "").trim(); } catch { return ""; } }
 async function exec(prompt, opts = {}) {
   const model = opts.model !== undefined ? opts.model : gptModel();
   // 다른 ChatGPT 작업이 돌고 있으면 막지 않고 차례를 기다린다 (동시 작업)
-  while (running) { try { await running; } catch {} await new Promise((r) => setTimeout(r, 200)); }
+  while (active >= MAX_PAR) await new Promise((r) => setTimeout(r, 300));
   try { return await exec1(prompt, Object.assign({}, opts, { model })); }
   catch (e) {
     // 고른 모델을 이 계정·Codex가 아직 못 쓰면 기본 모델로 한 번 더
@@ -216,7 +251,6 @@ async function exec(prompt, opts = {}) {
 }
 function exec1(prompt, { cwd, images, timeoutMs, onLog, model } = {}) {
   try { require("./usage").inc("codex"); } catch {}
-  if (running) return Promise.reject(new Error("ChatGPT(Codex)가 이미 다른 작업 중입니다. 끝난 뒤 다시 시도하세요."));
   const c = findCodex();
   if (!c) return Promise.reject(Object.assign(new Error("이 PC에서 ChatGPT용 Codex CLI를 찾지 못했습니다. AI 생성 → 진행 단계에서 설치 방법을 확인하세요."), { code: "NO_CODEX" }));
   const dir = cwd || fs.mkdtempSync(path.join(os.tmpdir(), "hs-codex-"));
@@ -226,7 +260,8 @@ function exec1(prompt, { cwd, images, timeoutMs, onLog, model } = {}) {
   const imgs = (images || []).filter((f) => fs.existsSync(f));
   if (imgs.length) args.push("-i", imgs.join(","));
   args.push("-");
-  running = new Promise((ok, bad) => {
+  active++;
+  const p = new Promise((ok, bad) => {
     const child = spawn(c.cmd, c.pre.concat(args), { cwd: dir, windowsHide: true, env: envFor(c) });
     let out = "", err = "";
     const t = setTimeout(() => { try { child.kill(); } catch {} bad(new Error("ChatGPT(Codex) 응답이 너무 오래 걸려 멈췄습니다.")); }, timeoutMs || 600000);
@@ -247,8 +282,9 @@ function exec1(prompt, { cwd, images, timeoutMs, onLog, model } = {}) {
     });
     child.stdin.end(prompt, "utf8");
     if (onLog) onLog("ChatGPT(Codex)가 작업 중입니다…");
-  }).finally(() => { running = null; });
-  return running;
+  }).finally(() => { active--; if (running === p) running = null; });
+  running = p;
+  return p;
 }
 
 // newest image Codex wrote under its generated_images folder after `since`
@@ -281,8 +317,9 @@ async function image(prompt, { refs, ratio, onLog } = {}) {
     "Image prompt: " + prompt,
     "When done, reply with only the word DONE.",
   ].filter(Boolean).join("\n");
-  const last = await exec(ask, { images: refs, onLog, timeoutMs: 600000 });
-  const file = newestGenerated(since);
+  let release; const prev = imgLock; imgLock = new Promise((r) => (release = r)); await prev.catch(() => {});
+  let last, file;
+  try { last = await exec(ask, { images: refs, onLog, timeoutMs: 600000 }); file = newestGenerated(since); } finally { release(); }
   if (!file) throw new Error("ChatGPT가 이미지를 만들지 못했습니다. (" + String(last).trim().slice(0, 160) + ")");
   return { buffer: fs.readFileSync(file), ext: path.extname(file).toLowerCase() || ".png", file };
 }
@@ -333,4 +370,4 @@ function parseLimits(res) {
   return { primary: found[0] || null, secondary: found[1] || null };
 }
 
-module.exports = { findCodex, status, exec, gptModel, image, codexHome, login, cancelLogin, install, rateLimits };
+module.exports = { findCodex, status, statusAsync, exec, gptModel, image, codexHome, login, cancelLogin, install, rateLimits };

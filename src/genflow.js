@@ -37,6 +37,34 @@ module.exports = function register({ handle, workspace, progress, settings, invo
   const hf = new Higgsfield(flow);
   const gemini = new Gemini(flow);
   planner.setGemini(gemini);
+  // ---------- 고른 AI가 막히면 다른 AI로 이어서 (일을 멈추지 않게) ----------
+  // Gemini 창이 안 열리거나 ChatGPT 한도가 차면, 이 PC에서 쓸 수 있는 다른 AI가 같은 일을 이어받는다. 어떤 AI로 했는지는 진행 기록에 남긴다.
+  const cdx = require("./codex");
+  const down = { gemini: 0, codex: 0 }; // 막힌 시각 — 10분 동안은 바로 건너뛴다
+  const usable = (e) => {
+    if (Date.now() - (down[e] || 0) < 600000) return false;
+    if (e === "claude") return !!planner.findClaude();
+    if (e === "codex") { try { const c = cdx.status(); return !!(c.found && c.loggedIn); } catch { return false; } }
+    if (e === "gemini") { try { return !!settings.publicView().flowSignedIn; } catch { return false; } }
+    return false;
+  };
+  const imgNote = (images) => { const f = (images || []).filter((x) => { try { return fs.existsSync(x); } catch { return false; } }); return f.length ? "\n\n# 첨부 이미지 (파일을 직접 열어서 볼 것)\n" + f.map((x) => "- " + x).join("\n") : ""; };
+  const viaClaude = (prompt, o) => planner.runPrompt(prompt + imgNote(o && o.images), { cwd: (o && o.cwd) || os.tmpdir(), rules: "사용자 지시와 아래 규칙을 그대로 따른다. 요청한 형식(JSON이면 JSON 하나)만 답한다.", timeoutMs: (o && o.timeoutMs) || 420000 });
+  const gAsk0 = gemini.ask.bind(gemini), cExec0 = cdx.exec;
+  const runOn = (e, prompt, o) => e === "gemini" ? gAsk0(prompt, { images: (o || {}).images, timeoutMs: (o || {}).timeoutMs }) : e === "codex" ? cExec0(prompt, Object.assign({}, o, { model: undefined })) : viaClaude(prompt, o);
+  async function fallback(from, err, prompt, o) {
+    if (o && o.noFallback) throw err;
+    if (/취소|중지했|cancel/i.test((err && err.message) || "")) throw err;
+    down[from] = Date.now();
+    for (const e of ["claude", "codex", "gemini"].filter((x) => x !== from)) {
+      if (!usable(e)) continue;
+      event({ log: "· " + engName(from) + "가 막혀서(" + String(err.message || err).slice(0, 80) + ") 이번 일은 " + engName(e) + "로 이어서 할게요.", notice: engName(from) + "가 막혀서 " + engName(e) + "로 이어서 해요." });
+      try { return await runOn(e, prompt, o); } catch (e2) { down[e] = Date.now(); event({ log: "· " + engName(e) + "도 막혔어요: " + String(e2.message || e2).slice(0, 100) }); }
+    }
+    throw err;
+  }
+  gemini.ask = async (prompt, o) => { try { const t = await gAsk0(prompt, o); down.gemini = 0; return t; } catch (e) { return fallback("gemini", e, prompt, o); } };
+  cdx.exec = async (prompt, o) => { try { const t = await cExec0(prompt, o); down.codex = 0; return t; } catch (e) { if (/이미지|image/i.test(String(prompt).slice(0, 200)) && /GPT Image/.test(prompt)) throw e; return fallback("codex", e, prompt, o); } };
   let gemLast = null; // 마지막으로 확인한 Gemini 창 상태 (상태 확인 때마다 브라우저를 건드리지 않게)
   const geminiState = () => gemLast || { checked: false };
   // 그리기는 프로젝트(요청)마다 따로 돈다 — 다른 작업을 기다리지 않는다. 각 요청은 자기 Flow 탭을 쓴다
@@ -68,6 +96,36 @@ module.exports = function register({ handle, workspace, progress, settings, invo
     progress(Object.assign({ type: "gen", running: e && e.project ? runsOf(e.project).length > 0 : state.running, project: state.project, item: state.item, planning: anyPlan(), plans: Object.fromEntries(plans), waiting: waitQ.map((q) => q.id) }, e)); }
 
   const projDir = (id) => workspace().projDir(id);
+  // ---------- 프로젝트마다 자기 생성 창 ----------
+  // 연결된 Flow 프로젝트가 없으면 이 프로젝트 전용 Flow 프로젝트를 새로 만들어 연결한다 (다른 프로젝트와 같은 창을 쓰지 않게)
+  const flowMaking = new Map();
+  async function flowFor(id) {
+    const job = read(id);
+    if (job.flowUrl) return job.flowUrl;
+    if (!flowMaking.has(id)) flowMaking.set(id, (async () => {
+      event({ project: id, log: "· 이 프로젝트 전용 Flow 프로젝트를 새로 만들어 연결해요…" });
+      const url = await flow.createProject(pname(id));
+      const j = read(id); j.flowUrl = url; write(id, j);
+      event({ project: id, log: "· Flow 생성 창 연결: " + url, changed: true });
+      return url;
+    })().finally(() => flowMaking.delete(id)));
+    return flowMaking.get(id);
+  }
+  // 다른 프로젝트와 같은 Flow 창을 쓰고 있는지 (예전 버전에서 한 창을 같이 쓰던 프로젝트 찾기)
+  function flowShared(id, url) {
+    if (!url) return [];
+    const out = [];
+    try { for (const p of workspace().listProjects()) { if (p.id === id) continue; try { const j = readJson(path.join(projDir(p.id), "04_생성", LIST), null); if (j && j.flowUrl && j.flowUrl.split("?")[0] === url.split("?")[0]) out.push(p.name || p.id); } catch {} } } catch {}
+    return out;
+  }
+  const gemUrlOf = (id) => { if (!id) return ""; try { return readJson(path.join(projDir(id), "project.json"), {}).gemUrl || ""; } catch { return ""; } };
+  handle("gen:windows", ({ id }) => { const job = read(id); let pj = {}; try { pj = readJson(path.join(projDir(id), "project.json"), {}); } catch {} return { flowUrl: job.flowUrl || "", flowShared: flowShared(id, job.flowUrl), gemUrl: pj.gemUrl || "", gptMode: pj.gptMode || "" }; });
+  handle("gen:setWindows", ({ id, flowUrl, gemUrl }) => {
+    if (flowUrl !== undefined) { const u = String(flowUrl || "").trim(); if (u && !/^https:\/\/(flow\.google\.com|labs\.google)\/.*project\//.test(u)) throw new Error("Flow 프로젝트 주소가 아니에요. Flow에서 프로젝트를 연 뒤 주소창의 주소를 붙여 넣어 주세요 (…/project/… 형식)."); const j = read(id); j.flowUrl = u.split("?")[0]; write(id, j); }
+    if (gemUrl !== undefined) { const u = String(gemUrl || "").trim(); if (u && !/^https:\/\/gemini\.google\.com\//.test(u)) throw new Error("Gemini 대화 주소가 아니에요 (https://gemini.google.com/app/… 형식)."); const f = path.join(projDir(id), "project.json"); const pj = readJson(f, {}); pj.gemUrl = u; fs.writeFileSync(f, JSON.stringify(pj, null, 2), "utf8"); }
+    return true;
+  });
+  handle("gen:newFlowFor", async ({ id }) => { const j = read(id); j.flowUrl = ""; write(id, j); return { flowUrl: await flowFor(id) }; });
   const usage = require("./usage");
   // 잔액 데이터 주소를 기억해 두고 다음부터 조용히 읽는다
   // api2: 예전 버전이 엉뚱한 숫자 주소를 기억해 둔 경우가 있어 새 이름으로 다시 찾는다
@@ -362,7 +420,7 @@ module.exports = function register({ handle, workspace, progress, settings, invo
   });
 
   // ---------- planner (Claude Code on this PC) ----------
-  handle("planner:status", ({ force } = {}) => Object.assign(planner.status(!!force), { engine: engine(), adEngine: adEngine(), adModel: (settings && settings.publicView().adModel) || {}, codex: codex.status(!!force), gemini: geminiState() }));
+  handle("planner:status", async ({ force } = {}) => Object.assign(await planner.statusAsync(!!force), { engine: engine(), adEngine: adEngine(), adModel: (settings && settings.publicView().adModel) || {}, codex: await codex.statusAsync(!!force), gemini: force ? await gemini.status().then((s) => (gemLast = Object.assign({ checked: true }, s))).catch(() => geminiState()) : geminiState() }));
   handle("codex:login", async () => {
     let opened = false, timer = null;
     const st = await codex.login({
@@ -823,7 +881,7 @@ module.exports = function register({ handle, workspace, progress, settings, invo
   const setup = require("./setup");
   let setupBusy = null;
   async function setupStatus() {
-    const st = setup.status();
+    const st = await setup.statusAsync();
     let f = { running: false };
     try { f = await flow.status(); } catch {}
     st.flow = { running: !!f.running, signIn: !!f.signIn, ready: !!(f.running && !f.signIn && /flow|labs\.google/.test(f.url || "")) };
@@ -987,7 +1045,7 @@ module.exports = function register({ handle, workspace, progress, settings, invo
     const eng = engine(), cwd = id ? projDir(id) : os.tmpdir(), imgs = Array.isArray(images) ? images : [];
     const R = (rules ? rules + "\n\n" : "") + require("./house").HOUSE + "\n\n";
     if (eng === "codex") return { engine: eng, model: mdl, text: await codex.exec(R + prompt, mdl ? { cwd, images: imgs, model: mdl } : { cwd, images: imgs }) };
-    if (eng === "gemini") return { engine: eng, model: mdl, text: await gemini.ask(R + prompt, { images: imgs, mode: mdl }) };
+    if (eng === "gemini") return { engine: eng, model: mdl, text: await gemini.ask(R + prompt, { images: imgs, mode: mdl, url: gemUrlOf(id) }) };
     return { engine: eng, model: mdl, text: await planner.runPrompt(prompt, { cwd, rules: rules || "", timeoutMs: 300000, model: mdl }) };
   };
   // AD 채팅 담당: 따로 고를 수 있다 (비워 두면 기획 담당과 같음)
@@ -1001,7 +1059,7 @@ module.exports = function register({ handle, workspace, progress, settings, invo
     const eng = role === "ad" ? adEngine() : engine(), mdl = role === "ad" ? String(((settings && settings.publicView().adModel) || {})[eng] || "") : "", cwd = id ? projDir(id) : os.tmpdir(), imgs = Array.isArray(images) ? images : [];
     const R = (rules ? rules + "\n\n" : "") + require("./house").HOUSE + "\n\n";
     if (eng === "codex") return { engine: eng, text: await codex.exec(R + prompt, { cwd, images: imgs }) };
-    if (eng === "gemini") return { engine: eng, text: await gemini.ask(R + prompt, { images: imgs }) };
+    if (eng === "gemini") return { engine: eng, text: await gemini.ask(R + prompt, { images: imgs, url: gemUrlOf(id) }) };
     return { engine: eng, text: await planner.runPrompt(prompt, { cwd, rules: rules || "", timeoutMs: 300000 }) };
   });
   // AI 장면 제안 — 지시한 컷 외에 AI 디렉터가 스스로 판단한 더 나은 방향 2가지 (생성은 하지 않음)
@@ -1046,7 +1104,7 @@ module.exports = function register({ handle, workspace, progress, settings, invo
     const vs = it.stage === "탐색" ? it.variants.filter((v) => v.on && String(v.prompt || "").trim()) : [];
     return vs.length ? vs.map((v) => ({ prompt: v.prompt, variant: v.label })) : [{ prompt: it.prompt, variant: "" }];
   }
-  handle("gen:run", ({ id, itemIds, approved, tool, model, hfCost }) => {
+  handle("gen:run", async ({ id, itemIds, approved, tool, model, hfCost }) => {
     const useHf = tool === "higgsfield";
     const useGem = tool === "gemini";
     const useGpt = tool === "codex" || useGem || useHf; // 둘 다 '이 PC에 파일로 받는' 그리기 도구 (Flow 하트·2K 없음)
@@ -1056,7 +1114,7 @@ module.exports = function register({ handle, workspace, progress, settings, invo
     if (useHf && !(Number(hfCost) >= 0)) throw new Error("Higgsfield 예상 크레딧을 먼저 확인해야 합니다.");
     if (!approved) throw new Error("생성 승인이 확인되지 않았습니다.");
     const job = read(id);
-    if (!useGpt && !job.flowUrl && !flow.pinned) throw new Error("연결된 Flow 프로젝트가 없습니다. 'Flow 열기' → 프로젝트를 연 뒤 '이 Flow 프로젝트 연결'을 누르세요.");
+    if (!useGpt && !job.flowUrl) job.flowUrl = await flowFor(id);
     if (useGpt && !useGem && !useHf) { const st = codex.status(true); if (!st.found) throw new Error("ChatGPT용 Codex CLI가 설치되어 있지 않습니다."); if (!st.loggedIn) throw new Error("Codex에 ChatGPT 계정으로 로그인하지 않았습니다. 진행 단계의 ChatGPT 카드에서 [ChatGPT 로그인]을 눌러 주세요."); }
     const items = (itemIds || []).map((x) => job.items.find((y) => y.id === x)).filter(Boolean);
     if (!items.length) throw new Error("생성할 장면을 고르세요.");
@@ -1108,7 +1166,7 @@ module.exports = function register({ handle, workspace, progress, settings, invo
               fs.writeFileSync(path.join(genDir(id, true), name), img.buffer);
               saved.push({ mediaId: m, file: name, at: now(), round: it.round, stage: it.stage, variant: g.variant, prompt, refs: files.map((f) => path.relative(projDir(id), f)), model: useHf ? "Higgsfield · " + model : useGem ? GEM_MODEL : GPT_MODEL, liked: false, hearted: false });
             }
-            const ids = useGpt ? [] : await F.generate({ url: cur.flowUrl || flow.pinnedUrl, prompt, refs, model: fModel, ratio: projRatio(id), res: /Nano Banana 3/.test(fModel) ? "2K" : "", think: (settings && settings.publicView().flowThink) || "" });
+            const ids = useGpt ? [] : await F.generate({ url: cur.flowUrl || job.flowUrl, prompt, refs, model: fModel, ratio: projRatio(id), res: /Nano Banana 3/.test(fModel) ? "2K" : "", think: (settings && settings.publicView().flowThink) || "" });
             for (const m of ids) {
               const img = await F.fetchPreview(m);
               const name = safe(it.title) + "_R" + it.round + "_" + m.slice(0, 8) + img.ext;
@@ -1117,7 +1175,7 @@ module.exports = function register({ handle, workspace, progress, settings, invo
               { const c2 = read(id), t2 = c2.items.find((x) => x.id === itemId); if (t2) { t2.results.push(saved[saved.length - 1]); write(id, c2); ev({ changed: true }); } }
             }
             cur = read(id); it = cur.items.find((x) => x.id === itemId);
-            if (!useGpt && !cur.flowUrl && flow.pinnedUrl) cur.flowUrl = flow.pinnedUrl;
+            if (!useGpt && !cur.flowUrl && job.flowUrl) cur.flowUrl = job.flowUrl;
             it.results = it.results.concat(saved.filter((x) => !it.results.some((y) => y.mediaId === x.mediaId))); write(id, cur);
             if (!useGem) usage.inc(useHf ? "hfImages" : useGpt ? "gptImages" : "flowImages", saved.length);
             // 생성 중에도 실제 크레딧을 다시 읽는다 (장면 사이, 1분에 한 번) — 생성 대기열에 넣어 생성과 겹치지 않게
@@ -1151,9 +1209,9 @@ module.exports = function register({ handle, workspace, progress, settings, invo
       const cur = read(id);
       if (!runsOf(id).length) { for (const it of cur.items) if (it.status === "생성 중") it.status = it.results.length ? "완료" : "대기"; write(id, cur); }
       ev({ log: stopped ? (fatal ? "멈췄습니다: " + fatal : "멈췄습니다.") + " (" + ok + "개 장면 완료)" : "모두 끝났습니다. (" + ok + "/" + items.length + "개 장면)", done: true, changed: true });
-      try { process.emit("hs-notify", { title: "하이퍼 플로우 · 생성 " + (stopped ? "멈춤" : "끝"), body: (stopped ? "멈췄어요. " : "다 그렸어요. ") + ok + "/" + items.length + "개 장면 — 고르기에서 확인해 주세요.", tag: "gen-" + id, kind: "gen" }); } catch {}
+      try { process.emit("hs-notify", { title: "하이퍼 플로우 · 생성 " + (stopped ? "멈춤" : "끝"), body: (stopped ? "멈췄어요. " : "다 그렸어요. ") + ok + "/" + items.length + "개 장면 — 고르기에서 확인해 주세요.", tag: "gen-" + id, kind: "gen", project: id, tab: "pick", mood: stopped ? "alert" : "happy" }); } catch {}
       setTimeout(() => refreshUsage().catch(() => {}), 1500);
-    })().catch((e) => { runs.delete(R.key); ev({ log: "중단: " + e.message, error: true, done: true, changed: true }); try { process.emit("hs-notify", { title: "하이퍼 플로우 · 생성 중단", body: String(e.message || e).slice(0, 120), tag: "gen-err", kind: "gen" }); } catch {} });
+    })().catch((e) => { runs.delete(R.key); ev({ log: "중단: " + e.message, error: true, done: true, changed: true }); try { process.emit("hs-notify", { title: "하이퍼 플로우 · 생성 중단", body: String(e.message || e).slice(0, 120), tag: "gen-err", kind: "gen", project: id, tab: "queue", mood: "alert" }); } catch {} });
     return true;
   });
   handle("gen:stop", ({ id } = {}) => {
@@ -1215,13 +1273,13 @@ module.exports = function register({ handle, workspace, progress, settings, invo
     } else {
       const vm = VIDEO_MODELS.some((x) => x.id === model) || /^(Veo|Omni|Gemini Omni)\b/i.test(String(model || "")) ? model : DEFAULT_VIDEO_MODEL;
       usedModel = "Flow · " + vm;
-      if (!job.flowUrl && !flow.pinned) throw new Error("연결된 Flow 프로젝트가 없습니다. 진행 단계에서 '생성할 창 지정'을 먼저 하세요.");
+      if (!job.flowUrl) job.flowUrl = await flowFor(id);
       // Flow에 이미 있는 이미지면 업로드 없이 그대로 붙인다
       const refs = r && r.mediaId && !/^(gpt|gem|hf)-/.test(r.mediaId) ? [{ mediaId: r.mediaId }] : src ? [{ file: src }] : [];
       const F = flow.worker("vid:" + itemId);
       if (onWorker) onWorker(F);
       try {
-        const keys = await F.generateVideo({ url: job.flowUrl || flow.pinnedUrl, prompt: pr, refs, model: vm, ratio: ratio || projRatio(id), count });
+        const keys = await F.generateVideo({ url: job.flowUrl, prompt: pr, refs, model: vm, ratio: ratio || projRatio(id), count });
         vkey = keys[0];
         out = await F.fetchVideo(vkey);
         // 장면당 여러 개(x2·x4)를 골랐으면 나머지도 모두 받아 같은 장면 영상으로 저장한다
@@ -1319,7 +1377,7 @@ module.exports = function register({ handle, workspace, progress, settings, invo
       vbatches.delete(B.key); vtell();
       const stopped = B.stop;
       event({ log: stopped ? (fatal ? "영상을 멈췄습니다: " + fatal : "영상 생성을 멈췄습니다.") + " (" + ok + "개 완료)" : "영상 " + ok + "/" + jobs.length + "개 완료", done: true, project: id, changed: true });
-      try { process.emit("hs-notify", { title: "하이퍼 플로우 · 영상 " + (stopped ? "멈춤" : "끝"), body: "영상 " + ok + "/" + jobs.length + "개를 만들었어요.", tag: "vid", kind: "video" }); } catch {}
+      try { process.emit("hs-notify", { title: "하이퍼 플로우 · 영상 " + (stopped ? "멈춤" : "끝"), body: "영상 " + ok + "/" + jobs.length + "개를 만들었어요. 영상 화면에서 확인해 주세요.", tag: "vid", kind: "video", project: id, tab: "videos", mood: stopped ? "alert" : "happy" }); } catch {}
     })().catch((e) => { vbatches.delete(B.key); for (const tk of track) if (tk.status === "대기" || tk.status === "생성 중") tk.status = "취소"; event({ log: "영상 중단: " + e.message, error: true, done: true, project: id, changed: true }); vtell(); });
     return true;
   });
@@ -1432,6 +1490,7 @@ module.exports = function register({ handle, workspace, progress, settings, invo
     return { runway: rw, gemini: gm, higgsfield: Object.assign({ floor: HF_FLOOR }, hs), runwayModel: RUNWAY_MODEL(), runwayImageModel: (settings.publicView().runwayImageModel || ""), runwaySession: (settings.publicView().runwaySession || {}), video: { running: vstate.running } };
   });
   handle("runway:open", () => runway.queue(async () => runway.open()));
+  handle("gemini:state", async () => { try { const s = await gemini.status(); gemLast = Object.assign({ checked: true }, s); return gemLast; } catch (e) { return { error: e.message }; } });
   handle("gemini:open", () => gemini.queue(async () => { const s = await gemini.open(); gemLast = Object.assign({ checked: true }, s); return s; }));
   handle("runway:check", ({ id }) => runway.queue(async () => {
     event({ log: "Runway 점검을 시작합니다. (생성하지 않습니다)" });
@@ -1524,8 +1583,8 @@ module.exports = function register({ handle, workspace, progress, settings, invo
   require("./providers/flowvideo").setRunner(async (projectId, startImage, prompt, progressFn) => {
     if (progressFn) progressFn("Flow · Veo 3.1 Lite로 영상을 만드는 중입니다. 1~4분 걸립니다.");
     const job = projectId ? read(projectId) : { flowUrl: "" };
-    const url = job.flowUrl || flow.pinnedUrl;
-    if (!url && !flow.pinned) throw new Error("이 프로젝트에 연결된 Flow 프로젝트가 없습니다. AI 생성 → 진행 단계에서 '생성할 창 지정'을 먼저 하세요.");
+    const url = job.flowUrl || (projectId ? await flowFor(projectId) : flow.pinnedUrl);
+    if (!url) throw new Error("이 프로젝트에 연결된 Flow 프로젝트가 없습니다. 프로젝트 설정 › 생성 창에서 지정해 주세요.");
     const keys = await queue(() => flow.generateVideo({ url, prompt, refs: startImage ? [{ file: startImage }] : [], model: DEFAULT_VIDEO_MODEL, ratio: projectId ? projRatio(projectId) : "" }));
     return queue(() => flow.fetchVideo(keys[0]));
   });
@@ -1543,7 +1602,7 @@ module.exports = function register({ handle, workspace, progress, settings, invo
   // 그림 속 물체 이름 보기 (생성 아님)
   handle("gen:flowObjects", ({ id, mediaId }) => queue(async () => {
     const job = read(id); const F = flow.worker("edit:" + id);
-    await F.ensureProject(job.flowUrl || flow.pinnedUrl);
+    await F.ensureProject(job.flowUrl || (await flowFor(id)));
     return { objects: await F.listObjects(mediaId) };
   }));
   // 편집 실행 — 새 이미지를 만드는 일이라 반드시 사용자 승인(approved) 뒤에만
@@ -1553,7 +1612,7 @@ module.exports = function register({ handle, workspace, progress, settings, invo
     const job = read(id); const it = job.items.find((x) => x.id === itemId); if (!it) throw new Error("장면을 찾지 못했어요.");
     const src = it.results.find((r) => r.mediaId === mediaId); if (!src) throw new Error("고칠 이미지를 찾지 못했어요.");
     const F = flow.worker("edit:" + id);
-    await F.ensureProject(job.flowUrl || flow.pinnedUrl);
+    await F.ensureProject(job.flowUrl || (await flowFor(id)));
     let act = action, obj = object;
     if (action === "text") { // 글자만 바꾸기: 글자 물체가 잡히면 그 물체만, 아니면 그림 전체 편집으로 '글자만' 바꾸라고
       const objs = await F.listObjects(mediaId).catch(() => []);

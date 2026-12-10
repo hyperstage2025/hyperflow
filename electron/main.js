@@ -52,10 +52,12 @@ process.on("hs-hub", (on) => {
 const { Notification } = require("electron");
 process.on("hs-notify", (n) => {
   try {
-    if (win && win.isVisible() && !win.isMinimized() && win.isFocused()) return;
+    try { if (global.HF_ENRICH) global.HF_ENRICH(n); } catch {}
+    if (win && win.isVisible() && !win.isMinimized() && win.isFocused()) return; // 앱을 보고 있으면 앱 안의 캐릭터 알림만
     if (!Notification.isSupported()) return;
     const nt = new Notification({ title: n.title || APP_NAME, body: n.body || "", icon: path.join(__dirname, "..", "build", FACTORY ? "factory.png" : "icon.png"), silent: false });
-    nt.on("click", () => showWin());
+    // 누르면 앱을 열고 그 프로젝트의 확인할 화면으로 바로 간다
+    nt.on("click", () => { showWin(); if (n.project && win) { const go = JSON.stringify({ project: n.project, tab: n.tab || "home", nid: n.nid || "" }); setTimeout(() => { try { win.webContents.executeJavaScript("window.hfNotifyGo && window.hfNotifyGo(" + go + ")"); } catch {} }, 300); } });
     nt.show();
     if (win && process.platform === "win32") win.flashFrame(true);
   } catch {}

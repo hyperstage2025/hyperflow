@@ -114,7 +114,13 @@ module.exports = function ({ handle, invoke, workspace, settings, read, write, u
   });
 
   // 확인 카드에서 누른 것: 계획 승인(진행 방식·A컷 방식 포함) / 영상 승인 / 고르기 끝 / 이번엔 안 함
-  handle("ad:readRep", ({ id }) => { try { return JSON.parse(fs.readFileSync(path.join(projDir(id), "00_기획", "자료확인.json"), "utf8")); } catch { return null; } });
+  handle("ad:readRep", ({ id }) => {
+    let j; try { j = JSON.parse(fs.readFileSync(path.join(projDir(id), "00_기획", "자료확인.json"), "utf8")); } catch { return null; }
+    j.imageUrls = (j.images || []).map((rel) => path.join(projDir(id), rel)).filter((f) => fs.existsSync(f)).map((f) => "/file?p=" + encodeURIComponent(f));
+    const o = read(id).orders.slice().reverse().find((x) => x.auto && (x.gate === "read" || x.chosenDir));
+    if (o) { j.orderId = o.id; j.waiting = o.gate === "read"; j.chosen = o.chosenDir ? (j.directions || []).findIndex((d) => d.title === o.chosenDir.title) : -1; }
+    return j;
+  });
   handle("ad:gate", async ({ id, orderId, action, flow, pick, seconds }) => {
     const o = read(id).orders.find((x) => x.id === orderId);
     if (!o || !o.auto) throw new Error("이 작업을 찾지 못했어요.");
@@ -246,7 +252,7 @@ module.exports = function ({ handle, invoke, workspace, settings, read, write, u
       for (const k of ["screen", "ratio", "seconds", "due", "purpose", "must", "avoid"]) if (f[k] && !String(p[k] || "").trim()) { p[k] = k === "seconds" ? Number(String(f[k]).replace(/[^\d.]/g, "")) || p[k] : String(f[k]); filled.push(k); }
       if (filled.length) await invoke("project:save", { id, project: p }).catch(() => {});
       const dir = path.join(pd, "00_기획"); fs.mkdirSync(dir, { recursive: true });
-      fs.writeFileSync(path.join(dir, "자료확인.json"), JSON.stringify(Object.assign({ at: now(), filled }, j), null, 2), "utf8");
+      fs.writeFileSync(path.join(dir, "자료확인.json"), JSON.stringify(Object.assign({ at: now(), filled, images: images.map((f) => path.relative(pd, f).replace(/\\/g, "/")) }, j), null, 2), "utf8");
       const dirs = (j.directions || []).slice(0, 3);
       const md = ["## 자료 확인", j.summary || "", "", "**읽은 자료**", ...(j.files || []).map((x) => (x.read === false ? "✗ " : "✓ ") + x.name + (x.gist ? " — " + x.gist : "")), "",
         (j.facts || []).length ? "**자료에서 확인한 사실**" : "", ...(j.facts || []).slice(0, 14).map((x) => "· " + x.k + ": " + x.v + (x.src ? "  〔" + x.src + "〕" : "")), "",

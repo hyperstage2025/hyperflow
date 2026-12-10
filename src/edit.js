@@ -392,7 +392,7 @@ module.exports = function ({ handle, workspace, invoke, progress, settings }) {
     const made = jobs.filter((j) => fs.existsSync(j.out));
     // 실패 이유를 그대로 알린다 (확인창 탓으로 돌리지 않기)
     if (!made.length) { const why = (notes.match(/note:"([^"]+)"/) || [])[1]; throw new Error((why ? "포토샵 스크립트가 실패했어요: " + why : notes ? "포토샵이 PSD를 저장하지 못했어요." : "포토샵이 작업을 끝내지 못했어요 (응답 없음).") + " [PS_STUCK]"); }
-    try { process.emit("hs-notify", { title: "하이퍼 플로우 · 포토샵 레이어", body: "PSD " + made.length + "개를 만들었어요. 05_편집 폴더", tag: "edit-ps", kind: "edit" }); } catch {}
+    try { process.emit("hs-notify", { title: "하이퍼 플로우 · 포토샵 레이어", body: "PSD " + made.length + "개를 만들었어요. 05_편집 폴더", tag: "edit-ps", kind: "edit", project: id, tab: "edit" }); } catch {}
     return { made: made.map((j) => j.out), notes: (notes.match(/note:"([^"]+)"/g) || []).map((x) => x.slice(6, -1)).filter(Boolean).join(" / "), outputs: listOut(id) };
   });
 
@@ -425,7 +425,7 @@ module.exports = function ({ handle, workspace, invoke, progress, settings }) {
     }
     if (!fs.existsSync(aep)) throw new Error("애프터 이펙트가 프로젝트를 저장하지 못했어요. " + (fails[0] || "") + " [AE_STUCK]");
     if (fails.length === jobs.length) throw new Error("애프터 이펙트에서 장면을 하나도 만들지 못했어요: " + fails[0] + " [AE_STUCK]");
-    try { process.emit("hs-notify", { title: "하이퍼 플로우 · 애프터 이펙트", body: "컴프 " + jobs.length + "개를 담은 프로젝트를 만들었어요. 렌더는 확인 후에 걸어 주세요.", tag: "edit-ae", kind: "edit" }); } catch {}
+    try { process.emit("hs-notify", { title: "하이퍼 플로우 · 애프터 이펙트", body: "컴프 " + jobs.length + "개를 담은 프로젝트를 만들었어요. 렌더는 확인 후에 걸어 주세요.", tag: "edit-ae", kind: "edit", project: id, tab: "edit" }); } catch {}
     let loop = ""; try { loop = fs.readFileSync(aep.replace(/\.aep$/i, "_루프검사.txt"), "utf8"); } catch {}
     return { aep, outputs: listOut(id), fails, loop };
   });
@@ -526,7 +526,7 @@ module.exports = function ({ handle, workspace, invoke, progress, settings }) {
     const xml = path.join(od, unique(od, base + "_프리미어", ".xml"));
     fs.writeFileSync(xml, premiereXml((pj.name || "하이퍼 플로우") + " 컷편집", clips.map((c) => ({ name: c.name, file: c.file, sec: sec || 8 })), 30, W, H), "utf8");
     if (!note && pj.screen && /\d+\s*[x×]\s*\d+/.test(pj.screen) && !SIZE[pj.ratio]) note = "LED 규격(" + pj.screen + ")에는 납품 단계에서 맞춰요.";
-    try { process.emit("hs-notify", { title: "하이퍼 플로우 · 컷편집", body: "장면 " + clips.length + "개를 이어 붙였어요. 05_편집 폴더", tag: "edit-cut", kind: "edit" }); } catch {}
+    try { process.emit("hs-notify", { title: "하이퍼 플로우 · 컷편집", body: "장면 " + clips.length + "개를 이어 붙였어요. 05_편집 폴더", tag: "edit-cut", kind: "edit", project: id, tab: "edit" }); } catch {}
     if (global.HF_TO_WORK) { if (mp4) note += global.HF_TO_WORK(id, mp4, "편집"); global.HF_TO_WORK(id, xml, "편집"); }
     return { mp4, xml, clips: clips.length, total: clips.length * (sec || 8), note };
   });
@@ -614,7 +614,7 @@ var d = File(${jsStr(done2)}); d.open("w"); d.write(made.join("\\n")); d.close()
 app.endSuppressDialogs(false);`);
     await waitFile(done2, 120 * 60000);
     let made = []; try { made = fs.readFileSync(done2, "utf8").split(/\r?\n/).filter(Boolean); } catch {}
-    try { process.emit("hs-notify", { title: "하이퍼 플로우 · 애프터 이펙트", body: "AI 검수 통과 후 렌더를 마쳤어요. 05_편집 폴더", tag: "edit-ae-render", kind: "edit" }); } catch {}
+    try { process.emit("hs-notify", { title: "하이퍼 플로우 · 애프터 이펙트", body: "AI 검수 통과 후 렌더를 마쳤어요. 05_편집 폴더", tag: "edit-ae-render", kind: "edit", project: id, tab: "edit" }); } catch {}
     return Object.assign({ rendered: true, aep: file, outputs: made }, rv);
   });
 

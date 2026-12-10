@@ -64,6 +64,7 @@ function homeTop(p) {
   const ppl = (window.TM && TM.users) || [], own = ppl.find((u) => u.id === p.owner);
   const dots = ppl.slice(0, 3).map((u) => '<i class="hav">' + (window.avatarSvg ? avatarSvg(u.avatar, "happy") : "") + "</i>").join("");
   return '<div class="htop"><span class="hcrumb"><button class="linkbtn" data-act="back">모든 프로젝트</button><i>/</i><b>' + esc(p.name) + '</b></span><span class="sp"></span>' +
+    '<button class="hteam" data-act="projectSettings" title="프로젝트 이름·화면·길이·마감·작업 설명 바꾸기">' + ico("gear") + "설정</button>" +
     '<button class="hteam" data-act="ownerPick" title="담당자 정하기 — 진행 소식이 hyperfactory 메신저로 가요">' + (dots ? '<span class="havs">' + dots + "</span>" : "") + (own ? "담당 " + esc(own.name) : ppl.length ? "팀 " + ppl.length + "명 · 담당자 정하기" : "담당자 정하기") + "</button>" +
     (p.owner ? '<button class="hcirc" data-act="ownerSend" title="담당자에게 진행 상황 · 다음 작업 지시 보내기 (hyperfactory 메신저)">' + ico("send") + "</button>" : "") + '<button class="hcirc" data-act="tourOpen" title="사용 가이드">' + ico("help") + "</button></div>";
 }
@@ -148,20 +149,43 @@ window.tabHome = function () {
   const mode = curMode(), p = S.cur.project;
   if (!mode) {
     const cards = Object.entries(MODES).map(([k, x]) => '<button class="hcard" data-act="modeSet" data-m="' + k + '"><span class="en">' + esc(x.label) + "</span><b>" + esc(x.ko) + "</b><p>" + esc(x.desc) + "</p></button>").join("");
-    return '<div class="home"><div class="crumb">' + esc(p.name) + '</div><h1 class="hh">출력 유형 고르기</h1><p class="sub">고르면 그 일에 맞는 단계로 안내해요. 나중에 다른 출력을 더할 수도 있어요.</p><div class="hcards">' + cards + "</div>" +
+    return '<div class="home"><div class="crumb">' + esc(p.name) + ' <button class="pjset" data-act="projectSettings" title="프로젝트 이름·화면·길이·마감·작업 설명 바꾸기">' + ico("gear") + '설정</button></div>' + readSummary() + '<h1 class="hh">출력 유형 고르기</h1><p class="sub">고르면 그 일에 맞는 단계로 안내해요. 나중에 다른 출력을 더할 수도 있어요.</p><div class="hcards">' + cards + "</div>" +
       '<div class="mhomead">' + (window.adPanel ? adPanel() : "") + "</div></div>";
   }
   const m = MODES[mode];
   const extra = (p.extraModes || []).filter((x) => x !== mode && MODES[x]);
   if (p.kickoff) {
     const c = (window.HF_CATS || []).find((x) => x.k === p.kickoff) || {};
-    return '<div class="home kick"><div class="crumb">' + esc(c.ko || m.ko) + '</div><h1 class="hh">자료를 넣어 주세요</h1>' + kickFlow(p, 0) +
+    return '<div class="home kick"><div class="crumb">' + esc(c.ko || m.ko) + '</div><h1 class="hh">자료를 넣어 주세요</h1>' + kickFlow(p, 0) + readSummary() +
       '<button class="kdrop" data-act="kickDrop"><b>파일을 여기로 끌어다 놓거나 Ctrl+V로 붙여 넣기</b><span>기획서 · 대본 · 레퍼런스 이미지 · 로고 · 도면 — 여러 개 한 번에</span><em>오른쪽 채팅에 한 줄 설명만 적어도 돼요. 자료를 받으면 AD가 기획 정리 카드로 정리하고, 이어서 진행할지 물어봐요.</em></button></div>';
   }
-  return '<div class="home hv">' + homeTop(p) + '<h1 class="hh">' + esc(p.name) + '</h1><p class="sub hsub">' + esc(homeLead(p, m)) + "</p>" + planSummary() + kickFlow(p) + filterRow() + sceneRows() + methodCard(p) +
+  return '<div class="home hv">' + homeTop(p) + '<h1 class="hh">' + esc(p.name) + '</h1><p class="sub hsub">' + esc(homeLead(p, m)) + "</p>" + readSummary() + planSummary() + kickFlow(p) + filterRow() + sceneRows() + methodCard(p) +
     '<details class="hmore2"><summary>다른 출력 더하기</summary><div class="mnext">' + extra.map((x) => btn(MODES[x].label + " · " + MODES[x].ko, "modeSet", { data: { m: x } })).join("") + btn("+ 다른 출력 더하기", "modeAdd", { cls: "ghost" }) + "</div></details></div>";
 };
 
+// ---------- 올린 자료 확인 · 작업 방향 ----------
+const RS = { pid: null, rep: null, at: 0 };
+window.readSummary = readSummary;
+function readSummary() {
+  const pid = S.cur && S.cur.id; if (!pid) return "";
+  if (RS.pid !== pid || Date.now() - RS.at > 15000) { if (RS.pid !== pid) RS.rep = null; RS.pid = pid; RS.at = Date.now(); call("ad:readRep", { id: pid }).then((r) => { const ch = JSON.stringify(r) !== JSON.stringify(RS.rep); RS.rep = r; if (ch && S.tab === "home") render(); }).catch(() => {}); }
+  const j = RS.rep; if (!j) return "";
+  const ds = (j.directions || []).slice(0, 3), imgs = (j.imageUrls || []).slice(0, 8), facts = (j.facts || []).slice(0, 8);
+  return '<section class="rsm"><div class="psm-h"><span class="psm-tag">자료 확인</span><b>올린 자료를 읽고 정리한 작업 방향</b><span class="sp"></span><button class="btn small" data-act="planDocOpen" data-pid="' + esc(pid) + '">문서로 보기</button></div>' +
+    (j.summary ? '<p class="rsm-sum">' + esc(j.summary) + "</p>" : "") +
+    (imgs.length ? '<div class="rsm-imgs">' + imgs.map((u) => '<img src="' + esc(u) + '" alt="" loading="lazy">').join("") + "</div>" : "") +
+    (facts.length ? '<dl class="rsm-facts">' + facts.map((x) => "<dt>" + esc(x.k) + "</dt><dd>" + esc(x.v) + (x.src ? "<small>" + esc(x.src) + "</small>" : "") + "</dd>").join("") + "</dl>" : "") +
+    ((j.unknown || []).length || (j.conflicts || []).length ? '<p class="rsm-need">' + (j.conflicts || []).map((x) => '<em class="bad">' + esc(x) + "</em>").join("") + (j.unknown || []).slice(0, 4).map((x) => "<em>확인 필요 · " + esc(x) + "</em>").join("") + "</p>" : "") +
+    (ds.length ? '<div class="rsm-dirs">' + ds.map((d, k) => '<div class="' + (j.chosen === k ? "on" : "") + '"><i>' + (k + 1) + "안" + (j.chosen === k ? " · 선택함" : "") + "</i><b>" + esc(d.title) + "</b><p>" + esc(d.idea) + "</p>" + (d.why ? '<p class="why">근거: ' + esc(d.why) + "</p>" : "") + (d.look ? '<p class="why">느낌: ' + esc(d.look) + "</p>" : "") +
+      '<div class="row">' + (j.waiting ? '<button class="btn small primary" data-act="wcReadPick" data-pid="' + esc(pid) + '" data-order="' + esc(j.orderId) + '" data-k="' + k + '">이 방향으로 기획</button>' : "") + '<button class="btn small" data-act="rsSketch" data-k="' + k + '" title="생성 전에 승인을 받아요">시안 이미지로 보기</button></div></div>').join("") + "</div>" : "") +
+    "</section>";
+}
+Object.assign(ACT, {
+  async rsSketch(d) {
+    const k = Number(d.k) || 0, dd = ((RS.rep || {}).directions || [])[k]; if (!dd || !S.cur) return;
+    try { await call("ad:order", { id: S.cur.id, text: (k + 1) + "안 「" + dd.title + "」 방향의 시안 이미지 2장을 만들어줘. 방향: " + dd.idea + (dd.look ? " / 느낌: " + dd.look : "") + ". 생성 전에 승인 받아줘." }); toast("AD에게 시안 이미지를 부탁했어요. 승인 카드가 뜨면 확인해 주세요."); render(); } catch (e) { toast(e.message || String(e), true); }
+  },
+});
 // ---------- 기획안 요약: 기획이 끝나면 개요 맨 위에 대략 (자세한 건 아래·기획안 열기) ----------
 function planSummary() {
   const os = (window.HM && HM.pid === (S.cur && S.cur.id) && HM.orders) || [];
@@ -240,6 +264,13 @@ function newProduction(preset) {
       '<div class="npcs" id="npCats">' + cards() + "</div>" +
       '<div class="npf"><span class="npfh">분야</span><div class="npfs" id="npFields">' + fields() + "</div></div>" +
       '<div class="npf"><span class="npfh">해상도</span><div class="npfs" id="npRes">' + ["2K", "4K", "8K"].map((r) => '<button type="button" class="npfc' + (r === res ? " on" : "") + '" data-r="' + r + '">' + r + "</button>").join("") + '</div><em class="npresnote" id="npResNote"></em></div>' +
+      '<details class="npmore"><summary>세부 설정 (선택) — 화면 규격 · 길이 · 마감 · 클라이언트 · 작업 설명</summary><div class="npmg">' +
+        '<label>화면 규격' + (window.sizeInput ? sizeInput("npScr", "") : '<input id="npScrW">') + '</label>' +
+        '<label>길이 (초)<input id="npSec" type="number" min="0" step="1" placeholder="예: 180"></label>' +
+        '<label>마감<input id="npDue" type="date"></label>' +
+        '<label>행사·클라이언트<input id="npClient" placeholder="예: 전남광주 관광국"></label>' +
+        '<label class="w">작업 설명<textarea id="npIntent" rows="2" placeholder="무엇을 왜 만드는지 한두 줄 (자료를 넣으면 AD가 채워요)"></textarea></label>' +
+        '<p class="npmh">나중에도 프로젝트 화면 위 「설정」에서 이름까지 모두 바꿀 수 있어요.</p></div></details>' +
       '<div class="npqrow"><input id="npName" placeholder="이름 (비워 두면 종류와 날짜로 지어요)"><button class="btn primary big" id="npYes">시작하기 →</button></div>' +
       '<p class="npqhint">분야를 고르면 화면 비율과 기획 방식이 그 분야에 맞춰져요. 길이 · 세부 사항은 자료와 대화로 맞춰요. <button class="linkbtn" id="npNo">취소</button></p></div>', "npq-dlg");
     const bindF = () => m.querySelectorAll("#npFields .npfc").forEach((b) => (b.onclick = () => { if (b.dataset.s != null) sub = sub === b.dataset.s ? "" : b.dataset.s; else { field = b.dataset.f; sub = ""; } $("#npFields", m).innerHTML = fields(); bindF(); }));
@@ -255,9 +286,11 @@ function newProduction(preset) {
       const d = new Date(), t = (n) => String(n).padStart(2, "0");
       const short = (k) => (CATS.find((x) => x.k === k) || c).ko.split("·")[0].replace(/\s+/g, "");
       const name = ($("#npName", m).value || "").trim() || list.map(short).join("+") + "_" + t(d.getHours()) + t(d.getMinutes());
+      const scr = window.whVal ? whVal("npScr") : "", sec = Number(($("#npSec", m) || {}).value) || 0, due = ($("#npDue", m) || {}).value || "", client = (($("#npClient", m) || {}).value || "").trim(), intent = (($("#npIntent", m) || {}).value || "").trim();
       closeDialog();
       const F = PFIELDS.find((x) => x.k === field) || {};
-      resolve({ name, mode: c.mode, cat: c.k, cats: list, field: sub ? field + "·" + sub : field, ratio: F.ratio || "", resolution: res, screen: "", seconds: 0, due: "", folder: "", visibility: "private", intent: "", files: [], method: c.mode === "plan" ? "" : "ai" });
+      const sm = /^(\d+)x(\d+)$/.exec(scr), gcd = (a, b) => (b ? gcd(b, a % b) : a), rat = sm ? (() => { const g = gcd(+sm[1], +sm[2]); return sm[1] / g + ":" + sm[2] / g; })() : "";
+      resolve({ name, mode: c.mode, cat: c.k, cats: list, field: sub ? field + "·" + sub : field, ratio: rat || F.ratio || "", resolution: res, screen: scr, seconds: sec, due, client, folder: "", visibility: "private", intent, files: [], method: c.mode === "plan" ? "" : "ai" });
     };
     bind();
     $("#npYes", m).onclick = go;
@@ -288,7 +321,7 @@ Object.assign(ACT, {
   async modeNew(d) {
     const w = await newProduction(d && d.m); if (!w) return;
     let id;
-    try { id = await call("project:create", { data: { name: w.name, mode: w.mode, cat: w.cat, cats: w.cats || [w.cat], kickoff: w.cat, field: w.field, method: w.method, ratio: w.ratio, resolution: w.resolution || "2K", screen: w.screen, intent: w.intent, seconds: w.seconds || undefined, due: w.due, genre: "", styles: [] } }); }
+    try { id = await call("project:create", { data: { name: w.name, mode: w.mode, cat: w.cat, cats: w.cats || [w.cat], kickoff: w.cat, field: w.field, method: w.method, ratio: w.ratio, resolution: w.resolution || "2K", screen: w.screen, intent: w.intent, seconds: w.seconds || undefined, due: w.due, client: w.client || "", genre: "", styles: [] } }); }
     catch (e) { toast(e.message || String(e), true); return; }
     S.projects = await call("projects:list");
     S.tab = "home"; S.sec = 0;

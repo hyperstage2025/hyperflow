@@ -443,15 +443,17 @@ class Gemini extends Site {
     if (r === "nobtn" || r === "noitem") throw new Error(r === "nobtn" ? "모드 버튼을 찾지 못함" : "모드 항목을 찾지 못함");
     this.log("· Gemini 모드: " + mode);
   }
-  async newChat() {
+  async newChat(url) {
     // 기획·글은 뒤에서: 창을 앞으로 띄우지 않는다 (로그인이 필요할 때만 [Gemini 열기]에서 앞으로)
     await this.page(true);
-    this.step = "새 대화 열기";
-    await this.goto(this.home);
+    this.step = url ? "프로젝트 대화 열기" : "새 대화 열기";
+    await this.goto(url || this.home);
     await this.dismissGeminiPopups();
     const ok = await this.waitUntil(G.editor, [], 30000);
     const st = await this.run(G.state);
-    if (st.signIn) throw new Error("Gemini 창에서 구글 로그인이 필요합니다. 열린 창에서 로그인한 뒤 다시 실행하세요.");
+    // 로그인 안 된 Gemini는 소개 화면(가입·로그인 링크)이 뜬다 — 버튼 글자만이 아니라 링크 주소로도 본다
+    const out = await this.run(() => !!document.querySelector("a[href*='accounts.google.com/ServiceLogin'], a[href*='accounts.google.com/v3/signin'], a[href*='/signin']") && !document.querySelector("a[href*='SignOutOptions'], a[aria-label*='Google 계정'], a[aria-label*='Google Account']")).catch(() => false);
+    if (st.signIn || out) throw new Error("Gemini 창에서 구글 로그인이 필요합니다. 열린 창에서 로그인한 뒤 다시 실행하세요.");
     if (!ok) throw new Error("Gemini 입력칸을 찾지 못했습니다. Gemini 창을 확인하세요.");
   }
 
@@ -510,17 +512,43 @@ class Gemini extends Site {
     return st;
   }
 
-  // 글 답변 (기획 담당)
-  ask(prompt, { images, timeoutMs, mode } = {}) {
-    return this.queue(async () => {
-      try { require("./usage").inc("gemini"); } catch {}
-      await this.newChat();
-      if (mode) await this.setMode(mode).catch((e) => this.log("· Gemini 모드를 바꾸지 못해 기본으로 진행해요 (" + e.message + ")"));
-      await this.upload((images || []).filter((f) => fs.existsSync(f)).slice(0, 10));
-      const st = await this.sendAndWait(prompt, timeoutMs || 420000, false);
-      if (!st.text) throw new Error("Gemini 답변을 읽지 못했습니다.");
-      return st.text;
-    });
+  // 글 답변 (기획 담당) — 프로젝트 여러 개가 동시에 물어도 서로 기다리지 않게 탭을 나눠 쓴다 (최대 3개)
+  ask(prompt, opts = {}) {
+    if (this.isWorker) return this.askHere(prompt, opts);
+    return this.withWorker((w) => w.askHere(prompt, opts));
+  }
+  async withWorker(fn) {
+    this.pool = this.pool || [];
+    let slot;
+    for (;;) {
+      slot = this.pool.find((x) => !x.busy);
+      if (slot) break;
+      if (this.pool.length < 3) { slot = { w: this.worker("ask" + (this.pool.length + 1)), busy: false }; slot.w.kind = "ask"; this.pool.push(slot); break; }
+      await sleep(400);
+    }
+    slot.busy = true;
+    try { return await fn(slot.w); } finally { slot.busy = false; }
+  }
+  async askHere(prompt, { images, timeoutMs, mode, url } = {}) {
+    try { require("./usage").inc("gemini"); } catch {}
+    for (let tryNo = 1; ; tryNo++) {
+      try {
+        await this.newChat(tryNo === 1 ? url : "");
+        if (mode) await this.setMode(mode).catch((e) => this.log("· Gemini 모드를 바꾸지 못해 기본으로 진행해요 (" + e.message + ")"));
+        await this.upload((images || []).filter((f) => fs.existsSync(f)).slice(0, 10));
+        const st = await this.sendAndWait(prompt, timeoutMs || 420000, false);
+        if (!st.text) throw new Error("Gemini 답변을 읽지 못했습니다.");
+        return st.text;
+      } catch (e) {
+        // 무엇이 보였는지 남긴다 (앱 데이터 폴더 › 진단) — 원인을 추측하지 않고 화면으로 확인하게
+        try { const dir = require("path").join(require("./platform").appDataDir("진단")); const b = await this.snapshot(dir, "기획_" + tryNo, e); if (b) this.log("· Gemini 진단 기록: 진단/" + b); } catch {}
+        if (/로그인/.test(e.message || "") || tryNo >= 2) throw e;
+        // 탭이 멈췄거나 덜 열린 경우: 그 탭을 닫고 새 탭으로 한 번 더
+        this.log("· Gemini 화면이 준비되지 않아 새 탭으로 다시 열어요…");
+        try { if (this.targetId && this.cdp) await this.cdp.send("Target.closeTarget", { targetId: this.targetId }); } catch {}
+        this.targetId = null; this.session = null;
+      }
+    }
   }
 
   // 이미지 생성 (Gemini 앱의 이미지 생성 = Nano Banana) → {buffer, ext}

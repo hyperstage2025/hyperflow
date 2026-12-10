@@ -104,15 +104,9 @@ const CH = (window.CH = { open: false, msgs: [], busy: false, orders: {}, target
   window.rsInSide = () => !rsHere();
   let lastRs = null;
   function syncSide() { const r = rsHere(); if (lastRs !== null && r !== lastRs && window.render) { lastRs = r; return setTimeout(() => window.render(), 0); } lastRs = r; }
-  function armIdle() {
-    clearTimeout(idleT);
-    if (CH.pin || !CH.open) return;
-    idleT = setTimeout(() => {
-      const t = el.querySelector("#wcText"), focused = el.contains(document.activeElement);
-      if (hover || focused || CH.busy || (t && t.value.trim())) return armIdle();
-      CH.open = false; paint();
-    }, 25000);
-  }
+  // 한 번 펼친 명령창은 사용자가 닫을 때까지 그대로 둔다 — 예전엔 25초 동안 손대지 않으면 저절로 접혀
+  // 화면 아래 작은 막대로 내려가 버렸다 (꺼진 것처럼 보임)
+  function armIdle() { clearTimeout(idleT); if (CH.open) store("hfWcOpen", "1"); }
   function openPanel(tab) { if (tab) { CH.tab = tab; store("hfWcTab", tab); } CH.open = true; store("hfWcOpen", "1"); paint(); armIdle(); }
   window.wchatOpen = openPanel;
   el.addEventListener("mouseenter", () => { hover = true; });
@@ -229,7 +223,7 @@ const CH = (window.CH = { open: false, msgs: [], busy: false, orders: {}, target
     t.oninput = () => { CH.draft = t.value; t.style.height = "auto"; t.style.height = Math.min(160, t.scrollHeight) + "px"; };
     t.onfocus = () => clearTimeout(idleT);
     t.onblur = () => { armIdle(); if (CH.pending) { CH.pending = false; setTimeout(() => { if (!typing()) paint(); }, 0); } };
-    t.onkeydown = (e) => { if (e.key === "Enter" && !e.shiftKey && !e.isComposing) { e.preventDefault(); ACT.wcSend(); } if (e.key === "Escape") { t.blur(); if (!CH.pin) { CH.open = false; paint(); } } };
+    t.onkeydown = (e) => { if (e.key === "Enter" && !e.shiftKey && !e.isComposing) { e.preventDefault(); ACT.wcSend(); } if (e.key === "Escape") { t.blur(); } };
     t.style.height = "auto"; t.style.height = Math.min(160, t.scrollHeight) + "px";
     const sel = el.querySelector("#wcTarget"); if (sel) sel.onchange = () => { CH.target = sel.value; paint(); };
     const box = el.querySelector("#wcMsgs"); if (box) box.scrollTop = box.scrollHeight;
@@ -292,20 +286,27 @@ const CH = (window.CH = { open: false, msgs: [], busy: false, orders: {}, target
       const um = { role: "user", text: text || "첨부한 파일 확인해 줘", pid, files };
       CH.draft = ""; CH.att.forEach((a) => { if (a.thumb) try { URL.revokeObjectURL(a.thumb); } catch {} }); CH.att = []; CH.open = true; CH.tab = "work"; if (t) t.value = "";
       // 답변을 기다리는 중에도 막지 않는다 — 덧붙인 말은 화면에 바로 보이고, 지금 답이 끝나면 이어서 전달된다
-      if (CH.busy) { um.queued = true; (CH.queue = CH.queue || []).push({ pid, text, files, um }); CH.msgs.push(um); paint(); const n = el.querySelector("#wcText"); if (n) n.focus(); return; }
+      // 프로젝트마다 따로 돈다: 다른 프로젝트의 답을 기다리지 않는다. 같은 프로젝트에 덧붙인 말만 그 답이 끝나면 이어서 전달
+      const key = pid || "_"; CH.inflight = CH.inflight || {}; CH.queues = CH.queues || {};
+      const allQueued = () => Object.values(CH.queues).flat().map((q) => q.um);
+      if (CH.inflight[key]) { um.queued = true; (CH.queues[key] = CH.queues[key] || []).push({ pid, text, files, um }); CH.msgs.push(um); paint(); const n = el.querySelector("#wcText"); if (n) n.focus(); return; }
+      CH.inflight[key] = true;
       CH.msgs.push(um); CH.busy = true; paint(); clearTimeout(idleT);
+      { const n = el.querySelector("#wcText"); if (n) n.focus(); }
       let job = { pid, text, files };
       while (job) {
         try {
           const msgs = await call("work:send", { pid: job.pid, text: job.text, files: job.files, logs: (GEN.log || []).slice(-30) });
-          CH.msgs = msgs.concat((CH.queue || []).map((q) => q.um)); // 아직 안 보낸 덧붙인 말은 계속 보이게
+          // 다른 프로젝트에 보낸 말이 아직 답을 기다리는 중이면 그것도 화면에 남겨 둔다
+          const pend = CH.msgs.filter((m) => m.role === "user" && !m.id && !m.queued && (m.pid || "_") !== key && CH.inflight[m.pid || "_"] && !msgs.some((x) => x.role === "user" && x.text === m.text && (x.pid || null) === (m.pid || null)));
+          CH.msgs = msgs.concat(pend, allQueued()); // 아직 안 보낸 덧붙인 말은 계속 보이게
           const last = msgs[msgs.length - 1];
           if (last && last.pid && last.order) { try { CH.orders[last.pid] = await call("ad:list", { id: last.pid }); } catch {} }
           if (S.cur && last && last.pid === S.cur.id && S.cur.project && S.cur.project.kickoff) { try { const d = await call("project:read", { id: S.cur.id }); if (d && d.project) { S.cur.project = d.project; render(); } } catch {} }
           if (last && last.opened) { S.projects = await call("projects:list").catch(() => S.projects); if (!S.cur || S.cur.id !== last.opened || S.view !== "project") { if (typing() && (CH.draft || "").trim()) toast("프로젝트가 준비됐어요. 입력을 마치면 채팅의 '열기'로 들어가요."); else await openProject(last.opened).catch(() => {}); } }
         } catch (e) { CH.msgs.push({ role: "assistant", text: "처리하지 못했어요: " + (e.message || e) }); }
         // 기다리는 동안 덧붙인 말이 있으면 한 번에 묶어 이어서 보낸다
-        const q = (CH.queue || []).splice(0);
+        const q = (CH.queues[key] || []).splice(0);
         if (q.length) {
           const qt = q.map((x) => x.text).filter(Boolean);
           job = { pid: q[q.length - 1].pid, text: (qt.length > 1 ? "(앞 답변 중에 덧붙인 말)\n" + qt.map((x) => "· " + x).join("\n") : qt[0] || ""), files: q.flatMap((x) => x.files || []) };
@@ -313,8 +314,8 @@ const CH = (window.CH = { open: false, msgs: [], busy: false, orders: {}, target
           paint();
         } else job = null;
       }
-      CH.busy = false; CH.open = true; paint(); armIdle();
-      const n = el.querySelector("#wcText"); if (n) n.focus();
+      delete CH.inflight[key]; CH.busy = Object.keys(CH.inflight).length > 0; CH.open = true; paint(); if (!CH.busy) armIdle();
+      const n = el.querySelector("#wcText"); if (n && !typing()) n.focus();
     },
     async wcOpen(d) { await openProject(d.pid); },
     async wcDraw(d) { await useProject(d.pid); await ACT.adDraw({ order: d.order }); CH.orders[d.pid] = HM.orders; paint(); },
@@ -363,7 +364,8 @@ const CH = (window.CH = { open: false, msgs: [], busy: false, orders: {}, target
   window.onAdEvent = (d) => { if (oAd) oAd(d); if (d && d.project && (CH.orders[d.project] || CH.msgs.some((m) => m.pid === d.project))) call("ad:list", { id: d.project }).then((os) => { const before = summary().wait; CH.orders[d.project] = os; paintMsgs(summary().wait > before); }).catch(() => {}); };
   // 하이퍼 팩토리: 하이퍼 플로우 쪽 진행 소식을 몇 초마다 받아 온다
   if (window.HF_APP === "factory") setInterval(() => { if (document.getElementById("fxAd") && !CH.busy) { window.onWchatEvent(); const pids = Object.keys(CH.orders); pids.forEach((p) => call("ad:list", { id: p }).then((os) => { CH.orders[p] = os; }).catch(() => {})); } }, 3000);
-  window.onWchatEvent = () => { if (CH.busy) return; call("work:history").then((a) => { const more = a.length > CH.msgs.length; CH.msgs = a; paintMsgs(more); }).catch(() => {}); };
+  // 답을 기다리는 중이어도 다른 프로젝트 소식은 바로 반영 — 아직 서버에 안 들어간 내 말·덧붙인 말은 남겨 둔다
+  window.onWchatEvent = () => { call("work:history").then((a) => { const loc = CH.busy ? CH.msgs.filter((m) => m.role === "user" && !m.id && !a.some((x) => x.role === "user" && x.text === m.text && (x.pid || null) === (m.pid || null))) : []; const more = a.length > CH.msgs.length - loc.length; CH.msgs = a.concat(loc); paintMsgs(more); }).catch(() => {}); };
   // 메신저: 대화 열기는 오른쪽 패널의 메신저 칸에서
   if (typeof window.teamOpen === "function") { const _to = window.teamOpen; window.teamOpen = function (k) { if (visible()) { CH.open = true; CH.tab = "msg"; paint(); } return _to.apply(this, arguments); }; }
   const _te = window.onTeamEvent;

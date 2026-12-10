@@ -70,6 +70,34 @@ function claudeAuth() {
     return { found: true, loggedIn: null };
   }
 }
+// 앱을 멈추지 않는 상태 확인 — PATH 다시 읽기·로그인 확인을 모두 뒤에서 (윈도우에서 한 번에 몇 초씩 걸리던 부분)
+const { execFile } = require("child_process");
+const execA = (cmd, args, o) => new Promise((ok) => execFile(cmd, args, Object.assign({ encoding: "utf8", windowsHide: true }, o), (e, out, err) => ok({ e, out: String(out || ""), err: String(err || "") })));
+let pathAt = 0;
+async function refreshPathAsync() {
+  if (Date.now() - pathAt < 60000) return; pathAt = Date.now();
+  let dirs = [];
+  if (isWin) { const r = await execA("reg", ["query", "HKCU\\Environment", "/v", "Path"], { timeout: 5000 }); const m = /Path\s+REG_(?:EXPAND_)?SZ\s+(.+)/i.exec(r.out); if (m) dirs = m[1].split(";").map((d) => d.replace(/%([^%]+)%/g, (_, v) => process.env[v] || "")).filter(Boolean); }
+  else { const shell = fs.existsSync("/bin/zsh") ? "/bin/zsh" : "/bin/bash"; const r = await execA(shell, ["-lic", "echo __P__$PATH"], { timeout: 8000 }); const m = /__P__(.*)/.exec(r.out); if (m) dirs = m[1].trim().split(":"); }
+  addToPath(dirs.concat([path.join(home, ".local", "bin"), path.join(home, ".codex", "bin")]));
+}
+let authCache = { at: 0, v: null };
+async function claudeAuthAsync() {
+  const exe = planner.findClaude();
+  if (!exe) return { found: false, loggedIn: false };
+  if (authCache.v && Date.now() - authCache.at < 60000) return authCache.v;
+  const r = await execA(exe, ["auth", "status", "--json"], { timeout: 15000, shell: /\.cmd$/i.test(exe) });
+  let v;
+  try { const j = JSON.parse(r.out.slice(r.out.indexOf("{"))); v = { found: true, loggedIn: !!j.loggedIn, method: j.authMethod || "", email: j.email || j.account || "" }; }
+  catch { v = /"loggedIn"\s*:\s*false/.test(r.out + r.err) ? { found: true, loggedIn: false } : { found: true, loggedIn: null }; }
+  authCache = { at: Date.now(), v };
+  return v;
+}
+async function statusAsync() {
+  await refreshPathAsync();
+  const [cx, cl] = await Promise.all([codex.statusAsync(true), claudeAuthAsync()]);
+  return { platform: process.platform, chrome: chromePath(), claude: cl, codex: { found: cx.found, loggedIn: cx.loggedIn, account: cx.account || "" } };
+}
 function status() {
   refreshPath();
   const cx = codex.status(true);
@@ -141,4 +169,4 @@ function sendClaudeCode(code) {
 }
 function cancelClaudeLogin() { if (claudeLogin) { try { claudeLogin.child.kill(); } catch {} claudeLogin = null; } return true; }
 
-module.exports = { status, installClaude, installCodex, startClaudeLogin, sendClaudeCode, cancelClaudeLogin, refreshPath };
+module.exports = { status, statusAsync, installClaude, installCodex, startClaudeLogin, sendClaudeCode, cancelClaudeLogin, refreshPath };

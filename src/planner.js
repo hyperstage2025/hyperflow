@@ -202,9 +202,20 @@ function status(force) {
   }
   return { found: !!exe, path: exe || "", version, busy: active >= MAX_PARALLEL, active };
 }
+// 앱을 멈추지 않는 버전 확인
+let verJob = null;
+function statusAsync(force) {
+  const exe = findClaude();
+  if (!exe || (!force && verCache.exe === exe && Date.now() - verCache.at < 600000)) return Promise.resolve(status(false));
+  if (!verJob) verJob = new Promise((ok) => {
+    const { execFile } = require("child_process");
+    execFile(exe, ["--version"], { encoding: "utf8", windowsHide: true, timeout: 8000, shell: /\.cmd$/i.test(exe) }, (e, out) => { verCache = { exe, at: Date.now(), version: String(out || "").trim() }; ok(); });
+  }).finally(() => { verJob = null; });
+  return verJob.then(() => status(false));
+}
 
 // Gemini(웹, 구글 구독) — genflow.js가 브라우저와 함께 연결해 준다
 let gemini = null;
 function setGemini(g) { gemini = g; }
 
-module.exports = { run, runPrompt, status, findClaude, extractJson, RULES, setGemini };
+module.exports = { run, runPrompt, status, statusAsync, findClaude, extractJson, RULES, setGemini };

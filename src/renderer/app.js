@@ -116,6 +116,7 @@ function onEvent(e) {
     if (d && typeof d === "object" && d.type === "caps") { if (window.onCapsEvent) window.onCapsEvent(d.caps); return; }
     if (d && typeof d === "object" && d.type === "trends") { if (window.onTrendsEvent) window.onTrendsEvent(d); return; }
     if (d && typeof d === "object" && d.type === "fun") { if (window.onFunEvent) window.onFunEvent(d); return; }
+    if (d && typeof d === "object" && d.type === "notify") { if (window.onNotifyEvent) window.onNotifyEvent(d); return; }
     if (d && typeof d === "object" && d.type === "taste") { if (window.TST) window.TST.v = d.taste; if (S.view === "taste") render(); return; }
     if (typeof d === "string" && window.onProgressText) window.onProgressText(d);
     $("#busyText").textContent = d;
@@ -404,6 +405,7 @@ const TAB_SUB = {
 function viewProject() {
   const pages = { setup: () => { if (GEN.sec || S.setupStay) { S.setupStay = true; return tabSetup(); } S.tab = "home"; if (window.CH) { CH.open = true; CH.tab = "work"; } return tabHome(); }, pick: () => tabPick(), direct: () => tabDirect(), dash: tabDash, plan: tabPlan, bible: tabBible, scenes: tabScenes, queue: tabQueue, videos: () => tabVideos(), cands: tabCands, acuts: tabAcuts, concept: tabConcept, board: tabBoard, video: tabVideo, stage3d: () => tabStage3d(), deliver: tabDeliver };
   pages.home = () => tabHome();
+  { const sc = pages.scenes; pages.scenes = () => { const r = window.readSummary ? readSummary() : ""; return (r ? '<details class="rsfold"><summary>자료 확인 · 작업 방향 다시 보기</summary>' + r + "</details>" : "") + sc(); }; }
   if (window.tabCad) pages.cad = () => tabCad();
   if (window.tabPlan2) pages.plan2 = () => tabPlan2();
   if (window.tabEdit) pages.edit = () => tabEdit();
@@ -413,7 +415,7 @@ function viewProject() {
   if (S.tab === "home") return tabHome();
   if (S.tab === "cad" && window.tabCad) return tabCad();
   if (S.tab === "plan2" && window.tabPlan2) return tabPlan2();
-  const head = '<header class="phead"><div><div class="crumb">' + esc(S.cur.project.name) + "</div><h1>" + (window.modeTitle ? modeTitle(S.tab) : TAB_TITLE[S.tab]) + "</h1>" + (TAB_SUB[S.tab] ? '<p class="sub">' + TAB_SUB[S.tab] + "</p>" : "") + "</div>" +
+  const head = '<header class="phead"><div><div class="crumb">' + esc(S.cur.project.name) + ' <button class="pjset" data-act="projectSettings" title="프로젝트 이름·화면·길이·마감·작업 설명 바꾸기" aria-label="프로젝트 설정">' + ico("gear") + "설정</button></div><h1>" + (window.modeTitle ? modeTitle(S.tab) : TAB_TITLE[S.tab]) + "</h1>" + (TAB_SUB[S.tab] ? '<p class="sub">' + TAB_SUB[S.tab] + "</p>" : "") + "</div>" +
     '<div class="row">' + (S.tab === "pick" && window.simpleActions ? simpleActions("pick") : typeof pageActions === "function" ? pageActions(S.tab) : "") + (S.cur.project && S.cur.project.folder ? '<button class="btn ghost" data-act="openFolder" title="' + esc(S.cur.project.folder) + '">' + ico("folder") + "폴더</button>" : '<button class="btn ghost" data-act="pfSet" title="이 프로젝트의 작업 폴더를 연결해요">' + ico("folder") + "폴더 연결</button>") + "</div></header>";
   return head + (window.adBanner ? adBanner() : "") + (window.suggestBar ? suggestBar() : "") + pages[S.tab]() + (window.modeNextBar ? modeNextBar() : "");
 }
@@ -628,23 +630,52 @@ async function generateVideos(cuts) {
   await reloadProject();
 }
 
-function newProjectDialog() {
-  const m = dialogBox('<h3>새 프로덕션</h3><label class="f"><span>프로젝트 이름</span><input type="text" id="npName" placeholder="예: 목포 문화유산 야행"></label>' +
-    '<label class="f"><span>장르</span><select id="npGenre"><option value="">선택 안 함</option>' + S.presets.genres.map((g) => "<option>" + esc(g.name) + "</option>").join("") + "</select></label>" +
-    '<div class="row end"><button class="btn" id="npNo">취소</button><button class="btn primary" id="npYes">만들기</button></div>');
-  $("#npNo", m).onclick = closeDialog;
-  $("#npYes", m).onclick = async () => {
-    const name = $("#npName", m).value.trim();
+// 프로젝트 설정: 만들 때와 그 뒤에 언제든 — 이름·장르·화면·길이·마감·작업 설명을 같은 창에서 바꾼다
+const PJ_FIELDS = [["intent", "기획 의도", "어떤 장면·분위기를 만들지"], ["purpose", "목적·쓰임", "어디에 어떻게 쓰일지 (행사 오프닝, LED 배경 등)"], ["must", "꼭 넣을 것", "반드시 들어가야 할 요소"], ["avoid", "피할 것", "넣지 말아야 할 것"]];
+function projectDialog(p, isNew) {
+  p = p || {};
+  const m = dialogBox('<h3>' + (isNew ? "새 프로덕션" : "프로젝트 설정") + '</h3><div class="pjd">' +
+    '<label class="f"><span>프로젝트 이름</span><input type="text" id="pjName" value="' + esc(p.name || "") + '" placeholder="예: 목포 문화유산 야행"></label>' +
+    '<div class="pjd2"><label class="f"><span>장르</span><select id="pjGenre"><option value="">선택 안 함</option>' + (S.presets.genres || []).map((g) => "<option" + (g.name === p.genre ? " selected" : "") + ">" + esc(g.name) + "</option>").join("") + "</select></label>" +
+    '<label class="f"><span>행사·클라이언트</span><input type="text" id="pjClient" value="' + esc(p.client || "") + '" placeholder="예: 전남광주 관광국"></label></div>' +
+    '<label class="f"><span>화면 규격 (출력 해상도)</span><div class="whrow">' + sizeInput("pjScr", p.screen) + SCREEN_PRESETS.map(([v, l]) => '<button class="chip" data-pjscr="' + v + '">' + l + "</button>").join("") + "</div></label>" +
+    '<div class="pjd3"><label class="f"><span>비율</span><input type="text" id="pjRatio" value="' + esc(p.ratio || "16:9") + '" placeholder="16:9"></label>' +
+    '<label class="f"><span>길이 (초)</span><input type="text" inputmode="numeric" id="pjSec" value="' + esc(p.seconds || "") + '" placeholder="30"></label>' +
+    '<label class="f"><span>마감</span><input type="date" id="pjDue" value="' + esc(/^\d{4}-\d{2}-\d{2}$/.test(p.due || "") ? p.due : "") + '"></label></div>' +
+    PJ_FIELDS.map(([k, l, ph]) => '<label class="f"><span>' + l + '</span><textarea id="pj_' + k + '" rows="2" placeholder="' + esc(ph) + '">' + esc(p[k] || "") + "</textarea></label>").join("") +
+    (isNew ? "" : '<div class="pjwin"><b>이 프로젝트의 생성 창</b><p>프로젝트마다 따로 써요. 비워 두면 처음 생성할 때 이 프로젝트 전용 Flow 프로젝트를 새로 만들어 연결해요.</p>' +
+      '<label class="f"><span>Flow 프로젝트 주소 (이미지·영상)</span><div class="pjwr"><input type="text" id="pjFlow" placeholder="https://flow.google.com/project/…"><button class="btn small" id="pjFlowNew" title="이 프로젝트 전용 Flow 프로젝트를 지금 새로 만들어 연결해요">새로 만들기</button></div></label><p class="pjwarn" id="pjFlowWarn" hidden></p>' +
+      '<label class="f"><span>Gemini 대화 주소 (기획 · 선택)</span><input type="text" id="pjGem" placeholder="비우면 일마다 새 대화 · 예: https://gemini.google.com/app/…"></label>' +
+      '<p class="pjnote">ChatGPT · Claude는 창 없이 일마다 따로 돌아서 프로젝트끼리 섞이지 않아요.</p></div>') +
+    '</div><div class="row end"><button class="btn" id="pjNo">취소</button><button class="btn primary" id="pjYes">' + (isNew ? "만들기" : "저장") + "</button></div>");
+  m.querySelectorAll("[data-pjscr]").forEach((b) => (b.onclick = (e) => { e.preventDefault(); const [w, h] = b.dataset.pjscr.split("x"); $("#pjScrW", m).value = w; $("#pjScrH", m).value = h; const g = (a, c) => { while (c) { a = a % c; [a, c] = [c, a]; } return a; }; const d = g(+w, +h); $("#pjRatio", m).value = (w / d) + ":" + (h / d); }));
+  $("#pjNo", m).onclick = closeDialog;
+  let win0 = null;
+  if (!isNew && S.cur) {
+    const showWin = (w) => { win0 = w; $("#pjFlow", m).value = w.flowUrl || ""; $("#pjGem", m).value = w.gemUrl || ""; const wn = $("#pjFlowWarn", m); if (w.flowShared && w.flowShared.length) { wn.hidden = false; wn.textContent = "이 Flow 창을 다른 프로젝트(" + w.flowShared.slice(0, 3).join(", ") + (w.flowShared.length > 3 ? " 외 " + (w.flowShared.length - 3) + "개" : "") + ")도 같이 쓰고 있어요. [새로 만들기]를 누르면 이 프로젝트만 따로 써요. (이미 만든 결과는 그대로 남아요)"; } else wn.hidden = true; };
+    call("gen:windows", { id: S.cur.id }).then(showWin).catch(() => {});
+    $("#pjFlowNew", m).onclick = async (e) => { e.preventDefault(); const b = e.currentTarget; b.disabled = true; b.textContent = "만드는 중…"; try { await call("gen:newFlowFor", { id: S.cur.id }); showWin(await call("gen:windows", { id: S.cur.id })); toast("이 프로젝트 전용 Flow 프로젝트를 만들어 연결했어요."); } catch (er) { toast(er.message || String(er), true); } b.disabled = false; b.textContent = "새로 만들기"; };
+  }
+  $("#pjYes", m).onclick = async () => {
+    const name = $("#pjName", m).value.trim();
     if (!name) return toast("프로젝트 이름을 입력하세요.", true);
-    const id = await call("project:create", { data: { name, genre: $("#npGenre", m).value, styles: [], seconds: 30, ratio: "16:9" } });
-    closeDialog();
-    S.projects = await call("projects:list");
-    S.tab = "home";
-    await openProject(id);
+    const v = { name, genre: $("#pjGenre", m).value, client: $("#pjClient", m).value.trim(), screen: whVal("pjScr") || p.screen || "", ratio: $("#pjRatio", m).value.trim() || "16:9", seconds: Number(String($("#pjSec", m).value).replace(/[^\d.]/g, "")) || p.seconds || 30, due: $("#pjDue", m).value || p.due || "" };
+    for (const [k] of PJ_FIELDS) v[k] = $("#pj_" + k, m).value.trim();
+    try {
+      if (isNew) {
+        const id = await call("project:create", { data: Object.assign({ styles: [] }, v) });
+        closeDialog(); S.projects = await call("projects:list"); S.tab = "home"; await openProject(id);
+      } else {
+        if (win0) { const fu = $("#pjFlow", m).value.trim(), gu = $("#pjGem", m).value.trim(); if (fu !== (win0.flowUrl || "") || gu !== (win0.gemUrl || "")) await call("gen:setWindows", { id: S.cur.id, flowUrl: fu, gemUrl: gu }); }
+        const d = await call("project:read", { id: S.cur.id }); const pj = Object.assign(d.project || d, v);
+        await call("project:save", { id: S.cur.id, project: pj }); S.cur.project = pj; S.projects = await call("projects:list").catch(() => S.projects);
+        closeDialog(); toast("프로젝트 설정을 저장했어요."); render();
+      }
+    } catch (e) { toast(e.message || String(e), true); }
   };
-  $("#npName", m).focus();
+  $("#pjName", m).focus();
 }
-
+function newProjectDialog() { projectDialog({ ratio: "16:9", seconds: 30 }, true); }
 // ---------- artwork tools (local, nothing is generated) ----------
 const ratioOf = (r) => { const m = String(r || "16:9").split(":").map(Number); return m[0] > 0 && m[1] > 0 ? m[0] / m[1] : 16 / 9; };
 const loadImg = (url) => new Promise((ok, bad) => { const i = new Image(); i.onload = () => ok(i); i.onerror = () => bad(new Error("이미지를 불러오지 못했습니다")); i.src = url; });
@@ -787,6 +818,7 @@ const ACT = {
     };
   },
   newProject: newProjectDialog,
+  projectSettings() { if (S.cur) projectDialog(S.cur.project, false); },
   setTab: (d) => { S.setTab = d.t; render(); main.scrollTop = 0; },
   // AI 연결 화면 맨 아래 [저장]: 화면에 있는 선택값을 한 번에 저장
   async saveAiSettings() {

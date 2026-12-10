@@ -1,0 +1,46 @@
+// ---------- 알림: 내가 고른 캐릭터가 튀어나와 '어느 프로젝트의 무엇을, 어디서 확인하면 되는지' 알려 준다 ----------
+// 카드의 [바로 가기]를 누르면 그 프로젝트의 해당 화면으로 간다. 컴퓨터 알림(앱이 뒤에 있을 때)을 눌러도 같은 곳으로.
+(function () {
+  const box = document.createElement("div"); box.id = "hfNoti"; document.body.appendChild(box);
+  const esc2 = (t) => String(t == null ? "" : t).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]);
+  const myChar = () => { try { const l = localStorage.getItem("hfMyChar"); if (l) return l; } catch {} try { if (window.TM && TM.me && TM.me.avatar) return TM.me.avatar; } catch {} return "sora"; };
+  const face = (mood) => { try { return window.avatarSvg ? avatarSvg(myChar(), mood) : window.charSvg ? charSvg(myChar(), mood) : ""; } catch { return ""; } };
+  const shown = new Set();
+  window.hfNotifyGo = async (n) => {
+    try {
+      if (!n || !n.project) return;
+      if (!S.cur || S.cur.id !== n.project || S.view !== "project") await openProject(n.project);
+      if (n.tab) { S.tab = n.tab; render(); }
+      if (n.tab === "home" && window.CH) { CH.open = true; CH.tab = "work"; render(); }
+      if (n.nid) { const c = box.querySelector('[data-nid="' + n.nid + '"]'); if (c) close(c); }
+    } catch (e) { if (window.toast) toast("그 프로젝트를 열지 못했어요: " + (e.message || e), true); }
+  };
+  function close(c) { c.classList.add("out"); setTimeout(() => c.remove(), 260); }
+  function show(n) {
+    if (!n || shown.has(n.nid)) return; shown.add(n.nid);
+    const c = document.createElement("div");
+    c.className = "hfn " + (n.mood || "idle"); c.dataset.nid = n.nid;
+    const m = /^\[([^\]]+)\]\s*(.*)$/.exec(n.title || ""), pj = m ? m[1] : "", what = m ? m[2] : n.title || "";
+    c.innerHTML = '<div class="hfn-ch">' + face(n.mood === "alert" ? "alert" : n.mood === "happy" ? "happy" : "work") + "</div>" +
+      '<div class="hfn-b">' + (pj ? '<span class="hfn-pj">' + esc2(pj) + "</span>" : "") + "<b>" + esc2(what) + "</b><p>" + esc2(n.body || "") + "</p>" +
+      '<div class="hfn-row">' + (n.project ? '<button class="btn small primary" data-go>바로 가기</button>' : "") + '<button class="btn small ghost" data-x>닫기</button><span class="sp"></span><button class="linkbtn hfn-cc" data-cc title="알림에 나오는 내 캐릭터 바꾸기">캐릭터 바꾸기</button></div></div>';
+    c.querySelector("[data-x]").onclick = () => close(c);
+    c.querySelector("[data-cc]").onclick = () => window.hfPickChar();
+    const go = c.querySelector("[data-go]"); if (go) go.onclick = () => window.hfNotifyGo(n);
+    box.prepend(c);
+    while (box.children.length > 4) box.lastElementChild.remove();
+    // 문제·확인이 필요한 알림은 사용자가 닫을 때까지 남겨 두고, 끝났다는 소식은 조금 뒤에 스스로 들어간다
+    let t = null; const arm = () => { clearTimeout(t); if (n.mood !== "alert") t = setTimeout(() => close(c), 14000); };
+    c.onmouseenter = () => clearTimeout(t); c.onmouseleave = arm; arm();
+  }
+  window.onNotifyEvent = (d) => show(d && d.n);
+  // 내 캐릭터 고르기 (팀에 들어가 있으면 팀 프로필의 캐릭터가 먼저)
+  window.hfPickChar = () => {
+    const list = (typeof AVATAR_LIST !== "undefined" ? AVATAR_LIST : [{ id: "sora", name: "소라" }]);
+    const cur = myChar();
+    const m = dialogBox('<h3>알림에 나올 내 캐릭터</h3><p class="sub">작업이 끝나거나 확인이 필요할 때 이 캐릭터가 튀어나와 알려 줘요.' + (window.TM && TM.me ? " (팀 프로필의 캐릭터도 같이 바뀌지 않아요 — 팀 캐릭터는 메신저 프로필에서 바꿔요)" : "") + '</p><div class="hfcc">' +
+      list.map((a) => '<button class="hfcc-i' + (a.id === cur ? " on" : "") + '" data-id="' + a.id + '">' + (window.avatarSvg ? avatarSvg(a.id, "happy") : "") + "<span>" + esc2(a.name) + "</span></button>").join("") + '</div><div class="row end"><button class="btn" id="hfccNo">닫기</button></div>', "hfcc-dlg");
+    m.querySelectorAll(".hfcc-i").forEach((b) => (b.onclick = () => { try { localStorage.setItem("hfMyChar", b.dataset.id); } catch {} if (window.TM && TM.me) TM.me.avatar = b.dataset.id; closeDialog(); show({ nid: "t" + Date.now(), title: "캐릭터를 바꿨어요", body: "이제 이 캐릭터가 알림을 알려 줄게요.", mood: "happy" }); }));
+    m.querySelector("#hfccNo").onclick = closeDialog;
+  };
+})();

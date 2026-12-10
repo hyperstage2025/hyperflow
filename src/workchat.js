@@ -167,13 +167,30 @@ module.exports = function ({ handle, invoke, progress, workspace }) {
   handle("work:history", () => read());
   handle("work:clear", () => { write([]); progress({ type: "wchat" }); return []; });
 
+  handle("web:read", async ({ url }) => { const r = await require("./webread").readUrl(url); return { title: r.title, chars: r.text.length, head: r.text.slice(0, 600), images: r.images.length, frames: r.frames }; });
   handle("work:send", async ({ pid, text, logs, files }) => {
     text = String(text || "").trim();
     files = (Array.isArray(files) ? files : []).filter((f) => f && f.path).slice(0, 20);
     if (!text && files.length) text = "첨부한 파일 확인해 줘";
     if (!text) throw new Error("할 말을 적어 주세요.");
-    const kind = intent(text);
-    const um = push({ role: "user", text, pid: pid || null, kind, files: files.map((f) => ({ name: f.name || require("path").basename(f.path) })) });
+    const kind0 = intent(text);
+    const um = push({ role: "user", text, pid: pid || null, kind: kind0, files: files.map((f) => ({ name: f.name || require("path").basename(f.path) })) });
+    // 메시지에 링크가 있으면 그 페이지(아티팩트처럼 스크립트로 그려지는 사이트 포함)를 실제로 열어 글과 이미지를 읽어 온다
+    const WR = require("./webread"), links = WR.urlsIn(text);
+    if (links.length) {
+      const notes = [];
+      for (const u of links) {
+        try {
+          progress({ type: "wchat", busy: "링크를 열어서 읽는 중이에요: " + u.slice(0, 60) });
+          const r = await WR.readUrl(u);
+          if (!r.text || r.text.length < 40) { notes.push("[링크 " + u + " — 열었지만 읽을 글이 없었어요 (로그인이 필요한 페이지일 수 있어요)]"); continue; }
+          for (const f of WR.toFiles(r)) files.push({ path: f, name: require("path").basename(f) });
+          notes.push("[링크 내용 읽음: 「" + (r.title || u) + "」 글 " + r.text.length + "자 · 이미지 " + r.images.length + "장 — 자료로 넣어 둠]\n--- 페이지 글 (앞부분) ---\n" + r.text.slice(0, 12000) + (r.text.length > 12000 ? "\n…(나머지는 00_자료의 웹자료 파일에)" : ""));
+        } catch (e) { notes.push("[링크 " + u + " 를 읽지 못했어요: " + (e.message || e) + "]"); }
+      }
+      text = text + "\n\n" + notes.join("\n\n");
+    }
+    const kind = kind0;
     // 첨부 파일을 프로덕션에 넣는다 (이미지 → 레퍼런스, 문서 → 00_자료) — 지시문에 어디 넣었는지 덧붙인다
     const attachTo = async (p) => {
       if (!files.length || !p) return "";
