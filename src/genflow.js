@@ -1800,6 +1800,17 @@ module.exports = function register({ handle, workspace, progress, settings, invo
     write(id, job); event({ changed: true, project: id });
     return view(id);
   });
+  // 확정된 채택 컷 취소: 앱의 채택 표시만 푼다 (받아 둔 01_시안 파일은 지우지 않고 '_취소' 폴더로 옮겨 보관)
+  handle("gen:unA", ({ id, itemId, mediaId }) => {
+    const job = read(id), it = job.items.find((x) => x.id === itemId), r = it && it.results.find((x) => x.mediaId === mediaId);
+    if (!r) throw new Error("결과를 찾을 수 없습니다.");
+    const sd = path.join(projDir(id), "01_시안"), bk = path.join(sd, "_취소");
+    for (const f of [r.aFile, r.fitFile].filter(Boolean)) { try { const a = path.join(sd, f); if (fs.existsSync(a)) { fs.mkdirSync(bk, { recursive: true }); fs.renameSync(a, path.join(bk, f)); } } catch {} }
+    delete r.aFile; delete r.fitFile; r.aPick = false; delete r.aPickAt;
+    if (!it.results.some((x) => x.aFile)) it.stage = it.stage === "확정" ? "수렴" : it.stage;
+    write(id, job); event({ changed: true, project: id, log: (it.title || "장면") + " — 채택 취소 (받아 둔 파일은 01_시안/_취소에 보관)" });
+    return view(id);
+  });
   // 채택 표시만 된 컷의 원본을 받는다 (하트 + 2K/4K, 한 장씩 차례로) — 영상으로 넘어갈 때 · '원본 받기'를 눌렀을 때
   let finChain = Promise.resolve();
   const finalizeOne = (id, itemId, mediaId) => (finChain = finChain.catch(() => {}).then(() => invoke("gen:pick", { id, itemId, mediaId })));

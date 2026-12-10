@@ -156,6 +156,15 @@ function askText(title, def, hint) {
   });
 }
 window.askText = askText;
+// 확인 창 (예/아니요)
+function confirmBox(title, hint, yes) {
+  return new Promise((resolve) => {
+    const m = dialogBox("<h2>" + esc(title) + "</h2>" + (hint ? '<p class="muted">' + esc(hint) + "</p>" : "") + '<div class="row end"><button class="btn" id="cfNo">아니요</button><button class="btn primary" id="cfOk">' + esc(yes || "확인") + "</button></div>");
+    const done = (v) => { closeDialog(); resolve(v); };
+    $("#cfNo", m).onclick = () => done(false); $("#cfOk", m).onclick = () => done(true);
+  });
+}
+window.confirmBox = confirmBox;
 
 // ---------- loading ----------
 async function boot() {

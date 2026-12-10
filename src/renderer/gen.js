@@ -368,7 +368,7 @@ function candCard(it, r) {
     '<div class="ctags">' + (r.aiPick && !isA(r) ? '<span class="pill aipick" title="' + esc(r.aiPick) + '">AI 추천</span>' : "") + (r.dirReject && !r.aFile ? '<span class="pill dirx" title="' + esc(r.dirReject) + '">디렉션 위반</span>' : "") + (r.aFile ? pill("채택 컷", "pink") : r.aPick ? pill("채택 · 원본 대기", "pink") : r.liked ? pill("좋음", "ok") : "") + (r.variant ? pill(r.variant, "dark") : "") + "</div></div>" +
     '<div class="cbar"><span class="muted">R' + (r.round || 1) + " · " + esc(shortAt(r.at)) + "</span><span class=\"grow\"></span>" +
     '<button class="ib' + (r.liked ? " on" : "") + '" data-act="genLike" data-item="' + it.id + '" data-media="' + esc(r.mediaId) + '" title="' + (r.liked ? "좋음 취소" : "좋음 — 다음 라운드에 반영 (Flow에는 표시 안 함)") + '">' + ico("thumb") + "</button>" +
-    (r.aFile ? '<button class="ib a on" data-act="openPath" data-path="' + esc(projPath("01_시안", r.fitFile || r.aFile)) + '" title="채택 파일 열기">' + ico("heart") + "</button>"
+    (r.aFile ? '<button class="ib a on" data-act="genUnA" data-item="' + it.id + '" data-media="' + esc(r.mediaId) + '" title="채택 취소 (받아 둔 파일은 보관)">' + ico("heart") + "</button>"
       : '<button class="ib a' + (r.aPick ? " on" : "") + '" data-act="genPick" data-item="' + it.id + '" data-media="' + esc(r.mediaId) + '" title="' + (r.aPick ? "채택 취소" : "채택 컷으로 모으기 — 원본(하트·고화질)은 영상으로 넘어갈 때 받아요") + '">' + ico("heart") + "</button>") +
     '<button class="ib" data-act="genVideo" data-item="' + it.id + '" data-media="' + esc(r.mediaId) + '" title="이 이미지로 영상 만들기 — Flow Veo 3.1 Lite / Runway">' + ico("film") + "</button>" +
     '<button class="ib del" data-act="genTrash" data-item="' + it.id + '" data-media="' + esc(r.mediaId) + '" title="삭제 — 휴지통으로 (되돌릴 수 있음)">' + ico("trash") + "</button>" +
@@ -861,6 +861,10 @@ Object.assign(ACT, {
     const r = G().items.find((x) => x.id === d.item).results.find((x) => x.mediaId === d.media);
     S.gen = await call("gen:like", { id: S.cur.id, itemId: d.item, mediaId: d.media, on: !r.liked });
     render();
+  },
+  async genUnA(d) {
+    if (!(await confirmBox("이 컷의 채택을 취소할까요?", "받아 둔 파일은 지우지 않고 01_시안/_취소 폴더로 옮겨 보관해요. Flow에 눌러 둔 하트는 그대로 남아요.", "채택 취소"))) return;
+    S.gen = await call("gen:unA", { id: S.cur.id, itemId: d.item, mediaId: d.media }); toast("채택을 취소했어요."); render();
   },
   async genPick(d) {
     const it = G().items.find((x) => x.id === d.item), r = it && it.results.find((x) => x.mediaId === d.media); if (!r) return;
