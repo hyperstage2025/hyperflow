@@ -1259,7 +1259,7 @@ module.exports = function register({ handle, workspace, progress, settings, invo
             fails.push({ title: it.title || "장면", why: String(e.message || e).slice(0, 140) });
             // 실패는 바로 알린다 (끝날 때까지 기다리지 않음) — 어떤 장면이, 왜, 어디서 확인하는지
             try { process.emit("hs-notify", { title: "이미지 생성 실패 · " + (it.title || "장면"), body: String(e.message || e).slice(0, 150) + " — 생성 화면의 장면 카드에서 이유를 볼 수 있고, 다시 생성할 수 있어요.", tag: "gen-fail-" + id + "-" + itemId, kind: "gen", project: id, tab: "gen", mood: "alert" }); } catch {}
-            if (/로그인|모델을|모델 목록|연결|브라우저|입력칸|크레딧|잔액/.test(e.message)) { fatal = e.message; R.stop = true; break; }
+            if (/로그인|모델을|모델 목록|연결|브라우저|입력칸|크레딧|잔액|한도 초과/.test(e.message) || e.code === "FLOW_QUOTA") { fatal = e.message; R.stop = true; if (e.code === "FLOW_QUOTA") { try { process.emit("hs-notify", { title: "Flow 사용량 한도 초과 — 생성을 멈췄어요", body: "남은 장면은 대기열에서 멈췄어요. 한도가 풀리면 생성 화면에서 다시 시작해 주세요. (" + String(e.message).slice(0, 80) + ")", tag: "flow-quota-" + id, kind: "gen", project: id, tab: "gen", mood: "alert" }); } catch {} } break; }
           }
           if (!R.stop && (!useGpt || useGem || useHf)) await sleep(2500 + Math.random() * 3000);
         }

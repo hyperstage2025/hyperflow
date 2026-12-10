@@ -448,6 +448,17 @@ class Flow {
       return { pct, rows, tiles, empty: !!(b && !(b.innerText || '').trim()), off: !!(g && (g.disabled || g.getAttribute('aria-disabled') === 'true')) };
     `).catch(() => ({ pct: 0, rows: 0, tiles: 0, empty: false, off: false }));
   }
+  // Flow 사용량 한도 카드·알림 ("사용량 한도에 도달했습니다" 등) — 보이면 문구를 돌려준다
+  async quotaHit() {
+    const t = await this.run(`
+      const vis = (e) => e.offsetParent !== null;
+      const re = /(사용량\s*한도|한도에\s*도달|할당량을?\s*(모두|초과)|usage\s*limit|reached\s*(your|the)\s*(daily\s*)?limit|quota\s*(exceeded|reached)|out of credits|크레딧이\s*부족)/i;
+      const hit = __qa('[role=alert], [role=dialog], .mat-mdc-snack-bar-label, simple-snack-bar, div, p, span').filter((e) => vis(e) && e.childElementCount < 6 && re.test(e.innerText || '')).sort((a, b) => (a.innerText || '').length - (b.innerText || '').length)[0];
+      return hit ? (hit.innerText || '').trim().replace(/\s+/g, ' ').slice(0, 140) : '';
+    `).catch(() => "");
+    return t || "";
+  }
+  async throwIfQuota() { const q = await this.quotaHit(); if (q) throw Object.assign(new Error("사용량 한도 초과 — Flow: " + q), { code: "FLOW_QUOTA" }); }
   // 생성 버튼을 한 번 누르고 시작됐는지 본다. 진행 중인 타일이 하나라도 새로 생겼으면 절대 다시 누르지 않는다.
   async clickStart(newMedia) {
     const b0 = await this.startSignals();
@@ -457,16 +468,19 @@ class Flow {
       const end = Date.now() + (attempt ? 12000 : 20000);
       while (Date.now() < end) {
         await sleep(1000);
+        await this.throwIfQuota(); // 한도 카드가 뜨면 '시작 안 됨'이 아니라 한도 초과로 바로 멈춘다
         if (changed(await this.startSignals())) return true;
         if (newMedia && (await newMedia().catch(() => false))) return true;
       }
       if (attempt) break;
+      await this.throwIfQuota();
       // 다시 누르기 전에 한 번 더: 진행률 타일이 조금이라도 있으면(이번 요청일 수 있음) 누르지 않는다
       const now = await this.startSignals();
       if (now.pct > 0 || changed(now)) { this.log("· Flow에 진행 중인 생성이 보여서 다시 누르지 않습니다."); return true; }
       this.log("· 생성이 시작되지 않아 한 번 더 누릅니다.");
       await this.click("__btn('생성 시작')", "생성 시작");
     }
+    await this.throwIfQuota();
     return false;
   }
 
@@ -686,6 +700,7 @@ class Flow {
       if (found.length >= set.count) break;
       if (found.length && Date.now() - stableSince > 25000) break;
       const err = await this.run("const t = __qa('[role=alert], .mat-mdc-snack-bar-label, simple-snack-bar').map((e) => e.innerText.trim()).filter(Boolean).join(' / '); return /(실패|오류|정책|위반|할당량|한도|failed|error|policy|quota)/i.test(t) ? t : '';");
+      if (!found.length) await this.throwIfQuota();
       if (err && !found.length) throw new Error("Flow: " + err);
     }
     if (!found.length) throw new Error("시간 안에 결과가 나오지 않았습니다. Flow 창을 확인하세요.");
@@ -1183,6 +1198,7 @@ class Flow {
       if (found.length >= nWant && Date.now() - stableSince > 6000) break;
       if (found.length && Date.now() - stableSince > 45000) break; // 일부만 나오고 멈춘 경우
       const err = await this.run("const t = __qa('[role=alert], .mat-mdc-snack-bar-label, simple-snack-bar').map((e) => e.innerText.trim()).filter(Boolean).join(' / '); return /(실패|오류|정책|위반|할당량|한도|크레딧이 부족|failed|error|policy|quota|insufficient)/i.test(t) ? t : '';");
+      if (!found.length) await this.throwIfQuota();
       if (err && !found.length) throw new Error("Flow: " + err);
     }
     if (!found.length) throw new Error("시간 안에 영상이 나오지 않았습니다. Flow 창을 확인하세요.");
