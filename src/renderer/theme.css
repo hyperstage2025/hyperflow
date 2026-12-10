@@ -931,3 +931,13 @@ body.wc-fold #main, body.wc-fold #main.fit { padding-bottom: 24px; }
 .cadw:has(.pl-cols.one) { height: auto !important; min-height: 0; overflow: visible !important; }
 .pl-cols.one { flex: none !important; min-height: auto !important; }
 .pl-cols.one .pl-col { overflow: visible !important; max-height: none !important; }
+/* 한 안씩 크게: 좌우로 나누지 않고 위아래로 쭉 — 가운데 정렬된 한 장의 문서처럼 */
+.pl-cols.one .pl-col { max-width: 940px; width: 100%; margin: 0 auto; padding: 34px 44px !important; }
+.pl-cols.one .pl-secs { grid-template-columns: minmax(0, 1fr) !important; grid-template-areas: "concept" "runorder" "video" "stage" "schedule" "budget" !important; gap: 0 !important; }
+.pl-cols.one .pl-sec { background: transparent !important; border: 0 !important; border-top: 1px solid #262a3e !important; border-radius: 0 !important; padding: 28px 4px 30px !important; box-shadow: none !important; }
+.pl-cols.one .pl-sec:first-child { border-top: 0 !important; padding-top: 14px !important; }
+.pl-cols.one .pl-sec.on { box-shadow: inset 3px 0 0 #8b9bff !important; padding-left: 18px !important; background: rgba(139,155,255,.05) !important; }
+.pl-cols.one .pl-pick { font-size: 21px !important; }
+.pl-cols.one .pl-title { font-size: 28px !important; margin: 6px 0 4px; }
+.pl-cols.one .pl-body { font-size: 15.5px !important; }
+.pl-cols.one .pl-lead { font-size: 17.5px; }
