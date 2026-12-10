@@ -6,7 +6,7 @@ const AD_ENG = { claude: "Claude", codex: "ChatGPT", gemini: "Gemini" };
 const AD_MODELS = {
   claude: [["", "기본"], ["claude-opus-5-5", "Opus 5.5"], ["claude-sonnet-5-5", "Sonnet 5.5"], ["claude-haiku-5-5", "Haiku 5.5 · 빠름"], ["claude-fable-5-2", "Fable 5.2 · 요금제에 따라"]],
   codex: [["", "기본 (추천)"], ["gpt-6-astra", "GPT-6 Astra"], ["gpt-5.6-sol", "GPT-5.6 Sol"], ["gpt-5.6-terra", "GPT-5.6 Terra"], ["gpt-5.6-luna", "GPT-5.6 Luna · 빠름"]],
-  gemini: [["", "기본"], ["flash", "빠른 모드"], ["thinking", "사고 모드"], ["pro", "Pro"]],
+  gemini: [["", "자동 (Auto)"], ["hydrogen", "Hydrogen · 빠른 일상"], ["neon", "Neon · 깊은 분석 (Pro · Ultra)"], ["carbon", "Carbon · 가장 강력 (Ultra)"]],
 };
 const adEngNow = () => { const s = typeof S !== "undefined" && S.settings; const e = (s && s.adEngine) || (s && s.plannerEngine) || "claude"; return AD_ENG[e] ? e : "claude"; };
 const adModelNow = (e) => { const s = typeof S !== "undefined" && S.settings; return String(((s && s.adModel) || {})[e || adEngNow()] || ""); };

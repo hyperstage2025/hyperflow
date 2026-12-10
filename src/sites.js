@@ -437,9 +437,12 @@ class Gemini extends Site {
 
   // Gemini 앱의 모드(빠른 · 사고 · Pro) 고르기 — 화면의 모드 버튼을 열고 이름이 맞는 항목을 누른다
   async setMode(mode) {
-    const want = { flash: /빠른|fast|flash/i, thinking: /사고|thinking|think/i, pro: /\bpro\b|프로/i }[mode];
+    // 2026-11 Gemini 앱 모델 고르기: 자동(Auto) · Hydrogen(빠른 일상) · Neon(깊은 분석, Pro·Ultra) · Carbon(가장 강력, Ultra)
+    // 예전 이름(빠른·사고·Pro)으로 저장된 설정은 새 이름으로 옮겨 쓴다
+    const OLD = { flash: "hydrogen", thinking: "neon", pro: "neon" }; mode = OLD[mode] || mode;
+    const want = { auto: /^\s*(auto|자동)/i, hydrogen: /hydrogen|수소/i, neon: /neon|네온/i, carbon: /carbon|탄소/i }[mode];
     if (!want) return;
-    const r = await this.run({ toString: () => "async (H, w) => { const re = new RegExp(w.s, w.f); const S = (ms) => new Promise((q) => setTimeout(q, ms)); const btn = H.qa('button, [role=button]').filter(H.vis).find((b) => /모드|mode|model|bard-mode|gemini.*(flash|pro)/i.test(H.txt(b) + ' ' + (b.className || '')) && H.txt(b).length < 40); if (!btn) return 'nobtn'; if (re.test(H.txt(btn))) return 'same'; btn.click(); await S(700); const it = H.qa('[role=menuitem], [role=menuitemradio], [role=option], mat-option, button').filter(H.vis).find((e) => re.test(H.txt(e)) && e !== btn); if (!it) { document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })); return 'noitem'; } it.click(); await S(600); return 'ok'; }" }, [{ s: want.source, f: want.flags }], 20000);
+    const r = await this.run({ toString: () => "async (H, w) => { const re = new RegExp(w.s, w.f); const S = (ms) => new Promise((q) => setTimeout(q, ms)); const btn = H.qa('button, [role=button]').filter(H.vis).find((b) => /모드|mode|model|bard-mode|gemini.*(flash|pro)|^\\s*(auto|자동|hydrogen|neon|carbon|argon)\\b/i.test(H.txt(b) + ' ' + (b.className || '')) && H.txt(b).length < 40); if (!btn) return 'nobtn'; if (re.test(H.txt(btn))) return 'same'; btn.click(); await S(700); const it = H.qa('[role=menuitem], [role=menuitemradio], [role=option], mat-option, button').filter(H.vis).find((e) => re.test(H.txt(e)) && e !== btn); if (!it) { document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })); return 'noitem'; } it.click(); await S(600); return 'ok'; }" }, [{ s: want.source, f: want.flags }], 20000);
     if (r === "nobtn" || r === "noitem") throw new Error(r === "nobtn" ? "모드 버튼을 찾지 못함" : "모드 항목을 찾지 못함");
     this.log("· Gemini 모드: " + mode);
   }
