@@ -183,7 +183,7 @@ module.exports = function register({ handle, workspace, progress, planner, codex
   // ---------- 페이퍼 스튜디오: 디자인(테마)·폰트·배치·로고·글 고치기 ----------
   const PS = require("./paperstudio");
   const cfgFile = (id) => path.join(dir(id), "페이퍼설정.json");
-  const readCfg = (id) => { try { return JSON.parse(fs.readFileSync(cfgFile(id), "utf8")); } catch { return { theme: "swiss", edits: {}, layouts: {} }; } };
+  const readCfg = (id) => { try { return JSON.parse(fs.readFileSync(cfgFile(id), "utf8")); } catch { return { theme: "mono", edits: {}, layouts: {} }; } };
   const writeCfg = (id, c) => { fs.writeFileSync(cfgFile(id), JSON.stringify(c, null, 2), "utf8"); return c; };
   handle("plan2:paperCfg", ({ id }) => Object.assign(readCfg(id), { themes: PS.THEMES.map((t) => ({ id: t.id, name: t.name, desc: t.desc, accent: t.accent || "#404040", bg: t.bg || "#fff", ink: t.ink || "#333", font: t.font })), fonts: Object.entries(PS.FONTS).map(([k, f]) => ({ id: k, name: f.name, family: f.family, css: f.css })), layoutNames: PS.LAYOUTS }));
   handle("plan2:paperSet", ({ id, patch }) => { const c = readCfg(id); for (const k of ["theme", "font", "bodyFont", "accent", "company"]) if (patch && patch[k] !== undefined) c[k] = patch[k]; if (patch && patch.layout) { c.layouts = c.layouts || {}; c.layouts[patch.layout.i] = patch.layout.v; } if (patch && patch.resetEdits) c.edits = {}; return writeCfg(id, c); });
@@ -229,10 +229,10 @@ module.exports = function register({ handle, workspace, progress, planner, codex
   });
   const handlers_paper = async ({ id, orient, company, fontUrl, title, editable, inline }) => {
     const cfg = readCfg(id), dk = deckFor(id, title, !!inline, orient);
-    if ((cfg.theme || "swiss") === "company" && tplPath()) return { html: TPL.renderTemplateHtml(dk.pages, Object.assign({ project: dk.ex.project, fontFace: fontFace(inline ? "" : fontUrl), kk }, await tplAssets())) };
+    if ((cfg.theme || "mono") === "company" && tplPath()) return { html: TPL.renderTemplateHtml(dk.pages, Object.assign({ project: dk.ex.project, fontFace: fontFace(inline ? "" : fontUrl), kk }, await tplAssets())) };
     const slides = TPL.slidesFor(dk.pages, { project: dk.ex.project, kk });
     const ta = tplPath() ? await tplAssets().catch(() => ({})) : {};
-    return { html: PS.renderHtml(slides, Object.assign({}, cfg, { theme: cfg.theme === "company" ? "swiss" : cfg.theme }), { fontFace: fontFace(inline ? "" : fontUrl), company: cfg.company || company || "ERSTAGE", address: ta.address || "", editable: !!editable }) };
+    return { html: PS.renderHtml(slides, Object.assign({}, cfg, { theme: cfg.theme === "company" ? "mono" : cfg.theme, orient: orient === "portrait" ? "portrait" : "landscape" }), { fontFace: fontFace(inline ? "" : fontUrl), company: cfg.company || company || "", address: ta.address || "", editable: !!editable }) };
   };
   handle("plan2:paper", async (a) => handlers_paper(a));
   handle("plan2:paperOld", async ({ id, orient, company, fontUrl, title }) => {

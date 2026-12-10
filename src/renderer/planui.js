@@ -72,7 +72,7 @@
   // 페이퍼 스튜디오 도구줄: 디자인 · 폰트 · 포인트 색 · 로고 · 글 고치기 · AI 디자인 · 장별 배치
   function paperBar() {
     const c = PL.cfg; if (!c) return '<div class="ps-bar muted">디자인을 불러오는 중…</div>';
-    const th = c.theme || "swiss", fonts = c.fonts || [];
+    const th = c.theme || "mono", fonts = c.fonts || [];
     const fsel = (key, cur, ph) => '<select class="ps-sel" data-ps="' + key + '">' + (ph ? '<option value="">' + ph + "</option>" : "") + fonts.map((f) => '<option value="' + f.id + '"' + (f.id === cur ? " selected" : "") + ">" + esc(f.name) + "</option>").join("") + "</select>";
     const lay = PL.page != null && th !== "company" ? '<div class="ps-lay"><span>' + (Number(PL.page) + 1) + "번째 장 배치</span>" + Object.entries(c.layoutNames || {}).map(([k, v]) => '<button class="' + ((c.layouts || {})[PL.page] === k || (!(c.layouts || {})[PL.page] && PL.pageLay === k) ? "on" : "") + '" data-act="plPaperLay" data-v="' + k + '">' + esc(v) + "</button>").join("") + "</div>" : "";
     return '<div class="ps-bar"><div class="ps-themes">' + (c.themes || []).map((t) => '<button class="ps-th' + (t.id === th ? " on" : "") + '" data-act="plPaperTheme" data-v="' + t.id + '" title="' + esc(t.desc) + '"><svg class="ps-mini" viewBox="0 0 100 56" aria-hidden="true"><rect width="100" height="56" rx="4" fill="' + esc(t.bg) + '"/><rect x="8" y="9" width="16" height="3" rx="1" fill="' + esc(t.accent) + '"/><rect x="8" y="17" width="58" height="6" rx="1.5" fill="' + esc(t.ink) + '"/><rect x="8" y="27" width="42" height="2.4" rx="1" fill="' + esc(t.ink) + '" opacity=".45"/><rect x="8" y="32" width="48" height="2.4" rx="1" fill="' + esc(t.ink) + '" opacity=".45"/><rect x="62" y="30" width="30" height="18" rx="2" fill="' + esc(t.accent) + '" opacity=".35"/></svg><b>' + esc(t.name) + "</b></button>").join("") + "</div>" +
@@ -86,7 +86,7 @@
   function paper(d) {
     const key = [S.cur.id, PL.orient, JSON.stringify(d.picks || {}), Object.keys(d.plans || {}).map((k) => (d.plans[k] && d.plans[k].at) || "").join(",")].join("|");
     if (PL.htmlKey !== key) { PL.htmlKey = key; PL.ver = Date.now(); }
-    const src = "/paper?id=" + encodeURIComponent(S.cur.id) + "&o=" + PL.orient + "&c=" + encodeURIComponent((S.settings && S.settings.company) || "") + "&e=1&v=" + PL.ver + "_" + (PL.cfgVer || 0);
+    const src = "/paper?id=" + encodeURIComponent(S.cur.id) + "&o=" + PL.orient + "&c=" + "&e=1&v=" + PL.ver + "_" + (PL.cfgVer || 0);
     return '<div class="pl-paper pl-fr"><iframe id="plFrame" title="기획서 페이퍼 미리보기" src="' + esc(src) + '"></iframe></div>';
   }
   Object.assign(ACT, {
@@ -120,7 +120,7 @@
     plAttDel(d) { (PL.att || []).splice(Number(d.i), 1); render(); },
     async plRun() { const b = $("#plBrief"); const brief = b ? b.value.trim() : ""; PL.d = Object.assign(PL.d || {}, await call("plan2:run", { id: S.cur.id, brief, files: (PL.att || []).map((a) => a.rel) })); toast("세 AI에 기획안을 요청했어요. 오는 대로 여기에 보여요."); render(); },
     async plPick(d) { const pk = Object.assign({}, PL.d.picks || {}); pk[d.s] = pk[d.s] === d.k ? "" : d.k; PL.d.picks = pk; render(); try { await call("plan2:pick", { id: S.cur.id, picks: pk }); } catch {} },
-    async plExport(d) { try { const r = await busy("기획서를 " + d.f.toUpperCase() + "로 만드는 중…", () => call("plan2:export", { id: S.cur.id, format: d.f, orient: PL.orient, company: (S.settings && S.settings.company) || "" })); toast("저장했어요: " + r.name); call("shell:show", { target: r.path }).catch(() => {}); } catch (e) { toast("내보내지 못했어요: " + e.message, true); } },
+    async plExport(d) { try { const r = await busy("기획서를 " + d.f.toUpperCase() + "로 만드는 중…", () => call("plan2:export", { id: S.cur.id, format: d.f, orient: PL.orient, company: (PL.cfg && PL.cfg.company) || "" })); toast("저장했어요: " + r.name); call("shell:show", { target: r.path }).catch(() => {}); } catch (e) { toast("내보내지 못했어요: " + e.message, true); } },
   });
   async function psSet(patch) { try { PL.cfg = Object.assign(PL.cfg || {}, await call("plan2:paperSet", { id: S.cur.id, patch })); PL.cfgVer = Date.now(); render(); } catch (e) { toast(e.message, true); } }
   document.addEventListener("change", (e) => { const t = e.target; if (!t || !t.dataset || !t.dataset.ps || !S.cur) return; psSet({ [t.dataset.ps]: t.value }); });

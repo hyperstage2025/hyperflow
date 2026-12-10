@@ -3,6 +3,9 @@
 "use strict";
 
 const THEMES = [
+  { id: "mono", name: "모노 미니멀", desc: "흰 여백 · 아주 큰 제목 · 가는 선 · 포인트 색 하나 (요즘 제안서 기본)", font: "pretendard", accent: "#3D5AFE", bg: "#FAFAF8", ink: "#111114", sub: "#7A7A80", line: "#E4E4E8" },
+  { id: "bento", name: "벤토 카드", desc: "둥근 카드를 격자로 · 글·이미지·숫자를 칸마다 정리", font: "pretendard", accent: "#FF5A36", bg: "#EEEEF1", ink: "#141418", sub: "#6E6E78", line: "#DCDCE2" },
+  { id: "noir", name: "누아르 시네마", desc: "깊은 검정 · 이미지 가득 · 흰 글자 · 공연·영상 제안에", font: "pretendard", accent: "#C8FF4D", bg: "#0B0B0D", ink: "#F4F4F6", sub: "#8E8E98", line: "#26262C" },
   { id: "swiss", name: "스위스 그리드", desc: "큰 번호 · 정돈된 격자 · 포인트 색 하나", font: "pretendard", accent: "#2F5BFF", bg: "#ffffff", ink: "#111318", sub: "#6b7080", line: "#e6e8ee" },
   { id: "editorial", name: "에디토리얼", desc: "명조 제목 · 잡지처럼 이미지 중심", font: "notoserif", body: "pretendard", accent: "#B4472C", bg: "#f7f4ee", ink: "#1d1b18", sub: "#6e6a62", line: "#ddd6c8" },
   { id: "stage", name: "스테이지 다크", desc: "공연장 느낌의 어두운 배경 · 빛나는 포인트", font: "suit", accent: "#8C9BFF", bg: "#0d0f1a", ink: "#f2f3fa", sub: "#9aa0b8", line: "#262a3d" },
@@ -58,14 +61,14 @@ function renderSlides(slides, cfg, o) {
 }
 
 function themeCss(t, cfg) {
-  const T = Object.assign({}, THEMES.find((x) => x.id === t) || THEMES[1]);
+  const T = Object.assign({}, THEMES.find((x) => x.id === t) || THEMES[0]);
   const acc = cfg.accent || T.accent, H = fam(cfg.font || T.font), B = fam(cfg.bodyFont || T.body || cfg.font || T.font);
-  const dark = T.id === "stage";
-  return `@page{size:13.333in 7.5in;margin:0}*{box-sizing:border-box}
+  const dark = T.id === "stage" || T.id === "noir", P = cfg.orient === "portrait";
+  return `@page{size:${P ? "8.27in 11.69in" : "13.333in 7.5in"};margin:0}*{box-sizing:border-box}
 html,body{margin:0;background:${dark ? "#05060c" : "#d8dae0"}}
 body{font-family:${B};color:${T.ink};-webkit-font-smoothing:antialiased;word-break:keep-all;overflow-wrap:anywhere}
 @media screen{body{padding:24px;display:flex;flex-direction:column;align-items:center;gap:18px}.pg{box-shadow:0 10px 30px rgba(0,0,0,.18)}}
-.pg{position:relative;width:13.333in;height:7.5in;background:${T.bg};overflow:hidden;break-after:page;page-break-after:always;display:flex;flex-direction:column;padding:.55in .62in .5in}
+.pg{position:relative;width:${P ? "8.27in" : "13.333in"};height:${P ? "11.69in" : "7.5in"};background:${T.bg};overflow:hidden;break-after:page;page-break-after:always;display:flex;flex-direction:column;padding:.55in .62in .5in}
 .wm:empty::before{content:"로고 자리 · 눌러서 이미지 넣기";font-style:normal;font-weight:600;font-size:8pt;letter-spacing:0;color:#aaa;border:1px dashed #ccc;border-radius:4px;padding:2px 8px}@media print{.wm:empty::before{content:none}}.lg{position:absolute;right:.62in;top:.32in;height:.2in;max-width:1.8in;object-fit:contain}.wm{font-family:${H};font-weight:800;font-size:9pt;letter-spacing:.18em;color:${T.sub};height:auto}
 .pn{position:absolute;right:.62in;bottom:.3in;font-size:9pt;color:${T.sub};font-variant-numeric:tabular-nums;letter-spacing:.1em}
 [data-e]{outline:none;border-radius:4px}
@@ -125,6 +128,47 @@ ${T.id === "editorial" ? ".hd{border-bottom-width:.6pt}.hd .h{font-weight:700;fo
 ${T.id === "swiss" ? ".hd .no{font-size:34pt;line-height:.9;align-self:flex-start}.hd{border-bottom:0;padding-bottom:0}.cover .ttl{font-size:54pt}.cover::before{content:'';position:absolute;left:.62in;top:.62in;width:.9in;height:.12in;background:" + acc + "}" : ""}
 ${T.id === "stage" ? ".hd{border-bottom-color:" + acc + "}.cover{background:radial-gradient(ellipse at 70% 30%," + acc + "33,transparent 60%)," + T.bg + "}.cover .ttl{text-shadow:0 0 30px " + acc + "55}.tb th{border-bottom-color:" + acc + "}" : ""}
 ${T.id === "gallery" ? ".hd{border-bottom:.6pt solid " + T.line + "}.hd .h{font-size:18pt;font-weight:600}.L-top .bd,.L-cards .bd{grid-template-rows:auto minmax(0,1fr)}.lead{font-size:14pt;font-weight:500}.desc{font-size:10.5pt}" : ""}
+${P ? `/* 세로(A4) — 위아래로 쌓는다 */
+.pg{padding:.7in .62in .6in}.cover .cv-in{max-width:none}.cover .ttl{font-size:40pt}
+.L-side .bd{grid-template-columns:1fr;grid-template-rows:auto minmax(0,1fr)}
+.gal.n3{grid-template-columns:1fr 1fr;grid-template-rows:1.3fr 1fr}.gal.n3 figure:first-child{grid-column:1/-1}.gal.n4,.gal.n5,.gal.n6{grid-template-columns:1fr 1fr;grid-template-rows:none;grid-auto-rows:1fr}
+.tocl{grid-template-columns:1fr}.L-text .lead{font-size:20pt}.hd{padding-right:1.4in}
+.L-hero .txt{width:auto;right:.62in}.prev .full{object-fit:cover}` : ""}
+${T.id === "mono" ? `/* 모노 미니멀 */
+.hd{border-bottom:0;padding-bottom:0;margin-bottom:.42in;flex-direction:column;align-items:flex-start;gap:.06in}
+.hd .no{order:0;font-size:10pt;font-weight:700;letter-spacing:.22em;color:${acc}}.hd .no::after{content:"  —  SECTION";color:${T.sub};font-weight:600}
+.hd .h{font-size:${P ? "30pt" : "34pt"};font-weight:800;letter-spacing:-.035em;line-height:1.08}
+.lead{font-size:${P ? "17pt" : "20pt"};font-weight:600;letter-spacing:-.015em;line-height:1.45;max-width:9.5in}
+.desc{font-size:12.5pt;line-height:1.85;color:#3a3a40;opacity:1;max-width:9.5in}
+.gal img{border-radius:0}.gal figcaption{font-size:9pt;letter-spacing:.06em;text-transform:uppercase}
+.cover{justify-content:flex-end}.cover::before{content:"";position:absolute;left:.62in;top:.62in;width:.5in;height:.5in;border-radius:50%;background:${acc}}
+.cover .ttl{font-size:${P ? "46pt" : "64pt"};font-weight:800;letter-spacing:-.045em;line-height:1.02}
+.cover .ev{color:${T.sub};font-weight:600;letter-spacing:.08em;font-size:11pt}.cover .sb{color:${T.ink};font-weight:700;letter-spacing:.32em;font-size:10pt;border-top:1pt solid ${T.ink};padding-top:.14in;margin-top:.3in}
+.tocl .no{font-size:34pt;font-weight:300;color:${T.ink}}.tocl .t{font-size:17pt;font-weight:700}.tocl li{border-bottom:1pt solid ${T.ink}}
+.tb th{border-bottom:1.6pt solid ${T.ink};color:${T.ink}}.tb td.k{color:${acc}}
+.end h2{font-size:72pt;font-weight:800;letter-spacing:-.05em}.pn{color:${T.ink};font-weight:700}` : ""}
+${T.id === "bento" ? `/* 벤토 카드 */
+.pg{padding:.42in .46in}.hd{border-bottom:0;padding:0;margin-bottom:.2in}
+.hd .h{font-size:24pt;font-weight:800;letter-spacing:-.025em}.hd .no{display:inline-flex;align-items:center;justify-content:center;min-width:.46in;height:.3in;border-radius:.15in;background:${acc};color:#fff;font-size:10.5pt;padding:0 .12in}
+.bd{gap:.16in}.txt{background:#fff;border-radius:.24in;padding:.34in .38in;box-shadow:0 2px 0 rgba(0,0,0,.03);gap:.16in}
+.lead{font-size:${P ? "17pt" : "19pt"};font-weight:750;letter-spacing:-.02em}.desc{font-size:12pt;line-height:1.8;opacity:1;color:#3c3c44}
+.gal{gap:.16in}.gal figure{background:#fff;border-radius:.24in;padding:.1in;overflow:hidden}.gal img{border-radius:.16in}
+.gal figcaption{padding:.04in .1in .02in;color:${T.ink};font-size:10pt;font-weight:700}
+.cover{justify-content:flex-end;background:${T.bg}}.cover .cv-in{background:#fff;border-radius:.32in;padding:.6in .7in;max-width:none}.cover .ttl{font-size:${P ? "40pt" : "52pt"};letter-spacing:-.04em}
+.cover .ev{display:inline-flex;align-self:flex-start;padding:.06in .16in;border-radius:.2in;background:${acc};color:#fff;font-size:10pt}
+.tocl{gap:.14in}.tocl li{background:#fff;border-radius:.2in;padding:.22in .3in;border:0}.tocl .no{color:${acc}}
+.tbw{background:#fff;border-radius:.24in;padding:.2in .3in}.tb th{border-bottom:1.2pt solid ${T.ink}}
+.end .end-in{background:#fff;border-radius:.32in;padding:.7in}.L-hero .herobg img{border-radius:0}` : ""}
+${T.id === "noir" ? `/* 누아르 시네마 */
+.hd{border-bottom:.6pt solid ${T.line};padding-bottom:.18in}.hd .h{font-size:${P ? "28pt" : "30pt"};font-weight:800;letter-spacing:-.03em;color:#fff}
+.hd .no{color:${acc};font-size:11pt;letter-spacing:.2em}
+.lead{color:#fff;font-size:${P ? "17pt" : "20pt"};font-weight:650;letter-spacing:-.015em}.desc{color:#b9b9c4;font-size:12.5pt;line-height:1.85;opacity:1}
+.gal img{border-radius:.04in;filter:saturate(1.05) contrast(1.05)}.gal figcaption{color:${T.sub};letter-spacing:.08em;font-size:9pt}
+.cover{background:radial-gradient(120% 80% at 80% 10%,#1d1f29 0%,${T.bg} 60%);justify-content:flex-end}.cover .ttl{color:#fff;font-size:${P ? "46pt" : "60pt"};letter-spacing:-.04em;line-height:1.04}
+.cover .ev{color:${acc};letter-spacing:.24em;font-size:10pt;font-weight:700}.cover .sb{color:${T.sub};letter-spacing:.3em}.cover::after{content:"";position:absolute;left:.62in;right:.62in;bottom:.5in;height:1px;background:${T.line}}
+.tocl li{border-bottom-color:${T.line}}.tocl .no{color:${acc};font-weight:300;font-size:30pt}.tocl .t{color:#fff}
+.tb{color:#e7e7ee}.tb th{color:${T.sub};border-bottom-color:${acc}}.tb td{border-bottom-color:${T.line}}.tb td.k{color:#fff}
+.end h2{color:#fff;font-size:64pt;letter-spacing:-.04em}.pn{color:${T.sub}}` : ""}
 ${T.id === "soft" ? ".pg{padding:.6in .7in}.hd{border-bottom:0;background:" + acc + "14;border-radius:.2in;padding:.18in .28in;padding-right:2.2in}.cover{background:linear-gradient(135deg," + acc + "26," + T.bg + " 60%)}.tb td.k{color:" + acc + "}" : ""}
 `;
 }
@@ -166,7 +210,7 @@ set(false);})()</script>`;
 
 function renderHtml(slides, cfg, o) {
   cfg = cfg || {};
-  const T = THEMES.find((x) => x.id === cfg.theme) || THEMES[1];
+  const T = THEMES.find((x) => x.id === cfg.theme) || THEMES[0];
   const fonts = [cfg.font || T.font, cfg.bodyFont || T.body].filter(Boolean).map((k) => FONTS[k] && FONTS[k].css).filter(Boolean);
   const head = '<meta charset="utf-8"><meta name="viewport" content="width=device-width">' + fonts.map((u) => '<link rel="stylesheet" href="' + u + '">').join("") + "<style>" + (o.fontFace || "") + themeCss(T.id, cfg) + "</style>";
   const used = Object.values(cfg.styles || {}).map((x) => x && x.font).filter((k) => k && FONTS[k] && FONTS[k].css && !fonts.includes(FONTS[k].css));
