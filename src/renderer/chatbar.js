@@ -383,7 +383,7 @@ const CH = (window.CH = { open: false, msgs: [], busy: false, orders: {}, target
         } else job = null;
       }
       delete CH.inflight[key]; CH.busy = Object.keys(CH.inflight).length > 0; CH.open = true; paint(); if (!CH.busy) armIdle();
-      const n = el.querySelector("#wcText"); if (n && !typing()) n.focus();
+      const n = el.querySelector("#wcText"); if (n && !typing() && !(window.userBusyTyping && userBusyTyping(n))) n.focus();
     },
     wcExpand(d, el) { if (el) el.classList.toggle("open"); },
     wcMore(d, el) { const b = (el || (window.event && window.event.target)); const btn = b && b.closest ? b.closest(".wcmore") : null; const box = btn && btn.previousElementSibling; if (!box) return; const on = box.classList.toggle("clamp"); btn.textContent = on ? "펼치기" : "접기"; },

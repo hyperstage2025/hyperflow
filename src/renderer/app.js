@@ -157,6 +157,8 @@ function askText(title, def, hint) {
 }
 window.askText = askText;
 // 확인 창 (예/아니요)
+// 사용자가 지금 다른 칸(대화상자·입력칸)에 글을 쓰는 중이면 자동 포커스로 커서를 빼앗지 않는다 (새 프로젝트 창 입력 안 되던 문제)
+window.userBusyTyping = (except) => { const a = document.activeElement; const m = document.querySelector("#modal"); if (m && !m.classList.contains("hidden") && !(except && m.contains(except))) return true; return !!(a && a !== except && a !== document.body && (/^(INPUT|TEXTAREA|SELECT)$/.test(a.tagName) || a.isContentEditable)); };
 function confirmBox(title, hint, yes) {
   return new Promise((resolve) => {
     const m = dialogBox("<h2>" + esc(title) + "</h2>" + (hint ? '<p class="muted">' + esc(hint) + "</p>" : "") + '<div class="row end"><button class="btn" id="cfNo">아니요</button><button class="btn primary" id="cfOk">' + esc(yes || "확인") + "</button></div>");

@@ -237,7 +237,7 @@ function renderChat() {
     '<div class="tin"><button class="tclip" data-t="attach" title="파일 보내기 (여러 개 · 용량 제한 없음)" aria-label="파일 보내기">📎</button><textarea id="tinput" rows="1" placeholder="메시지 입력 · 파일은 Ctrl+V 붙여넣기나 끌어다 놓기 (용량 제한 없음)"></textarea><button class="btn primary tsend" data-t="send" title="전송 (Enter)" aria-label="전송">' + ico("send") + "</button></div>";
   const box = $(".tmsgs", d); box.scrollTop = box.scrollHeight;
   renderTyping();
-  if (!dockEl() || TM.focusChat) setTimeout(() => { const i = $("#tinput"); if (i) i.focus(); TM.focusChat = false; }, 30);
+  if (TM.focusChat || !dockEl()) { const want = TM.focusChat; setTimeout(() => { const i = $("#tinput"); if (i && i.offsetParent && (want || !(window.userBusyTyping && userBusyTyping(i)))) i.focus(); TM.focusChat = false; }, 30); }
 }
 function renderTyping() {
   const el = $("#tdrawer .ttyping, #tdock .ttyping"); if (!el || !TM.open) return;
