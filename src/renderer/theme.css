@@ -1112,3 +1112,10 @@ html.shell-mac .fx2 .fxtop { padding-left: 92px !important; } /* 맥 신호등 �
 html.shell-mac .fx2 .fxrail { padding-top: 6px; }
 html.shell-mac #side .brandrow { padding-top: 46px; }
 html.shell-mac .modal-full .mhead, html.shell-mac .fullview .fvtop, html.shell-mac .pd-top, html.shell-mac .cad-fs .cadtop { padding-left: 84px; }
+
+/* 내 파일로 작업하기 — 가져온 이미지·영상 썸네일 */
+.edthumbs { display: grid; grid-template-columns: repeat(auto-fill, minmax(120px, 1fr)); gap: 8px; margin-top: 12px; }
+.edth { position: relative; margin: 0; border-radius: 10px; overflow: hidden; border: 1px solid var(--line); background: rgba(0,0,0,.25); }
+.edth img, .edth video { display: block; width: 100%; aspect-ratio: 16/9; object-fit: cover; }
+.edth figcaption { padding: 5px 8px; font-size: 12.5px; color: var(--muted, #9aa3c0); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.edth .edk { position: absolute; left: 6px; top: 6px; }
