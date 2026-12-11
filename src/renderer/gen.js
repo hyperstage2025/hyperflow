@@ -194,8 +194,11 @@ function flowBar() {
 function tabScenes() {
   const d = (G().dups || []).length;
   const dup = d ? '<div class="dupbar"><b>같은 장면이 ' + d + "개 겹쳐 있어요.</b><span>지시가 두 번 돌면서 같은 기획이 한 번 더 들어간 장면이에요. 결과가 없는 쪽만 보관함으로 옮겨요 (좋음·채택·영상이 있는 장면은 그대로).</span>" + '<button class="btn small primary" data-act="genDedupe">겹친 장면 정리</button></div>' : "";
-  return flowBar() + dup + tabScenes0();
+  const ds = G().dupSets;
+  const sets = ds ? '<div class="dupbar"><b>장면이 ' + ds.sets + "벌로 겹쳐 있어요.</b><span>지금 기획안에 맞는 " + ds.keep + "개만 남기고 나머지는 보관함으로 옮겨요 — 결과·채택 컷 파일은 그대로이고 되살릴 수 있어요.</span>" + btn("한 벌만 남기기", "genTidy", { ic: "check", cls: "primary" }) + "</div>" : "";
+  return flowBar() + sets + dup + tabScenes0();
 }
+ACT.genTidy = async () => { try { const r = await call("gen:tidy", { id: S.cur.id }); S.gen = r; render(); toast(r.tidy && r.tidy.moved ? "정리했어요 — " + r.tidy.kept + "개를 남기고 " + r.tidy.moved + "개는 보관함으로" : "겹친 장면이 없어요."); } catch (e) { toast(e.message || String(e), true); } };
 ACT.genDedupe = async () => { try { S.gen = await call("gen:dedupe", { id: S.cur.id }); render(); toast("겹친 장면을 보관함으로 옮겼어요."); } catch (e) { toast(e.message || String(e), true); } };
 function tabScenes0() {
   const g = G();

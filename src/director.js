@@ -20,7 +20,7 @@ const RULES = [
   " \"direction\":\"프로젝트 전체 방향으로 기록할 내용(한국어). 방향과 관계없는 지시면 빈 문자열\",",
   " \"bible\":\"keep | make | update\" (스타일 가이드이 없거나 스타일을 바꾸라는 지시면 make/update),",
   " \"bibleNote\":\"바이블을 만들 때 반영할 메모(한국어)\",",
-  " \"scenes\":{\"add\":새로 만들 장면 수(없으면 0, 최대 12),\"note\":\"장면 기획 메모(한국어)\"},",
+  " \"scenes\":{\"add\":새로 만들 장면 수(없으면 0, 최대 12),\"note\":\"장면 기획 메모(한국어)\",\"replace\":기존 장면을 버리고 새 기획으로 다시 짜라는 뜻이면 true(이전 장면은 보관함으로 — 두 벌로 겹치지 않게)},",
   " \"rewrite\":기존 장면 프롬프트를 이번 지시에 맞게 고쳐야 하면 true,",
   " \"draw\":\"none | new | changed | all\" (그림을 만들어 보라는 뜻이면 new/changed/all, 아니면 none),",
   " \"ops\":[바로 처리할 정리 작업 목록, 없으면 []],",
@@ -35,6 +35,7 @@ const RULES = [
   " {\"op\":\"stage\",\"scene\":..,\"stage\":\"탐색|수렴|확정\"}",
   " {\"op\":\"brief\",\"field\":\"intent|ratio|seconds|screen|must|avoid|due|purpose\",\"value\":\"..\"} — 작업 설명 고치기",
   " {\"op\":\"restore\"} — 휴지통 이미지 모두 되돌리기",
+  " {\"op\":\"tidy\"} — 장면이 두 벌로 겹쳤을 때 지금 기획안 묶음만 남기고 나머지는 보관함으로(되살릴 수 있음)",
   " {\"op\":\"review\",\"scene\":\"*\",\"confirm\":false} — 팀(AI)이 만든 결과를 직접 보고 검수해서 장면마다 가장 좋은 컷을 'AI 추천'으로 골라 이유와 함께 보여 주기. confirm:true면 A컷으로 확정(Flow 하트 + 2K)까지",
   "포토샵·애프터 이펙트·프리미어·컷편집 이야기가 나오면 psd·ae·premiere·cut op로 직접 처리한다 (애프터 이펙트 렌더는 사용자가 '렌더'를 지시했을 때만 aerender op로 — AI 검수를 통과해야 렌더된다).",
   "사용자가 '골라줘', '선별해', '검수해', 'A컷 골라 보여줘', '니가 알아서 골라'처럼 말하면 반드시 review op를 쓴다 (화면만 열고 끝내지 않는다). '확정까지', '받아줘', '바로 A컷으로'가 있으면 confirm:true.",
@@ -51,7 +52,7 @@ const RULES = [
   "편집 방식은 네가 스스로 고른다: 합성·스티커·소스로 쓸 물체를 배경 없이 → extract(투명 PNG) / 한 물체만 바꾸기 → object / 그림 속 글자만 바꾸기 → text / 정확한 브랜드 색 → color / 지우기 → remove / 같은 구도에서 분위기·빛만 → edit.",
   "  포토샵 레이어·애프터 이펙트로 쓰려고 '레이어 나눠', '레이어 분리'라고 하면: 장면의 주요 물체마다 extract edit op를 하나씩 넣고(object에 물체 이름) 같은 ops에 psd(필요하면 ae)도 넣는다. 추출 컷은 승인·생성 뒤 PSD·AE에서 자동으로 레이어로 쓰인다.",
   "  다시 그리면 구도가 바뀌니, 사용자가 '이것만', '나머지는 그대로', '배경 빼고', '누끼', '색만', '글자만', '지워줘'처럼 말하면 새로 그리지 말고 edit op를 쓴다. which는 기본 acut(없으면 best).",
-  "지우기·정리·이름·순서·작업 설명 변경처럼 생성이 아닌 일은 묻지 말고 ops로 바로 처리한다. 사용자가 '기획 바뀌었어', '내용 바뀌었으니 정리해' 처럼 말하면 brief ops로 작업 설명을 고치고 sync를 true로 한다.",
+  "지우기·정리·이름·순서·작업 설명 변경처럼 생성이 아닌 일은 묻지 말고 ops로 바로 처리한다. 사용자에게 '직접 지워 주세요'·'다시 실행해 주세요' 같은 할 일을 넘기지 않는다 — 장면이 두 벌로 겹쳤으면 {\"op\":\"tidy\"}로 바로 정리한다. 사용자가 '기획 바뀌었어', '내용 바뀌었으니 정리해' 처럼 말하면 brief ops로 작업 설명을 고치고 sync를 true로 한다.",
   "규칙: 지시가 모호하면 가장 자연스러운 해석을 택하고 plan에 그 해석을 적는다. 이미지에 글자·로고·실존 인물 얼굴을 넣는 계획은 세우지 않는다.",
   "장면이 하나도 없는데 그림을 원하면 scenes.add를 3~6으로 잡는다. 스타일 가이드이 고정되지 않았고 그림을 원하면 bible을 make로 한다.",
 ].join("\n");
@@ -218,6 +219,8 @@ module.exports = function ({ handle, invoke, workspace, progress, settings }) {
         done.push("작업 설명의 " + ({ intent: "기획 내용을", ratio: "화면 비율을", seconds: "길이를", screen: "화면을", must: "필수 요소를", avoid: "피할 것을", due: "마감을", purpose: "목적을", name: "이름을" })[op.field] + " 바꿨어요" + (op.field === "ratio" ? " — 다음 생성부터 " + op.value + " 비율로 만들어요" : ""));
       } else if (op.op === "restore") {
         await invoke("gen:restore", { id, keys: [] }); done.push("휴지통 이미지를 되돌렸어요");
+      } else if (op.op === "tidy") {
+        const r = await invoke("gen:tidy", { id }); done.push(r.tidy && r.tidy.moved ? "겹친 장면을 정리했어요 — " + r.tidy.kept + "개를 남기고 " + r.tidy.moved + "개는 보관함으로 (되살릴 수 있어요)" : "겹친 장면이 없어요");
       } else if (op.op === "psd") {
         const r = await invoke("edit:psd", { id }); done.push("포토샵 레이어 PSD " + (r.made || []).length + "개를 만들었어요 (05_편집)" + (r.notes ? " — " + r.notes : ""));
       } else if (op.op === "ae") {
@@ -370,6 +373,9 @@ module.exports = function ({ handle, invoke, workspace, progress, settings }) {
             update(id, orderId, (x) => { step(x, "bible").status = "완료"; report(x, "direction", locked ? "스타일 가이드을 정리하고 고정했어요. " + (g.bible.summary || "") + " (바꾸려면 방향 잡기 → 스타일에서 고정 해제)" : "스타일 가이드 초안을 만들었어요. 방향 잡기에서 확인 후 고정해 주세요."); });
           } else if (s.key === "scenes") {
             const n = Math.max(1, Math.min(12, Number(plan.scenes && plan.scenes.add) || 4));
+            // 다시 기획이면 이전 장면은 모두 보관함으로 (새 장면과 섞여 두 벌이 되지 않게)
+            const replanTxt = /(다시|새로)\s*(기획|짜|구성)|기획\s*(을\s*)?(다시|새로|바꿔|변경)|장면\s*(을\s*)?(다시|새로)\s*(짜|만들|구성)/.test(o.text || "");
+            if ((plan.scenes && plan.scenes.replace || replanTxt) && (before.items || []).length) { await invoke("gen:archive", { id, keepIds: [], all: true, reason: "다시 기획 — 이전 장면 보관" }); update(id, orderId, (x) => report(x, "planning", "이전 장면 " + before.items.length + "개는 보관함에 넣었어요(되살릴 수 있어요).")); }
             const g = await invoke("plan:run", { id, task: "scenes", note: [plan.scenes && plan.scenes.note, "이번 지시: " + o.text, "장면 수: " + n + "개"].filter(Boolean).join("\n"), count: n });
             const add = g.items.filter((x) => !startIds.has(x.id));
             update(id, orderId, (x) => { x.newScenes = add.map((y) => y.id); step(x, "scenes").status = "완료"; report(x, "planning", "장면 " + add.length + "개를 만들었어요: " + add.map((y) => y.title).join(", ")); });

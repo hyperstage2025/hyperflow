@@ -365,19 +365,9 @@ module.exports = function ({ handle, invoke, workspace, settings, read, write, u
       const n = doc ? doc.scenes.length : Math.max(2, Math.min(12, o.count || Math.round((Number(p.seconds) || 30) / 6) || 5));
       // 같은 기획안으로 이미 만든 장면이 있으면 다시 만들지 않는다 (다시 이어서 눌러도 중복 안 됨)
       if (doc && (g.items || []).some((x) => x.plan === doc.file)) return update(id, o.id, (x) => report(x, "planning", "이 기획안의 장면은 이미 만들어져 있어요."));
-      // 기획안 장면이 이미 있는 장면과 같으면(제목이 같음) 새로 만들지 않고 그대로 쓴다 — 고른 결과·채택 컷 유지
-      if (doc && (g.items || []).length) {
-        const norm = (t) => String(t || "").replace(/\s+/g, "").replace(/[—\-·:()]/g, "");
-        const have = new Map(g.items.map((x) => [norm(x.title), x]));
-        const same = doc.scenes.filter((x) => have.has(norm(x.title)));
-        if (same.length >= Math.ceil(doc.scenes.length / 2)) {
-          for (const it of g.items) if (doc.scenes.some((x) => norm(x.title) === norm(it.title))) it.plan = doc.file;
-          await invoke("gen:save", { id, job: g });
-          return update(id, o.id, (x) => report(x, "planning", "기획안 장면 " + same.length + "개가 이미 있는 장면과 같아서 그대로 써요 (고른 결과·채택 컷 유지)." + (doc.scenes.length > same.length ? " 새 장면 " + (doc.scenes.length - same.length) + "개는 따로 말씀해 주시면 추가할게요." : "")));
-        }
-      }
-      // 새 기획안이면 이전 기획의 장면은 보관함으로 (화면엔 이번 기획 장면만 남게 · 채택 컷이 있는 장면은 남김)
-      if (doc && (g.items || []).length) await invoke("gen:archive", { id, keepIds: [], reason: "새 기획안 " + doc.file });
+      // 새 기획안이면 이전 기획의 장면은 모두 보관함으로 — 화면에는 이번 기획 장면만 (두 벌로 겹치지 않게). 결과·채택 컷 파일은 그대로이고 보관함에서 되살릴 수 있다
+      let archived = 0;
+      if (doc && (g.items || []).length) { archived = g.items.length; await invoke("gen:archive", { id, keepIds: [], all: true, reason: "이전 기획 보관 (새 기획안 " + doc.file + ")" }); }
       const before = new Set(((await invoke("gen:read", { id })).items || []).map((x) => x.id));
       const note = doc ? "아래 확정된 기획안의 장면 구성을 순서·개수 그대로 장면으로 만든다. 제목은 기획안 제목 그대로, 설명은 '내용'과 '그릴 이미지'를 합쳐 쓰고, 프롬프트는 단순 번역이 아니라, '그릴 이미지'의 의도를 살려 미감 기준 B 순서로 이 장면만의 구도·카메라·빛·색·재질을 정해 영어로 연출한다. 먼저 레퍼런스·스타일 가이드의 이미지를 직접 열어 보고 그 기법을 따른다.\n" +
           doc.scenes.map((x, i) => (i + 1) + ". " + x.title + " — 내용: " + (x.content || "") + " / 그릴 이미지: " + (x.visual || "")).join("\n")
@@ -389,7 +379,7 @@ module.exports = function ({ handle, invoke, workspace, settings, read, write, u
         fresh.forEach((it, i) => { it.plan = doc.file; const d = doc.scenes[i]; if (d) { if (d.motionPrompt) it.motion = d.motionPrompt; if (d.seconds) it.seconds = Number(d.seconds) || it.seconds; } });
         g2 = await invoke("gen:save", { id, job: g2 });
       }
-      update(id, o.id, (x) => report(x, "planning", "기획안대로 그릴 이미지 " + g2.items.filter((y) => !before.has(y.id)).length + "장면을 정리했어요: " + g2.items.filter((y) => !before.has(y.id)).map((y) => y.title).slice(0, 8).join(", ")));
+      update(id, o.id, (x) => report(x, "planning", (archived ? "이전 기획 장면 " + archived + "개는 보관함에 넣었어요(되살릴 수 있어요). " : "") + "기획안대로 그릴 이미지 " + g2.items.filter((y) => !before.has(y.id)).length + "장면을 정리했어요: " + g2.items.filter((y) => !before.has(y.id)).map((y) => y.title).slice(0, 8).join(", ")));
     },
     async gate(id, o) {
       if (o.approved && o.approved.images) return;

@@ -268,6 +268,7 @@ module.exports = function register({ handle, workspace, progress, settings, invo
     job.state = { progress: r0 ? r0.prog || null : null, running: !!r0, busyOther: "", project: r0 ? id : null, item: r0 ? r0.item : null, items: mine.map((r) => r.item).filter(Boolean), planning: plans.get(id) || null, queued: 0, vqueued: 0 };
     job.direction = readDir(id);
     job.trashCount = readTrash(id).items.length;
+    try { const pg = planGroups(id, job.items || []); const big = [...pg.groups.values()].filter((l) => l.length >= 3).sort((a, b) => b.length - a.length); job.dupSets = big.length >= 2 && big[1].length / big[0].length >= 0.6 ? { sets: big.length, keep: (pg.groups.get(pg.keepKey) || []).length } : null; } catch { job.dupSets = null; }
     job.useTaste = job.useTaste !== false;
     return job;
   }
@@ -403,9 +404,9 @@ module.exports = function register({ handle, workspace, progress, settings, invo
   });
   handle("gen:read", ({ id }) => view(id));
   // 다시 기획하면 이전 기획의 장면은 '이전 기획 보관함'으로 옮긴다 (지우지 않음 · 파일 그대로) → 화면에는 이번 기획 장면만
-  handle("gen:archive", ({ id, keepIds, reason }) => {
-    // 채택 컷·영상이 있는 장면은 절대 옮기지 않는다 (사용자가 고른 결과)
-    const cur = read(id), keep = new Set(keepIds || []), precious = (x) => x.results.some((r) => r.aFile || r.aPick) || (x.videos || []).length > 0;
+  handle("gen:archive", ({ id, keepIds, reason, all }) => {
+    // 기본: 채택 컷·영상이 있는 장면은 옮기지 않는다. all(새 기획으로 바꿀 때): 이전 기획 장면을 모두 보관함으로 — 결과 파일·채택 컷 파일은 그대로, 보관함에서 되살릴 수 있다
+    const cur = read(id), keep = new Set(keepIds || []), precious = (x) => !all && (x.results.some((r) => r.aFile || r.aPick) || (x.videos || []).length > 0);
     const out = cur.items.filter((x) => !keep.has(x.id) && !precious(x));
     if (!out.length) return view(id);
     cur.archive = (cur.archive || []).concat(out.map((x) => Object.assign(x, { archivedAt: now(), archivedWhy: reason || "다시 기획" })));
@@ -413,6 +414,30 @@ module.exports = function register({ handle, workspace, progress, settings, invo
     cur.items = cur.items.filter((x) => !moved.has(x.id)); write(id, cur); // 채택 컷·영상이 있는 장면은 그대로 남긴다 (예전엔 목록에서 빠질 수 있었음)
     event({ log: "이전 기획 장면 " + out.length + "개를 보관함으로 옮겼어요 (결과 파일은 그대로).", changed: true, project: id });
     return view(id);
+  });
+  // 겹친 장면 묶음 정리(버튼 하나): 기획안별로 묶어 지금 기획안(콘티) 묶음을 남기고, 없으면 가장 최근에 만든 묶음을 남긴다 — 나머지는 보관함으로(되살릴 수 있음)
+  function planGroups(id, items) {
+    let conti = null; try { conti = JSON.parse(fs.readFileSync(path.join(projDir(id), "00_기획", "콘티.json"), "utf8")); } catch {}
+    const groups = new Map();
+    // 표시가 없는 예전 장면: 제목 앞 번호 모양(예: 'A-1' / '[A] #1')으로 묶음을 나눈다
+    const shape = (t) => { const m = String(t || "").match(/^\s*([\[(]?[A-Za-z]?[\])]?\s*[-#.]?\s*\d{1,2}[.)]?)/); return m ? m[1].replace(/[A-Za-z]/g, "A").replace(/\d+/g, "9").replace(/\s+/g, " ") : ""; };
+    for (const it of items) { const k = it.plan || it.batch || "old:" + shape(it.title); if (!groups.has(k)) groups.set(k, []); groups.get(k).push(it); }
+    let keepKey = conti && conti.file && groups.has(conti.file) ? conti.file : null;
+    const tOf = (k, list) => { const m = String(k).match(/@(.+)$/); const t = m ? Date.parse(m[1]) || 0 : 0; return Math.max(t, ...list.map((x) => items.indexOf(x))); }; // 시간 표시가 없으면 목록에서 나중에 생긴 묶음
+    if (!keepKey && conti && (conti.scenes || []).length) { const nt = (t) => String(t || "").replace(/^[^가-힣A-Za-z]*([\[(]?[A-Za-z]?[\])]?\s*[-#.]?\s*\d{1,2}[.)]?)?/, "").replace(/[\s·,.!?'"“”‘’—\-_()\[\]#]+/g, ""); const want = new Set(conti.scenes.map((x) => nt(x.title))); let bs = 0; for (const [k, list] of groups) { const sc = list.filter((x) => want.has(nt(x.title))).length; if (sc > bs) { bs = sc; keepKey = k; } } }
+    if (!keepKey) { let best = -1; for (const [k, list] of groups) { const t = tOf(k, list); if (t >= best) { best = t; keepKey = k; } } }
+    return { groups, keepKey };
+  }
+  handle("gen:tidy", ({ id }) => {
+    const cur = read(id), items = cur.items || [];
+    const { groups, keepKey } = planGroups(id, items);
+    const keepIds = (groups.get(keepKey) || []).map((x) => x.id);
+    const moved = items.length - keepIds.length;
+    if (moved > 0) { cur.archive = (cur.archive || []).concat(items.filter((x) => !keepIds.includes(x.id)).map((x) => Object.assign(x, { archivedAt: now(), archivedWhy: "겹친 장면 정리" }))); cur.items = items.filter((x) => keepIds.includes(x.id)); write(id, cur); }
+    // 제목이 같은 겹침도 함께
+    const d = dupsOf(cur.items || []); if (d.length) { const c2 = read(id); c2.archive = (c2.archive || []).concat(c2.items.filter((x) => d.includes(x.id)).map((x) => Object.assign(x, { archivedAt: now(), archivedWhy: "같은 장면이 겹쳐 있어 정리" }))); c2.items = c2.items.filter((x) => !d.includes(x.id)); write(id, c2); }
+    event({ log: "겹친 장면을 정리했어요 — " + keepIds.length + "개를 남기고 " + (moved + d.length) + "개는 보관함으로 (되살릴 수 있어요).", changed: true, project: id });
+    return Object.assign(view(id), { tidy: { kept: keepIds.length, moved: moved + d.length } });
   });
   // 같은 장면이 겹쳐 있는 것 찾기 — 결과가 없는 쪽(나중에 생긴 쪽)이 겹친 것
   function dupsOf(items) {
@@ -529,7 +554,7 @@ module.exports = function register({ handle, workspace, progress, settings, invo
       } else if (task === "scenes") {
         // 합성 장면: 기획 담당이 고른 참고 이미지(역할 순서)를 그대로 붙인다 — 실제로 있는 파일만, 최대 4개
         const okRef = (r) => typeof r === "string" && (/^(flow:|하트$|좋음$)/.test(r) || fs.existsSync(path.join(projDir(id), r)));
-        const add = (out.items || []).map((x) => normItem({ title: x.title, desc: x.desc, prompt: x.prompt, refs: (Array.isArray(x.refs) ? x.refs : []).filter(okRef).slice(0, 4), refNote: String(x.refNote || "").slice(0, 200), stage: "탐색" }));
+        const batch = newId() + "@" + new Date().toISOString(); const add = (out.items || []).map((x) => normItem({ batch, title: x.title, desc: x.desc, prompt: x.prompt, refs: (Array.isArray(x.refs) ? x.refs : []).filter(okRef).slice(0, 4), refNote: String(x.refNote || "").slice(0, 200), stage: "탐색" }));
         // 같은 장면이 또 생기지 않게: 번호(#01·01.·①)나 제목이 같은 장면이 이미 있으면 새로 붙이지 않고 그 장면을 고친다
         //   (지시가 두 번 돌거나 '다시 진행'으로 같은 기획을 다시 짜도 리스트가 두 배로 늘지 않음)
         const live = read(id); // AI가 답하는 동안 다른 지시가 장면을 넣었을 수 있다 → 지금 리스트 기준으로
@@ -1057,14 +1082,16 @@ module.exports = function register({ handle, workspace, progress, settings, invo
     "너는 공연·영상 제작 앱 '하이퍼 플로우' 안에 있는 AI 도우미다. 사용자는 디자이너다.",
     "항상 한국어로, 짧고 구체적으로 답한다. 영어를 섞지 않는다. 사용자를 '사장님' 같은 호칭으로 부르지 않는다.",
     "아래 '앱 상태'를 근거로 답한다. 진단 기록(스크린샷 .png, 화면 정보 .json)이 있으면 직접 열어 보고(Read) 무엇이 문제인지 판단한다.",
-    "앱의 프로그램 코드는 고칠 수 없다. 대신 원인, 사용자가 할 일, 앱에서 누를 버튼을 알려 준다. 프로그램 자체 문제로 보이면 '개발 요청이 필요한 문제'라고 분명히 말하고, 개발자에게 전달할 내용을 한두 줄로 요약한다.",
+    "앱의 프로그램 코드는 고칠 수 없다. 대신 원인과 해결을 짧게 말하고, 앱이 할 수 있는 일은 사용자에게 여러 단계로 시키지 말고 아래 actions 버튼 하나(필요하면 두 개)로 바로 처리하게 한다. '직접 하실 일' 같은 번호 목록 안내는 쓰지 않는다. 프로그램 자체 문제로 보이면 '개발 요청이 필요한 문제'라고 분명히 말하고, 개발자에게 전달할 내용을 한두 줄로 요약한다.",
     "이미지 생성 기본은 Google Flow · Nano Banana 2.1이다(생성 확인창에서 Nano Banana 3 / Pro / 2 Lite도 고를 수 있다). 생성·다운로드는 사용자가 확인창에서 승인해야만 실행된다.",
     "필요할 때만 답 맨 끝에 다음 형식의 블록을 붙여 앱이 버튼으로 보여 주게 한다:",
     "```actions",
     "[{\"type\":\"open\",\"tab\":\"queue|scenes|cands|acuts|bible|dash|deliver\",\"label\":\"버튼 이름\"},",
     " {\"type\":\"check\",\"label\":\"Flow 점검 실행\"},",
     " {\"type\":\"set_prompt\",\"scene\":\"장면 id\",\"prompt\":\"영어 프롬프트(짧게)\",\"label\":\"이 프롬프트로 바꾸기\"},",
-    " {\"type\":\"run\",\"scene\":\"장면 id\",\"label\":\"이 장면 다시 생성\"}]",
+    " {\"type\":\"run\",\"scene\":\"장면 id\",\"label\":\"이 장면 다시 생성\"},",
+    " {\"type\":\"tidy\",\"label\":\"겹친 장면 정리\"}  — 장면이 두 벌로 겹쳤을 때: 지금 기획안 묶음만 남기고 나머지는 보관함으로(되살릴 수 있음)",
+    " {\"type\":\"say\",\"text\":\"플로우 데스크에 보낼 지시 한 문장(디렉션 등록·다시 기획 등을 한 번에)\",\"label\":\"버튼 이름\"}]",
     "```",
     "파일을 만들거나 고치지 않는다.",
   ].join("\n");
