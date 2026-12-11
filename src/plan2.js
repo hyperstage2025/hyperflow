@@ -24,7 +24,7 @@ module.exports = function register({ handle, workspace, progress, planner, codex
   const parse = (t) => { t = String(t || ""); const m = /```(?:json)?\s*([\s\S]*?)```/.exec(t); return JSON.parse(m ? m[1] : t.slice(t.indexOf("{"), t.lastIndexOf("}") + 1)); };
   const briefText = (id) => { try { return fs.readFileSync(path.join(projDir(id), "brief.md"), "utf8").slice(0, 6000); } catch { return ""; } };
 
-  handle("plan2:get", ({ id }) => Object.assign(read(id), { sections: SECTIONS, engines: ENG, defaultBrief: briefText(id) }));
+  handle("plan2:get", ({ id }) => Object.assign((() => { const st = read(id); if (st.contiJob && st.contiJob.status === "작성 중" && Date.now() - st.contiJob.at > 600000) { st.contiJob = { status: "실패", error: "10분이 넘어 멈췄어요. 다시 눌러 주세요.", at: Date.now() }; write(id, st); } return st; })(), { sections: SECTIONS, engines: ENG, defaultBrief: briefText(id) }));
   handle("plan2:run", ({ id, brief, engines, files }) => {
     // 사용자가 적은 건 '추가로 전할 말'만 — 프로젝트 정보(brief.md·자료)는 여기서 자동으로 붙인다 (입력칸에 미리 채우지 않음)
     const st = read(id); st.brief = String(brief == null ? st.brief || "" : brief).trim(); if (/^#\s.*\n-\s*상태:/.test(st.brief)) st.brief = ""; // 예전에 입력칸에 미리 채워졌던 프로젝트 정보는 버린다 st.at = Date.now(); st.plans = st.plans || {};
@@ -106,15 +106,49 @@ module.exports = function register({ handle, workspace, progress, planner, codex
     const st = read(id), pk = st.picks || {}, plans = st.plans || {};
     const from = (sec) => { const k = pk[sec] || Object.keys(plans).find((x) => plans[x] && plans[x].data); return k && plans[k] && plans[k].data ? { k, v: plans[k].data[sec], d: plans[k].data } : null; };
     const t = from("concept");
-    return { title: title || (t && t.d.title) || "기획서", sections: SECTIONS.map(([sec, h]) => { const f = from(sec); return { sec, h, from: f ? ENG[f.k] : "", v: f ? f.v : "" }; }), points: (t && t.d.points) || [] };
+    const sections = SECTIONS.map(([sec, h]) => { const f = from(sec); return { sec, h, from: f ? ENG[f.k] : "", v: f ? f.v : "" }; });
+    // ② 스토리 · 콘티의 스토리를 컨셉 다음에 (기획서에 이야기가 들어가게)
+    let c = null; try { c = JSON.parse(fs.readFileSync(path.join(projDir(id), "00_기획", "콘티.json"), "utf8")); } catch {}
+    if (c && String(c.synopsis || "").trim()) sections.splice(1, 0, { sec: "story", h: "스토리", from: c.source === "studio" ? "스토리 · 콘티" : "플로우 데스크", v: c.synopsis });
+    return { title: title || (t && t.d.title) || (c && c.title) || "기획서", sections, points: (t && t.d.points) || [] };
   }
   handle("plan2:merged", ({ id, title }) => merged(id, title));
+  // ---------- ② 스토리 · 콘티 (기획 원본은 00_기획/콘티.json 하나 — 플로우 데스크도 같은 파일을 쓴다) ----------
+  const contiFile = (id) => path.join(dir(id), "콘티.json");
+  const readConti = (id) => { try { return JSON.parse(fs.readFileSync(contiFile(id), "utf8")); } catch { return null; } };
+  handle("plan2:conti", ({ id }) => ({ conti: readConti(id), job: read(id).contiJob || null }));
+  handle("plan2:toConti", ({ id, note }) => {
+    const st = read(id), doc = merged(id);
+    if (!doc.sections.some((x) => x.v && (Array.isArray(x.v) ? x.v.length : String(x.v).trim()))) throw new Error("먼저 ① 안 비교에서 기획안을 받아 주세요.");
+    st.contiJob = { status: "작성 중", at: Date.now() }; write(id, st); progress({ type: "plan2", id, engine: "conti" });
+    let pj = {}; try { pj = JSON.parse(fs.readFileSync(path.join(projDir(id), "project.json"), "utf8")); } catch {}
+    let notes = ""; try { notes = (JSON.parse(fs.readFileSync(path.join(projDir(id), "04_생성", "디렉팅.json"), "utf8")).notes || []).filter((n) => n.active !== false).map((n, i) => "- " + (i === 0 ? "(최신) " : "") + n.text).join("\n"); } catch {}
+    const secs = Number(pj.seconds) || 0, n = Math.max(3, Math.min(12, Math.round((secs || 30) / 6)));
+    const R = require("./autopilot").PLAN_RULES + "\n이번에는 아래 '고른 기획안'이 원본이다. 그 컨셉 · 구성안 · 영상 연출을 바꾸지 말고, 관객이 보게 될 이야기(synopsis)와 장면별 콘티로 풀어 쓴다. 구성안의 시간 배분을 따른다.";
+    const prompt = "## 프로젝트\n" + JSON.stringify({ name: pj.name, field: pj.field, ratio: pj.ratio, screen: pj.screen, seconds: pj.seconds, intent: pj.intent, must: pj.must, avoid: pj.avoid }) +
+      (notes ? "\n\n## 디렉션 (위가 최신 — 서로 다르면 위의 것이 우선)\n" + notes : "") +
+      "\n\n## 고른 기획안 (기획 스튜디오 ① 안 비교에서 고른 항목)\n" + JSON.stringify({ title: doc.title, sections: doc.sections.map((x) => ({ 항목: x.h, 작성: x.from, 내용: x.v })) }) +
+      (note ? "\n\n## 이번 요청\n" + note : "") + "\n\n## 조건\n화면 비율 " + (pj.ratio || "16:9") + (secs ? " · 총 " + secs + "초" : "") + " · 장면 " + n + "개 안팎. 프로젝트 폴더의 00_자료 · 레퍼런스가 있으면 함께 참고.";
+    invoke("planner:ask", { id, rules: R, prompt }).then((r) => {
+      let j; try { j = parse(r.text); } catch { throw new Error("답을 정리하지 못했어요. 다시 눌러 주세요."); }
+      const sc = (Array.isArray(j.scenes) ? j.scenes : []).slice(0, 12);
+      if (!sc.length) throw new Error("장면을 만들지 못했어요. 다시 눌러 주세요.");
+      const old = readConti(id); if (old) { try { fs.writeFileSync(path.join(dir(id), "콘티_이전_" + new Date().toISOString().slice(2, 16).replace(/[-:T]/g, "") + ".json"), JSON.stringify(old, null, 2), "utf8"); } catch {} }
+      const stamp = new Date().toISOString().slice(2, 10).replace(/-/g, "");
+      const md = ["# " + (j.title || doc.title || "기획안"), "", j.logline ? "> " + j.logline : "", "", "## 콘셉트", j.concept || "", "", j.synopsis ? "## 스토리\n" + j.synopsis + "\n" : "", "## 톤", j.tone || "", "", "## 장면 구성",
+        ...sc.map((x, i) => "### " + (i + 1) + ". " + (x.title || "") + (x.seconds ? " (" + x.seconds + "초)" : "") + "\n- 내용: " + (x.content || "") + "\n- 화면: " + (x.visual || "") + (x.caption ? "\n- 자막: " + x.caption : "") + (x.narration ? "\n- 내레이션: " + x.narration : "") + (x.sound ? "\n- 음향: " + x.sound : "") + (x.motion ? "\n- 움직임: " + x.motion : ""))].join("\n");
+      const name = unique(dir(id), "기획안_" + stamp, ".md"); fs.writeFileSync(path.join(dir(id), name), md, "utf8");
+      fs.writeFileSync(contiFile(id), JSON.stringify({ at: Date.now(), source: "studio", picks: read(id).picks || {}, file: name, title: j.title || doc.title || "", logline: j.logline || "", concept: j.concept || "", synopsis: j.synopsis || "", tone: j.tone || "", acts: j.acts || [], scenes: sc, questions: j.questions || [], trends: j.trends || [] }, null, 2), "utf8");
+      const s2 = read(id); s2.contiJob = { status: "완료", at: Date.now() }; write(id, s2); progress({ type: "plan2", id, engine: "conti" });
+    }).catch((e) => { const s2 = read(id); s2.contiJob = { status: "실패", error: String(e.message || e).slice(0, 300), at: Date.now() }; write(id, s2); progress({ type: "plan2", id, engine: "conti" }); });
+    return read(id);
+  });
   const unique = (d, base, ext) => { let n = base + ext, i = 1; while (fs.existsSync(path.join(d, n))) n = base + "_v" + ++i + ext; return n; };
   const rowsOf = (v) => Array.isArray(v) ? v : [];
   const textOf = (v) => (Array.isArray(v) ? v.map((r) => Object.values(r).join(" · ")).join("\n") : String(v || ""));
 
   // ---------- 기획서 페이퍼 디자인 (HYPERSTAGE 양식 톤 · 프리텐다드 · 가로 16:9 / 세로 A4) ----------
-  const EN = { concept: "Concept", runorder: "Run Order", video: "Visual Direction", stage: "Stage · LED", schedule: "Schedule", budget: "Budget" };
+  const EN = { story: "Story", concept: "Concept", runorder: "Run Order", video: "Visual Direction", stage: "Stage · LED", schedule: "Schedule", budget: "Budget" };
   const hx = (x) => String(x == null ? "" : x).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
   function fontFace(fontUrl) {
     if (fontUrl) return '@font-face{font-family:"Pretendard";src:url("' + fontUrl + '") format("woff2-variations");font-weight:45 920}';
@@ -149,7 +183,17 @@ module.exports = function register({ handle, workspace, progress, planner, codex
         n++; cuts.push({ n, title: clean(c.title).replace(/^\d+\.\s*$/, "") || "장면 " + n, desc: clean(c.description), sec: c.seconds || "", camera: clean(c.camera), sound: clean(c.sound || c.audio), img: ok ? url(f) : "", file: ok ? f : "", group: clean(sec.heading || sec.program) });
       }
     }
-    if (!cuts.length) cuts = boardCuts(id, local).map((c) => Object.assign(c, { img: c.file ? url(c.file) : "" }));
+    if (!cuts.length) {
+      // 스토리 · 콘티가 있으면 그 장면 순서·글로, 그림은 같은 제목(없으면 같은 순서)의 생성 장면 A컷에서
+      const ct = rj(path.join(pd, "00_기획", "콘티.json"), null), gen = boardCuts(id, local);
+      if (ct && Array.isArray(ct.scenes) && ct.scenes.length) {
+        const norm = (t) => String(t || "").replace(/[\s·,.!?'"“”‘’—\-_()]+/g, "").toLowerCase(), used = new Set();
+        cuts = ct.scenes.map((x, i) => {
+          let g = gen.find((y) => !used.has(y.n) && norm(y.title) && norm(y.title) === norm(x.title)); if (!g && gen.length === ct.scenes.length) g = gen[i]; if (g) used.add(g.n);
+          return { n: i + 1, title: clean(x.title) || "장면 " + (i + 1), desc: [clean(x.content), clean(x.visual)].filter(Boolean).join(" — "), sec: x.seconds || "", camera: clean(x.motion), sound: [clean(x.narration) && "내레이션: " + clean(x.narration), clean(x.caption) && "자막: " + clean(x.caption), clean(x.sound)].filter(Boolean).join(" · "), img: g && g.file ? url(g.file) : "", file: g && g.file ? g.file : "" };
+        });
+      } else cuts = gen.map((c) => Object.assign(c, { img: c.file ? url(c.file) : "" }));
+    }
     const ex = { orient, project: pname(id), cuts, items: plan.items || [], overview: plan.overview || {}, questions: plan.questions || [] };
     return { doc, ex, pages: DESIGN.buildDeck(doc, ex) };
   }

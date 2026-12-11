@@ -301,6 +301,17 @@ module.exports = function ({ handle, invoke, workspace, settings, read, write, u
     },
     async plan(id, o) {
       const p = pj(id);
+      // 기획 원본은 하나: 기획 스튜디오(또는 이전 기획)에서 만든 스토리·콘티가 있으면 그대로 쓴다 — '다시/새로 기획'이라고 하거나 고칠 점이 있을 때만 새로 쓴다
+      if (!(o.planFix || []).length && !/(다시|새로)\s*(기획|짜|써)|기획\s*(을\s*)?(다시|새로)/.test(o.text || "")) {
+        let c0 = null; try { c0 = JSON.parse(fs.readFileSync(path.join(projDir(id), "00_기획", "콘티.json"), "utf8")); } catch {}
+        if (c0 && Array.isArray(c0.scenes) && c0.scenes.length) {
+          update(id, o.id, (x) => {
+            x.planDoc = { file: c0.file || "", title: c0.title || "", logline: c0.logline || "", concept: c0.concept || "", synopsis: c0.synopsis || "", tone: c0.tone || "", questions: (c0.questions || []).slice(0, 8), scenes: c0.scenes.slice(0, 12), acts: c0.acts || [], video: !!o.want.video, at: Date.now(), reused: true };
+            report(x, "planning", "이미 정리된 스토리·콘티" + (c0.source === "studio" ? "(기획 스튜디오)" : "") + "를 그대로 써요 — " + (c0.title ? "「" + c0.title + "」 · " : "") + "장면 " + c0.scenes.length + "개. 새로 짜려면 '기획 다시 짜줘'라고 말해 주세요.");
+          });
+          return;
+        }
+      }
       const n = Math.max(2, Math.min(12, o.count || Math.round((Number(p.seconds) || 30) / 6) || 5));
       const g = await invoke("gen:read", { id });
       const chosen = o.chosenDir ? "\n\n## 사용자가 고른 작업 방향 (반드시 이 방향으로)\n" + JSON.stringify(o.chosenDir) + (o.readRep && o.readRep.summary ? "\n## 자료 요약\n" + o.readRep.summary + "\n(자세한 사실은 00_기획/자료확인.json)" : "") : "";
@@ -490,3 +501,4 @@ module.exports = function ({ handle, invoke, workspace, settings, read, write, u
   return { readMode, runAuto };
 };
 module.exports.readMode = readMode;
+module.exports.PLAN_RULES = PLAN_RULES;

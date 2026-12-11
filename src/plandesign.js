@@ -1,7 +1,7 @@
 // 기획서 덱 (2026-12 다시 설계) — 프로젝트 내용에 맞춰 페이지를 고르고, 같은 구성으로 HTML(미리보기·PDF)과 PPTX를 만든다.
 // 1) buildDeck: 기획안 · 제작 리스트 · 스토리보드(콘티) · 일정 · 예산 · 확인할 것 중 '내용이 있는 것만' 페이지로
 // 2) renderHtml / renderPptx: 같은 페이지 목록을 같은 디자인으로 — 키노트 발표형 (검은 배경 · 한 장에 한 문장 · 이미지 한 장씩)
-const EN = { concept: "Concept", runorder: "Run order", video: "Visual direction", stage: "Stage & LED", schedule: "Schedule", budget: "Budget" };
+const EN = { story: "Story", concept: "Concept", runorder: "Run order", video: "Visual direction", stage: "Stage & LED", schedule: "Schedule", budget: "Budget" };
 const hx = (x) => String(x == null ? "" : x).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
 const pad = (i) => String(i).padStart(2, "0");
 const clean = (t) => String(t == null ? "" : t).trim();

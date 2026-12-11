@@ -35,9 +35,10 @@
   window.tabPlan2 = function () {
     if (!PL.d || PL.pid !== (S.cur && S.cur.id)) { load(); return '<div class="cadw"><div class="card muted">기획 스튜디오를 여는 중…</div></div>'; }
     const d = PL.d, plans = d.plans || {}, picks = d.picks || {}, secs = d.sections || [];
-    const head = '<div class="cad-head"><div><span class="nen">PLANNING STUDIO · ' + esc(S.cur.project.name || "") + "</span><h1>" + (PL.view === "paper" ? "기획서 페이퍼" : "기획안 비교 · 합치기") + "</h1></div>" +
-      '<div class="cad-seg" role="tablist"><button role="tab" class="' + (PL.view === "compare" ? "on" : "") + '" data-act="plView" data-v="compare">비교</button><button role="tab" class="' + (PL.view === "paper" ? "on" : "") + '" data-act="plView" data-v="paper">페이퍼</button></div>' +
-      '<div class="cad-hbtn">' + (PL.view === "paper" ? (PL.cfg && PL.cfg.theme && PL.cfg.theme !== "company" ? '<button class="btn" data-act="plPaperExport" data-f="html">HTML</button><button class="btn primary" data-act="plPaperExport" data-f="pdf">PDF 내보내기</button>' : ["md", "pptx", "docx"].map((f) => '<button class="btn" data-act="plExport" data-f="' + f + '">' + f.toUpperCase() + "</button>").join("") + '<button class="btn primary" data-act="plExport" data-f="pdf">PDF 내보내기</button>') : '<button class="btn" data-act="plRun">세 AI에 다시 받기</button><button class="btn primary" data-act="plView" data-v="paper">합친 안으로 페이퍼 만들기</button>') + "</div></div>";
+    const head = '<div class="cad-head"><div><span class="nen">PLANNING STUDIO · ' + esc(S.cur.project.name || "") + "</span><h1>" + (PL.view === "paper" ? "③ 기획서" : PL.view === "conti" ? "② 스토리 · 콘티" : "① 안 비교 · 합치기") + "</h1></div>" +
+      '<div class="cad-seg" role="tablist"><button role="tab" class="' + (PL.view === "compare" ? "on" : "") + '" data-act="plView" data-v="compare">① 안 비교</button><button role="tab" class="' + (PL.view === "conti" ? "on" : "") + '" data-act="plView" data-v="conti">② 스토리 · 콘티</button><button role="tab" class="' + (PL.view === "paper" ? "on" : "") + '" data-act="plView" data-v="paper">③ 기획서</button></div>' +
+      '<div class="cad-hbtn">' + (PL.view === "conti" ? "" : PL.view === "paper" ? (PL.cfg && PL.cfg.theme && PL.cfg.theme !== "company" ? '<button class="btn" data-act="plPaperExport" data-f="html">HTML</button><button class="btn primary" data-act="plPaperExport" data-f="pdf">PDF 내보내기</button>' : ["md", "pptx", "docx"].map((f) => '<button class="btn" data-act="plExport" data-f="' + f + '">' + f.toUpperCase() + "</button>").join("") + '<button class="btn primary" data-act="plExport" data-f="pdf">PDF 내보내기</button>') : '<button class="btn" data-act="plRun">세 AI에 다시 받기</button><button class="btn primary" data-act="plView" data-v="paper">합친 안으로 페이퍼 만들기</button>') + "</div></div>";
+    if (PL.view === "conti") { const pid = S.cur.id; setTimeout(() => { const h = document.getElementById("plContiHost"); if (h && window.planDocInline) planDocInline(h, pid); }, 0); return '<div class="cadw pl-contiw">' + head + '<div id="plContiHost" class="pl-conti"><div class="card muted">스토리 · 콘티를 여는 중…</div></div></div>'; }
     if (PL.view === "paper") { if (!PL.cfg) { call("plan2:paperCfg", { id: S.cur.id }).then((c) => { PL.cfg = c; render(); }).catch(() => {}); } return '<div class="cadw">' + head + paperBar() + paper(d) + "</div>"; }
     const brief = '<div class="pl-brief"><div class="nen">세 AI에 같은 내용을 보내요 · 프로젝트 정보는 자동으로 붙어요</div><textarea id="plBrief" rows="2" placeholder="추가로 전할 말만 적어 주세요 (비워 두면 프로젝트 정보만 보내요)">' + esc(d.brief && d.brief !== d.defaultBrief && !/^#\s.*\n-\s*상태:/.test(d.brief) ? d.brief : "") + '</textarea><button class="btn primary" data-act="plRun">세 AI에 보내기</button>' +
       '<div class="pl-att">' + (PL.att || []).map((a, i) => '<span class="pl-chip" title="' + esc(a.rel) + '">' + (a.thumb ? '<img src="' + esc(a.thumb) + '" alt="">' : '<i>' + esc((a.name.split(".").pop() || "").toUpperCase().slice(0, 4)) + "</i>") + "<b>" + esc(a.name) + '</b><button class="pl-x" data-act="plAttDel" data-i="' + i + '" title="빼기">×</button></span>').join("") +
@@ -134,7 +135,7 @@
   });
   // 기획안이 도착하면 다시 읽기
   const _ev = window.onServerEvent;
-  window.addEventListener("hf-plan2", () => load(true));
+  window.addEventListener("hf-plan2", () => { load(true); if (PL.view === "conti") { const h = document.getElementById("plContiHost"); if (h && window.planDocInline) planDocInline(h, S.cur && S.cur.id, true); } });
   const _render = window.render;
   window.render = function () {
     const r = _render.apply(this, arguments);

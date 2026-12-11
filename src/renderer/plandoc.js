@@ -32,7 +32,11 @@
       const have = [pj.intent && "작업 설명", notes.length && "디렉션 " + notes.length + "개", b.summary && "스타일 방향"].filter(Boolean);
       return '<div class="cn-empty cn-make"><span class="cn-mk-k">STORY · CONTI</span><b>아직 스토리와 장면 구성이 없어요</b>' +
         '<p>지금까지 정한 것은 ' + (have.length ? E(have.join(" · ")) : "아직 없음") + '이에요. 이건 기획의 바탕이고, 기획안에는 <em>관객이 보게 될 이야기(스토리)</em>와 <em>장면별 콘티(시간 · 화면 · 자막 · 내레이션 · 음향)</em>가 들어가야 해요.</p>' +
-        '<button class="btn primary big" data-act="planDocMakeStory">스토리 · 콘티 만들기</button><small>플로우 데스크가 글로 된 기획안만 먼저 만들어요 — 이미지는 만들지 않아요.</small></div>';
+        (PD.job && PD.job.status === "작성 중" ? '<div class="cn-job"><span class="spin"></span> 고른 안으로 스토리 · 콘티를 쓰는 중이에요… (1~3분)</div>' :
+          (PD.job && PD.job.status === "실패" ? '<p class="cn-err">만들지 못했어요 — ' + E(PD.job.error || "") + "</p>" : "") +
+          (PD.hasPlan ? '<button class="btn primary big" data-act="planContiMake">① 안 비교에서 고른 안으로 만들기</button><button class="btn ghost" data-act="planDocMakeStory">플로우 데스크에게 맡기기</button>'
+            : '<button class="btn primary big" data-act="planDocMakeStory">스토리 · 콘티 만들기</button>' + (PD.inline ? '<button class="btn ghost" data-act="plView" data-v="compare">① 안 비교부터 하기</button>' : ""))) +
+        '<small>글로 된 기획안만 만들어요 — 이미지는 만들지 않아요.</small></div>';
     }
     const total = R.reduce((n, x) => n + (Number(x.s.seconds) || 0), 0) || Number(pj.seconds) || 0;
     const acts = (c.acts || []).length ? c.acts : [{ name: "", from: 0 }];
@@ -41,7 +45,9 @@
     const actOf = (x) => { const a = Number(x.s.act); if (a >= 1 && a <= acts.length) return a - 1; let k = 0; acts.forEach((ac, j) => { if (ac.from != null && x.st >= Number(ac.from)) k = j; }); return k; };
     const groups = acts.map((ac, k) => ({ ac, k, list: withT.filter((x) => actOf(x) === k) })).filter((g) => g.list.length);
     const field = (l, v, cls) => v ? '<div class="cn-f ' + (cls || "") + '"><span>' + l + "</span><p>" + E(v) + "</p></div>" : "";
-    const cover = '<header class="cn-cover"><div class="cn-ct"><div class="cn-kick">' + E([pj.field, pj.client].filter(Boolean).join(" · ") || "기획안") + "</div>" +
+    const srcNote = '<div class="cn-src2"><span>' + (c.source === "studio" ? "기준: ① 안 비교에서 고른 안" : c.file ? "플로우 데스크가 쓴 기획" : "생성 장면에서 모은 구성") + (c.at ? " · " + E(new Date(c.at).toLocaleString("ko-KR", { month: "numeric", day: "numeric", hour: "2-digit", minute: "2-digit" })) : "") + "</span>" +
+      (PD.job && PD.job.status === "작성 중" ? '<em><span class="spin"></span> 다시 쓰는 중…</em>' : (PD.job && PD.job.status === "실패" && PD.job.at > (c.at || 0) ? '<em class="cn-err">다시 만들지 못했어요 — ' + E(PD.job.error || "") + "</em>" : "") + (PD.hasPlan ? '<button class="linkbtn" data-act="planContiMake">고른 안으로 다시 만들기</button>' : "")) + "</div>";
+    const cover = srcNote + '<header class="cn-cover"><div class="cn-ct"><div class="cn-kick">' + E([pj.field, pj.client].filter(Boolean).join(" · ") || "기획안") + "</div>" +
       "<h1>" + E(c.title || pj.name || "") + "</h1>" + (c.logline ? '<p class="cn-log">' + E(c.logline) + "</p>" : "") + (c.concept ? '<p class="cn-con">' + E(c.concept) + "</p>" : "") +
       '<div class="cn-stats"><div><b>' + (total ? total + "초" : "—") + "</b><span>길이</span></div><div><b>" + R.length + "컷</b><span>장면</span></div><div><b>" + E(pj.screen ? pj.screen.replace("x", "×") : pj.ratio || "16:9") + "</b><span>화면</span></div>" + (groups.length > 1 ? "<div><b>" + groups.length + "막</b><span>구성</span></div>" : "") + "</div>" +
       (c.tone ? '<p class="cn-tone"><span>톤</span>' + E(c.tone) + "</p>" : "") + "</div>" + shot(R[0].it, c.title || pj.name, true) + "</header>";
@@ -82,9 +88,9 @@
     const need = FIELDS.filter(([k]) => !String(pj[k] || "").trim()).map(([, l]) => l).concat(META.filter(([k]) => !String(pj[k] || "").trim() && k !== "due").map(([, l]) => l));
     const total = Number(pj.seconds) || 0;
     const tabs = '<div class="cn-tabs">' + [["conti", "스토리 · 콘티"], ["brief", "작업 설명 · 디렉션 · 스타일"], ["read", "자료 확인"]].map(([k, l]) => '<button class="' + (PD.tab === k ? "on" : "") + '" data-pdtab="' + k + '">' + l + "</button>").join("") + "</div>";
-    if (PD.tab === "conti") return '<div class="pd-wrap"><div class="pd-top"><div class="pd-kick">기획안 · 콘티</div>' + tabs + '<div class="pd-acts"><span class="pd-save" id="pdSave"></span><button class="btn small ghost" data-act="planDocPrint">인쇄 · PDF</button><button class="btn small" data-act="planDocClose">닫기</button></div></div><article class="cn-doc">' + contiHtml() + "</article></div>";
-    if (PD.tab === "read") return '<div class="pd-wrap"><div class="pd-top"><div class="pd-kick">기획안 · 자료 확인</div>' + tabs + '<div class="pd-acts"><button class="btn small" data-act="planDocClose">닫기</button></div></div><article class="pd-doc">' + readHtml() + "</article></div>";
-    return '<div class="pd-wrap"><div class="pd-top"><div class="pd-kick">기획안 · ' + E(new Date().toLocaleDateString("ko-KR")) + '</div>' + tabs + '<div class="pd-acts"><span class="pd-save" id="pdSave"></span><button class="btn small ghost" data-act="planDocPrint">인쇄 · PDF</button><button class="btn small" data-act="planDocClose">닫기</button></div></div>' +
+    if (PD.tab === "conti") return '<div class="pd-wrap"><div class="pd-top"><div class="pd-kick">기획안 · 콘티</div>' + tabs + '<div class="pd-acts"><span class="pd-save" id="pdSave"></span><button class="btn small ghost" data-act="planDocPrint">인쇄 · PDF</button>' + (PD.inline ? "" : '<button class="btn small" data-act="planDocClose">닫기</button>') + '</div></div><article class="cn-doc">' + contiHtml() + "</article></div>";
+    if (PD.tab === "read") return '<div class="pd-wrap"><div class="pd-top"><div class="pd-kick">기획안 · 자료 확인</div>' + tabs + '<div class="pd-acts">' + (PD.inline ? "" : '<button class="btn small" data-act="planDocClose">닫기</button>') + '</div></div><article class="pd-doc">' + readHtml() + "</article></div>";
+    return '<div class="pd-wrap"><div class="pd-top"><div class="pd-kick">기획안 · ' + E(new Date().toLocaleDateString("ko-KR")) + '</div>' + tabs + '<div class="pd-acts"><span class="pd-save" id="pdSave"></span><button class="btn small ghost" data-act="planDocPrint">인쇄 · PDF</button>' + (PD.inline ? "" : '<button class="btn small" data-act="planDocClose">닫기</button>') + '</div></div>' +
       '<article class="pd-doc">' +
       '<header class="pd-cover"><h1>' + E(pj.name || PD.pid) + '</h1>' +
         '<div class="pd-meta">' + META.map(([k, l]) => '<div><span>' + l + "</span>" + ed("pj", k, k === "screen" && !/^\d{2,5}\s*[x×]\s*\d{2,5}$/.test(String(pj.screen || "")) ? "" : pj[k], "확인 필요", "pd-one") + "</div>").join("") + "</div></header>" +
@@ -121,7 +127,8 @@
       ((j.directions || []).length ? '<div class="pd-dirs2">' + j.directions.map((d, k) => '<div><i>' + (k + 1) + '안</i><b>' + E(d.title) + "</b><p>" + E(d.idea) + "</p>" + (d.why ? '<p class="why">근거: ' + E(d.why) + "</p>" : "") + (d.look ? '<p class="why">느낌: ' + E(d.look) + "</p>" : "") + "</div>").join("") + "</div>" : "");
   }
   function paint() {
-    let el = document.getElementById("plandoc");
+    let el = PD.inline ? PD.host : document.getElementById("plandoc");
+    if (PD.inline && (!el || !el.isConnected)) return;
     if (!el) { el = document.createElement("div"); el.id = "plandoc"; document.body.appendChild(el); }
     el.innerHTML = html();
     el.querySelectorAll(".pd-ed").forEach((n) => {
@@ -129,7 +136,7 @@
       n.addEventListener("keydown", (e) => { if (e.key === "Enter" && n.classList.contains("pd-one")) { e.preventDefault(); n.blur(); } if (e.key === "Escape") n.blur(); });
       n.addEventListener("blur", () => save(n));
     });
-    el.onclick = (e) => { if (e.target === el) return close(); const tb = e.target.closest("[data-pdtab]"); if (tb) { PD.tab = tb.dataset.pdtab; paint(); el.scrollTop = 0; } };
+    el.onclick = (e) => { if (e.target === el && !PD.inline) return close(); const tb = e.target.closest("[data-pdtab]"); if (tb) { PD.tab = tb.dataset.pdtab; paint(); el.scrollTop = 0; } };
   }
   async function save(n) {
     const k = n.dataset.k, f = n.dataset.f, v = n.textContent.trim();
@@ -154,22 +161,54 @@
     } catch (e) { mark(""); toast("저장하지 못했어요: " + (e.message || e), true); }
   }
   function close() { const el = document.getElementById("plandoc"); if (el) el.remove(); PD.pid = null; }
+  // 기획 스튜디오 ② 스토리 · 콘티 칸에 그대로 그린다 (기획 원본은 하나)
+  async function loadInto(pid) {
+    const [d, g, rep, conti, st] = await Promise.all([call("project:read", { id: pid }), call("gen:read", { id: pid }), call("ad:readRep", { id: pid }).catch(() => null), call("ad:conti", { id: pid }).catch(() => null), call("plan2:get", { id: pid }).catch(() => null)]);
+    const hasPlan = !!(st && Object.values(st.plans || {}).some((p) => p && p.data));
+    Object.assign(PD, { pid, pj: d.project || d, g, rep, conti, hasPlan, job: (st && st.contiJob) || null, at: Date.now() });
+  }
+  window.planDocInline = async function (host, pid, force) {
+    if (!host) return;
+    const keepTab = PD.inline && PD.pid === pid ? PD.tab : "conti";
+    PD.inline = true; PD.host = host;
+    if (force || PD.pid !== pid || !PD.at || Date.now() - PD.at > 15000) { try { await loadInto(pid); } catch (e) { host.innerHTML = '<div class="card muted">기획안을 불러오지 못했어요: ' + E(e.message || e) + "</div>"; return; } }
+    PD.tab = keepTab; PD.host = host; paint();
+  };
   window.openPlanDoc = async function (pid) {
+    pid = pid || (S.cur && S.cur.id); if (!pid) return toast("프로젝트를 먼저 열어 주세요.", true);
+    // 플로우 데스크 '기획안으로 보기' → 기획 스튜디오 ② 스토리 · 콘티
+    try {
+      if (!S.cur || S.cur.id !== pid) { if (window.openProject) await openProject(pid); }
+      if (window.PL) window.PL.view = "conti";
+      S.view = "project"; S.tab = "plan2"; render(); return;
+    } catch {}
+    return openPlanDocOverlay(pid);
+  };
+  async function openPlanDocOverlay(pid) {
+    PD.inline = false; PD.host = null;
     pid = pid || (S.cur && S.cur.id); if (!pid) return toast("프로젝트를 먼저 열어 주세요.", true);
     try {
       const [d, g, rep, conti] = await Promise.all([call("project:read", { id: pid }), call("gen:read", { id: pid }), call("ad:readRep", { id: pid }).catch(() => null), call("ad:conti", { id: pid }).catch(() => null)]);
       Object.assign(PD, { pid, pj: d.project || d, g, rep, conti, tab: "conti" }); paint();
     } catch (e) { toast("기획안을 불러오지 못했어요: " + (e.message || e), true); }
-  };
+  }
   Object.assign(ACT, {
     planDocOpen(d) { openPlanDoc(d && d.pid); },
     planDocClose() { close(); },
+    async planContiMake() {
+      const pid = PD.pid; if (!pid) return;
+      try { const st = await call("plan2:toConti", { id: pid }); PD.job = st.contiJob; paint(); toast("고른 안으로 스토리 · 콘티를 쓰기 시작했어요."); } catch (e) { toast(e.message || String(e), true); }
+    },
     async planDocMakeStory() {
       const pid = PD.pid; if (!pid) return;
-      try { await call("ad:order", { id: pid, text: "기획만 먼저 정리해 줘 — 지금까지 정한 작업 설명·디렉션(최신 것이 우선)·스타일로 스토리(시놉시스)와 장면별 콘티(시간·화면·자막·내레이션·음향)를 만들어 줘. 이미지는 아직 만들지 마." }); toast("플로우 데스크가 스토리·콘티를 쓰기 시작했어요. 다 되면 여기서 볼 수 있어요."); close(); if (window.wchatOpen) wchatOpen("work"); }
+      try { await call("ad:order", { id: pid, text: "기획만 먼저 정리해 줘 — 지금까지 정한 작업 설명·디렉션(최신 것이 우선)·스타일로 스토리(시놉시스)와 장면별 콘티(시간·화면·자막·내레이션·음향)를 만들어 줘. 이미지는 아직 만들지 마." }); toast("플로우 데스크가 스토리·콘티를 쓰기 시작했어요. 다 되면 여기서 볼 수 있어요."); if (!PD.inline) close(); if (window.wchatOpen) wchatOpen("work"); }
       catch (e) { toast(e.message || String(e), true); }
     },
-    planDocPrint() { document.documentElement.classList.add("pd-print"); setTimeout(() => { window.print(); document.documentElement.classList.remove("pd-print"); }, 60); },
+    planDocPrint() {
+      // 스튜디오 안에 그린 경우: 인쇄용 사본을 잠깐 만들어 인쇄
+      let tmp = null; if (PD.inline && PD.host) { tmp = document.createElement("div"); tmp.id = "plandoc"; tmp.innerHTML = PD.host.innerHTML; document.body.appendChild(tmp); }
+      document.documentElement.classList.add("pd-print"); setTimeout(() => { window.print(); document.documentElement.classList.remove("pd-print"); if (tmp) tmp.remove(); }, 60);
+    },
   });
   document.addEventListener("keydown", (e) => { if (e.key === "Escape" && document.getElementById("plandoc") && !(document.activeElement && document.activeElement.classList.contains("pd-ed"))) close(); });
 })();
