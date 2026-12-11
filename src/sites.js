@@ -85,7 +85,8 @@ class Site {
 
   // fn(H, ...args) 를 페이지에서 실행하고 값을 돌려받는다
   async run(fn, args, timeout) {
-    const expr = "(async () => { (" + pageLib.toString() + ")(); return await (" + fn.toString() + ")(window.__hs, ..." + JSON.stringify(args || []) + "); })()";
+    // 화면 요소(DOM)를 돌려주는 함수도 있다 — 요소는 값으로 넘어오지 않아(오류·빈 값) '찾았음(true)'으로 바꿔 돌려준다
+    const expr = "(async () => { (" + pageLib.toString() + ")(); const __r = await (" + fn.toString() + ")(window.__hs, ..." + JSON.stringify(args || []) + "); return (__r && typeof __r === 'object' && __r.nodeType) ? true : __r; })()";
     const r = await this.send("Runtime.evaluate", { expression: expr, awaitPromise: true, returnByValue: true, userGesture: true }, timeout || 60000);
     if (r.exceptionDetails) throw new Error(this.name + " 화면 처리 오류: " + ((r.exceptionDetails.exception && r.exceptionDetails.exception.description) || r.exceptionDetails.text).split("\n")[0]);
     return r.result.value;
@@ -568,7 +569,18 @@ class Gemini extends Site {
     this.step = url ? "프로젝트 대화 열기" : "새 대화 열기";
     await this.goto(url || this.home);
     await this.dismissGeminiPopups();
-    const ok = await this.waitUntil(G.editor, [], 30000);
+    // 뒤에 숨은 탭은 크롬이 화면을 그리지 않아 입력칸이 늦게 생길 수 있다 — 탭을 '보이는 상태'로 깨운다
+    await this.send("Page.setWebLifecycleState", { state: "active" }).catch(() => {});
+    await this.send("Emulation.setFocusEmulationEnabled", { enabled: true }).catch(() => {});
+    let ok = await this.waitUntil(G.editor, [], 20000);
+    if (!ok) {
+      // 그래도 없으면: 탭을 잠깐 앞으로 가져와 그리게 한 뒤 다시 (이미지 생성처럼 꼭 필요할 때)
+      this.log("· Gemini 입력칸이 안 보여 탭을 깨워서 다시 찾아요…");
+      try { if (this.cdp && this.targetId) await this.cdp.send("Target.activateTarget", { targetId: this.targetId }); } catch {}
+      await this.send("Page.bringToFront", {}).catch(() => {});
+      await this.dismissGeminiPopups().catch(() => {});
+      ok = await this.waitUntil(G.editor, [], 20000);
+    }
     const st = await this.run(G.state);
     // 로그인 안 된 Gemini는 소개 화면(가입·로그인 링크)이 뜬다 — 버튼 글자만이 아니라 링크 주소로도 본다
     const out = await this.run(() => !!document.querySelector("a[href*='accounts.google.com/ServiceLogin'], a[href*='accounts.google.com/v3/signin'], a[href*='/signin']") && !document.querySelector("a[href*='SignOutOptions'], a[aria-label*='Google 계정'], a[aria-label*='Google Account']")).catch(() => false);
@@ -674,7 +686,15 @@ class Gemini extends Site {
   image(prompt, { refs, ratio, timeoutMs } = {}) {
     return this.queue(async () => {
       try { require("./usage").inc("geminiImages"); } catch {}
-      await this.newChat();
+      try { await this.newChat(); }
+      catch (e) {
+        if (/로그인/.test(e.message || "")) throw e;
+        // 탭이 덜 열렸거나 멈춘 경우: 그 탭을 닫고 새 탭으로 한 번 더
+        this.log("· Gemini 화면이 준비되지 않아 새 탭으로 다시 열어요…");
+        try { if (this.targetId && this.cdp) await this.cdp.send("Target.closeTarget", { targetId: this.targetId }); } catch {}
+        this.targetId = null; this.session = null;
+        await this.newChat();
+      }
       await this.upload((refs || []).filter((f) => fs.existsSync(f)).slice(0, 6));
       const ask = "Generate one image" + (refs && refs.length ? " using the attached images as visual reference" : "") + ". Aspect ratio " + (ratio || "16:9") + ". No text, no letters, no logos in the image.\n\n" + prompt;
       const st = await this.sendAndWait(ask, timeoutMs || 420000, true);
