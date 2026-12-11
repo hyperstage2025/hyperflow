@@ -118,7 +118,24 @@ let active = 0;
 const MAX_PARALLEL = 24; // 여러 프로젝트·여러 사람 지시를 동시에 — 넘치면 거절하지 않고 잠깐 기다렸다 시작
 
 // runs Claude Code once with a finished prompt; resolves with its text answer
-let noOpus = false;
+// 모델 단계: 최상위 모델(정확한 이름) → opus 별칭 → 계정 기본. 한 번 내려가면 그 이유를 기록해 화면에 알린다
+const TOP_MODELS = ["claude-opus-5-5", "opus", ""];
+let tier = 0, lastModel = "", tierNote = "", updating = null;
+const modelErr = (t) => /model/i.test(t) && /(not (found|available|supported|exist)|invalid|unknown|no access|access to|does not have|issue with the selected)/i.test(t);
+const prettyModel = (id) => { const m = /claude-(opus|sonnet|haiku|fable|mythos)-(\d+)-(\d+)/i.exec(id || ""); return m ? m[1][0].toUpperCase() + m[1].slice(1) + " " + m[2] + "." + m[3] : (id || ""); };
+// Claude Code가 오래되어 새 모델 이름을 모르면 알아서 업데이트한다 (사용자가 직접 할 일 없음)
+function selfUpdate(exe) {
+  if (updating) return updating;
+  updating = new Promise((r) => {
+    try {
+      const c = spawn(exe, ["update"], { windowsHide: true, shell: /\.cmd$/i.test(exe) });
+      const t = setTimeout(() => { try { c.kill(); } catch {} r(false); }, 180000);
+      c.on("error", () => { clearTimeout(t); r(false); });
+      c.on("close", (code) => { clearTimeout(t); r(code === 0); });
+    } catch { r(false); }
+  });
+  return updating;
+}
 function runPrompt(prompt, { cwd, onLog, timeoutMs, rules, model } = {}) {
   try { require("./usage").inc("claude"); } catch {}
   if (active >= MAX_PARALLEL) return new Promise((r) => setTimeout(r, 1500)).then(() => runPrompt(prompt, { cwd, onLog, timeoutMs, rules, model }));
@@ -127,15 +144,28 @@ function runPrompt(prompt, { cwd, onLog, timeoutMs, rules, model } = {}) {
   const rulesFile = path.join(os.tmpdir(), "hyperstudio-planner-rules-" + process.pid + "-" + Date.now().toString(36) + Math.random().toString(36).slice(2, 6) + ".txt");
   fs.writeFileSync(rulesFile, (rules || RULES) + "\n\n" + require("./house").HOUSE, "utf8");
   const args = ["-p", "--output-format", "json", "--allowedTools", "Read,Glob,Grep,WebSearch", "--append-system-prompt-file", rulesFile];
-  // 모델: AD 채팅에서 고른 것 → 환경 변수 → 기본은 가장 좋은 모델(opus). 이 계정에서 안 되면 기본 모델로 한 번 더
-  const useModel = model === "default" ? "" : (model || process.env.HS_CLAUDE_MODEL || (noOpus ? "" : "opus"));
+  // 모델: 직접 고른 것(AD 채팅) → 환경 변수 → 기본은 최상위(Opus 5.5). '기본'을 골라도 최상위부터 시도
+  const picked = model && model !== "default" ? model : (process.env.HS_CLAUDE_MODEL || "");
+  const auto = !picked;
+  const useModel = picked || TOP_MODELS[tier];
   if (useModel) args.push("--model", useModel);
+  const retryDown = (why) => {
+    if (!auto || tier >= TOP_MODELS.length - 1) return null;
+    const from = TOP_MODELS[tier];
+    // 정확한 이름을 모르면 먼저 Claude Code를 업데이트하고 같은 모델로 한 번 더
+    if (tier === 0 && !updating) {
+      if (onLog) onLog("Claude Code가 오래되어 Opus 5.5를 몰라요 — 자동으로 업데이트하는 중…");
+      return selfUpdate(exe).then((okUp) => { if (!okUp) { tier++; tierNote = from + " 사용 불가 → " + (TOP_MODELS[tier] || "기본") + " (" + why.slice(0, 80) + ")"; } return runPrompt(prompt, { cwd, onLog, timeoutMs, rules, model }); });
+    }
+    tier++; tierNote = from + " 사용 불가 → " + (TOP_MODELS[tier] || "기본") + " (" + why.slice(0, 80) + ")";
+    return runPrompt(prompt, { cwd, onLog, timeoutMs, rules, model });
+  };
   const isCmd = /\.cmd$/i.test(exe);
   active++;
   const p = new Promise((ok, bad) => {
     const child = spawn(exe, args, {
       cwd, windowsHide: true, shell: isCmd,
-      env: Object.assign({}, process.env, { CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC: "1" }),
+      env: Object.assign({ MAX_THINKING_TOKENS: "31999" }, process.env, { CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC: "1" }),
     });
     let out = "", err = "";
     const t = setTimeout(() => { try { child.kill(); } catch {} bad(new Error("기획 담당 응답이 너무 오래 걸려 멈췄습니다.")); }, timeoutMs || 300000);
@@ -147,7 +177,7 @@ function runPrompt(prompt, { cwd, onLog, timeoutMs, rules, model } = {}) {
       let wrap;
       try { wrap = JSON.parse(out.trim().split(/\r?\n/).filter(Boolean).pop()); } catch {
         const msg = (err || out).trim().slice(0, 400);
-        if (!model && !noOpus && /model/i.test(msg) && /not|invalid|unknown|access|available/i.test(msg)) { noOpus = true; return runPrompt(prompt, { cwd, onLog, timeoutMs, rules, model }).then(ok, bad); }
+        if (modelErr(msg)) { const r = retryDown(msg); if (r) return r.then(ok, bad); }
         if (/login|log in|auth|로그인|credential/i.test(msg)) return bad(new Error("Claude Code 로그인이 필요합니다. PowerShell(맥은 터미널)에서 claude 를 한 번 실행해 로그인하세요."));
         return bad(new Error("기획 담당 오류(" + code + "): " + (msg || "응답 없음")));
       }
@@ -155,10 +185,13 @@ function runPrompt(prompt, { cwd, onLog, timeoutMs, rules, model } = {}) {
         const r = String(wrap.result || wrap.subtype || "");
         if (/not logged in|\/login|log in|unauthori|credential/i.test(r)) return bad(new Error("Claude Code에 아직 로그인하지 않았습니다. PowerShell(맥은 터미널)에서 claude 실행 → /login → 'Claude 계정(구독)'으로 로그인한 뒤 다시 시도하세요."));
         if (/usage limit|rate limit|limit reached/i.test(r)) { try { require("./usage").claudeLimit(r); } catch {} return bad(new Error("Claude 구독 사용 한도에 도달했습니다. 한도가 풀린 뒤 다시 시도하세요.")); }
-        if (!model && !noOpus && /model|not (found|available)|invalid|access/i.test(r)) { noOpus = true; return runPrompt(prompt, { cwd, onLog, timeoutMs, rules, model }).then(ok, bad); }
+        if (modelErr(r)) { const rr = retryDown(r); if (rr) return rr.then(ok, bad); }
         return bad(new Error("기획 담당 오류: " + r.slice(0, 300)));
       }
       try { require("./usage").addClaude(wrap); } catch {}
+      // 실제로 답한 모델 기록 (가장 많이 쓴 모델)
+      try { const mu = wrap.modelUsage || {}; const ks = Object.keys(mu).sort((a, b) => ((mu[b].outputTokens || 0) - (mu[a].outputTokens || 0))); if (ks[0]) lastModel = ks[0]; } catch {}
+      if (onLog && lastModel) onLog("답한 모델: " + prettyModel(lastModel));
       ok(String(wrap.result || ""));
     });
     child.stdin.end(prompt, "utf8");
@@ -206,7 +239,7 @@ function status(force) {
       verCache = { exe, at: Date.now(), version };
     }
   }
-  return { found: !!exe, path: exe || "", version, busy: active >= MAX_PARALLEL, active };
+  return { found: !!exe, path: exe || "", version, busy: active >= MAX_PARALLEL, active, model: modelInfo() };
 }
 // 앱을 멈추지 않는 버전 확인
 let verJob = null;
@@ -224,4 +257,5 @@ function statusAsync(force) {
 let gemini = null;
 function setGemini(g) { gemini = g; }
 
-module.exports = { run, runPrompt, status, statusAsync, findClaude, extractJson, RULES, setGemini };
+const modelInfo = () => ({ model: lastModel, label: prettyModel(lastModel), wanted: TOP_MODELS[tier] || "기본", note: tierNote });
+module.exports = { run, runPrompt, modelInfo, prettyModel, status, statusAsync, findClaude, extractJson, RULES, setGemini };
