@@ -150,7 +150,7 @@
 })();
 
 // ---------- 기획 스튜디오: 자료·사진 첨부 (버튼 · 끌어다 놓기 · Ctrl+V) ----------
-// 넣은 파일은 프로젝트에 저장(그림 → 레퍼런스, 문서 → 00_자료)하고, 세 AI에 보낼 때 함께 전달한다
+// 넣은 파일은 프로젝트에 저장(그림 → 레퍼런스, 문서 → 00_source)하고, 세 AI에 보낼 때 함께 전달한다
 async function plAddPaths(items) {
   if (!S.cur) return;
   const r = await call("project:addMaterials", { id: S.cur.id, paths: items.map((x) => x.path) });
@@ -159,7 +159,7 @@ async function plAddPaths(items) {
   items.forEach((x, i) => {
     const sp = saved.find((p) => String(p).split(/[\\/]/).pop() === x.name) || saved[i] || x.path;
     const base = String(sp).split(/[\\/]/).pop(), img = /\.(png|jpe?g|webp|gif)$/i.test(base);
-    const rel = (img ? "레퍼런스/" : "00_자료/") + base;
+    const rel = (img ? "references/" : "00_source/") + base;
     if (!PL.att.some((a) => a.rel === rel)) PL.att.push({ name: base, rel, thumb: x.thumb || "" });
   });
   render(); toast("자료 " + items.length + "개를 넣었어요. 기획할 때 함께 읽어요.");

@@ -1,14 +1,15 @@
 // Workspace = one folder holding presets and projects, same layout the Claude workflow uses:
-//   프리셋/장르/*.md, 프리셋/스타일/<name>/style.md + 레퍼런스/, 프리셋/PPT양식/<name>/template.pptx
-//   프로젝트/<id>/project.json, brief.md, 아트워크/, 레퍼런스/, 01_시안/, 02_스토리보드/, 03_영상/
-// 아트워크/ holds the team's own source artwork the whole project is built from (crops, cut lists, generation refs).
+//   프리셋/장르/*.md, 프리셋/스타일/<name>/style.md + references/, 프리셋/PPT양식/<name>/template.pptx
+//   프로젝트/<id>/project.json, brief.md, artwork/, references/, 01_concept/, 02_storyboard/, 03_video/
+// artwork/ holds the team's own source artwork the whole project is built from (crops, cut lists, generation refs).
 const fs = require("fs");
+const EN = require("./ennames");
 const path = require("path");
 const { pathToFileURL } = require("url");
 
 const D = {
-  presets: "프리셋", genres: "장르", styles: "스타일", ppt: "PPT양식", refs: "레퍼런스",
-  projects: "프로젝트", materials: "00_자료", art: "아트워크", concept: "01_시안", board: "02_스토리보드", video: "03_영상",
+  presets: "프리셋", genres: "장르", styles: "스타일", ppt: "PPT양식", refs: "references",
+  projects: "프로젝트", materials: "00_source", art: "artwork", concept: "01_concept", board: "02_storyboard", video: "03_video",
 };
 const IMG = /\.(png|jpe?g|webp)$/i;
 const VID = /\.(mp4|mov|webm)$/i;
@@ -87,6 +88,7 @@ class Workspace {
     return n;
   }
   listStyles() {
+    try { for (const e of fs.readdirSync(this.p(D.presets, D.styles), { withFileTypes: true })) if (e.isDirectory()) EN.migrate(this.p(D.presets, D.styles, e.name)); } catch {}
     const base = this.p(D.presets, D.styles);
     if (!exists(base)) return [];
     return fs.readdirSync(base, { withFileTypes: true }).filter((d) => d.isDirectory()).map((d) => {
@@ -131,9 +133,9 @@ class Workspace {
   localDir(id) { return this.p(D.projects, safeName(id)); }
   projDir(id) {
     const l = this.localDir(id), t = this.teamBase();
-    if (exists(l) || !t) return l;
+    if (exists(l) || !t) return EN.migrate(l);
     const s = path.join(t, safeName(id));
-    return exists(s) ? s : l;
+    return exists(s) ? EN.migrate(s) : l; // 예전 한글 폴더 이름은 처음 열 때 영문으로 옮긴다
   }
 
   listProjects() {
@@ -171,8 +173,8 @@ class Workspace {
     return dst;
   }
 
-  // ---------- 프로젝트 삭제: 바로 지우지 않고 프로젝트/_휴지통 으로 옮긴다 (되돌리기 가능) ----------
-  trashDir(team) { return team ? path.join(this.teamBase(), "_휴지통") : this.p(D.projects, "_휴지통"); }
+  // ---------- 프로젝트 삭제: 바로 지우지 않고 프로젝트/_trash 으로 옮긴다 (되돌리기 가능) ----------
+  trashDir(team) { return team ? path.join(this.teamBase(), "_trash") : this.p(D.projects, "_trash"); }
   trashProject(id) {
     const src = this.projDir(id), team = this.isShared(id);
     if (!id || id.startsWith("_") || !exists(src)) throw new Error("프로젝트를 찾지 못했습니다");
@@ -303,14 +305,14 @@ class Workspace {
     }
     // performance materials and the production list worked out from them
     const materials = this.materialFiles(id).map((f) => Object.assign(fileInfo(f), require("./docs").describe(f)));
-    const plan = readJson(path.join(dir, "제작리스트.json"), null) || { overview: {}, questions: [], items: [], memo: "" };
+    const plan = readJson(path.join(dir, "worklist.json"), null) || { overview: {}, questions: [], items: [], memo: "" };
     for (const it of plan.items || []) if (!it.id) it.id = newId();
     return { id, dir, project, materials, plan, artworks, refs, concepts, board };
   }
 
   addProjectRefs(id, files) { return this.copyInto(path.join(this.projDir(id), D.refs), files, IMG); }
   addMaterials(id, files) { return this.copyInto(path.join(this.projDir(id), D.materials), files, /\.[a-z0-9]+$/i); }
-  // 자료: 프로젝트의 00_자료 + 프로젝트에 지정한 작업 폴더(공유 폴더 등)의 파일 (하위 폴더 3단계, 최대 80개, 200MB 이하)
+  // 자료: 프로젝트의 00_source + 프로젝트에 지정한 작업 폴더(공유 폴더 등)의 파일 (하위 폴더 3단계, 최대 80개, 200MB 이하)
   materialFiles(id) {
     const own = listFiles(path.join(this.projDir(id), D.materials), /\.[a-z0-9]+$/i).filter((f) => { try { return fs.statSync(f).isFile(); } catch { return false; } });
     const folder = this.readProjectMeta(id).folder;
@@ -337,7 +339,7 @@ class Workspace {
     return pj;
   }
   savePlan(id, plan) {
-    const f = path.join(this.projDir(id), "제작리스트.json");
+    const f = path.join(this.projDir(id), "worklist.json");
     writeJson(f, plan);
     return f;
   }
@@ -346,7 +348,7 @@ class Workspace {
   // an artwork picked in the UI, checked to really be one of this project's artworks
   artworkPath(id, name) {
     const f = this.artworkFiles(id).find((x) => path.basename(x) === path.basename(String(name || "")));
-    if (!f) throw new Error("아트워크 파일을 찾을 수 없습니다: " + name);
+    if (!f) throw new Error("artwork 파일을 찾을 수 없습니다: " + name);
     return f;
   }
 
@@ -386,13 +388,13 @@ class Workspace {
   generationRefs(id, kind) {
     const pr = this.readProjectMeta(id);
     const out = [];
-    for (const f of this.artworkFiles(id)) out.push({ path: f, group: "원본 아트워크" });
+    for (const f of this.artworkFiles(id)) out.push({ path: f, group: "원본 artwork" });
     if (kind === "cut") {
       const cdir = path.join(this.projDir(id), D.concept);
       const chosen = (readJson(path.join(cdir, "concepts.json"), []) || []).find((c) => c.selected && c.file);
       if (chosen && exists(path.join(cdir, chosen.file))) out.push({ path: path.join(cdir, chosen.file), group: "확정 시안" });
     }
-    for (const f of listFiles(path.join(this.projDir(id), D.refs), IMG)) out.push({ path: f, group: "프로젝트 레퍼런스" });
+    for (const f of listFiles(path.join(this.projDir(id), D.refs), IMG)) out.push({ path: f, group: "프로젝트 references" });
     for (const s of pr.styles || []) for (const f of listFiles(this.p(D.presets, D.styles, safeName(s), D.refs), IMG)) out.push({ path: f, group: "스타일: " + s });
     const seen = new Set();
     return out.filter((r) => (seen.has(r.path) ? false : seen.add(r.path))).map((r) => Object.assign(fileInfo(r.path), { group: r.group }));

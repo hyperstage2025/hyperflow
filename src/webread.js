@@ -54,7 +54,7 @@ async function readUrl(url, { maxImages = 12 } = {}) {
       } catch {}
     }
     // 화면 모습도 한 장 (레이아웃 참고용)
-    try { const img = await win.webContents.capturePage(); const f = path.join(dir, "00_화면.png"); fs.writeFileSync(f, img.toPNG()); out.shot = f; } catch {}
+    try { const img = await win.webContents.capturePage(); const f = path.join(dir, "00_screen.png"); fs.writeFileSync(f, img.toPNG()); out.shot = f; } catch {}
     out.dir = dir;
     return out;
   } finally { try { win.destroy(); } catch {} }

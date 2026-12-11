@@ -4,18 +4,18 @@ const path = require("path");
 require("../src/nowin");
 const http = require("http");
 
-// 같은 코드로 두 앱을 만든다: HYPER FLOW(작업) / HYPER FACTORY(팀 스튜디오). 설치 파일을 만들 때 package.json 의 hfApp 으로 정한다.
+// 같은 코드로 두 앱을 만든다: HYPER FLOW(작업) / HYPER MATE(팀 스튜디오). 설치 파일을 만들 때 package.json 의 hfApp 으로 정한다.
 let PKG = {}; try { PKG = require("../package.json"); } catch {}
-// 이제 한 앱으로 설치하고, HyperFactory 바로가기는 같은 실행 파일을 --factory 로 연다
-const FACTORY = process.env.HF_APP === "factory" || PKG.hfApp === "factory" || process.argv.includes("--factory");
-const APP_NAME = FACTORY ? "HYPER FACTORY" : "하이퍼 플로우";
+// 이제 한 앱으로 설치하고, HyperMate 바로가기는 같은 실행 파일을 --factory 로 연다
+const FACTORY = !process.argv.includes("--flow") && (process.env.HF_APP === "factory" || PKG.hfApp === "factory" || process.argv.includes("--factory")); // --flow: 메이트 설치본에서 플로우 화면을 열 때
+const APP_NAME = FACTORY ? "하이퍼 메이트" : "하이퍼 플로우";
 if (FACTORY) { process.env.HF_APP = "factory"; process.env.HF_DATA = "HyperFactory"; if (!process.env.HS_PORT) process.env.HS_PORT = "4171"; }
 process.env.HS_NO_BROWSER = "1";
 process.env.HS_EMBEDDED = "1";
 process.env.HS_RESOURCES = app.isPackaged ? path.join(process.resourcesPath, "resources") : path.join(__dirname, "..", "resources");
 
 try { app.setPath("userData", path.join(app.getPath("appData"), FACTORY ? "HyperFactory" : "HyperStudio")); } catch {}
-// HYPER FACTORY 처음 실행: 같은 PC의 하이퍼 플로우에서 팀 연결(서버 주소·내 캐릭터)을 이어받는다 (팀 서버 역할은 넘기지 않음)
+// HYPER MATE 처음 실행: 같은 PC의 하이퍼 플로우에서 팀 연결(서버 주소·내 캐릭터)을 이어받는다 (팀 서버 역할은 넘기지 않음)
 if (FACTORY) {
   try {
     const fs = require("fs"), dst = app.getPath("userData"), src = path.join(app.getPath("appData"), "HyperStudio");
@@ -67,12 +67,12 @@ function showWin() { closeMini(); if (!win) createWindow(); else { try { win.fla
 let hinted = false;
 function trayHint() {
   if (hinted || process.platform !== "win32") return; hinted = true;
-  try { if (tray && tray.displayBalloon) tray.displayBalloon({ title: "hyperfactory", content: "창을 닫아도 오른쪽 아래 트레이에서 계속 실행돼요. 아이콘을 누르면 다시 열려요." }); } catch {}
+  try { if (tray && tray.displayBalloon) tray.displayBalloon({ title: "hypermate", content: "창을 닫아도 화면 구석의 메이트 위젯과 트레이에서 계속 실행돼요. 위젯을 누르면 다시 열려요." }); } catch {}
 }
 function trayMenu() {
   return Menu.buildFromTemplate([
-    { label: "hyperfactory 열기", click: showWin },
-    { label: "작게 보기", click: openMini },
+    { label: "hypermate 열기", click: showWin },
+    { label: "위젯으로 보기", click: openMini },
     { label: "항상 위에 두기", type: "checkbox", checked: !!(win && win.isAlwaysOnTop()), click: (m) => setOnTop(m.checked) },
     { type: "separator" },
     { label: "hyperflow 열기", click: () => openOther().catch((e) => dialog.showErrorBox("hyperflow를 열지 못했어요", e.message)) },
@@ -84,42 +84,66 @@ function ensureTray() {
   if (tray) { try { tray.setContextMenu(trayMenu()); } catch {} return; }
   try {
     const icon = nativeImage.createFromPath(path.join(__dirname, "..", "build", FACTORY ? "factory.png" : "icon.png")).resize({ width: 16, height: 16 });
-    tray = new Tray(icon); tray.setToolTip(FACTORY ? "hyperfactory" : APP_NAME);
+    tray = new Tray(icon); tray.setToolTip(FACTORY ? "hypermate" : APP_NAME);
     tray.setContextMenu(trayMenu()); tray.on("click", showWin);
   } catch {}
 }
 function setOnTop(on) { if (win) win.setAlwaysOnTop(!!on); saveWinPrefs({ onTop: !!on }); if (tray && FACTORY) tray.setContextMenu(trayMenu()); return !!on; }
-let mini = null;
+// ---- 하이퍼 메이트 위젯: 창을 닫으면 화면 구석에 캐릭터 캡슐로 남는다 (유튜브 뮤직 미니 플레이어처럼) ----
+let mini = null; const WG = { cap: { w: 364, h: 120 }, mini: { w: 404, h: 580 } };
 function closeMini() { if (mini) { try { mini.destroy(); } catch {} mini = null; } }
+function wgSize(kind) {
+  if (!mini) return;
+  const b = mini.getBounds(), z = WG[kind] || WG.cap;
+  const { screen } = require("electron"); const wa = screen.getDisplayMatching(b).workArea;
+  // 오른쪽 아래 모서리를 기준으로 커지고 작아진다
+  let x = b.x + b.width - z.w, y = b.y + b.height - z.h;
+  x = Math.max(wa.x, Math.min(x, wa.x + wa.width - z.w)); y = Math.max(wa.y, Math.min(y, wa.y + wa.height - z.h));
+  mini.setBounds({ x, y, width: z.w, height: z.h });
+}
 function openMini() {
-  if (mini) return;
+  if (!FACTORY) { if (win) win.minimize(); return; }
+  if (mini) { mini.showInactive(); if (win) win.hide(); return; }
   const { screen } = require("electron"); const wa = screen.getPrimaryDisplay().workArea;
-  const pr = winPrefs(), w = 236, h = 58;
-  mini = new BrowserWindow({ width: w, height: h, x: (pr.mini && pr.mini.x) || wa.x + wa.width - w - 18, y: (pr.mini && pr.mini.y) || wa.y + wa.height - h - 18,
-    frame: false, transparent: true, resizable: false, alwaysOnTop: true, skipTaskbar: true, show: false, hasShadow: false,
+  const pr = winPrefs(), z = WG.cap;
+  let x = wa.x + wa.width - z.w - 12, y = wa.y + wa.height - z.h - 12;
+  if (pr.widget && screen.getAllDisplays().some((d) => { const a = d.workArea; return pr.widget.x >= a.x && pr.widget.x < a.x + a.width && pr.widget.y >= a.y && pr.widget.y < a.y + a.height; })) { x = pr.widget.x + pr.widget.width - z.w; y = pr.widget.y + pr.widget.height - z.h; }
+  mini = new BrowserWindow({ width: z.w, height: z.h, x, y, frame: false, transparent: true, backgroundColor: "#00000000", resizable: false, maximizable: false, minimizable: false, fullscreenable: false,
+    alwaysOnTop: true, skipTaskbar: true, show: false, hasShadow: false, title: "HyperMate",
     webPreferences: { contextIsolation: true, nodeIntegration: false, sandbox: true } });
-  const logo = (global.HF_LOGO_SVG || "");
-  const html = '<!doctype html><meta charset="utf-8"><style>html,body{margin:0;background:transparent;font:13px "Segoe UI","Malgun Gothic",sans-serif;overflow:hidden}' +
-    '.p{display:flex;align-items:center;gap:10px;height:54px;margin:2px;padding:0 12px 0 0;border-radius:16px;background:rgba(16,17,20,.94);border:1px solid rgba(255,255,255,.14);color:#eef;box-sizing:border-box}' +
-    '.g{width:14px;height:100%;-webkit-app-region:drag;cursor:move;border-radius:16px 0 0 16px;background:repeating-linear-gradient(90deg,transparent 0 5px,rgba(255,255,255,.08) 5px 6px)}' +
-    'a{display:flex;align-items:center;gap:10px;color:inherit;text-decoration:none;flex:1}b{display:block;font-size:13px}span{font-size:11px;color:#9aa0ae}.i{width:34px;height:34px;border-radius:9px;background:#1b1c21;display:grid;place-items:center;font:900 italic 20px "Segoe UI";color:#fff}</style>' +
-    '<div class="p"><div class="g"></div><a href="https://hf.local/restore"><div class="i">' + (logo || "F") + '</div><div><b>hyperfactory</b><span>눌러서 크게 보기</span></div></a></div>';
-  mini.loadURL("data:text/html;charset=utf-8," + encodeURIComponent(html));
-  mini.webContents.on("will-navigate", (e) => { e.preventDefault(); showWin(); });
-  mini.on("moved", () => { try { saveWinPrefs({ mini: mini.getBounds() }); } catch {} });
+  try { mini.setAlwaysOnTop(true, "floating"); } catch {}
+  mini.loadURL(START + "&widget=1");
+  mini.webContents.setWindowOpenHandler(({ url }) => { if (/^https?:/.test(url) && !url.startsWith(URL)) shell.openExternal(url); return { action: "deny" }; });
+  mini.webContents.on("will-navigate", (e, url) => { if (!url.startsWith(URL)) e.preventDefault(); });
+  const keep = () => { try { if (mini) saveWinPrefs({ widget: mini.getBounds() }); } catch {} };
+  mini.on("moved", keep);
+  mini.on("closed", () => { mini = null; });
   mini.once("ready-to-show", () => mini.showInactive());
   if (win) win.hide();
 }
-// 다른 앱(hyperflow ↔ hyperfactory) 찾기: 이 앱이 있는 폴더 → 설치 폴더 → 예전에 고른 위치 → 직접 고르기
+// 다른 앱(hyperflow ↔ hypermate) 찾기: 이 앱이 있는 폴더 → 설치 폴더 → 예전에 고른 위치 → 직접 고르기
 async function openOther() {
   const cp = require("child_process");
-  const args = FACTORY ? [] : ["--factory"];
+  // 1) 따로 설치된 다른 앱을 먼저 찾는다 (하이퍼 플로우 ↔ 하이퍼 메이트는 별개 설치)
+  const other = FACTORY ? "HyperFlow" : "HyperMate";
+  if (process.platform === "darwin") {
+    for (const p of ["/Applications/" + other + ".app", path.join(require("os").homedir(), "Applications", other + ".app")]) {
+      if (fsx.existsSync(p)) { const r = cp.spawnSync("open", ["-a", p]); if (r.status === 0) return { ok: true, app: p }; }
+    }
+  } else if (process.platform === "win32") {
+    const env = process.env, cand = [env.ProgramFiles, env["ProgramFiles(x86)"], env.LOCALAPPDATA && path.join(env.LOCALAPPDATA, "Programs")].filter(Boolean).map((d) => path.join(d, other, other + ".exe"));
+    cand.push(path.join(path.dirname(path.dirname(process.execPath)), other, other + ".exe"));
+    const exe = cand.find((f) => fsx.existsSync(f));
+    if (exe) { cp.spawn(exe, [], { detached: true, stdio: "ignore", cwd: path.dirname(exe) }).unref(); return { ok: true, exe }; }
+  }
+  // 2) 없으면 같은 프로그램을 다른 앱 모드로 연다
+  const args = FACTORY ? ["--flow"] : ["--factory"];
   if (process.platform === "darwin") {
     const appPath = process.execPath.replace(/\/Contents\/MacOS\/.*$/, "");
     const r = cp.spawnSync("open", ["-n", "-a", appPath, "--args"].concat(args)); if (r.status === 0) return { ok: true };
     throw new Error("앱을 열지 못했어요.");
   }
-  // 같은 실행 파일을 (HyperFactory면 --factory 로) 한 번 더 연다 — 설치 파일 하나로 두 앱
+  // 같은 실행 파일을 (HyperMate면 --factory 로) 한 번 더 연다 — 설치 파일 하나로 두 앱
   const exe = process.env.PORTABLE_EXECUTABLE_FILE || process.execPath;
   cp.spawn(exe, args, { detached: true, stdio: "ignore", cwd: path.dirname(exe) }).unref();
   return { ok: true, exe };
@@ -131,6 +155,20 @@ process.on("hs-win", (cmd, done) => {
   const fin = (p) => Promise.resolve(p).then((r) => done(null, r), (e) => done(e.message || String(e)));
   if (cmd === "other") return fin(openOther());
   if (cmd === "mini") { openMini(); return done(null, { ok: true }); }
+  if (cmd === "wgCap" || cmd === "wgMini") { wgSize(cmd === "wgMini" ? "mini" : "cap"); if (mini && cmd === "wgMini") mini.focus(); return done(null, { ok: true }); }
+  if (cmd === "wgOpen") { showWin(); return done(null, { ok: true }); }
+  if (cmd === "wgDragStart" || cmd === "wgDragEnd") {
+    const { screen } = require("electron");
+    if (global.__hfWDrag) { clearInterval(global.__hfWDrag); global.__hfWDrag = null; try { if (mini) saveWinPrefs({ widget: mini.getBounds() }); } catch {} }
+    if (cmd === "wgDragStart" && mini) {
+      const c0 = screen.getCursorScreenPoint(), b0 = mini.getBounds(), t0 = Date.now();
+      global.__hfWDrag = setInterval(() => {
+        if (!mini || mini.isDestroyed() || Date.now() - t0 > 15000) { clearInterval(global.__hfWDrag); global.__hfWDrag = null; return; }
+        const c = screen.getCursorScreenPoint(); mini.setBounds({ x: b0.x + c.x - c0.x, y: b0.y + c.y - c0.y, width: b0.width, height: b0.height });
+      }, 12);
+    }
+    return done(null, { ok: true });
+  }
   if (cmd === "top") return done(null, { onTop: setOnTop(!(win && win.isAlwaysOnTop())) });
   if (cmd === "state") return done(null, { onTop: !!(win && win.isAlwaysOnTop()), factory: FACTORY, max: !!(win && win.isMaximized()), fxMode: winPrefs().fxMode || "slim" });
   // 화면 어디든 잡고 끌어서 창 옮기기: 시작하면 마우스 위치를 따라 창을 움직이고, 끝 신호(또는 10초)에서 멈춘다
@@ -151,7 +189,7 @@ process.on("hs-win", (cmd, done) => {
   if (cmd === "close") { if (win) win.close(); return done(null, { ok: true }); }
   if (cmd === "minimize") { if (win) win.minimize(); return done(null, { ok: true }); }
   if (cmd === "maximize") { if (win) { if (win.isMaximized()) win.unmaximize(); else win.maximize(); } return done(null, { max: !!(win && win.isMaximized()) }); }
-  // 하이퍼 팩토리: 크게(공장 전체 화면) ↔ 메신저만(오른쪽에 좁게)
+  // 하이퍼 메이트: 크게(공장 전체 화면) ↔ 메신저만(오른쪽에 좁게)
   if (cmd === "factoryBig" || cmd === "factorySlim") {
     const { screen } = require("electron"); const wa = screen.getDisplayMatching(win.getBounds()).workArea;
     if (win.isMaximized()) win.unmaximize();
@@ -197,9 +235,8 @@ function ensureDesktopShortcut() {
     try { fsx.mkdirSync(icoDir, { recursive: true }); for (const f of ["icon.ico", "factory.ico"]) { const src = path.join(__dirname, "..", "build", f), dst = path.join(icoDir, f); if (fsx.existsSync(src) && (!fsx.existsSync(dst) || fsx.statSync(dst).size !== fsx.statSync(src).size)) fsx.writeFileSync(dst, fsx.readFileSync(src)); } } catch {}
     const pr = winPrefs();
     const want = [
-      { name: "HyperFlow", args: "", icon: path.join(icoDir, "icon.ico"), desc: "하이퍼 플로우 — AI 콘텐츠 제작", key: "flow" },
-      { name: "HyperFactory", args: "--factory", icon: path.join(icoDir, "factory.ico"), desc: "하이퍼 팩토리 — 팀 메신저", key: "factory" },
-    ];
+      FACTORY ? { name: "HyperMate", args: "", icon: path.join(icoDir, "factory.ico"), desc: "하이퍼 메이트 — 팀 메신저", key: "factory" } : { name: "HyperFlow", args: "", icon: path.join(icoDir, "icon.ico"), desc: "하이퍼 플로우 — AI 콘텐츠 제작", key: "flow" },
+    ]; // 두 앱은 따로 설치 — 자기 바로가기만
     for (const w of want) {
       const lnk = path.join(app.getPath("desktop"), w.name + ".lnk");
       if ((pr.shortcutRemoved || {})[w.key]) continue;
@@ -218,11 +255,11 @@ function saveWinPrefs(patch) { try { fsx.writeFileSync(WIN_FILE(), JSON.stringif
 function createWindow() {
   const { screen } = require("electron");
   const wa = screen.getPrimaryDisplay().workArea, pr = winPrefs();
-  // hyperfactory: 카카오톡처럼 화면 오른쪽에 세로로 길게 붙는 작은 창
+  // hypermate: 카카오톡처럼 화면 오른쪽에 세로로 길게 붙는 작은 창
   const fb = FACTORY ? Object.assign({ width: 420, height: Math.min(900, wa.height - 40) }, pr.bounds || {}) : null;
   if (fb && !pr.bounds) { fb.x = wa.x + wa.width - fb.width - 16; fb.y = wa.y + Math.round((wa.height - fb.height) / 2); }
   win = new BrowserWindow(Object.assign(FACTORY ? Object.assign({ minWidth: 360, minHeight: 520 }, fb) : { width: 1500, height: 960, minWidth: 1100, minHeight: 700 }, {
-    title: FACTORY ? "hyperfactory" : "hyperflow", show: false,
+    title: FACTORY ? "hypermate" : "hyperflow", show: false,
     // 애플 앱처럼: 상단바 없는 둥근 창 + 뒤가 은은하게 비치는 유리 (맥은 기본 신호등 버튼, 윈도우는 화면이 직접 그림)
     // 윈도우: frame:false 이면 아크릴(뒤 비침)이 꺼지므로 상단바만 숨기는 방식(hidden)을 쓴다 — 크기 조절·화면 가장자리 붙이기도 그대로
     titleBarStyle: process.platform === "darwin" ? "hiddenInset" : process.platform === "win32" ? "hidden" : undefined,
@@ -237,14 +274,14 @@ function createWindow() {
     autoHideMenuBar: true,
     webPreferences: { contextIsolation: true, nodeIntegration: false, sandbox: true },
   }));
-  // 작업 표시줄·독에서도 하이퍼 팩토리는 자기 이름과 로고로 보이게
+  // 작업 표시줄·독에서도 하이퍼 메이트는 자기 이름과 로고로 보이게
   try { win.setMenuBarVisibility(false); } catch {}
-  win.on("page-title-updated", (e) => { e.preventDefault(); win.setTitle(FACTORY ? "HyperFactory" : "HyperFlow"); });
-  win.setTitle(FACTORY ? "HyperFactory" : "HyperFlow");
+  win.on("page-title-updated", (e) => { e.preventDefault(); win.setTitle(FACTORY ? "HyperMate" : "HyperFlow"); });
+  win.setTitle(FACTORY ? "HyperMate" : "HyperFlow");
   if (FACTORY && process.platform === "win32") {
     try {
       const ico = [path.join(path.dirname(process.execPath), "factory.ico"), path.join(__dirname, "..", "build", "factory.ico")].find((f) => fsx.existsSync(f));
-      win.setAppDetails({ appId: "kr.hyperstage.hyperfactory", appIconPath: ico || process.execPath, appIconIndex: 0, relaunchCommand: '"' + process.execPath + '" --factory', relaunchDisplayName: "HyperFactory" });
+      win.setAppDetails({ appId: "kr.hyperstage.hyperfactory", appIconPath: ico || process.execPath, appIconIndex: 0, relaunchCommand: '"' + process.execPath + '" --factory', relaunchDisplayName: "HyperMate" });
     } catch {}
   }
   if (FACTORY && process.platform === "darwin" && app.dock) { try { app.dock.setIcon(nativeImage.createFromPath(path.join(__dirname, "..", "build", "factory.png"))); } catch {} }
@@ -254,7 +291,7 @@ function createWindow() {
     ensureTray();
   }
   win.once("ready-to-show", () => { if (!(hubOn && process.argv.includes("--hidden") && !shownOnce)) win.show(); shownOnce = true; });
-  win.on("close", (e) => { if ((hubOn || FACTORY) && !quitting) { e.preventDefault(); win.hide(); if (FACTORY) trayHint(); } });
+  win.on("close", (e) => { if ((hubOn || FACTORY) && !quitting) { e.preventDefault(); win.hide(); if (FACTORY) { openMini(); trayHint(); } } });
   // links that leave the app open in the normal browser
   win.webContents.setWindowOpenHandler(({ url }) => {
     if (/^https?:/.test(url) && !url.startsWith(URL)) shell.openExternal(url);
@@ -272,11 +309,11 @@ function killOlder() {
   const me = process.pid;
   try {
     if (process.platform === "win32") {
-      for (const im of FACTORY ? ["HyperFactory.exe"] : ["HyperStudio.exe", "HyperFlow.exe", "하이퍼스튜디오.exe", "하이퍼 플로우.exe"]) {
+      for (const im of FACTORY ? ["HyperMate.exe"] : ["HyperStudio.exe", "HyperFlow.exe", "하이퍼스튜디오.exe", "하이퍼 플로우.exe"]) {
         require("child_process").spawnSync("taskkill", ["/F", "/T", "/IM", im, "/FI", "PID ne " + me], { windowsHide: true });
       }
     } else {
-      for (const name of FACTORY ? ["HyperFactory"] : ["HyperStudio", "HyperFlow", path.basename(process.execPath)]) {
+      for (const name of FACTORY ? ["HyperMate"] : ["HyperStudio", "HyperFlow", path.basename(process.execPath)]) {
         const r = require("child_process").spawnSync("pgrep", ["-x", name], { encoding: "utf8" });
         for (const pid of String(r.stdout || "").split(/\s+/).map(Number).filter((x) => x && x !== me)) { try { process.kill(pid, "SIGKILL"); } catch {} }
       }

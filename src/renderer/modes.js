@@ -65,8 +65,8 @@ function homeTop(p) {
   const dots = ppl.slice(0, 3).map((u) => '<i class="hav">' + (window.avatarSvg ? avatarSvg(u.avatar, "happy") : "") + "</i>").join("");
   return '<div class="htop"><span class="hcrumb"><button class="linkbtn" data-act="back">모든 프로젝트</button><i>/</i><b>' + esc(p.name) + '</b></span><span class="sp"></span>' +
     '<button class="hteam" data-act="projectSettings" title="프로젝트 이름·화면·길이·마감·작업 설명 바꾸기">' + ico("gear") + "설정</button>" +
-    '<button class="hteam" data-act="ownerPick" title="담당자 정하기 — 진행 소식이 hyperfactory 메신저로 가요">' + (dots ? '<span class="havs">' + dots + "</span>" : "") + (own ? "담당 " + esc(own.name) : ppl.length ? "팀 " + ppl.length + "명 · 담당자 정하기" : "담당자 정하기") + "</button>" +
-    (p.owner ? '<button class="hcirc" data-act="ownerSend" title="담당자에게 진행 상황 · 다음 작업 지시 보내기 (hyperfactory 메신저)">' + ico("send") + "</button>" : "") + '<button class="hcirc" data-act="tourOpen" title="사용 가이드">' + ico("help") + "</button></div>";
+    '<button class="hteam" data-act="ownerPick" title="담당자 정하기 — 진행 소식이 hypermate 메신저로 가요">' + (dots ? '<span class="havs">' + dots + "</span>" : "") + (own ? "담당 " + esc(own.name) : ppl.length ? "팀 " + ppl.length + "명 · 담당자 정하기" : "담당자 정하기") + "</button>" +
+    (p.owner ? '<button class="hcirc" data-act="ownerSend" title="담당자에게 진행 상황 · 다음 작업 지시 보내기 (hypermate 메신저)">' + ico("send") + "</button>" : "") + '<button class="hcirc" data-act="tourOpen" title="사용 가이드">' + ico("help") + "</button></div>";
 }
 function homeLead(p, m) {
   const g = S.gen && S.gen.items ? S.gen : { items: [], bible: {} };
@@ -91,7 +91,7 @@ ACT.ownerPick = () => {
   const ppl = (window.TM && TM.users) || [];
   if (!ppl.length) return toast("팀 메신저에 들어가면 담당자를 고를 수 있어요. (설정 → 팀 메신저)", true);
   const p = S.cur.project;
-  const m = dialogBox('<h2>담당자 정하기</h2><p class="sub">이 프로젝트의 진행 소식(단계 완료 · 확인 필요 · 다음 작업 지시)이 담당자의 hyperfactory 메신저로 가요.</p><div class="ownl">' +
+  const m = dialogBox('<h2>담당자 정하기</h2><p class="sub">이 프로젝트의 진행 소식(단계 완료 · 확인 필요 · 다음 작업 지시)이 담당자의 hypermate 메신저로 가요.</p><div class="ownl">' +
     ppl.map((u) => '<button class="ownb' + (p.owner === u.id ? " on" : "") + '" data-id="' + esc(u.id) + '">' + (window.avatarSvg ? avatarSvg(u.avatar, "happy") : "") + "<b>" + esc(u.name) + (TM.me && u.id === TM.me.id ? " (나)" : "") + "</b></button>").join("") +
     '</div><label class="f ownauto"><input type="checkbox" id="ownAuto"' + (p.notifyOwner !== false ? " checked" : "") + '> <span>단계가 끝나거나 확인이 필요할 때 자동으로 보내기</span></label><div class="row end"><button class="btn" id="ownNo">취소</button><button class="btn" id="ownClear">담당자 없음</button></div>');
   const save = async (id) => { p.owner = id || ""; p.notifyOwner = $("#ownAuto", m).checked; await saveProject(); closeDialog(); render(); toast(id ? "담당자를 정했어요. 진행 소식이 메신저로 가요." : "담당자를 비웠어요."); };

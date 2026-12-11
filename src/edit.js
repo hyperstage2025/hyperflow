@@ -2,17 +2,18 @@
 //   포토샵: A컷을 '피사체(레이어 마스크) · 배경(빈 자리 채움) · 원본' 레이어 PSD로 나눈다 (픽셀을 자르지 않고 마스크로)
 //   애프터 이펙트: 레이어 PSD를 컴프로 불러와 깊이감(2.5D) 카메라 움직임을 넣은 .aep 를 만든다 (렌더는 걸지 않는다)
 //   프리미어: 장면 순서대로 영상·컷을 이어 붙인 시퀀스(XML)를 만든다 — 프리미어에서 가져오기만 하면 된다
-// 결과는 프로젝트의 05_편집 폴더에 쌓이고, 기존 파일은 덮어쓰지 않는다.
+// 결과는 프로젝트의 05_edit 폴더에 쌓이고, 기존 파일은 덮어쓰지 않는다.
 const fs = require("fs");
 const path = require("path");
 const os = require("os");
 const { spawn, spawnSync } = require("child_process");
 
-const EDIT_DIR = "05_편집";
+const EDIT_DIR = "05_edit";
 const IMPORT_SUB = "가져온 소스";
 const isWin = process.platform === "win32", isMac = process.platform === "darwin";
 const now = () => new Date().toLocaleString("ko-KR", { hour12: false });
 const unique = (dir, base, ext) => { let n = base + ext, k = 1; while (fs.existsSync(path.join(dir, n))) n = base + "_v" + ++k + ext; return n; };
+const layerDir = (dir, file) => path.join(dir, "04_generate", "_layers", require("crypto").createHash("md5").update(path.resolve(file)).digest("hex").slice(0, 8) + "_" + path.basename(file).replace(/\.[^.]+$/, "").replace(/[\\/:*?"<>|]/g, "_").slice(0, 40));
 const safe = (s) => String(s || "장면").replace(/[\\/:*?"<>|]/g, "_").slice(0, 60);
 const jsStr = (s) => JSON.stringify(String(s).replace(/\\/g, "/"));
 
@@ -340,11 +341,11 @@ module.exports = function ({ handle, workspace, invoke, progress, settings }) {
     const g = await invoke("gen:read", { id });
     const dir = projDir(id), out = [];
     (g.items || []).forEach((it, idx) => {
-      const alphaOf = (mid) => (it.results || []).filter((x) => x.alpha && x.editOf === mid && x.file && fs.existsSync(path.join(dir, "04_생성", x.file))).map((x) => ({ file: path.join(dir, "04_생성", x.file), name: x.editObject || "물체" }));
-      for (const r of it.results || []) if (r.aFile) { const f = path.join(dir, "01_시안", r.aFile); if (fs.existsSync(f)) out.push({ kind: "image", layers: alphaOf(r.mediaId), scene: it.title, order: idx, file: f, url: fileUrl(f), name: r.aFile, key: "i:" + r.aFile }); }
-      for (const v of it.videos || []) { const fn = v.aFile || (v.liked ? v.file : ""); if (!fn) continue; const f = path.join(dir, "03_영상", fn); if (fs.existsSync(f)) out.push({ kind: "video", scene: it.title, order: idx, file: f, url: fileUrl(f), name: fn, key: "v:" + fn, a: !!v.aFile }); }
+      const alphaOf = (mid) => (it.results || []).filter((x) => x.alpha && x.editOf === mid && x.file && fs.existsSync(path.join(dir, "04_generate", x.file))).map((x) => ({ file: path.join(dir, "04_generate", x.file), name: x.editObject || "물체" }));
+      for (const r of it.results || []) if (r.aFile) { const f = path.join(dir, "01_concept", r.aFile); if (fs.existsSync(f)) out.push({ kind: "image", layers: alphaOf(r.mediaId), scene: it.title, order: idx, file: f, url: fileUrl(f), name: r.aFile, key: "i:" + r.aFile }); }
+      for (const v of it.videos || []) { const fn = v.aFile || (v.liked ? v.file : ""); if (!fn) continue; const f = path.join(dir, "03_video", fn); if (fs.existsSync(f)) out.push({ kind: "video", scene: it.title, order: idx, file: f, url: fileUrl(f), name: fn, key: "v:" + fn, a: !!v.aFile }); }
     });
-    // 내가 가져온 이미지·영상 (05_편집/가져온 소스) + 연결한 영상 폴더(복사하지 않고 그 자리에서 씀)
+    // 내가 가져온 이미지·영상 (05_edit/가져온 소스) + 연결한 영상 폴더(복사하지 않고 그 자리에서 씀)
     const IMGX = /\.(png|jpe?g|webp|tiff?|psd)$/i, VIDX = /\.(mp4|mov|m4v|webm|mkv|avi|mxf)$/i;
     const addDir = (d, tag, depth) => {
       let names = []; try { names = fs.readdirSync(d).sort((a, b) => a.localeCompare(b, undefined, { numeric: true })); } catch { return; }
@@ -358,6 +359,8 @@ module.exports = function ({ handle, workspace, invoke, progress, settings }) {
       }
     };
     addDir(path.join(dir, EDIT_DIR, IMPORT_SUB), "f", 0);
+    // 요소별로 나눈 레이어(04_generate/_layers/<원본 이름>/01_….png)가 있으면 그걸 PSD 레이어로 쓴다
+    for (const x of out) if (x.kind === "image") { const ld = layerDir(dir, x.file); try { const fs2 = fs.readdirSync(ld).filter((n) => /\.png$/i.test(n)).sort(); if (fs2.length) x.layers = fs2.map((n) => ({ file: path.join(ld, n), name: n.replace(/^\d+_/, "").replace(/\.png$/i, "") })); } catch {} }
     try { const pj = JSON.parse(fs.readFileSync(path.join(dir, "project.json"), "utf8")); for (const fd of (pj.editFolders || [])) if (fd && fs.existsSync(fd) && (global.HF_EXTRA_ROOTS = global.HF_EXTRA_ROOTS || new Set()).add(fd)) addDir(fd, "d" + (pj.editFolders.indexOf(fd)), 0); } catch {}
     return out;
   }
@@ -380,7 +383,21 @@ module.exports = function ({ handle, workspace, invoke, progress, settings }) {
   }
   handle("edit:status", async ({ id }) => { const src = id ? await sources(id) : []; let fol = []; try { fol = id ? JSON.parse(fs.readFileSync(path.join(projDir(id), "project.json"), "utf8")).editFolders || [] : []; } catch {} return { folders: fol, ps: findApp("ps"), ae: findApp("ae"), pr: findApp("pr"), sources: src, outputs: id ? listOut(id) : [], dir: id ? path.join(projDir(id), EDIT_DIR) : "", defaults: id ? await editDefaults(id, src) : null }; });
 
-  // 내 파일 가져오기 (Ctrl+V · 끌어다 놓기 · 버튼): 05_편집/가져온 소스 로 복사
+  // 내 파일 가져오기 (Ctrl+V · 끌어다 놓기 · 버튼): 05_edit/가져온 소스 로 복사
+  // 화면에서 요소별로 나눈 레이어(투명 PNG)를 저장 — 아래에서 위 순서(01이 맨 뒤 배경)
+  handle("edit:saveLayers", ({ id, file, layers }) => {
+    const dir = projDir(id), src = path.resolve(String(file || ""));
+    let pj = {}; try { pj = JSON.parse(fs.readFileSync(path.join(dir, "project.json"), "utf8")); } catch {}
+    if (!src.startsWith(dir + path.sep) && !(pj.editFolders || []).some((f) => src.startsWith(path.resolve(f) + path.sep))) throw new Error("이 프로젝트의 이미지가 아니에요.");
+    const ld = layerDir(dir, src); fs.mkdirSync(ld, { recursive: true });
+    for (const n of fs.readdirSync(ld)) if (/\.png$/i.test(n)) try { fs.unlinkSync(path.join(ld, n)); } catch {}
+    const made = [];
+    (layers || []).slice(0, 24).forEach((l, i) => {
+      const m = /^data:image\/png;base64,(.+)$/.exec(String(l.data || "")); if (!m) return;
+      const f = path.join(ld, String(i + 1).padStart(2, "0") + "_" + safe(l.name || "layer" + (i + 1)) + ".png"); fs.writeFileSync(f, Buffer.from(m[1], "base64")); made.push(f);
+    });
+    return { dir: ld, made };
+  });
   handle("edit:import", ({ id, paths }) => {
     const d = path.join(projDir(id), EDIT_DIR, IMPORT_SUB); fs.mkdirSync(d, { recursive: true });
     const up = path.resolve(process.env.HS_UPLOADS || path.join(require("os").tmpdir(), "hs-uploads"));
@@ -441,7 +458,7 @@ module.exports = function ({ handle, workspace, invoke, progress, settings }) {
     const made = jobs.filter((j) => fs.existsSync(j.out));
     // 실패 이유를 그대로 알린다 (확인창 탓으로 돌리지 않기)
     if (!made.length) { const why = (notes.match(/note:"([^"]+)"/) || [])[1]; throw new Error((why ? "포토샵 스크립트가 실패했어요: " + why : notes ? "포토샵이 PSD를 저장하지 못했어요." : "포토샵이 작업을 끝내지 못했어요 (응답 없음).") + " [PS_STUCK]"); }
-    try { process.emit("hs-notify", { title: "하이퍼 플로우 · 포토샵 레이어", body: "PSD " + made.length + "개를 만들었어요. 05_편집 폴더", tag: "edit-ps", kind: "edit", project: id, tab: "edit" }); } catch {}
+    try { process.emit("hs-notify", { title: "하이퍼 플로우 · 포토샵 레이어", body: "PSD " + made.length + "개를 만들었어요. 05_edit 폴더", tag: "edit-ps", kind: "edit", project: id, tab: "edit" }); } catch {}
     return { made: made.map((j) => j.out), notes: (notes.match(/note:"([^"]+)"/g) || []).map((x) => x.slice(6, -1)).filter(Boolean).join(" / "), outputs: listOut(id) };
   });
 
@@ -451,7 +468,7 @@ module.exports = function ({ handle, workspace, invoke, progress, settings }) {
     if (!list.length) throw new Error("먼저 포토샵 레이어 PSD를 만들어 주세요.");
     const od = outDir(id), aep = path.join(od, unique(od, "하이퍼플로우_장면", ".aep"));
     // 레이어 계획(AI가 장면마다 정한 요소별 깊이·움직임)을 PSD 이름(장면 제목)으로 찾아 붙인다
-    let lp = {}; try { lp = JSON.parse(fs.readFileSync(path.join(projDir(id), "04_생성", "레이어계획.json"), "utf8")); } catch {}
+    let lp = {}; try { lp = JSON.parse(fs.readFileSync(path.join(projDir(id), "04_generate", "layer_plan.json"), "utf8")); } catch {}
     const planFor = (nm) => { const v = Object.values(lp).find((x) => x && x.scene && nm.indexOf(safe(x.scene)) === 0); return v ? { camera: v.camera, elements: v.elements || [] } : null; };
     const jobs = list.map((f) => ({ psd: f, name: path.basename(f, ".psd"), plan: planFor(path.basename(f, ".psd")) }));
     progress("애프터 이펙트에서 컴프를 만드는 중입니다… (렌더는 하지 않아요)");
@@ -571,14 +588,14 @@ module.exports = function ({ handle, workspace, invoke, progress, settings }) {
       fs.writeFileSync(xml, premiereXml((j.title || pj.name || "컷편집"), cuts, 30, W, H), "utf8");
       const md = path.join(od, unique(od, base + "_컷리스트", ".md"));
       fs.writeFileSync(md, "# " + (j.title || "컷편집") + "\n\n" + (j.note || "") + "\n\n" + cuts.map((c, k) => (k + 1) + ". " + c.name + " — " + c.inSec.toFixed(1) + "~" + (c.inSec + c.sec).toFixed(1) + "초 · " + c.why).join("\n"), "utf8");
-      try { process.emit("hs-notify", { title: "하이퍼 플로우 · 폴더 컷편집", body: "컷 " + cuts.length + "개 · 약 " + Math.round(cuts.reduce((n, c) => n + c.sec, 0)) + "초로 정리했어요. 05_편집 폴더", kind: "edit", project: id, tab: "edit" }); } catch {}
+      try { process.emit("hs-notify", { title: "하이퍼 플로우 · 폴더 컷편집", body: "컷 " + cuts.length + "개 · 약 " + Math.round(cuts.reduce((n, c) => n + c.sec, 0)) + "초로 정리했어요. 05_edit 폴더", kind: "edit", project: id, tab: "edit" }); } catch {}
       return { mp4, xml, md, clips: cuts.length, total: Math.round(cuts.reduce((n, c) => n + c.sec, 0)), note: j.note || "", outputs: listOut(id) };
     } finally { try { fs.rmSync(tmp, { recursive: true, force: true }); } catch {} }
   }
   handle("edit:folderCut", (a) => folderCut(a.id, a || {}));
   handle("edit:auto", async ({ id, seconds }) => {
     const g = await invoke("gen:read", { id });
-    const dir = projDir(id), vdir = path.join(dir, "03_영상");
+    const dir = projDir(id), vdir = path.join(dir, "03_video");
     const clips = [];
     for (const it of g.items || []) {
       const vs = (it.videos || []).filter((v) => v.file && fs.existsSync(path.join(vdir, v.aFile || v.file)));
@@ -613,7 +630,7 @@ module.exports = function ({ handle, workspace, invoke, progress, settings }) {
     const xml = path.join(od, unique(od, base + "_프리미어", ".xml"));
     fs.writeFileSync(xml, premiereXml((pj.name || "하이퍼 플로우") + " 컷편집", clips.map((c) => ({ name: c.name, file: c.file, sec: sec || 8 })), 30, W, H), "utf8");
     if (!note && pj.screen && /\d+\s*[x×]\s*\d+/.test(pj.screen) && !SIZE[pj.ratio]) note = "LED 규격(" + pj.screen + ")에는 납품 단계에서 맞춰요.";
-    try { process.emit("hs-notify", { title: "하이퍼 플로우 · 컷편집", body: "장면 " + clips.length + "개를 이어 붙였어요. 05_편집 폴더", tag: "edit-cut", kind: "edit", project: id, tab: "edit" }); } catch {}
+    try { process.emit("hs-notify", { title: "하이퍼 플로우 · 컷편집", body: "장면 " + clips.length + "개를 이어 붙였어요. 05_edit 폴더", tag: "edit-cut", kind: "edit", project: id, tab: "edit" }); } catch {}
     if (global.HF_TO_WORK) { if (mp4) note += global.HF_TO_WORK(id, mp4, "편집"); global.HF_TO_WORK(id, xml, "편집"); }
     return { mp4, xml, clips: clips.length, total: clips.length * (sec || 8), note };
   });
@@ -640,7 +657,7 @@ module.exports = function ({ handle, workspace, invoke, progress, settings }) {
     if (!file || !fs.existsSync(file)) throw new Error("검수할 영상이 없어요.");
     const ff = await ensureFfmpeg().catch(() => ""); if (!ff) return { ok: true, skipped: true, issues: [], note: "ffmpeg가 없어 검수를 건너뛰었어요" };
     // 프레임은 프로젝트 폴더 안에 둔다 (기획 AI가 프로젝트 폴더의 파일만 열 수 있음)
-    const rel = path.join("04_생성", "_검수", path.basename(file).replace(/\.[^.]+$/, ""));
+    const rel = path.join("04_generate", "_review", path.basename(file).replace(/\.[^.]+$/, ""));
     const dir = path.join(projDir(id), rel); fs.mkdirSync(dir, { recursive: true });
     await run(ff, ["-y", "-i", file, "-vf", "select=eq(n\\,0)+not(mod(n\\,36)),scale=640:-2", "-vsync", "vfr", "-frames:v", "6", path.join(dir, "f%02d.jpg")]).catch(() => {});
     let frames = fs.readdirSync(dir).filter((f) => /\.jpg$/.test(f)).sort();
@@ -701,7 +718,7 @@ var d = File(${jsStr(done2)}); d.open("w"); d.write(made.join("\\n")); d.close()
 app.endSuppressDialogs(false);`);
     await waitFile(done2, 120 * 60000);
     let made = []; try { made = fs.readFileSync(done2, "utf8").split(/\r?\n/).filter(Boolean); } catch {}
-    try { process.emit("hs-notify", { title: "하이퍼 플로우 · 애프터 이펙트", body: "AI 검수 통과 후 렌더를 마쳤어요. 05_편집 폴더", tag: "edit-ae-render", kind: "edit", project: id, tab: "edit" }); } catch {}
+    try { process.emit("hs-notify", { title: "하이퍼 플로우 · 애프터 이펙트", body: "AI 검수 통과 후 렌더를 마쳤어요. 05_edit 폴더", tag: "edit-ae-render", kind: "edit", project: id, tab: "edit" }); } catch {}
     return Object.assign({ rendered: true, aep: file, outputs: made }, rv);
   });
 

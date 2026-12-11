@@ -80,7 +80,7 @@ window.tabEdit = function () {
     (folders.length ? '<div class="edfl">' + folders.map((f) => '<span class="edfc" title="' + esc(f) + '">' + ico("folder") + "<b>" + esc(String(f).split(/[\\/]/).filter(Boolean).slice(-2).join(" / ")) + '</b><button data-act="edFolderDel" data-f="' + esc(f) + '" title="연결 풀기">×</button></span>').join("") + "</div>" : "") + "</div>";
   const folderCut = method === "premiere" && impV.length ? '<div class="card"><b>폴더 컷편집 (AI)</b><p class="muted">가져온 영상 ' + impV.length + "개를 AI가 직접 보고(클립마다 3장) 쓸 구간과 순서를 정해, 프리미어 시퀀스(XML) · 미리보기 mp4 · 컷 리스트를 만들어요. 생성은 하지 않아요.</p>" +
     '<textarea id="edCutBrief" rows="2" placeholder="예) 행사 하이라이트 60초. 입장 → 공연 → 관객 반응 → 마무리 순서, 흔들린 컷 빼기"></textarea><div class="row end"><input id="edCutSec" class="edsec" type="number" min="0" placeholder="목표 초">' + btn("AI 컷편집 하기", "edFolderCut", { cls: "primary", ic: "film" }) + "</div></div>" : "";
-  const outs = st.outputs.length ? '<div class="sect"><h2>만든 편집 파일 <span class="muted">05_편집</span></h2><div class="edlist">' + st.outputs.map((x) => '<div class="edrow2"><span class="edk ' + x.kind + '">' + { ps: "PS", ae: "AE", pr: "PR", mp4: "MP4" }[x.kind] + '</span><b class="grow">' + esc(x.name) + "</b>" + btn(x.kind === "pr" ? "프리미어로 열기" : "열기", "edOpen", { cls: "small", data: { p: x.path } }) + btn("폴더", "genShow", { cls: "ghost small", data: { path: x.path } }) + "</div>").join("") + "</div></div>" : "";
+  const outs = st.outputs.length ? '<div class="sect"><h2>만든 편집 파일 <span class="muted">05_edit</span></h2><div class="edlist">' + st.outputs.map((x) => '<div class="edrow2"><span class="edk ' + x.kind + '">' + { ps: "PS", ae: "AE", pr: "PR", mp4: "MP4" }[x.kind] + '</span><b class="grow">' + esc(x.name) + "</b>" + btn(x.kind === "pr" ? "프리미어로 열기" : "열기", "edOpen", { cls: "small", data: { p: x.path } }) + btn("폴더", "genShow", { cls: "ghost small", data: { path: x.path } }) + "</div>").join("") + "</div></div>" : "";
   return '<p class="sub edlead">AI로 끝내지 않고, 우리가 고치기 쉬운 파일로 넘겨요. 방식을 고르세요.</p><div class="edms">' + cards + "</div>" + importCard + folderCut + panel + outs;
 };
 document.addEventListener("change", (e) => {
@@ -107,16 +107,28 @@ Object.assign(ACT, {
     const how = await new Promise((ok) => {
       const own = keys.filter((k) => /^i:/.test(k)).length, imp = keys.length - own;
       const m = dialogBox('<h2>레이어를 어떻게 나눌까요?</h2><div class="edhow">' +
-        '<button class="edhw" data-h="ps"><b>포토샵으로 분리</b><span>피사체(마스크) · 배경(빈 자리 채움) · 원본 3장 레이어. 생성 없음 · 무료 · 장당 20~40초</span></button>' +
-        '<button class="edhw" data-h="nb3"' + (own ? "" : " disabled") + '><b>나노바나나 3로 요소별 분리</b><span>건물·소품·인물 등 요소마다 투명 레이어로. Flow에서 생성해요 — 장 수만큼 승인 받고 진행' + (imp ? " · 가져온 이미지 " + imp + "장은 포토샵으로만 나눌 수 있어요" : "") + "</span></button></div>" +
+        '<button class="edhw" data-h="graphic"><b>요소별로 바로 나누기 (생성 없음)</b><span>배경 · 도형 · 패턴처럼 색과 모양이 뚜렷한 그림을 요소마다 투명 레이어로. 무료 · 몇 초</span></button>' +
+        '<button class="edhw" data-h="nb3"><b>고화질로 다시 만들고 요소별 분리</b><span>' + (imp ? "가져온 이미지는 참고 이미지로 붙여 Flow에서 고화질로 다시 만든 뒤, " : "") + '건물 · 소품 · 인물 · 도형까지 요소마다 투명 레이어로 (가려진 곳까지 채워서). Flow에서 생성해요 — 장 수와 내용을 보여 드리고 승인 받은 뒤 진행</span></button>' +
+        '<button class="edhw" data-h="ps"><b>포토샵으로 피사체 · 배경만</b><span>피사체(마스크) · 배경(빈 자리 채움) · 원본 3장 레이어. 생성 없음 · 장당 20~40초</span></button></div>' +
         '<div class="row end"><button class="btn" id="edHowNo">취소</button></div>');
       m.querySelectorAll(".edhw").forEach((b) => (b.onclick = () => { closeDialog(); ok(b.dataset.h); }));
       $("#edHowNo", m).onclick = () => { closeDialog(); ok(null); };
     });
     if (!how) return;
+    if (how === "graphic") return edGraphicSplit(keys);
     if (how === "nb3") {
       const own = keys.filter((k) => /^i:/.test(k)).map((k) => k.slice(2));
-      try { await call("ad:order", { id: S.cur.id, text: "채택 컷 " + own.length + "장(" + own.join(", ") + ")을 나노바나나 3로 요소별 레이어 분리해서 레이어 PSD로 만들어줘" }); toast("플로우 데스크에 보냈어요. 생성 전에 승인을 물어봐요."); if (window.wchatOpen) wchatOpen("work"); } catch (e) { toast(e.message, true); }
+      const impSrc = keys.filter((k) => !/^i:/.test(k)).map((k) => (ED.st.sources.find((x) => x.key === k) || {}).file).filter(Boolean);
+      try {
+        let text = "";
+        if (impSrc.length) {
+          const r = await call("gen:remaster", { id: S.cur.id, paths: impSrc });
+          text += "가져온 이미지 " + impSrc.length + "장을 참고 이미지로 붙인 장면(" + r.titles.join(", ") + ")을 Flow에서 고화질로 다시 만들어 줘 — 구도 · 색 · 질감 그대로. 생성되면 원본과 가장 같은 컷을 채택하고, 그 컷을 요소마다(배경 · 도형 · 패턴 · 물체) 투명 레이어로 분리해서 레이어 PSD로 만들어줘. ";
+        }
+        if (own.length) text += "채택 컷 " + own.length + "장(" + own.join(", ") + ")을 나노바나나 3로 요소별 레이어 분리해서 레이어 PSD로 만들어줘. 가려진 부분은 채워서.";
+        await call("ad:order", { id: S.cur.id, text: text.trim() });
+        toast("플로우 데스크에 맡겼어요. 생성 전에 장 수와 내용을 보여 드리고 승인을 받아요."); if (window.wchatOpen) wchatOpen("work");
+      } catch (e) { toast(e.message, true); }
       return;
     }
     if (!ED.st.ps) return toast("이 PC에서 포토샵을 찾지 못했어요.", true);
@@ -154,7 +166,7 @@ Object.assign(ACT, {
   async edFolderDel(d) { try { const list = await call("edit:linkFolder", { id: S.cur.id, folder: d.f, remove: true }); S.cur.project.editFolders = list; await edLoad(true); } catch (e) { toast(e.message, true); } },
   async edFolderCut() {
     const brief = String(($("#edCutBrief") || {}).value || "").trim(), seconds = Number(($("#edCutSec") || {}).value) || 0;
-    try { const r = await busy("AI가 영상을 보고 컷을 정리하는 중이에요. 클립 수에 따라 몇 분 걸려요. (생성하지 않아요)", () => call("edit:folderCut", { id: S.cur.id, brief, seconds })); ED.st.outputs = r.outputs; toast("컷 " + r.clips + "개 · 약 " + r.total + "초로 정리했어요. 프리미어 XML · 미리보기 mp4 · 컷 리스트를 05_편집에 저장했어요."); } catch { /* 표시됨 */ }
+    try { const r = await busy("AI가 영상을 보고 컷을 정리하는 중이에요. 클립 수에 따라 몇 분 걸려요. (생성하지 않아요)", () => call("edit:folderCut", { id: S.cur.id, brief, seconds })); ED.st.outputs = r.outputs; toast("컷 " + r.clips + "개 · 약 " + r.total + "초로 정리했어요. 프리미어 XML · 미리보기 mp4 · 컷 리스트를 05_edit에 저장했어요."); } catch { /* 표시됨 */ }
     render();
   },
   edUp(d) { const i = +d.i; if (i > 0) { const o = ED.order; [o[i - 1], o[i]] = [o[i], o[i - 1]]; render(); } },
@@ -191,3 +203,28 @@ document.addEventListener("drop", (e) => {
   const files = [...((e.dataTransfer && e.dataTransfer.files) || [])]; if (!files.length) return;
   e.preventDefault(); e.stopImmediatePropagation(); edImportFiles(files);
 }, true);
+
+// 그래픽 요소별 분리: 화면에서 바로 나누고(생성 없음) 레이어 PNG로 저장 → 미리 보기 → PSD로 묶기
+async function edGraphicSplit(keys) {
+  const srcs = keys.map((k) => ED.st.sources.find((x) => x.key === k)).filter((x) => x && x.kind === "image");
+  if (!srcs.length) return toast("나눌 이미지를 골라 주세요.", true);
+  const done = [];
+  await busy("요소별로 나누는 중입니다…", async () => {
+    for (const x of srcs) {
+      try { const r = await splitGraphic(x.url); await call("edit:saveLayers", { id: S.cur.id, file: x.file, layers: r.layers.map((l) => ({ name: l.name, data: l.data })) }); done.push({ x, r }); }
+      catch (e) { toast(x.name + ": " + (e.message || e), true); }
+    }
+  });
+  if (!done.length) return;
+  await edLoad(true);
+  const m = dialogBox('<h2>요소별로 나눴어요</h2><p class="sub">아래에서 위 순서로 쌓여요. 배경은 화면 전체를 채워서, 위 요소를 옮겨도 구멍이 보이지 않아요.</p>' +
+    done.map(({ x, r }) => '<div class="lsplit"><b>' + esc(x.name) + " · 레이어 " + r.layers.length + '개</b><div class="lsgrid">' + r.layers.map((l, i) => '<figure><div class="lsimg"><img src="' + l.data + '" alt=""></div><figcaption>' + (i + 1) + ". " + esc(l.name) + "</figcaption></figure>").join("") + "</div></div>").join("") +
+    '<div class="row end"><button class="btn" id="lsNo">닫기</button>' + (ED.st.ps ? '<button class="btn primary" id="lsPsd">레이어 PSD로 묶기 (포토샵)</button>' : "") + "</div>", "lsplit-dlg");
+  $("#lsNo", m).onclick = closeDialog;
+  const b = $("#lsPsd", m);
+  if (b) b.onclick = async () => {
+    closeDialog();
+    try { const r = await busy("포토샵에서 레이어 PSD로 묶는 중입니다…", () => call("edit:psd", { id: S.cur.id, keys: done.map((d) => d.x.key), size: edOpts().size })); ED.st.outputs = r.outputs; toast("레이어 PSD " + r.made.length + "개를 만들었어요."); render(); }
+    catch (e) { toast(e.message, true); }
+  };
+}

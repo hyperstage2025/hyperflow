@@ -128,7 +128,7 @@ const PLAN_SYSTEM = [
 ].join("\n");
 
 const CATEGORIES = ["오프닝", "곡·장면 배경(VJ)", "VCR·인서트 영상", "타이틀·자막", "출연자 소개·로워서드", "대기·인터미션 루프", "엔딩·크레딧", "로고·후원사", "무대 전환·브릿지", "기타"];
-const METHODS = ["모션그래픽(AE)", "AI 생성 영상", "실사 편집", "아트워크 활용", "실시간·송출 소스", "기타"];
+const METHODS = ["모션그래픽(AE)", "AI 생성 영상", "실사 편집", "artwork 활용", "실시간·송출 소스", "기타"];
 
 // m = { texts: [{name, text, cut}], documents: [{name, pdf}], images: [{media_type,data}], imageNotes: [], memo, skipped: [] }
 async function plan(provider, keys, ctx, m) {

@@ -3,7 +3,7 @@
 (function () {
   const box = document.createElement("div"); box.id = "hfNoti"; document.body.appendChild(box);
   const esc2 = (t) => String(t == null ? "" : t).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]);
-  const myChar = () => { try { const l = localStorage.getItem("hfMyChar"); if (l) return l; } catch {} try { if (window.TM && TM.me && TM.me.avatar) return TM.me.avatar; } catch {} return "sora"; };
+  const myChar = () => { try { return hfMate().char; } catch { return "sora"; } };
   const face = (mood) => { try { return window.avatarSvg ? avatarSvg(myChar(), mood) : window.charSvg ? charSvg(myChar(), mood) : ""; } catch { return ""; } };
   const shown = new Set();
   window.hfNotifyGo = async (n) => {
@@ -46,11 +46,17 @@
   window.onNotifyEvent = (d) => show(d && d.n);
   // 내 캐릭터 고르기 (팀에 들어가 있으면 팀 프로필의 캐릭터가 먼저)
   window.hfPickChar = () => {
-    const list = (typeof AVATAR_LIST !== "undefined" ? AVATAR_LIST : [{ id: "sora", name: "소라" }]);
-    const cur = myChar();
-    const m = dialogBox('<h3>알림에 나올 내 캐릭터</h3><p class="sub">작업이 끝나거나 확인이 필요할 때 이 캐릭터가 튀어나와 알려 줘요.' + (window.TM && TM.me ? " (팀 프로필의 캐릭터도 같이 바뀌지 않아요 — 팀 캐릭터는 메신저 프로필에서 바꿔요)" : "") + '</p><div class="hfcc">' +
-      list.map((a) => '<button class="hfcc-i' + (a.id === cur ? " on" : "") + '" data-id="' + a.id + '">' + (window.avatarSvg ? avatarSvg(a.id, "happy") : "") + "<span>" + esc2(a.name) + "</span></button>").join("") + '</div><div class="row end"><button class="btn" id="hfccNo">닫기</button></div>', "hfcc-dlg");
-    m.querySelectorAll(".hfcc-i").forEach((b) => (b.onclick = () => { try { localStorage.setItem("hfMyChar", b.dataset.id); } catch {} if (window.TM && TM.me) TM.me.avatar = b.dataset.id; closeDialog(); show({ nid: "t" + Date.now(), title: "캐릭터를 바꿨어요", body: "이제 이 캐릭터가 알림을 알려 줄게요.", mood: "happy" }); }));
+    const list = (typeof AVATAR_LIST !== "undefined" ? AVATAR_LIST : [{ id: "sora", name: "강아지" }]);
+    const mt = hfMate(); let cur = mt.char;
+    const m = dialogBox('<h3>내 메이트 고르기</h3><p class="sub">캐릭터를 고르고 이름을 붙여 주세요. 알림·메이트 캡슐·챗봇에서 이 캐릭터가 이 이름으로 대답해요.</p>' +
+      '<div class="hfcc-top"><div class="hfcc-me" id="hfccMe">' + avatarSvg(cur, "happy") + '</div><label class="hfcc-name"><span>이름</span><input id="hfccName" maxlength="12" placeholder="예) 콩이, 루미, 비서" value="' + esc2(mt.name === "메이트" ? "" : mt.name) + '"></label></div>' +
+      '<div class="hfcc">' + list.map((a) => '<button class="hfcc-i' + (a.id === cur ? " on" : "") + '" data-id="' + a.id + '">' + avatarSvg(a.id, "idle") + "<span>" + esc2(a.name) + "</span></button>").join("") + '</div><div class="row end"><button class="btn" id="hfccNo">닫기</button><button class="btn primary" id="hfccOk">이걸로 할게요</button></div>', "hfcc-dlg");
+    m.querySelectorAll(".hfcc-i").forEach((b) => (b.onclick = () => { cur = b.dataset.id; m.querySelectorAll(".hfcc-i").forEach((x) => x.classList.toggle("on", x === b)); m.querySelector("#hfccMe").innerHTML = avatarSvg(cur, "happy"); }));
     m.querySelector("#hfccNo").onclick = closeDialog;
+    m.querySelector("#hfccOk").onclick = () => {
+      const r = hfSetMate({ char: cur, name: m.querySelector("#hfccName").value });
+      closeDialog(); if (window.render) render(); if (window.hfCapsRefresh) hfCapsRefresh();
+      show({ nid: "t" + Date.now(), title: "안녕하세요, " + josa(r.name, "예요", "이에요") + "!", body: "앞으로 제가 작업 소식을 알려 드리고, 말로 맡긴 일을 대신 할게요.", mood: "happy" });
+    };
   };
 })();

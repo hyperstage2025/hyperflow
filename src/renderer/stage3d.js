@@ -164,7 +164,7 @@ Object.assign(ACT, {
   async s3Shot() {
     const lit = !!S3.show;
     await busy("저장하는 중입니다.", () => s3Capture(lit ? "render" : "shot", (lit ? "조명렌더_" + S3.show : "컷") + "_" + S3.viewName));
-    toast(lit ? "조명 렌더를 06_무대3D/렌더에 저장했습니다." : "06_무대3D/캡처에 저장했습니다."); render();
+    toast(lit ? "조명 렌더를 06_stage3d/렌더에 저장했습니다." : "06_stage3d/캡처에 저장했습니다."); render();
   },
   async s3Render() {
     const shot = await busy("화면을 캡처하는 중입니다.", () => s3Capture("shot", "AI용_" + S3.viewName));
@@ -173,7 +173,7 @@ Object.assign(ACT, {
     if (!prompt) return render();
     try {
       S3.v = await busy("Flow에서 렌더하는 중입니다. 1~2분 걸립니다.", () => call("s3d:render", { id: S.cur.id, shot, prompt, approved: true, tool: "flow" }));
-      toast("AI 렌더를 06_무대3D/렌더에 저장했습니다.");
+      toast("AI 렌더를 06_stage3d/렌더에 저장했습니다.");
     } catch { /* 표시됨 */ }
     render();
   },
@@ -520,7 +520,7 @@ function s3Step3(v) {
     '<div class="row spread s3under"><span class="muted">' + esc(s3Summary(sp)) + "</span><span>" +
     (seatN ? '<span class="s3seat">객석에서 보기 <input id="s3SeatI" type="range" min="1" max="' + seatN + '" value="' + Math.min(seatN, S3.seatI + 1) + '"> ' + btn("가운데", "s3Seat", { cls: "small ghost", data: { w: "mid" } }) + btn("맨 뒤", "s3Seat", { cls: "small ghost", data: { w: "back" } }) + "</span>" : "") +
     btn("사양 고치기", "s3Go", { cls: "small ghost", data: { n: 2 } }) + btn(S3.panelOpen ? "조명 패널 닫기" : "조명 패널 열기", "s3Panel", { cls: "small ghost" }) + "</span></div>" +
-    (gal.length ? '<div class="sect"><h2>저장한 이미지 <span class="muted">06_무대3D 폴더</span></h2><div class="outs">' + gal.map((o) => '<div class="out" data-act="genShow" data-path="' + esc(o.path) + '"><img src="' + esc(o.url) + '" alt=""><span>' + esc(o.k) + " · " + esc(o.name) + "</span></div>").join("") + "</div></div>" : "");
+    (gal.length ? '<div class="sect"><h2>저장한 이미지 <span class="muted">06_stage3d 폴더</span></h2><div class="outs">' + gal.map((o) => '<div class="out" data-act="genShow" data-path="' + esc(o.path) + '"><img src="' + esc(o.url) + '" alt=""><span>' + esc(o.k) + " · " + esc(o.name) + "</span></div>").join("") + "</div></div>" : "");
 }
 function s3Summary(sp) {
   if (!sp || !sp.decks) return "";
@@ -841,7 +841,7 @@ Object.assign(ACT, {
   s3LedMode(d) { S3.ledMode = d.m; S3.ledSrc = null; if (window.S3D_VIEW) { S3D_VIEW.setLedMedia(null); S3D_VIEW.setLed(d.m === "green" ? true : d.m === "off" ? "off" : "demo"); } render(); },
   s3Led() { ACT.s3LedMode({ m: S3.ledMode === "green" ? "demo" : "green" }); },
   s3Yaw() { const sp = S3.spec; const y = (((sp && sp.yaw) || 0) + 90) % 360; if (window.S3D_VIEW) S3D_VIEW.setYaw(y); if (sp) sp.yaw = y; s3SaveSoon(); },
-  async s3Shot() { await busy("4K로 저장하는 중입니다.", () => s3Capture("render", "무대_" + ((S3.spec && S3.spec.lightScene) || "작업등") + "_" + S3.viewName)); toast("06_무대3D/렌더에 4K로 저장했습니다."); render(); },
+  async s3Shot() { await busy("4K로 저장하는 중입니다.", () => s3Capture("render", "무대_" + ((S3.spec && S3.spec.lightScene) || "작업등") + "_" + S3.viewName)); toast("06_stage3d/렌더에 4K로 저장했습니다."); render(); },
   s3Panel() { S3.panelOpen = !S3.panelOpen; render(); setTimeout(() => window.dispatchEvent(new Event("resize")), 50); },
   s3Seat(d) { const n = S3D_VIEW.seatCount(); if (!n) return; S3.seatI = d.w === "back" ? n - 1 : Math.floor(n / 2); S3D_VIEW.seatView(S3.seatI); const r = document.getElementById("s3SeatI"); if (r) r.value = S3.seatI + 1; },
   s3FxAll(d) { if (!window.S3D_VIEW) return; S3D_VIEW.setAll({ on: d.on === "1" }); s3PanelPaint(); s3SaveSoon(); },
@@ -855,7 +855,7 @@ Object.assign(ACT, {
     S3.show = S3.spec && S3.spec.lightScene; S3.ledGreen = S3.ledMode === "green" && !S3.ledSrc;
     const prompt = await s3RenderDialog(last ? last.url : "");
     if (!prompt) return render();
-    try { S3.v = await busy("Flow에서 렌더하는 중입니다. 1~2분 걸립니다.", () => call("s3d:render", { id: S.cur.id, shot, prompt, approved: true, tool: "flow" })); toast("AI 렌더를 06_무대3D/렌더에 저장했습니다."); } catch { /* 표시됨 */ }
+    try { S3.v = await busy("Flow에서 렌더하는 중입니다. 1~2분 걸립니다.", () => call("s3d:render", { id: S.cur.id, shot, prompt, approved: true, tool: "flow" })); toast("AI 렌더를 06_stage3d/렌더에 저장했습니다."); } catch { /* 표시됨 */ }
     render();
   },
 });

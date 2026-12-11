@@ -82,7 +82,7 @@ async function loadChat(k) {
 
 // ---------- 노크 ----------
 let AC2 = null;
-function audio() { AC2 = AC2 || new (window.AudioContext || window.webkitAudioContext)(); return AC2; }
+function audio() { if (window.HF_WIDGET) return null; AC2 = AC2 || new (window.AudioContext || window.webkitAudioContext)(); return AC2; }
 function soundOk() { try { return localStorage.getItem("hsSound") !== "off"; } catch { return true; } }
 function knockSound() {
   if (!soundOk()) return;
@@ -167,7 +167,7 @@ function renderSideTeam() { const s = $("#side .tside"); const html = teamSideHt
 // ---------- 서랍(목록·대화) ----------
 const dockEl = () => document.getElementById("tdock");
 const panelEl = () => dockEl() || $("#tdrawer");
-// 하이퍼 팩토리: 대화 목록(#tdock)과 대화방(#tchat2)을 나란히 (카카오톡처럼)
+// 하이퍼 메이트: 대화 목록(#tdock)과 대화방(#tchat2)을 나란히 (카카오톡처럼)
 const splitEl = () => document.getElementById("tchat2");
 const chatEl = () => splitEl() || panelEl();
 const panelOpen = () => !!dockEl() || TM.drawer;
@@ -328,7 +328,7 @@ async function teamPicker(err) {
   const lastId = st.cfg.meId;
   if (!users) {
     const found = TM.hubs.map((h) => '<button class="btn" data-hub="' + esc(h.urls[0] || "") + '">' + esc(h.name) + " · " + esc((h.urls[0] || "").replace("http://", "")) + "</button>").join("");
-    const m = dialogBox('<h2>팀 메신저 들어가기</h2><p class="sub">하이퍼 팩토리 <b>팀 암호</b>를 넣으면 들어갈 수 있어요.</p>' +
+    const m = dialogBox('<h2>팀 메신저 들어가기</h2><p class="sub">하이퍼 메이트 <b>팀 암호</b>를 넣으면 들어갈 수 있어요.</p>' +
       (error ? '<div class="note err">' + esc(error) + "</div>" : "") +
       (found ? '<div class="tfound"><span class="muted">찾은 팀 서버</span>' + found + "</div>" : '<div class="note">' + (TM.hubs.length ? "" : "웹 팀 서버 주소가 미리 들어가 있어요. 팀 암호만 넣으면 어디서든 들어갈 수 있어요.") + "</div>") +
       '<label class="f"><span>팀 서버 주소 (자동으로 찾으면 비워 둬도 돼요)</span><input id="tpUrl" placeholder="예: http://192.168.0.20:4180 또는 https://…ts.net" value="' + esc(st.cfg.serverUrl || st.cfg.publicUrl || st.cfg.hubUrl || st.cfg.defaultServer || "") + '"></label>' +
@@ -443,7 +443,7 @@ Object.assign(ACT, {
   async hubRemove({ id }) { if (!confirm("이 팀원을 목록에서 지울까요? (대화 기록은 남아요)")) return; await call("hub:removeUser", { id }); fillHubCard(); },
 });
 
-// ---------- 하이퍼 팩토리 아래: 팀원별 작업 카드 ----------
+// ---------- 하이퍼 메이트 아래: 팀원별 작업 카드 ----------
 function teamWorkCardsHtml() {
   if (!(TM.state === "on" && TM.me)) return "";
   const users = TM.users.slice().sort((a, b) => (a.id === TM.me.id ? -1 : b.id === TM.me.id ? 1 : ((TM.presence[b.id] || {}).online ? 1 : 0) - ((TM.presence[a.id] || {}).online ? 1 : 0)));
@@ -467,10 +467,10 @@ const _onWelcome = window.onTeamWelcome;
 document.addEventListener("hs-team-refresh", renderWorkCards);
 setInterval(() => { if (document.getElementById("twork")) renderWorkCards(); }, 30000);
 
-// ---------- 하이퍼 팩토리 화면 (앱 첫 화면, 팀 공간) ----------
+// ---------- 하이퍼 메이트 화면 (앱 첫 화면, 팀 공간) ----------
 function viewFactory() {
   const on = TM.state === "on" && TM.me;
-  return '<div class="row spread hfhead"><div><h1>' + (arcadeOn() ? "하이퍼 팩토리" : "팀 현황") + '</h1><p class="sub">팀 모두가 같이 쓰는 공간이에요. 팀원이 어떤 프로젝트를 몇 단계까지 했는지 보이고, 옆 메신저로 바로 대화하거나 노크할 수 있어요.</p></div>' +
+  return '<div class="row spread hfhead"><div><h1>' + (arcadeOn() ? "하이퍼 메이트" : "팀 현황") + '</h1><p class="sub">팀 모두가 같이 쓰는 공간이에요. 팀원이 어떤 프로젝트를 몇 단계까지 했는지 보이고, 옆 메신저로 바로 대화하거나 노크할 수 있어요.</p></div>' +
     '<div class="row">' + '<button class="btn" data-nav="projects">📁 프로젝트 열기</button>' + "</div></div>" +
     '<div class="hfwrap' + (hfFolded() ? " fold" : "") + '"><div class="hfmain">' + (arcadeOn() ? teamFactory({ global: true }) : "") + '<h2 class="hfh2">팀원 작업 현황</h2><div id="twork">' + (on ? "" : '<div class="card muted">팀 메신저에 들어가면 팀원들의 작업 현황이 여기 보여요.</div>') + "</div></div>" +
     '<div class="hfside"><button class="hffold" data-act="hfFold" title="메신저 접기/펼치기">' + (hfFolded() ? "💬<span>메신저</span>" + (tmUnreadTotal() ? "<i>" + tmUnreadTotal() + "</i>" : "") : "»") + '</button><div id="tdock" class="tdock"></div></div></div>';

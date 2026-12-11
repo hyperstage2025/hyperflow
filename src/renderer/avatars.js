@@ -1,7 +1,10 @@
 /* 팀원 아바타 — 동물 친구 4종(charSvg) + 헬멧 작업자 4색. PC 앱과 휴대폰 웹앱이 같이 쓴다. */
-/* global charSvg */
+/* global charSvg, ANIMALS */
+// 이름은 사용자가 직접 붙인다 (여기 이름은 종류 설명일 뿐)
 const AVATAR_LIST = [
-  { id: "sora", name: "소라 (강아지)" }, { id: "jihyun", name: "지현 (고양이)" }, { id: "suho", name: "수호 (강아지)" }, { id: "yeojin", name: "여진 (고양이)" },
+  { id: "sora", name: "삼색 강아지" }, { id: "jihyun", name: "흰 고양이" }, { id: "suho", name: "검은 강아지" }, { id: "yeojin", name: "줄무늬 고양이" },
+  ...["rabbit", "bear", "panda", "fox", "raccoon", "hamster", "penguin", "koala", "tiger", "lion", "sheep", "deer", "mouse", "pig", "frog", "monkey", "otter", "owl", "duck", "seal", "chick"]
+    .map((k) => ({ id: "a-" + k, name: (typeof ANIMALS !== "undefined" && ANIMALS[k] ? ANIMALS[k].label : k) })),
   { id: "worker-y", name: "노랑 헬멧" }, { id: "worker-p", name: "분홍 헬멧" }, { id: "worker-b", name: "파랑 헬멧" }, { id: "worker-g", name: "초록 헬멧" },
 ];
 const WORKER = {
@@ -37,4 +40,20 @@ function agoText(ts) {
   const m = Math.floor((Date.now() - ts) / 60000);
   return m < 1 ? "방금 전" : m < 60 ? m + "분 전" : m < 1440 ? Math.floor(m / 60) + "시간 전" : Math.floor(m / 1440) + "일 전";
 }
+// 내 메이트: 고른 캐릭터 + 내가 붙인 이름 (이 컴퓨터에 저장)
+function hfMate() {
+  let m = {}; try { m = JSON.parse(localStorage.getItem("hfMate") || "{}") || {}; } catch {}
+  let c = m.char; if (!c) { try { c = localStorage.getItem("hfMyChar"); } catch {} }
+  if (!c) { try { c = window.TM && TM.me && TM.me.avatar; } catch {} }
+  const ok = AVATAR_LIST.some((a) => a.id === c);
+  return { char: ok ? c : "sora", name: String(m.name || "").trim().slice(0, 12) || "메이트" };
+}
+function hfSetMate(o) {
+  const cur = hfMate(), next = { char: o.char || cur.char, name: o.name != null ? String(o.name).trim().slice(0, 12) : cur.name };
+  try { localStorage.setItem("hfMate", JSON.stringify(next)); localStorage.setItem("hfMyChar", next.char); } catch {}
+  return next;
+}
+// 받침에 맞는 조사: josa("콩이", "가", "이") → "콩이가"
+function josa(w, noB, withB) { w = String(w || ""); const c = w.charCodeAt(w.length - 1); const has = c >= 0xac00 && c <= 0xd7a3 && (c - 0xac00) % 28 > 0; return w + (has ? withB : noB); }
+if (typeof window !== "undefined") Object.assign(window, { hfMate, hfSetMate, josa });
 if (typeof window !== "undefined") Object.assign(window, { AVATAR_LIST, avatarSvg, workerSvg, STATUS_LABEL, presenceOf, agoText });

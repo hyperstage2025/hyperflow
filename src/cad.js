@@ -1,9 +1,9 @@
 // STAGE CAD 저장 · 내보내기 · 러프 스케치로 무대 세우기
-// 프로덕션 폴더/06_무대3D/모델.hfcad.json 에 저장한다. 내보낸 파일은 06_무대3D/내보내기 에 (덮어쓰지 않음).
+// 프로덕션 폴더/06_stage3d/모델.hfcad.json 에 저장한다. 내보낸 파일은 06_stage3d/내보내기 에 (덮어쓰지 않음).
 const fs = require("fs");
 const path = require("path");
 
-const DIR = "06_무대3D";
+const DIR = "06_stage3d";
 const unique = (dir, base, ext) => { let name = base + ext, n = 1; while (fs.existsSync(path.join(dir, name))) name = base + "_v" + ++n + ext; return name; };
 
 const SKETCH_RULES = [
@@ -158,7 +158,7 @@ module.exports = function register({ handle, workspace, progress, invoke }) {
     try { fs.unlinkSync(pyPath); } catch {}
     return { png, url: fileUrl(png), glb: glbPath };
   });
-  // 다른 3D 프로그램 파일 가져오기: 프로젝트 06_무대3D/가져온모델 에 복사 → 화면이 읽는다. 스케치업(.skp)은 이 PC의 스케치업으로 DAE로 바꿔서
+  // 다른 3D 프로그램 파일 가져오기: 프로젝트 06_stage3d/가져온모델 에 복사 → 화면이 읽는다. 스케치업(.skp)은 이 PC의 스케치업으로 DAE로 바꿔서
   const MODEL_EXT = [".glb", ".gltf", ".obj", ".fbx", ".stl", ".dae", ".ply", ".3mf", ".3ds", ".skp"];
   async function skpToDae(skp) {
     const exe = findApp("sketchup");
@@ -318,13 +318,13 @@ module.exports = function register({ handle, workspace, progress, invoke }) {
     else spawn(exe, ["-RubyStartup", rb], { detached: true, stdio: "ignore" }).unref();
     return { opened: true, obj: objPath };
   });
-  // 재질 텍스처: 레퍼런스에서 바로 만든 그림 저장
+  // 재질 텍스처: references에서 바로 만든 그림 저장
   handle("cad:saveTex", ({ id, name, dataUrl }) => {
     const d = dir(id, "재질"), base = String(name || "재질").replace(/[\\/:*?"<>|]/g, "_"), out = path.join(d, unique(d, base, ".png"));
     fs.writeFileSync(out, Buffer.from(String(dataUrl || "").replace(/^data:[^;]+;base64,/, ""), "base64"));
     return { path: out, url: fileUrl(out), name: path.basename(out) };
   });
-  // AI 텍스처 생성 (승인 후에만) — 레퍼런스 그림을 참고해 이음매 없는 재질 그림을 Flow(나노바나나 2.1)로
+  // AI 텍스처 생성 (승인 후에만) — references 그림을 참고해 이음매 없는 재질 그림을 Flow(나노바나나 2.1)로
   handle("cad:genTex", async ({ id, ref, prompt, approved, name }) => {
     if (!approved) throw new Error("생성 승인이 확인되지 않았습니다.");
     const refs = ref && fs.existsSync(ref) ? [ref] : [];

@@ -1,4 +1,4 @@
-/* 진행 소식 → 담당자의 hyperfactory 메신저: 단계 완료 · 확인 필요 · 멈춤은 자동으로, 다음 작업 지시는 버튼으로 */
+/* 진행 소식 → 담당자의 hypermate 메신저: 단계 완료 · 확인 필요 · 멈춤은 자동으로, 다음 작업 지시는 버튼으로 */
 /* global S, TM, ACT, call, toast, askText, render */
 (function () {
   if (window.HF_APP === "factory") return;

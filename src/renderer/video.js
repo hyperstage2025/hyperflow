@@ -1,6 +1,6 @@
 // ---------- 영상 만들기 (Flow · Veo 3.1 Lite / Runway · Unlimited) + Gemini·Runway 연결 카드 ----------
 // 후보·채택 이미지를 시작 컷으로 영상 클립을 만든다. 생성은 확인창에서 승인해야만 시작된다 (한 번에 하나씩).
-// 결과는 프로젝트의 03_영상 폴더에 저장되고 채택 컷 화면 아래 '영상'에 모인다.
+// 결과는 프로젝트의 03_video 폴더에 저장되고 채택 컷 화면 아래 '영상'에 모인다.
 const VID_MODELS = [
   { id: "Veo 3.1 Lite", desc: "기본 · 8초 · 크레딧 적게", def: true },
   { id: "Omni 1.2 Flash", desc: "Gemini Omni · 4초 · 빠름" },
@@ -59,17 +59,17 @@ function videoCard(it, v) {
     (v.aFile ? '<div class="files"><span>' + ico("check") + esc(v.aFile) + "</span></div>" : "") +
     '<div class="row">' +
     '<button class="ib' + (v.liked ? " on" : "") + '" data-act="genVidLike" data-item="' + it.id + '" data-vid="' + esc(v.id) + '" title="좋음">' + ico("thumb") + "</button>" +
-    (v.aFile ? '<button class="ib a on" data-act="genShow" data-path="' + esc(projPath("03_영상", v.aFile)) + '" title="채택 영상 파일 위치">' + ico("heart") + "</button>"
+    (v.aFile ? '<button class="ib a on" data-act="genShow" data-path="' + esc(projPath("03_video", v.aFile)) + '" title="채택 영상 파일 위치">' + ico("heart") + "</button>"
       : '<button class="ib a" data-act="genVidPick" data-item="' + it.id + '" data-vid="' + esc(v.id) + '" title="채택 영상으로 확정' + (v.tool === "flow" ? " — Flow 하트 + 1080p 다운로드" : "") + '">' + ico("heart") + "</button>") +
     (v.tool === "flow" ? btn("Runway로 다시", "genVidRedo", { cls: "small ghost", data: { item: it.id, vid: v.id }, title: "같은 시작 이미지로 Runway(Unlimited)에서 다시 만듭니다" }) : btn("다시 만들기", "genVidRedo", { cls: "small ghost", data: { item: it.id, vid: v.id } })) +
-    btn("파일 위치", "genShow", { cls: "small ghost", data: { path: projPath("03_영상", v.file) } }) +
-    '<button class="ib del" data-act="genVidDel" data-item="' + it.id + '" data-vid="' + esc(v.id) + '" title="삭제 — 03_영상/_휴지통으로">' + ico("trash") + "</button>" +
+    btn("파일 위치", "genShow", { cls: "small ghost", data: { path: projPath("03_video", v.file) } }) +
+    '<button class="ib del" data-act="genVidDel" data-item="' + it.id + '" data-vid="' + esc(v.id) + '" title="삭제 — 03_video/_휴지통으로">' + ico("trash") + "</button>" +
     "</div></div></div>";
 }
 function videoSection() {
   const vs = allVideos().slice().reverse();
   const running = vidRunning();
-  return '<div class="sect"><div class="sh"><h2>영상 <span class="muted">' + vs.length + "개 · 03_영상 폴더</span></h2>" +
+  return '<div class="sect"><div class="sh"><h2>영상 <span class="muted">' + vs.length + "개 · 03_video 폴더</span></h2>" +
     (running ? btn("영상 중지", "genVidStop", { ic: "stop", cls: "small danger" }) : btn("채택 컷 모두 영상으로", "genVideoAll", { ic: "film", cls: "small", title: "아직 영상이 없는 채택 컷을 한 번에" })) + "</div>" +
     (running ? '<div class="card nowc"><div class="nwh"><span class="spin"></span><b>영상 만드는 중</b>' + (GEN.progress ? '<span class="muted">' + GEN.progress.n + " / " + GEN.progress.total + "</span>" : "") + "</div></div>" : "") +
     (vs.length ? '<div class="vgrid">' + vs.map(({ it, v }) => videoCard(it, v)).join("") + "</div>"
@@ -145,8 +145,8 @@ function genVideoDialog(targets, opts) {
     };
     const note = () => {
       $("#vNote", m).textContent = tool === "flow"
-        ? "Google Flow · " + model + " · 채택 컷을 시작 프레임으로 · 장면 " + targets.length + "개 × " + vcount + " = 영상 " + targets.length * vcount + "개" + (vretry ? " · 나올 때마다 AI가 채택 컷·디렉션과 비교해 안 맞으면 프롬프트를 고쳐 장면당 최대 " + vretry + "번 다시 만들어요 (가장 많이 쓰면 영상 " + targets.length * vcount * (vretry + 1) + "개)" : "") + " · 크레딧은 Flow 화면 표시 기준입니다. 결과는 03_영상에 저장됩니다."
-        : tool === "higgsfield" ? "Higgsfield · 웹 구독 크레딧 · 총 " + targets.length + "개, 한 개씩 순서대로 · 생성 직전에 화면의 크레딧을 다시 읽어, 확인한 금액보다 비싸거나 잔액이 모자라면 멈춥니다. 결과는 03_영상에 저장됩니다."
+        ? "Google Flow · " + model + " · 채택 컷을 시작 프레임으로 · 장면 " + targets.length + "개 × " + vcount + " = 영상 " + targets.length * vcount + "개" + (vretry ? " · 나올 때마다 AI가 채택 컷·디렉션과 비교해 안 맞으면 프롬프트를 고쳐 장면당 최대 " + vretry + "번 다시 만들어요 (가장 많이 쓰면 영상 " + targets.length * vcount * (vretry + 1) + "개)" : "") + " · 크레딧은 Flow 화면 표시 기준입니다. 결과는 03_video에 저장됩니다."
+        : tool === "higgsfield" ? "Higgsfield · 웹 구독 크레딧 · 총 " + targets.length + "개, 한 개씩 순서대로 · 생성 직전에 화면의 크레딧을 다시 읽어, 확인한 금액보다 비싸거나 잔액이 모자라면 멈춥니다. 결과는 03_video에 저장됩니다."
         : "Runway · Unlimited 모드 전용 · 총 " + targets.length + "개 · 아래 이미지를 첫 프레임(Keyframes)으로 넣어 만들어요 · 모델 " + (rwPick || "Seedance 2.5") + " · Unlimited가 안 되는 모델이면 생성하지 않고 멈춰요 · 대기열에 따라 오래 걸릴 수 있어요.";
     };
     m.querySelectorAll(".tp").forEach((b) => (b.onclick = () => { tool = b.dataset.tool; m.querySelectorAll(".tp").forEach((x) => x.classList.toggle("on", x === b)); models(); note(); $("#vWhere", m).classList.toggle("hidden", tool !== "flow"); yesState(); }));
@@ -197,7 +197,7 @@ async function startVideos(targets, opts) {
   if (r && r.queued) { G().video = { queued: r.queued }; S.tab = "videos"; try { VQ.q = await call("vid:queue"); } catch {} render(); return toast("다른 영상을 만드는 중이라 " + r.queued + "번째로 기다려요. 이 화면에서 순서와 남은 시간을 볼 수 있어요."); }
   G().video = { running: true }; S.tab = "videos"; try { VQ.q = await call("vid:queue"); } catch {} render();
   const waitN = targets.filter((t) => { const it = G().items.find((x) => x.id === t.itemId), r = it && it.results.find((x) => x.mediaId === t.mediaId); return r && r.aPick && !r.aFile; }).length;
-  toast("영상 생성을 시작했습니다." + (waitN ? " 먼저 채택 컷 원본 " + waitN + "장을 한 장씩 받아 01_시안에 정리한 뒤 영상을 만들어요." : " 이 화면에서 만드는 과정과 완성 영상을 볼 수 있어요."));
+  toast("영상 생성을 시작했습니다." + (waitN ? " 먼저 채택 컷 원본 " + waitN + "장을 한 장씩 받아 01_concept에 정리한 뒤 영상을 만들어요." : " 이 화면에서 만드는 과정과 완성 영상을 볼 수 있어요."));
 }
 
 Object.assign(ACT, {
@@ -307,10 +307,10 @@ Object.assign(ACT, {
   async genVidPick(d) {
     const v = G().items.find((x) => x.id === d.item).videos.find((x) => x.id === d.vid);
     S.gen = await busy(v.tool === "flow" ? "Flow에서 하트를 누르고 채택 영상을 받는 중입니다. 몇 분 걸릴 수 있습니다." : "채택 영상으로 저장하는 중입니다.", () => call("vid:pick", { id: S.cur.id, itemId: d.item, vid: d.vid }));
-    render(); toast("채택 영상을 03_영상에 저장했습니다.");
+    render(); toast("채택 영상을 03_video에 저장했습니다.");
   },
   async genVidDel(d) {
-    if (!confirm("이 영상을 03_영상/_휴지통으로 옮길까요?")) return;
+    if (!confirm("이 영상을 03_video/_휴지통으로 옮길까요?")) return;
     S.gen = await call("vid:remove", { id: S.cur.id, itemId: d.item, vid: d.vid }); render();
   },
 });

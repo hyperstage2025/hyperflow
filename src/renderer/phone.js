@@ -202,7 +202,7 @@
     const row = (act, k, t, d) => '<button class="prow" data-act="' + act + '"><span class="pmi">' + ic(k) + '</span><span class="prt"><b>' + t + "</b><em>" + d + "</em></span>" + ic("r") + "</button>";
     if (M.more && window.boardHtml) { window.BD.tab = M.more; return '<div class="pboard">' + window.boardHtml() + "</div>"; }
     return '<div class="plist">' +
-      row("mFactory", "proj", "하이퍼 팩토리", "팀원 작업 현황 · 공장 둘러보기") +
+      row("mFactory", "proj", "하이퍼 메이트", "팀원 작업 현황 · 공장 둘러보기") +
       row("mBoard\" data-t=\"cal", "cal", "캘린더", "프로젝트 마감일·팀 일정") +
       row("mBoard\" data-t=\"note", "note", "예약 지시", "내일 팀원에게 보낼 지시를 미리 예약") +
       row("mBoard\" data-t=\"wish", "wish", "요청 보드", "사무실 필요 물품·메모") +

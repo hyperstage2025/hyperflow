@@ -1,4 +1,4 @@
-/* HYPER FACTORY (휴대폰 웹앱) — 사용자 골라 들어오기 · 접속 표시 · 노크 · 대화 · 푸시 알림
+/* HYPER MATE (휴대폰 웹앱) — 사용자 골라 들어오기 · 접속 표시 · 노크 · 대화 · 푸시 알림
    팀 서버(허브)가 /m/ 에서 내려준다. 홈 화면에 추가하면 앱처럼 쓴다. */
 /* global avatarSvg, AVATAR_LIST, STATUS_LABEL, presenceOf, agoText */
 const $ = (s, r) => (r || document).querySelector(s);
@@ -115,7 +115,7 @@ function draw() {
   const app = $("#app");
   if (A.view === "offline") { app.innerHTML = '<div class="center"><div class="big">📡</div><h2>팀 서버에 연결할 수 없어요</h2><p>사무실 팀 서버 PC가 켜져 있는지 확인해 주세요.</p><button class="b pri" id="retry">다시 시도</button></div>'; $("#retry").onclick = () => location.reload(); return; }
   if (A.view === "pass") {
-    app.innerHTML = '<div class="center">' + av("worker-y", "happy", "hero") + '<h2 class="brandh">HYPER<em>FACTORY</em></h2><p>' + esc((A.info && A.info.name) || "팀") + ' 메신저예요.<br>팀 암호를 넣어 주세요.</p>' + (A.err ? '<div class="err">' + esc(A.err) + "</div>" : "") +
+    app.innerHTML = '<div class="center">' + av("worker-y", "happy", "hero") + '<h2 class="brandh">HYPER<em>MATE</em></h2><p>' + esc((A.info && A.info.name) || "팀") + ' 메신저예요.<br>팀 암호를 넣어 주세요.</p>' + (A.err ? '<div class="err">' + esc(A.err) + "</div>" : "") +
       '<input id="pw" type="password" placeholder="팀 암호" autocomplete="current-password"><button class="b pri" id="go">들어가기</button></div>';
     const go = async () => { A.pass = $("#pw").value.trim(); try { await api("users"); LS.set("pass", A.pass); showPick(); } catch (e) { A.err = e.message; A.pass = ""; draw(); } };
     $("#go").onclick = go; $("#pw").onkeydown = (e) => { if (e.key === "Enter") go(); };

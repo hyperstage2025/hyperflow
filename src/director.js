@@ -3,11 +3,11 @@
 //   기획 담당:  장면 만들기 · 기존 장면 프롬프트 고치기
 //   그리기 담당: 그릴 장면을 준비하고 사용자 승인을 기다린다 (승인 없이 절대 그리지 않는다)
 //   검수 담당:  그림이 다 나오면 결과·오류를 확인해 보고한다
-// 기록은 프로젝트의 04_생성/작업지시.json 에 남는다.
+// 기록은 프로젝트의 04_generate/orders.json 에 남는다.
 const fs = require("fs");
 const path = require("path");
 
-const FILE = "작업지시.json";
+const FILE = "orders.json";
 const ROLE_NAME = { direction: "AI 디렉터", planning: "기획 담당", generate: "생성 담당", review: "검수 담당" };
 const now = () => new Date().toLocaleString("ko-KR", { hour12: false });
 const newId = () => Math.random().toString(36).slice(2, 8);
@@ -45,7 +45,7 @@ const RULES = [
   " {\"op\":\"cut\",\"seconds\":장면당초} — 만든 영상을 장면 순서대로 잘라 이어 붙인 mp4 + 프리미어 시퀀스",
   " {\"op\":\"aerender\"} — 애프터 이펙트 컴프를 AI가 프레임으로 검수하고, 문제가 없을 때만 렌더 (사용자가 렌더를 지시했을 때만)",
   " {\"op\":\"check\"} — 컷편집 영상을 AI가 프레임으로 검수해서 문제를 보고",
-  " {\"op\":\"organize\"} — 작업 폴더를 단계별(01_기획·02_이미지_A컷·03_영상_A컷·04_편집·05_납품)로 정리하고 빠진 결과물을 넣기 ('파일 정리해줘', '폴더 정리')",
+  " {\"op\":\"organize\"} — 작업 폴더를 단계별(01_plan·02_image_A·03_video_A·04_edit·05_delivery)로 정리하고 빠진 결과물을 넣기 ('파일 정리해줘', '폴더 정리')",
   " {\"op\":\"premiere\"} — A컷 이미지·영상으로 프리미어 시퀀스(XML)만 만들기",
   " {\"op\":\"open\",\"tab\":\"home|brief|bible|scenes|pick|acuts|cands\"} — 그 화면 열어 보여주기",
   " {\"op\":\"edit\",\"scene\":..,\"which\":\"acut|best|latest\",\"action\":\"extract|object|text|color|remove|edit\",\"object\":\"고칠 물체 이름(영어, 모르면 빈 문자열)\",\"prompt\":\"영어로 짧게\",\"hex\":\"#RRGGBB\",\"why\":\"왜 이 방식인지 한국어 한 줄\"} — Nano Banana 3 편집 (새 이미지라 사용자 승인 뒤에 실행됨)",
@@ -67,7 +67,7 @@ function intentsOf(t) {
   return { layer, ae, premiere, video };
 }
 module.exports = function ({ handle, invoke, workspace, progress, settings }) {
-  const fileOf = (id, make) => { const d = path.join(workspace().projDir(id), "04_생성"); if (make) fs.mkdirSync(d, { recursive: true }); return path.join(d, FILE); };
+  const fileOf = (id, make) => { const d = path.join(workspace().projDir(id), "04_generate"); if (make) fs.mkdirSync(d, { recursive: true }); return path.join(d, FILE); };
   const read = (id) => { try { const j = JSON.parse(fs.readFileSync(fileOf(id), "utf8")); j.orders = j.orders || []; return j; } catch { return { orders: [] }; } };
   const live = new Set(); // 승인·그리기를 기다리는 지시가 있는 프로젝트
   const write = (id, j) => {
@@ -100,7 +100,7 @@ module.exports = function ({ handle, invoke, workspace, progress, settings }) {
 
   function planText(id) {
     try {
-      const pl = JSON.parse(fs.readFileSync(path.join(workspace().projDir(id), "제작리스트.json"), "utf8"));
+      const pl = JSON.parse(fs.readFileSync(path.join(workspace().projDir(id), "worklist.json"), "utf8"));
       const its = (pl.items || []).slice(0, 30);
       if (!its.length) return "없음";
       return its.map((it, i) => (i + 1) + ". " + [it.name, it.category, it.screen, it.duration, it.method, it.status].filter(Boolean).join(" · ") + (it.content ? " — " + String(it.content).slice(0, 120) : "")).join("\n");
@@ -222,7 +222,7 @@ module.exports = function ({ handle, invoke, workspace, progress, settings }) {
       } else if (op.op === "tidy") {
         const r = await invoke("gen:tidy", { id }); done.push(r.tidy && r.tidy.moved ? "겹친 장면을 정리했어요 — " + r.tidy.kept + "개를 남기고 " + r.tidy.moved + "개는 '이전 기획'으로 (언제든 다시 꺼낼 수 있어요)" : "겹친 장면이 없어요");
       } else if (op.op === "psd") {
-        const r = await invoke("edit:psd", { id }); done.push("포토샵 레이어 PSD " + (r.made || []).length + "개를 만들었어요 (05_편집)" + (r.notes ? " — " + r.notes : ""));
+        const r = await invoke("edit:psd", { id }); done.push("포토샵 레이어 PSD " + (r.made || []).length + "개를 만들었어요 (05_edit)" + (r.notes ? " — " + r.notes : ""));
       } else if (op.op === "ae") {
         const r = await invoke("edit:ae", { id }); done.push("애프터 이펙트 프로젝트를 만들었어요: " + path.basename(r.aep || "") + " (렌더는 확인 후에 걸어 주세요)");
       } else if (op.op === "cut") {
@@ -231,7 +231,7 @@ module.exports = function ({ handle, invoke, workspace, progress, settings }) {
         const r = await invoke("project:organize", { id }); done.push("작업 폴더를 정리했어요: 기획 " + r.plan + " · 이미지 " + r.image + " · 영상 " + r.video + " · 편집 " + r.edit + "개 (" + r.folder + ")");
       } else if (op.op === "aerender") {
         const r = await invoke("edit:aeReviewRender", { id, render: true });
-        done.push(r.rendered ? "AI 검수 통과 → 애프터 이펙트 렌더를 마쳤어요 (05_편집). " + (r.note || "") : "AI 검수에서 문제가 있어 렌더하지 않았어요: " + (r.issues || []).join(" / "));
+        done.push(r.rendered ? "AI 검수 통과 → 애프터 이펙트 렌더를 마쳤어요 (05_edit). " + (r.note || "") : "AI 검수에서 문제가 있어 렌더하지 않았어요: " + (r.issues || []).join(" / "));
       } else if (op.op === "check") {
         const r = await invoke("edit:reviewVideo", { id });
         done.push((r.ok ? "AI 검수 통과: " : "AI 검수에서 문제를 찾았어요: ") + (r.note || "") + ((r.issues || []).length ? " — " + r.issues.join(" / ") : ""));
@@ -240,7 +240,7 @@ module.exports = function ({ handle, invoke, workspace, progress, settings }) {
       } else if (op.op === "layers") {
         // 레이어 전체 분리: 채택 컷을 AI가 직접 보고 그림 속 요소를 모두 찾아, 요소마다 투명 컷을 뽑고(Flow · 승인 한 번)
         // 장면마다 'AE 직접 모션'이 나은지 'AI 영상'이 나은지 판단해 기록한다 → PSD·AE가 이 계획대로 움직임을 붙인다
-        const planF = path.join(workspace().projDir(id), "04_생성", "레이어계획.json");
+        const planF = path.join(workspace().projDir(id), "04_generate", "layer_plan.json");
         let lp = {}; try { lp = JSON.parse(fs.readFileSync(planF, "utf8")); } catch {}
         const LR = "너는 공연 영상 모션 디자이너다. 그림을 직접 열어 보고, 이 장면을 영상으로 만들 때 따로 움직여야 할 요소를 빠짐없이 레이어로 나눈다.\n" +
           "규칙: 화면에 보이는 독립된 물체·무리·빛·하늘/배경 요소를 모두 적는다(보통 4~10개). 비슷한 작은 것들이 모여 있으면 한 무리로 묶는다. 맨 뒤 배경은 적지 않는다(빈 자리 채운 배경판은 따로 만든다).\n" +
@@ -251,9 +251,9 @@ module.exports = function ({ handle, invoke, workspace, progress, settings }) {
         for (const it of pickScenes(items, op.scene ? op : { scene: "*" })) {
           const a = (it.results || []).find((r) => r.aFile || r.aPick);
           if (!a || !a.file) { lines2.push("'" + it.title + "': 채택 컷이 없어 건너뛰었어요"); continue; }
-          const img = path.join(workspace().projDir(id), "04_생성", a.file);
+          const img = path.join(workspace().projDir(id), "04_generate", a.file);
           let pl = null;
-          try { const rr = await invoke("planner:ask", { id, images: [img], rules: LR, prompt: "장면: " + it.title + " — " + (it.desc || "") + "\n그림 파일(프로젝트 폴더 기준): 04_생성/" + a.file + "\n이 그림을 직접 열어 보고 답해라." }); pl = parseJson(String(rr.text || "")); } catch (e) { lines2.push("'" + it.title + "': 그림 속 요소를 읽지 못했어요 (" + (e.message || e) + ")"); continue; }
+          try { const rr = await invoke("planner:ask", { id, images: [img], rules: LR, prompt: "장면: " + it.title + " — " + (it.desc || "") + "\n그림 파일(프로젝트 폴더 기준): 04_generate/" + a.file + "\n이 그림을 직접 열어 보고 답해라." }); pl = parseJson(String(rr.text || "")); } catch (e) { lines2.push("'" + it.title + "': 그림 속 요소를 읽지 못했어요 (" + (e.message || e) + ")"); continue; }
           const els = (pl.elements || []).filter((x) => x && x.name).slice(0, 10);
           lp[it.id] = { scene: it.title, mediaId: a.mediaId, method: pl.method === "ai" ? "ai" : "ae", why: String(pl.why || ""), camera: String(pl.camera || "push"), elements: els.map((x) => ({ name: String(x.name).slice(0, 60), ko: String(x.ko || x.name).slice(0, 40), depth: Math.max(0, Math.min(1, Number(x.depth) || 0.5)), motion: String(x.motion || "float"), amp: Math.max(0.1, Math.min(1, Number(x.amp) || 0.5)), glow: !!x.glow })), at: now() };
           for (const e of lp[it.id].elements) edits.push({ itemId: it.id, title: it.title, mediaId: a.mediaId, file: a.file, action: "extract", object: e.name, prompt: "", hex: "", why: "레이어 " + e.ko + " (깊이 " + e.depth + " · " + e.motion + ")" });

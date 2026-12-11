@@ -122,3 +122,96 @@ function charSvg(who, mood) {
   return '<svg class="cv ' + mood + '" viewBox="0 0 120 136" aria-hidden="true">' + s + "</svg>";
 }
 window.charSvg = charSvg;
+
+/* ---------- 동물 친구 20종 (사용자가 골라서 이름을 직접 붙인다) ----------
+   같은 로우폴리 몸통·눈을 쓰고, 종마다 귀·무늬·코만 다르게 그린다. */
+const _mouth = (mood, y, ink) => {
+  ink = ink || "#3a2a22"; y = y || 77;
+  if (mood === "alert") return '<ellipse cx="60" cy="' + (y + 4) + '" rx="4.5" ry="4.5" fill="#8a3a3a"/>';
+  if (mood === "happy" || mood === "work") return '<path d="M52 ' + y + " Q60 " + (y + 10) + " 68 " + y + ' Z" fill="#c4505c"/><path d="M55 ' + (y + 3) + " Q60 " + (y + 9) + " 65 " + (y + 3) + '" fill="#f08c98"/>';
+  return '<path d="M54 ' + y + " Q57 " + (y + 3) + " 60 " + y + " Q63 " + (y + 3) + " 66 " + y + '" stroke="' + ink + '" stroke-width="2" fill="none" stroke-linecap="round"/>';
+};
+const _nose = (c, y, w) => { y = y || 66; w = w || 6; return lpPoly([[60 - w, y], [60 + w, y], [60, y + 5]], c || "#2b1d14", 1); };
+const _whisk = (c) => '<g stroke="' + (c || "#e2d4c8") + '" stroke-width="1.3" stroke-linecap="round"><path d="M36 67l-16-3M36 71l-16 2M84 67l16-3M84 71l16 2"/></g>';
+const _roundEars = (fur, inner, r, y) => { r = r || 13; y = y || 24; return lpEllipse(26, y, r, r, fur, 8) + lpEllipse(94, y, r, r, fur, 8) + (inner ? lpEllipse(26, y + 1, r * 0.55, r * 0.55, inner, 6) + lpEllipse(94, y + 1, r * 0.55, r * 0.55, inner, 6) : ""); };
+const _head = (fur, jag) => lpEllipse(60, 54, 40, 36, fur, jag ? 16 : 12, 0.1, jag || 0);
+const _std = (mood, o) => { o = o || {}; return lpEyes(45, 75, o.ey || 54, mood, o.big || 1) + (o.noBlush ? "" : BLUSH(34, 86, o.by || 68)); };
+
+const ANIMALS = {
+  rabbit: { label: "토끼", shirt: "#ff9fbf", fur: "#f7f3ee", draw(m, d) {
+    return lpEllipse(42, 10, 9, 24, d.fur, 8) + lpEllipse(78, 10, 9, 24, d.fur, 8) + lpEllipse(42, 12, 4.5, 16, "#ffc2cf", 6) + lpEllipse(78, 12, 4.5, 16, "#ffc2cf", 6) +
+      _head(d.fur) + _std(m) + _nose("#ff8fa3", 64, 4) + _mouth(m, 74); } },
+  bear: { label: "곰", shirt: "#5e9fe0", fur: "#a86f45", draw(m, d) {
+    return _roundEars(d.fur, "#d9a47a") + _head(d.fur) + lpEllipse(60, 70, 16, 11, "#e6c39e", 8) + _std(m) + _nose("#2b1d14", 63, 6) + _mouth(m, 74); } },
+  panda: { label: "판다", shirt: "#7fd36b", fur: "#fbfbf8", draw(m, d) {
+    return _roundEars("#26262b", null, 12) + _head(d.fur) + lpEllipse(45, 55, 10, 12, "#2a2a30", 7, 0.8) + lpEllipse(75, 55, 10, 12, "#2a2a30", 7, -0.8) +
+      (m === "happy" ? '<path d="M39 57 Q45 50 51 57M69 57 Q75 50 81 57" stroke="#fff" stroke-width="3" fill="none" stroke-linecap="round"/>' : '<circle cx="46" cy="55" r="4" fill="#fff"/><circle cx="74" cy="55" r="4" fill="#fff"/><circle cx="46" cy="56" r="2.6" fill="#111"/><circle cx="74" cy="56" r="2.6" fill="#111"/>') +
+      BLUSH(34, 86, 70) + _nose("#26262b", 66, 5) + _mouth(m, 76); } },
+  fox: { label: "여우", shirt: "#3f7f78", fur: "#f08a3c", draw(m, d) {
+    return lpTri([16, 48], [44, 26], [14, 2], d.fur) + lpTri([104, 48], [76, 26], [106, 2], d.fur) + lpTri([22, 42], [40, 28], [19, 14], "#3a2418") + lpTri([98, 42], [80, 28], [101, 14], "#3a2418") +
+      _head(d.fur) + lpPoly([[30, 60], [60, 56], [90, 60], [78, 84], [60, 90], [42, 84]], "#fbf4ea", 1) + _std(m) + _nose("#2b1d14", 67, 5) + _mouth(m, 77) + _whisk(); } },
+  raccoon: { label: "너구리", shirt: "#d9a23a", fur: "#9a948e", draw(m, d) {
+    return _roundEars(d.fur, "#5c5753", 12, 26) + _head(d.fur) + lpPoly([[26, 48], [60, 50], [94, 48], [88, 62], [60, 60], [32, 62]], "#3a3634", 1) +
+      lpEllipse(60, 72, 15, 10, "#ece7e1", 8) + _std(m, { noBlush: true }).replace(/#2b1d14/g, "#0d0d0f") + _nose("#1f1b1a", 66, 5) + _mouth(m, 76) + _whisk("#d8d2cc"); } },
+  hamster: { label: "햄스터", shirt: "#9b8cf0", fur: "#f2b36d", draw(m, d) {
+    return _roundEars(d.fur, "#ffc9b8", 9, 26) + _head(d.fur) + lpEllipse(60, 66, 30, 18, "#fff6ea", 10) + lpEllipse(32, 68, 12, 10, "#ffe2cf", 8) + lpEllipse(88, 68, 12, 10, "#ffe2cf", 8) +
+      _std(m, { ey: 52 }) + _nose("#e47d78", 62, 3.5) + _mouth(m, 70) + _whisk("#e8d2c0"); } },
+  penguin: { label: "펭귄", shirt: "#4fb7e8", fur: "#2b3142", draw(m, d) {
+    return _head(d.fur) + lpPoly([[34, 54], [46, 36], [60, 44], [74, 36], [86, 54], [80, 80], [60, 88], [40, 80]], "#fbfbf8", 1) + _std(m) +
+      lpPoly([[52, 64], [68, 64], [60, 74]], "#ffb43a", 1) + (m === "alert" ? '<ellipse cx="60" cy="80" rx="3.5" ry="3" fill="#8a3a3a"/>' : ""); } },
+  koala: { label: "코알라", shirt: "#e8846b", fur: "#a9acb6", draw(m, d) {
+    return lpEllipse(22, 36, 18, 16, d.fur, 9, 0.3, 0.08) + lpEllipse(98, 36, 18, 16, d.fur, 9, 0.3, 0.08) + lpEllipse(22, 37, 10, 9, "#f3e8ec", 7) + lpEllipse(98, 37, 10, 9, "#f3e8ec", 7) +
+      _head(d.fur) + _std(m, { ey: 52 }) + lpEllipse(60, 66, 9, 11, "#3a3a44", 8) + _mouth(m, 80); } },
+  tiger: { label: "호랑이", shirt: "#2e6bd8", fur: "#f59a32", draw(m, d) {
+    return _roundEars(d.fur, "#fbe2c4", 11, 26) + _head(d.fur) + lpEllipse(60, 70, 20, 13, "#fff6ea", 8) +
+      '<g stroke="#3a2418" stroke-width="3.2" stroke-linecap="round" fill="none"><path d="M52 22 L54 32M60 20 L60 32M68 22 L66 32M22 50 l10 3M98 50 l-10 3M22 58 l9 1M98 58 l-9 1"/></g>' +
+      _std(m) + _nose("#e47d78", 64, 5) + _mouth(m, 74) + _whisk(); } },
+  lion: { label: "사자", shirt: "#b04a5a", fur: "#f2c063", draw(m, d) {
+    return lpEllipse(60, 54, 52, 48, "#c27a2e", 18, 0.1, 0.1) + _roundEars(d.fur, "#f7d9a0", 10, 22) + lpEllipse(60, 56, 36, 32, d.fur, 12) + lpEllipse(60, 70, 15, 10, "#fff2d6", 8) +
+      _std(m, { ey: 54 }) + _nose("#6a3a24", 64, 5) + _mouth(m, 74); } },
+  sheep: { label: "양", shirt: "#5aa6a0", fur: "#fffaf2", draw(m, d) {
+    return lpEllipse(18, 56, 12, 6, "#e8d6c4", 6) + lpEllipse(102, 56, 12, 6, "#e8d6c4", 6) + lpEllipse(60, 52, 42, 38, d.fur, 18, 0.1, 0.12) + lpEllipse(60, 62, 27, 24, "#f3dcc6", 10) +
+      _std(m, { ey: 58, by: 70 }) + _nose("#a06a5a", 68, 4) + _mouth(m, 76); } },
+  deer: { label: "사슴", shirt: "#cf6b3e", fur: "#c98b55", draw(m, d) {
+    return '<g stroke="#8a5a32" stroke-width="5" stroke-linecap="round" fill="none"><path d="M42 24 L34 4 M36 12 L26 8 M78 24 L86 4 M84 12 L94 8"/></g>' +
+      lpEllipse(20, 44, 12, 7, d.fur, 7, 0.4) + lpEllipse(100, 44, 12, 7, d.fur, 7, -0.4) + _head(d.fur) + lpEllipse(60, 70, 15, 11, "#f6e3cf", 8) +
+      '<circle cx="40" cy="36" r="2.6" fill="#fbe9d6"/><circle cx="50" cy="30" r="2.2" fill="#fbe9d6"/><circle cx="78" cy="34" r="2.4" fill="#fbe9d6"/>' + _std(m) + _nose("#3a2418", 65, 5) + _mouth(m, 75); } },
+  mouse: { label: "생쥐", shirt: "#f0c43c", fur: "#c4c2cc", draw(m, d) {
+    return _roundEars(d.fur, "#ffc2cf", 18, 22) + _head(d.fur) + _std(m) + lpEllipse(60, 67, 5, 4, "#ff8fa3", 6) + _mouth(m, 75) + _whisk("#8f8c96"); } },
+  pig: { label: "돼지", shirt: "#6c8fe6", fur: "#ffb9c6", draw(m, d) {
+    return lpTri([20, 40], [42, 26], [22, 14], "#ff9fb2") + lpTri([100, 40], [78, 26], [98, 14], "#ff9fb2") + _head(d.fur) + lpEllipse(60, 68, 13, 9, "#ff8fa6", 8) +
+      '<ellipse cx="55" cy="68" rx="2.2" ry="3.2" fill="#b8506a"/><ellipse cx="65" cy="68" rx="2.2" ry="3.2" fill="#b8506a"/>' + _std(m, { ey: 52 }) + _mouth(m, 80); } },
+  frog: { label: "개구리", shirt: "#f3d24a", fur: "#6fcf6a", draw(m, d) {
+    return lpEllipse(38, 28, 15, 14, d.fur, 9) + lpEllipse(82, 28, 15, 14, d.fur, 9) + lpEllipse(60, 58, 44, 32, d.fur, 12) +
+      (m === "happy" ? '<path d="M31 30 Q38 22 45 30M75 30 Q82 22 89 30" stroke="#1f3a1d" stroke-width="3.2" fill="none" stroke-linecap="round"/>' : '<circle cx="38" cy="28" r="8" fill="#fff"/><circle cx="82" cy="28" r="8" fill="#fff"/><circle cx="39" cy="29" r="4.5" fill="#1f2a1d"/><circle cx="83" cy="29" r="4.5" fill="#1f2a1d"/>') +
+      BLUSH(30, 90, 62) + (m === "idle" ? '<path d="M40 66 Q60 78 80 66" stroke="#2f5a2a" stroke-width="2.6" fill="none" stroke-linecap="round"/>' : '<path d="M42 64 Q60 86 78 64 Z" fill="#c4505c"/>'); } },
+  monkey: { label: "원숭이", shirt: "#3fb8a0", fur: "#8f5a3a", draw(m, d) {
+    return lpEllipse(18, 56, 12, 12, d.fur, 8) + lpEllipse(102, 56, 12, 12, d.fur, 8) + lpEllipse(18, 56, 6.5, 6.5, "#f2c9a8", 6) + lpEllipse(102, 56, 6.5, 6.5, "#f2c9a8", 6) + _head(d.fur) +
+      lpPoly([[34, 46], [52, 36], [60, 44], [68, 36], [86, 46], [84, 76], [60, 88], [36, 76]], "#f2c9a8", 1) + _std(m) + '<ellipse cx="56" cy="66" rx="1.8" ry="2.4" fill="#5a3422"/><ellipse cx="64" cy="66" rx="1.8" ry="2.4" fill="#5a3422"/>' + _mouth(m, 75); } },
+  otter: { label: "수달", shirt: "#ef7a6a", fur: "#8a6148", draw(m, d) {
+    return _roundEars(d.fur, null, 7, 30) + _head(d.fur) + lpEllipse(60, 68, 24, 16, "#e9d2bb", 10) + _std(m) + lpEllipse(60, 64, 6, 4, "#3a2418", 6) + _mouth(m, 74) + _whisk("#f6ebe0"); } },
+  owl: { label: "부엉이", shirt: "#4b6bd8", fur: "#9a7a5a", draw(m, d) {
+    return lpTri([22, 34], [42, 28], [18, 10], d.fur) + lpTri([98, 34], [78, 28], [102, 10], d.fur) + _head(d.fur) + lpEllipse(44, 54, 15, 15, "#f6ead6", 10) + lpEllipse(76, 54, 15, 15, "#f6ead6", 10) +
+      _std(m, { big: 1.2, noBlush: true }) + lpPoly([[54, 66], [66, 66], [60, 78]], "#f2a93a", 1) + BLUSH(30, 90, 70); } },
+  duck: { label: "오리", shirt: "#5fb0f0", fur: "#fbfaf4", draw(m, d) {
+    return '<path d="M58 18 q4 -10 10 -4" stroke="#f2c22a" stroke-width="4" fill="none" stroke-linecap="round"/>' + _head(d.fur) + _std(m, { ey: 50 }) +
+      lpEllipse(60, 68, 16, 8, "#ff9a3a", 8) + (m === "happy" || m === "alert" ? '<path d="M48 70 Q60 80 72 70" fill="#e46a2a"/>' : '<path d="M46 68 h28" stroke="#d9772e" stroke-width="1.6"/>'); } },
+  seal: { label: "물범", shirt: "#e05a7a", fur: "#d9dee6", draw(m, d) {
+    return _head(d.fur) + '<circle cx="38" cy="38" r="2" fill="#b8c0cc"/><circle cx="82" cy="40" r="2.4" fill="#b8c0cc"/><circle cx="74" cy="30" r="1.8" fill="#b8c0cc"/>' +
+      _std(m, { big: 1.25 }) + lpEllipse(60, 68, 13, 8, "#f3f5f8", 8) + lpEllipse(60, 64, 5, 3.6, "#2b2b33", 6) + _mouth(m, 74, "#5a6070") + _whisk("#9aa2b0"); } },
+  chick: { label: "병아리", shirt: "#8fd0ff", fur: "#ffd84a", draw(m, d) {
+    return '<path d="M56 18 q4 -12 8 0 q4 -10 7 2" fill="' + d.fur + '" stroke="#f2b81a" stroke-width="1.5"/>' + lpEllipse(60, 56, 40, 38, d.fur, 14, 0.1, 0.06) + _std(m) +
+      lpPoly([[53, 64], [67, 64], [60, 72]], "#ff9a3a", 1) + (m === "happy" || m === "alert" ? lpPoly([[54, 72], [66, 72], [60, 78]], "#e46a2a", 1) : ""); } },
+};
+function animalSvg(kind, mood) {
+  const d = ANIMALS[kind]; if (!d) return "";
+  mood = mood || "idle";
+  const up = mood === "happy" || mood === "alert";
+  let s = lpBody(d.shirt, d.fur, '<path d="M50 94 L60 102 L70 94" fill="none" stroke="' + _shade(d.shirt, 0.7) + '" stroke-width="2"/>', { armsUp: up, shoe: d.shoe });
+  s += d.draw(mood, d);
+  if (mood === "alert" && !/SWEAT/.test(s)) s += SWEAT;
+  return '<svg class="cv ' + mood + '" viewBox="0 0 120 136" aria-hidden="true">' + s + "</svg>";
+}
+const _charSvg0 = charSvg;
+charSvg = function (who, mood) { return String(who || "").startsWith("a-") ? animalSvg(String(who).slice(2), mood) : _charSvg0(who, mood); };
+window.charSvg = charSvg; window.ANIMALS = ANIMALS; window.animalSvg = animalSvg;

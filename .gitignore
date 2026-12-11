@@ -10,3 +10,4 @@ resources/bin/win/ffmpeg.exe
 resources/bin/mac/ffmpeg
 resources-ff/
 license-private.pem
+dist-mate/

@@ -21,7 +21,7 @@ const CH = (window.CH = { open: false, msgs: [], busy: false, orders: {}, target
   const curPid = () => (S.view === "project" && S.cur ? S.cur.id : null);
   const targetPid = () => (CH.target === "auto" ? curPid() : CH.target === "new" ? null : CH.target);
   const pname = (id) => { const p = (S.projects || []).find((x) => x.id === id); return p ? p.name : id || ""; };
-  // 하이퍼 팩토리에서는 'AD 지시' 탭 안에 같은 명령창을 넣는다 (하이퍼 플로우와 같은 대화·같은 보고)
+  // 하이퍼 메이트에서는 'AD 지시' 탭 안에 같은 명령창을 넣는다 (하이퍼 플로우와 같은 대화·같은 보고)
   const inFactory = () => window.HF_APP === "factory" && !!document.getElementById("fxAd");
   const visible = () => inFactory() || window.HF_APP !== "factory" && S.view !== "factory" && S.settings && S.settings.workspace && S.settings.setupDone && S.view !== "start" && !document.body.classList.contains("phone");
 
@@ -124,7 +124,7 @@ const CH = (window.CH = { open: false, msgs: [], busy: false, orders: {}, target
   // 고정(📌)이면 늘 펼쳐져 있고, 아니면 일이 생길 때 펼쳐졌다가 한동안 손대지 않으면 저절로 접힌다.
   const store = (k, v) => { try { if (v === undefined) return localStorage.getItem(k); localStorage.setItem(k, v); } catch {} return null; };
   const wide = () => window.innerWidth > 1100;
-  CH.pin = store("hfWcPin") === "1" || (store("hfWcPin") === null && wide()); CH.tab = "work"; // 팀 메신저는 하이퍼 팩토리 앱에서만 CH.dock = store("hfWcDock") === "bottom" ? "bottom" : "side"; CH.open = CH.pin || store("hfWcOpen") !== "0";
+  CH.pin = store("hfWcPin") === "1" || (store("hfWcPin") === null && wide()); CH.tab = "work"; // 팀 메신저는 하이퍼 메이트 앱에서만 CH.dock = store("hfWcDock") === "bottom" ? "bottom" : "side"; CH.open = CH.pin || store("hfWcOpen") !== "0";
   const tdock = (window.__tdock = Object.assign(document.createElement("div"), { id: "tdock", className: "tdock wcdock" }));
   let idleT = null, hover = false;
   const unread = () => { try { return Object.values(window.TM && TM.unread || {}).reduce((a, b) => a + b, 0); } catch { return 0; } };
@@ -212,6 +212,22 @@ const CH = (window.CH = { open: false, msgs: [], busy: false, orders: {}, target
     for (const [id, t] of DONE_SEEN) if (now - t < 9000) { setTimeout(() => { if (!CH.open) paint(); }, 9200 - (now - t)); return { k: "happy", mood: "happy", sign: "다 됐어요!", tip: "작업이 끝났어요" }; }
     return { k: "idle", mood: "idle", sign: "", tip: "플로우 데스크 펼치기" };
   }
+  window.hfCapsRefresh = () => { el.dataset.fk = ""; paint(); };
+  document.addEventListener("mousedown", (e) => { if (CH.mini && !el.contains(e.target) && !e.target.closest(".dlg, #dlg, .modal")) { CH.mini = false; paint(); } });
+  function miniPanel(runs, pctOf, tl) {
+    const tab = CH.miniTab || "work";
+    let body = "";
+    if (tab === "team") {
+      body = hfTeamListHtml(5) + '<button class="btn small hcp-wide" data-act="openOtherApp">하이퍼 메이트에서 답장하기</button>';
+    } else {
+      const rows = runs.slice(0, 3).map((r) => { const w = ["승인 대기", "확인 필요"].includes(r.o.status); return '<button class="hcp-job' + (w ? " warn" : "") + '" data-act="wcRail" data-t="work"><b>' + esc(pname(r.pid) || "작업") + '</b><span>' + esc(r.o.status) + (w ? " — 눌러서 확인" : "") + '</span>' + (w ? "" : '<i class="hcap-bar"><i style="width:' + Math.max(4, pctOf(r.o)) + '%"></i></i>') + "</button>"; }).join("");
+      const last = (CH.msgs || []).slice().reverse().find((m) => m.role !== "user" && m.text);
+      body = (rows || '<div class="hcp-empty">진행 중인 작업이 없어요. 아래에 하고 싶은 일을 말로 맡겨 보세요.</div>') +
+        (last ? '<div class="hcp-say"><span class="hcp-mav">' + avatarSvg(hfMate().char, "happy") + '</span><p>' + esc(String(last.text).replace(/\s+/g, " ").slice(0, 160)) + "</p></div>" : "");
+    }
+    const inp = tab === "team" ? "" : '<div class="hcp-in"><textarea id="wcText" rows="1" placeholder="' + esc(hfMate().name) + '에게 말하기…"></textarea><button class="hcp-send" data-act="wcSend" aria-label="보내기"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><path d="M12 19V5M6 11l6-6 6 6"/></svg></button></div>';
+    return hfCapPanel({ tab, tabs: [["work", "작업", runs.filter((r) => ["승인 대기", "확인 필요"].includes(r.o.status)).length || ""], ["team", "팀", tl.unread || ""]], body: '<div class="hcp-scroll">' + body + "</div>" + inp, big: tab === "team" ? "하이퍼 메이트 열기" : "플로우 데스크 크게 열기" });
+  }
   function paint() {
     if (window.HF_APP === "factory") {
       const host = document.getElementById("fxAd");
@@ -234,17 +250,23 @@ const CH = (window.CH = { open: false, msgs: [], busy: false, orders: {}, target
       // 접힌 상태(PC): 오른쪽 아래 가장자리의 '플로우 데스크' 손잡이 탭 + 내 캐릭터가 팻말로 상태를 알려 준다. 누르면 다시 올라온다
       el.className = "wcd fold"; document.body.classList.remove("wc-rail"); document.body.classList.add("wc-fold");
       const st = deskState(sm);
-      const myC = (() => { try { const l = localStorage.getItem("hfMyChar"); if (l) return l; } catch {} return (window.TM && TM.me && TM.me.avatar) || "sora"; })();
-      const face = window.avatarSvg ? avatarSvg(myC, st.mood) : "";
-      const key = st.k + "|" + st.sign + "|" + (sm.wait || 0) + "|" + un + "|" + myC;
-      if (el.dataset.fk === key && el.querySelector(".fdtab")) return;
+      // 메이트 캡슐: 위 줄 = 지금 하는 작업, 아래 줄 = 팀 소식. 누르면 미니 창(작업 · 팀), ⤢ 로 크게
+      const mt = hfMate(), tl = hfTeamLine();
+      const runs = []; for (const [pid, list] of Object.entries(CH.orders || {})) for (const o of list || []) if (["진행 중", "정리 중", "그리는 중", "순서 대기", "승인 대기", "확인 필요"].includes(o.status)) runs.push({ pid, o });
+      const pctOf = (o) => { const st2 = o.steps || []; return st2.length ? Math.round(100 * st2.filter((x) => x.status === "완료").length / st2.length) : 0; };
+      const cur = runs.find((r) => !["승인 대기", "확인 필요"].includes(r.o.status)) || runs[0];
+      const l1 = st.k === "stuck" ? "작업이 멈췄어요 — 눌러서 확인" : sm.wait ? "확인할 것 " + sm.wait + "개" + (cur ? " · " + pname(cur.pid) : "") : cur ? pname(cur.pid) + " · " + cur.o.status : st.k === "happy" ? "다 됐어요!" : josa(mt.name, "는", "은") + " 쉬는 중";
+      const panel = CH.mini ? miniPanel(runs, pctOf, tl) : "";
+      const key = [st.k, st.sign, sm.wait, un, mt.char, mt.name, l1, cur ? pctOf(cur.o) : "", tl.text, CH.mini ? "m" + CH.miniTab + (CH.miniTab === "team" ? JSON.stringify(hfTeamRecent(4).map((m) => m.ts)) : JSON.stringify(runs.map((r) => r.o.status + pctOf(r.o))) + (CH.msgs || []).length) : ""].join("|");
+      if (el.dataset.fk === key && el.querySelector(".hcap")) return;
+      const keepT = el.querySelector("#wcText"), keepV = keepT ? keepT.value : "", hadF = keepT && document.activeElement === keepT;
       el.dataset.fk = key;
-      el.innerHTML = '<div class="fdwrap s-' + st.k + '">' +
-        '<div class="fdstage">' + (st.sign ? '<button class="fdsign" data-act="wcRail" data-t="work" title="' + esc(st.tip) + '">' + esc(st.sign) + "</button>" : "") +
-        '<div class="fdclip"><button class="fdch an-' + st.k + '" data-act="wcRail" data-t="work" title="' + esc(st.tip) + '" aria-label="플로우 데스크 열기">' + face + "</button></div>" +
-        (st.k === "happy" ? '<span class="fdconf"><i></i><i></i><i></i><i></i><i></i><i></i></span>' : "") + "</div>" +
-        '<div class="fdtab"><button class="fdopen" data-act="wcRail" data-t="work" title="플로우 데스크 펼치기 — ' + esc(st.tip) + '">플로우 데스크 <svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><path d="M6 15l6-6 6 6"/></svg></button>' +
-        (sm.wait ? '<span class="fdbadge">' + sm.wait + "</span>" : "") + "</div></div>";
+      el.classList.toggle("capopen", !!CH.mini);
+      el.innerHTML = panel + hfCapsule({ k: st.k, mood: st.mood, l1, l2: tl.text, pct: cur && !sm.wait ? pctOf(cur.o) : null, badge: (sm.wait || 0) + (tl.unread || 0) || "", sign: CH.mini ? "" : st.sign, big: "플로우 데스크 크게 열기" }) +
+        (st.k === "happy" && !CH.mini ? '<span class="fdconf"><i></i><i></i><i></i><i></i><i></i><i></i></span>' : "");
+      const t = el.querySelector("#wcText");
+      if (t) { t.value = keepV; if (hadF) t.focus(); t.onkeydown = (e) => { if (e.key === "Enter" && !e.shiftKey && !e.isComposing) { e.preventDefault(); ACT.wcSend(); } if (e.key === "Escape") { CH.mini = false; paint(); } }; }
+      const ml = el.querySelector(".hcp-body"); if (ml && CH.miniTab !== "team") ml.scrollTop = ml.scrollHeight;
       return;
     }
     if (!CH.open) {
@@ -273,7 +295,7 @@ const CH = (window.CH = { open: false, msgs: [], busy: false, orders: {}, target
     el.innerHTML = '<div class="wcbox">' + tabs + (CH.tab === "msg" ? '<div class="wcmsg" data-slot="tdock"></div>' : workBody()) + "</div>" + (rsHere() && window.usageHtml ? '<div class="wcres">' + usageHtml() + "</div>" : "");
     if (CH.tab === "msg") {
       const slot = el.querySelector('[data-slot="tdock"]');
-      if (tdock.closest(".hubx")) { slot.innerHTML = '<div class="wcempty"><b>팀 메신저</b><p>지금 하이퍼 팩토리 화면에 크게 열려 있어요.</p></div>'; return; }
+      if (tdock.closest(".hubx")) { slot.innerHTML = '<div class="wcempty"><b>팀 메신저</b><p>지금 하이퍼 메이트 화면에 크게 열려 있어요.</p></div>'; return; }
       slot.replaceWith(tdock);
       if (window.TM && TM.state === "on" && TM.me) { if (typeof renderDrawer === "function") renderDrawer(); }
       else tdock.innerHTML = '<div class="wcempty"><b>팀 메신저</b><p>팀에 들어가면 팀원과 대화하고 노크할 수 있어요. 메신저 앱(휴대폰)과 같은 대화예요.</p><button class="btn primary" data-act="wcTeamPick">팀 메신저 들어가기</button></div>';
@@ -308,7 +330,12 @@ const CH = (window.CH = { open: false, msgs: [], busy: false, orders: {}, target
     // 명령창 위치: 오른쪽 옆 ↔ 화면 아래 크게
     wcDock() { CH.dock = CH.dock === "bottom" ? "side" : "bottom"; store("hfWcDock", CH.dock); CH.open = true; paint(); },
     wcFold() { CH.open = false; CH.pin = false; store("hfWcPin", "0"); store("hfWcOpen", "0"); paint(); },
-    wcRail(d) { d = Object.assign({}, d, { t: d.t ? "work" : "" }); openPanel(d.t || CH.tab); if ((d.t || CH.tab) === "work") setTimeout(() => { const t = el.querySelector("#wcText"); if (t) t.focus(); }, 30); },
+    capToggle() { if (window.HF_WIDGET) return; CH.mini = !CH.mini; if (!CH.miniTab) CH.miniTab = "work"; paint(); if (CH.mini) setTimeout(() => { const t = el.querySelector("#wcText"); if (t) t.focus(); }, 30); },
+    capPick() { if (window.HF_WIDGET) return; CH.mini = false; paint(); if (window.hfPickChar) hfPickChar(); },
+    capTab(d) { if (window.HF_WIDGET) return; CH.miniTab = d.t; paint(); },
+    capBig() { if (window.HF_WIDGET) return; if (CH.mini && CH.miniTab === "team") { CH.mini = false; paint(); return ACT.openOtherApp(); } CH.mini = false; openPanel("work"); },
+    capTeam() { if (window.HF_WIDGET) return; ACT.openOtherApp(); },
+    wcRail(d) { CH.mini = false; d = Object.assign({}, d, { t: d.t ? "work" : "" }); openPanel(d.t || CH.tab); if ((d.t || CH.tab) === "work") setTimeout(() => { const t = el.querySelector("#wcText"); if (t) t.focus(); }, 30); },
     // 숫자를 누르면 확인을 기다리는 가장 최근 일로 바로 간다
     wcWaitGo() {
       const w = waiting(); if (!w.length) return;
@@ -351,7 +378,7 @@ const CH = (window.CH = { open: false, msgs: [], busy: false, orders: {}, target
       const pid = targetPid();
       const files = CH.att.map((a) => ({ name: a.name, path: a.path }));
       const um = { role: "user", text: text || "첨부한 파일 확인해 줘", pid, files };
-      CH.draft = ""; CH.att.forEach((a) => { if (a.thumb) try { URL.revokeObjectURL(a.thumb); } catch {} }); CH.att = []; CH.open = true; CH.tab = "work"; if (t) t.value = "";
+      CH.draft = ""; CH.att.forEach((a) => { if (a.thumb) try { URL.revokeObjectURL(a.thumb); } catch {} }); CH.att = []; if (!CH.mini) CH.open = true; CH.tab = "work"; if (t) t.value = "";
       // 답변을 기다리는 중에도 막지 않는다 — 덧붙인 말은 화면에 바로 보이고, 지금 답이 끝나면 이어서 전달된다
       // 프로젝트마다 따로 돈다: 다른 프로젝트의 답을 기다리지 않는다. 같은 프로젝트에 덧붙인 말만 그 답이 끝나면 이어서 전달
       const key = pid || "_"; CH.inflight = CH.inflight || {}; CH.queues = CH.queues || {};
@@ -404,7 +431,7 @@ const CH = (window.CH = { open: false, msgs: [], busy: false, orders: {}, target
     async wcGate(d) { await useProject(d.pid); if (window.autoGate) await window.autoGate(d.pid, d.order); CH.orders[d.pid] = await call("ad:list", { id: d.pid }); paint(); },
     async wcScenario(d) { if (await window.scenarioGate(d.pid, d.order)) { CH.orders[d.pid] = await call("ad:list", { id: d.pid }); paint(); } },
     async wcGateText(d) { CH.orders[d.pid] = await call("ad:gate", { id: d.pid, orderId: d.order, action: "approve" }); paint(); toast("기획 확인 — 스타일 방향과 장면을 정리할게요."); },
-    // 기획안을 앱 안에서 문서처럼 보기 (파일은 00_기획에 따로 저장돼 있음)
+    // 기획안을 앱 안에서 문서처럼 보기 (파일은 00_plan에 따로 저장돼 있음)
     async wcPlanDoc(d) {
       const o = (CH.orders[d.pid] || []).concat((window.HM && HM.orders) || []).find((x) => x.id === d.order); if (!o || !o.planDoc) return;
       const p = o.planDoc, li = (a) => (a || []).filter(Boolean);
@@ -431,7 +458,7 @@ const CH = (window.CH = { open: false, msgs: [], busy: false, orders: {}, target
   // 소식이 오면 다시 그린다
   const oAd = window.onAdEvent;
   window.onAdEvent = (d) => { if (oAd) oAd(d); if (d && d.project && (CH.orders[d.project] || CH.msgs.some((m) => m.pid === d.project))) call("ad:list", { id: d.project }).then((os) => { const before = summary().wait; CH.orders[d.project] = os; paintMsgs(summary().wait > before); }).catch(() => {}); };
-  // 하이퍼 팩토리: 하이퍼 플로우 쪽 진행 소식을 몇 초마다 받아 온다
+  // 하이퍼 메이트: 하이퍼 플로우 쪽 진행 소식을 몇 초마다 받아 온다
   if (window.HF_APP === "factory") setInterval(() => { if (document.getElementById("fxAd") && !CH.busy) { window.onWchatEvent(); const pids = Object.keys(CH.orders); pids.forEach((p) => call("ad:list", { id: p }).then((os) => { CH.orders[p] = os; }).catch(() => {})); } }, 3000);
   // 답을 기다리는 중이어도 다른 프로젝트 소식은 바로 반영 — 아직 서버에 안 들어간 내 말·덧붙인 말은 남겨 둔다
   window.onWchatEvent = () => { call("work:history").then((a) => { const loc = CH.busy ? CH.msgs.filter((m) => m.role === "user" && !m.id && !a.some((x) => x.role === "user" && x.text === m.text && (x.pid || null) === (m.pid || null))) : []; const more = a.length > CH.msgs.length - loc.length; CH.msgs = a.concat(loc); paintMsgs(more); }).catch(() => {}); };

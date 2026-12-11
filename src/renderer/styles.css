@@ -1077,7 +1077,7 @@ body.tshake { animation: tshake .5s ease-in-out 2; }
 #tknock .btn.primary { background: #ffe14d; }
 #tknock .btn:active { transform: translateY(2px); box-shadow: none; }
 .tin .btn { border-radius: 14px; }
-/* ===== 하이퍼 팩토리 (팀 공간) ===== */
+/* ===== 하이퍼 메이트 (팀 공간) ===== */
 #main.hf { padding: 22px 22px 60px; }
 #main.hf > * { max-width: none; }
 .hfhead .sub { margin-bottom: 14px; }
@@ -1124,7 +1124,7 @@ body.tshake { animation: tshake .5s ease-in-out 2; }
 .card .row + .row { margin-top: 8px; }
 .fstage.cute .fkeys { left: 10px; right: auto; top: 10px; bottom: auto; }
 
-/* ===== 1.7.0 하이퍼 팩토리: 넓은 맵 · 여러 방 · 밤 모드 ===== */
+/* ===== 1.7.0 하이퍼 메이트: 넓은 맵 · 여러 방 · 밤 모드 ===== */
 .fstage.cute { aspect-ratio: 440 / 248; }
 .factory.night .fstage.cute { background: #0b0a1c; border-color: #6ee7ff; box-shadow: 0 5px 0 #3a3680, 0 0 24px rgba(110,231,255,.18); }
 .factory.night .fhud.cute { background: #1a1838; color: #e8e6ff; border-color: #5148b0; box-shadow: 0 5px 0 #3a3680; }
@@ -1207,3 +1207,4 @@ body.tshake { animation: tshake .5s ease-in-out 2; }
 .pjmenu button.bad { color: #ff9b9b; } .pjmenu button.bad:hover { background: rgba(255, 110, 110, .14); }
 .pjmenu i { display: block; height: 1px; margin: 5px 6px; background: var(--line2); }
 .card.proj .pmore { opacity: .8; }
+.tavs { max-height: 236px; overflow-y: auto; }

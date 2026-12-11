@@ -1,4 +1,4 @@
-/* 팀 허브 — HYPER FLOW 안에서 HYPER FACTORY 기능을 구동하는 창 (설계안 2026-12)
+/* 팀 허브 — HYPER FLOW 안에서 HYPER MATE 기능을 구동하는 창 (설계안 2026-12)
    팩토리 플로어 · 메신저 · 일정 · 예약 지시 · 요청 보드 · 상자 보내기 — 한 화면에 꽉 차게 */
 /* global S, TM, BD, OV, esc, ico, call, render, toast, ACT */
 (function () {
@@ -54,10 +54,10 @@
 
   window.viewFactory = function () {
     const tab = HUB.tab, app = window.HF_APP === "factory";
-    const head = '<div class="hub-head">' + (app ? '<div class="hx-brand"><svg viewBox="0 0 26 26" width="26" height="26" aria-hidden="true"><rect x="1" y="1" width="24" height="24" rx="7" fill="none" stroke="#5FD6C2" stroke-width="2"/><path d="M9 19V7h8M9 13h6" stroke="#ECEEF3" stroke-width="2" stroke-linecap="round" fill="none"/></svg><div><b>HYPER FACTORY</b><span class="en">TEAM STUDIO</span></div></div>' : '<div><span class="en">TEAM · HYPER FACTORY</span><h1>하이퍼 팩토리</h1></div>') +
+    const head = '<div class="hub-head">' + (app ? '<div class="hx-brand"><svg viewBox="0 0 26 26" width="26" height="26" aria-hidden="true"><rect x="1" y="1" width="24" height="24" rx="7" fill="none" stroke="#5FD6C2" stroke-width="2"/><path d="M9 19V7h8M9 13h6" stroke="#ECEEF3" stroke-width="2" stroke-linecap="round" fill="none"/></svg><div><b>HYPER MATE</b><span class="en">TEAM STUDIO</span></div></div>' : '<div><span class="en">TEAM · HYPER MATE</span><h1>하이퍼 메이트</h1></div>') +
       '<div class="hub-tabs" role="tablist">' + TABS.map(([k, l]) => '<button role="tab" class="' + (tab === k ? "on" : "") + '" data-act="hubTab" data-t="' + k + '">' + l + "</button>").join("") +
       '<button data-act="dropOpen">' + ico("drop") + "상자 보내기</button>" + '<button data-act="restOpen">☕ 쉼터</button></div>' +
-      (app ? (window.TM && TM.me ? '<span class="hx-me">' + esc(TM.me.name) + "</span>" : "") : '<button class="btn hx-open" data-act="openOtherApp" title="하이퍼 팩토리 앱(메신저 창)을 따로 엽니다">메신저로 열기 ↗</button>') + "</div>";
+      (app ? (window.TM && TM.me ? '<span class="hx-me">' + esc(TM.me.name) + "</span>" : "") : '<button class="btn hx-open" data-act="openOtherApp" title="하이퍼 메이트 앱(메신저 창)을 따로 엽니다">메신저로 열기 ↗</button>') + "</div>";
     let body;
     if (tab === "floor") body = floor();
     else if (tab === "msg") body = '<div class="hx-full hx-msg"><div data-slot="hubdock"></div></div>';
@@ -71,9 +71,9 @@
     hubArcade() { if (ACT.arcadeToggle) ACT.arcadeToggle(); else render(); },
     async hubStandalone() {
       let err = "";
-      try { const r = await call("factory:launch"); if (r && r.ok) return toast("HYPER FACTORY 앱을 열었어요."); err = (r && r.error) || ""; } catch (e) { err = e.message || String(e); }
+      try { const r = await call("factory:launch"); if (r && r.ok) return toast("HYPER MATE 앱을 열었어요."); err = (r && r.error) || ""; } catch (e) { err = e.message || String(e); }
       // 설치된 앱 안에서는 웹 페이지로 대신 열지 않는다
-      if (document.documentElement.classList.contains("app") || /[?&]shell=/.test(location.search) || navigator.userAgent.includes("Electron")) return toast("HYPER FACTORY 앱을 열지 못했어요. " + err, true);
+      if (document.documentElement.classList.contains("app") || /[?&]shell=/.test(location.search) || navigator.userAgent.includes("Electron")) return toast("HYPER MATE 앱을 열지 못했어요. " + err, true);
       let via = "";
       try { const st = await call("team:status"); via = (st.cfg && st.cfg.cloud && st.cfg.cloud.url) || st.via || ""; } catch {}
       if (!via) return toast("팀 서버가 아직 정해지지 않았어요. 설정 → 팀에서 먼저 연결해 주세요.", true);

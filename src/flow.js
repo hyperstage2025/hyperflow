@@ -592,7 +592,7 @@ class Flow {
     } catch {}
     let has = await this.run("return !!" + findOpt + ";");
     if (!has) {
-      this.log("레퍼런스 업로드: " + name);
+      this.log("references 업로드: " + name);
       // the upload button opens the system file window; catch it and hand over the file directly
       await this.send("Page.setInterceptFileChooserDialog", { enabled: true });
       try {
@@ -622,14 +622,14 @@ class Flow {
         if (!(await this.run("return !!__picker();"))) await this.openAssetDialog().catch(() => {});
         has = await this.run("return !!" + findOpt + ";");
       }
-      if (!has) throw new Error("레퍼런스 업로드가 끝나지 않았습니다: " + name);
+      if (!has) throw new Error("references 업로드가 끝나지 않았습니다: " + name);
     }
     await this.addPickedToPrompt(findOpt, before, name);
   }
   // click the asset in the picker; newer Flow shows a preview first with a "프롬프트에 추가" button
   async addPickedToPrompt(findOpt, before, name) {
     const chips = "const box = __box(); if (!box) return 0; let a = box; for (let k = 0; k < 6 && a.parentElement; k++) a = a.parentElement; return __qa('button', a).filter((b) => /^(이미지 )?소재$/.test(b.getAttribute('aria-label') || '')).length;";
-    await this.click(findOpt, "레퍼런스 이미지");
+    await this.click(findOpt, "references 이미지");
     let ok = await this.waitUntil("return (function(){" + chips + "})() > " + before + " || !!__pickBtn(/프롬프트에 추가/);", 6000);
     if ((await this.run(chips)) <= before) {
       const addBtn = await this.run("return !!__pickBtn(/프롬프트에 추가/);");
@@ -640,6 +640,32 @@ class Flow {
     await this.closeDialogs();
     if (!ok || (await this.run(chips)) <= before) throw new Error("레퍼런스를 프롬프트에 붙이지 못했습니다: " + name);
   }
+  // Flow 화면에 있으면 그 이미지를, 없으면(다른 프로젝트·지워짐·목록에 안 그려짐) 이 PC의 파일을 올려서 붙인다
+  async attachRef(r) {
+    if (r.mediaId) {
+      try { return await this.attachMedia(r.mediaId); }
+      catch (e) {
+        if (!r.file) throw e;
+        await this.closeDialogs().catch(() => {});
+        this.log("· Flow 화면에 그 이미지가 없어 이 PC의 파일을 올려서 붙입니다");
+      }
+    }
+    return this.attachFile(r.file);
+  }
+  // 목록은 화면에 보이는 것만 그리므로, 없으면 위에서부터 내려 보며 찾는다
+  async findTile(mediaId) {
+    const has = "return !!__tile(" + JSON.stringify(mediaId) + ");";
+    if (await this.run(has).catch(() => false)) return true;
+    const scroller = "(() => { const c = [document.scrollingElement, ...__qa('div')].filter((x) => x && x.scrollHeight > x.clientHeight + 200 && /(auto|scroll)/.test(getComputedStyle(x).overflowY) || x === document.scrollingElement); return c.sort((a, b) => b.scrollHeight - a.scrollHeight)[0]; })()";
+    await this.run("const s = " + scroller + "; if (s) s.scrollTop = 0; return true;").catch(() => {});
+    for (let i = 0; i < 40; i++) {
+      await sleep(450);
+      if (await this.run(has).catch(() => false)) return true;
+      const end = await this.run("const s = " + scroller + "; if (!s) return true; const t = s.scrollTop; s.scrollTop = t + s.clientHeight * 0.8; return s.scrollTop === t;").catch(() => true);
+      if (end) { await sleep(900); return !!(await this.run(has).catch(() => false)); }
+    }
+    return false;
+  }
   // attach an image already in the Flow project (e.g. a hearted result) via its tile menu → 프롬프트에 추가
   async attachMedia(mediaId) {
     const before = await this.chipCount();
@@ -647,7 +673,7 @@ class Flow {
     await this.run("const m = __qa('[role=menuitem]').find((x) => /프롬프트에 추가/.test(x.innerText)); if (!m) throw new Error('프롬프트에 추가 메뉴 없음'); m.click(); return true;");
     const ok = await this.waitUntil("const box = __box(); if (!box) return false; let a = box; for (let k = 0; k < 6 && a.parentElement; k++) a = a.parentElement; return __qa('button', a).filter((b) => /^(이미지 )?소재$/.test(b.getAttribute('aria-label') || '')).length > " + before + ";", 8000);
     await this.closeDialogs();
-    if (!ok) throw new Error("Flow 이미지를 레퍼런스로 붙이지 못했습니다.");
+    if (!ok) throw new Error("Flow 이미지를 references로 붙이지 못했습니다.");
   }
   async typePrompt(text) {
     await this.click("__box()", "프롬프트 입력칸");
@@ -679,15 +705,14 @@ class Flow {
     await this.clearPrompt();
     let k = 0;
     for (const r of refs || []) {
-      this.step = "레퍼런스 붙이기 " + ++k + "/" + refs.length;
+      this.step = "references 붙이기 " + ++k + "/" + refs.length;
       this.log("· " + this.step);
       try {
-        if (r.mediaId) await this.attachMedia(r.mediaId);
-        else await this.attachFile(r.file);
+        await this.attachRef(r);
       } catch (e) {
         // a reference that will not attach must not stop the picture: note it and go on
         this.refFailed = (this.refFailed || 0) + 1;
-        this.log("· 레퍼런스 " + k + "을(를) 붙이지 못해 건너뜁니다: " + e.message);
+        this.log("· references " + k + "을(를) 붙이지 못해 건너뜁니다: " + e.message);
         await this.closeDialogs().catch(() => {});
       }
     }
@@ -705,7 +730,7 @@ class Flow {
     const before = new Set(await this.mediaIds());
     this.step = "생성 버튼 누르기";
     const enabled = await this.waitUntil("const b = __btn('생성 시작'); return !!b && !b.disabled && b.getAttribute('aria-disabled') !== 'true';", 6000);
-    if (!enabled) throw new Error("Flow의 생성 버튼이 눌리지 않는 상태입니다(비활성). 프롬프트·레퍼런스 업로드가 끝났는지 Flow 창을 확인하세요.");
+    if (!enabled) throw new Error("Flow의 생성 버튼이 눌리지 않는 상태입니다(비활성). 프롬프트·references 업로드가 끝났는지 Flow 창을 확인하세요.");
     const started = await this.clickStart(async () => (await this.mediaIds()).some((x) => !before.has(x)));
     if (started) this.submitted = true;
     if (!started) throw new Error("생성 버튼을 눌렀지만 Flow가 생성을 시작하지 않았습니다.");
@@ -877,6 +902,7 @@ class Flow {
   }
 
   async tileMenu(mediaId) {
+    if (!(await this.findTile(mediaId))) throw new Error("결과 이미지를 Flow 화면에서 찾지 못했습니다");
     await this.run("const t = __tile(" + JSON.stringify(mediaId) + "); if (!t) throw new Error('결과 이미지를 Flow 화면에서 찾지 못했습니다'); t.scrollIntoView({block:'center'}); return true;");
     await sleep(300);
     await this.run("const t = __tile(" + JSON.stringify(mediaId) + "); const b = __qa('button', t).find((x) => x.getAttribute('aria-label') === '옵션 더보기'); if (!b) throw new Error('옵션 버튼 없음'); b.click(); return true;");
@@ -886,6 +912,7 @@ class Flow {
 
   async heart(mediaId) { return this.revive(() => this._heart(mediaId), "하트"); }
   async _heart(mediaId) {
+    if (!(await this.findTile(mediaId))) throw new Error("결과 이미지를 Flow 화면에서 찾지 못했습니다");
     return this.run(`
       const t = __tile(${JSON.stringify(mediaId)}); if (!t) throw new Error('결과 이미지를 Flow 화면에서 찾지 못했습니다');
       if (__qa('button', t).find((b) => b.getAttribute('aria-label') === '즐겨찾기 삭제')) return 'already';
@@ -1112,9 +1139,9 @@ class Flow {
       await this.closeDialogs();
       await this.openAssetDialog();
       const up = await this.run("return { btn: !!__pickBtn(/미디어 업로드|upload/), input: __qa('input[type=file]').length };");
-      add("레퍼런스 업로드", up.btn || up.input > 0, (up.btn ? "업로드 버튼 있음" : "업로드 버튼 없음") + " · 파일 입력 " + up.input + "개");
+      add("references 업로드", up.btn || up.input > 0, (up.btn ? "업로드 버튼 있음" : "업로드 버튼 없음") + " · 파일 입력 " + up.input + "개");
       await this.closeDialogs();
-    } catch (e) { add("레퍼런스 업로드", false, e.message); await this.closeDialogs(); }
+    } catch (e) { add("references 업로드", false, e.message); await this.closeDialogs(); }
     const ids = await this.mediaIds().catch(() => []);
     add("결과 이미지 인식", ids.length > 0, ids.length + "장 보임" + (ids.length ? "" : " (아직 생성한 이미지가 없으면 정상)"));
     if (ids.length) {
@@ -1207,7 +1234,7 @@ class Flow {
     return this.run("return __qa('video').map((v) => ({ key: __vkey(v), src: __vsrc(v) })).filter((x) => x.key && x.src && !/^data:/.test(x.src));");
   }
 
-  // 시작 프레임(레퍼런스)을 붙여 Veo로 영상 한 번 생성 → 새 영상 키 목록
+  // 시작 프레임(references)을 붙여 Veo로 영상 한 번 생성 → 새 영상 키 목록
   async generateVideo(o) { return this.revive(() => this._generateVideo(o), "영상 생성"); }
   async _generateVideo({ url, prompt, refs, model, timeoutMs, ratio, count }) {
     await this.ensureProject(url);
@@ -1220,8 +1247,7 @@ class Flow {
     for (const r of (refs || []).slice(0, 1)) { // 프레임 방식: 채택 컷 한 장을 시작 프레임으로
       this.step = "시작 프레임(채택 컷) 붙이기"; k++;
       this.log("· " + this.step);
-      if (r.mediaId) await this.attachMedia(r.mediaId);
-      else await this.attachFile(r.file);
+      await this.attachRef(r);
     }
     this.step = "프롬프트 입력";
     await this.typePrompt(prompt);

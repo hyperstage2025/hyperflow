@@ -43,7 +43,7 @@ async function uploadAll(files) {
 // project 레퍼런스 폴더에 넣고 "레퍼런스/이름" 목록을 돌려준다
 async function addToProjectRefs(paths) {
   const added = await call("project:addRefs", { id: S.cur.id, files: paths });
-  const names = (Array.isArray(added) ? added : paths).map((p) => "레퍼런스/" + String(p).split(/[\\/]/).pop());
+  const names = (Array.isArray(added) ? added : paths).map((p) => "references/" + String(p).split(/[\\/]/).pop());
   if (S.gen) { const fresh = await call("gen:read", { id: S.cur.id }); S.gen.refChoices = fresh.refChoices; }
   return names;
 }

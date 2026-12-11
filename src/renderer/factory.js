@@ -109,14 +109,14 @@ function stationInfo(rs) {
     review: n ? Math.round((withA / n) * 100) : 0,
     dock: n ? Math.round((withA / n) * 100) : 0,
   };
-  const dockSt = n && withA === n ? { done: true, kind: "done", say: "채택 컷이 다 모였어요. 01_시안·03_영상에 있어요.", act: ["채택 컷 보기", "tab", { tab: "acuts" }] }
+  const dockSt = n && withA === n ? { done: true, kind: "done", say: "채택 컷이 다 모였어요. 01_concept·03_video에 있어요.", act: ["채택 컷 보기", "tab", { tab: "acuts" }] }
     : { kind: "idle", say: "채택 컷이 모이면 여기 모아 둘게요." };
   const S2 = { lab: o.direction, plan: o.planning, gen: o.generate, review: Object.assign({}, o.review, o.review.done && !outs ? { done: false } : {}), dock: dockSt };
   const cnt = { lab: b.locked ? "고정" : b.summary ? "초안" : "", plan: n ? n + "컷" : "", gen: n ? withRes + "/" + n : "", review: n ? "채택 컷 " + withA + "/" + n : "", dock: outs ? outs + "개" : "" };
   return { P, st: S2, cnt, total: Math.round(ORDER.reduce((s, k) => s + P[k], 0) / ORDER.length) };
 }
 
-// ---------- 하이퍼 팩토리(팀 전체): 팀원들의 프로젝트가 어느 공정에 있는지 ----------
+// ---------- 하이퍼 메이트(팀 전체): 팀원들의 프로젝트가 어느 공정에 있는지 ----------
 const STAGE_KEYS = ["lab", "plan", "gen", "review", "dock"];
 function teamWorks() {
   if (!(window.TM && TM.state === "on" && TM.me)) return [];
@@ -545,7 +545,7 @@ function teamFactory(opts) {
   const tod = timeOfDay(), L = level(fun.stars);
   const nB = Object.keys(fun.badges || {}).length, nAll = (fun.stickers || []).length || 19;
   const hud = '<div class="fhud cute"><div class="fh-l"><span class="fh-lv" title="별조각 ' + L.next + '개 더 모으면 레벨 업"><b>Lv.' + L.lv + "</b><span>" + L.name + '</span><i><u data-w="' + L.pct + '"></u></i></span>' +
-    '<span class="fh-title">' + (global ? "하이퍼 팩토리 <em>" + esc((window.TM && TM.me ? (TM.users.filter((u) => (TM.presence[u.id] || {}).online).length) + "명 출근 중" : "팀 공간")) : "하이퍼 공장 <em>" + esc(S.cur.project.name || "")) + "</em></span>" +
+    '<span class="fh-title">' + (global ? "하이퍼 메이트 <em>" + esc((window.TM && TM.me ? (TM.users.filter((u) => (TM.presence[u.id] || {}).online).length) + "명 출근 중" : "팀 공간")) : "하이퍼 공장 <em>" + esc(S.cur.project.name || "")) + "</em></span>" +
     '<span class="fh-rate" title="' + (global ? "지금 작업 중인 팀 프로덕션들의 평균 진행률" : "다섯 공정의 평균 진행률") + '"><span>가동률</span><i><b data-w="' + info.total + '"></b></i><em>' + info.total + "%</em></span></div>" +
     '<div class="fh-r"><span class="fh-time ' + tod + '">' + { morning: "🌅", day: "☀️", evening: "🌇", night: "🌙" }[tod] + " " + clock() + "</span>" +
     '<button class="fh-pill star" data-act="funBook" title="별조각 · 스티커북">⭐<b>' + (fun.stars || 0) + "</b><span>스티커 " + nB + "/" + nAll + "</span></button>" +
@@ -559,7 +559,7 @@ function teamFactory(opts) {
   const names = '<div class="fname me" data-who="me">나</div>';
   const emoBar = '<div class="femobar">' + EMOTES.map((e, i) => '<button class="femo-b" data-emo="' + e + '" title="' + (i + 1) + '번 키">' + e + "<kbd>" + (i + 1) + "</kbd></button>").join("") +
     '<button class="femo-b cheer" data-cheer="1" title="C 키 · 가까운 친구(없으면 모두)를 응원">📣<span>응원하기</span><kbd>C</kbd></button></div>';
-  const first = global ? (!(window.TM && TM.state === "on" && TM.me) ? '<div class="fbanner cute"><span>🏭 하이퍼 팩토리는 팀원 모두가 같이 쓰는 공간이에요. 팀 메신저에 들어가면 팀원들이 어떤 작업을 하고 있는지 여기 보여요.</span>' + btn("팀 메신저 들어가기", "teamPick", { cls: "small acb go" }) + "</div>" : "") : !(S.settings && S.settings.teamRoles) ? '<div class="fbanner cute"><span>🐶 ' + CHARS.sora.name + ": 어서 와요! 방향키로 공장을 둘러보고, 누가 어떤 일을 맡을지 먼저 정해 볼까요?</span>" + btn("팀 꾸리기", "teamSetup", { cls: "small acb go" }) + "</div>" : "";
+  const first = global ? (!(window.TM && TM.state === "on" && TM.me) ? '<div class="fbanner cute"><span>🏭 하이퍼 메이트는 팀원 모두가 같이 쓰는 공간이에요. 팀 메신저에 들어가면 팀원들이 어떤 작업을 하고 있는지 여기 보여요.</span>' + btn("팀 메신저 들어가기", "teamPick", { cls: "small acb go" }) + "</div>" : "") : !(S.settings && S.settings.teamRoles) ? '<div class="fbanner cute"><span>🐶 ' + CHARS.sora.name + ": 어서 와요! 방향키로 공장을 둘러보고, 누가 어떤 일을 맡을지 먼저 정해 볼까요?</span>" + btn("팀 꾸리기", "teamSetup", { cls: "small acb go" }) + "</div>" : "";
   FX.rs = null; FX.nearSig = ""; FX.bgKey = "";
   setTimeout(startFactory, 0);
   // 좁은 화면(휴대폰): 공장 무대는 가로로 넘겨 보게 하고 처음엔 가운데를 보여 준다
@@ -1115,7 +1115,7 @@ function chatter() {
 function soundOn() { try { return localStorage.getItem("hsSound") !== "off"; } catch { return true; } }
 let AC = null;
 function chime(kind) {
-  if (!soundOn()) return;
+  if (!soundOn() || window.HF_WIDGET) return;
   try {
     AC = AC || new (window.AudioContext || window.webkitAudioContext)();
     const notes = kind === "sticker" ? [659, 784, 988, 1319] : kind === "pet" ? [880, 1175] : [988, 1319];
@@ -1231,7 +1231,7 @@ function knockMate(id) {
 window.onTeamEmo = (id, emo) => { const m = (FX.mates || {})[id]; if (m) { m.jump = performance.now() + 700; emoPop(id, emo, emo === "🚪"); } };
 window.onTeamWelcome = () => { FX.nearSig = ""; };
 
-// 하이퍼 팩토리에서 공정 앞 Enter → 내가 마지막에 작업한 프로젝트의 그 단계
+// 하이퍼 메이트에서 공정 앞 Enter → 내가 마지막에 작업한 프로젝트의 그 단계
 async function goMyProject(tab) {
   const w = window.TM && TM.me && TM.work ? TM.work[TM.me.id] : null;
   const pid = (w && w.pid) || (S.projects && S.projects[0] && S.projects[0].id);

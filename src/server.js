@@ -114,16 +114,16 @@ handle("settings:setWorkspace", ({ folder, create }) => {
   return settings.update({ workspace: dir });
 });
 handle("shell:open", ({ target }) => platform.openPath(workspace().inside(target)));
-// 하이퍼 플로우 → HYPER FACTORY 앱 열기 (같은 PC에 받아 둔 것을 찾는다)
+// 하이퍼 플로우 → HYPER MATE 앱 열기 (같은 PC에 받아 둔 것을 찾는다)
 handle("factory:launch", async () => {
   // 한 설치 파일로 두 앱: 앱 안이면 같은 실행 파일을 --factory 로 연다 (브라우저로 열지 않는다)
   if (process.env.HS_EMBEDDED && process.listenerCount("hs-win")) {
     return await new Promise((ok) => process.emit("hs-win", "other", (err, r) => ok(err ? { ok: false, error: String(err) } : Object.assign({ ok: true }, r))));
   }
   const cand = [];
-  const dirs = [process.env.PORTABLE_EXECUTABLE_DIR, path.dirname(process.execPath), process.env.ProgramFiles && path.join(process.env.ProgramFiles, "HyperFactory"), process.env.LOCALAPPDATA && path.join(process.env.LOCALAPPDATA, "Programs", "HyperFactory"), process.env.USERPROFILE && path.join(process.env.USERPROFILE, "Desktop")].filter(Boolean);
-  for (const d of dirs) { try { for (const f of fs.readdirSync(d)) if (/^HyperFactory.*\.(exe|app)$/i.test(f)) cand.push(path.join(d, f)); } catch {} }
-  if (process.platform === "darwin") cand.push("/Applications/HyperFactory.app");
+  const dirs = [process.env.PORTABLE_EXECUTABLE_DIR, path.dirname(process.execPath), process.env.ProgramFiles && path.join(process.env.ProgramFiles, "HyperMate"), process.env.LOCALAPPDATA && path.join(process.env.LOCALAPPDATA, "Programs", "HyperMate"), process.env.USERPROFILE && path.join(process.env.USERPROFILE, "Desktop")].filter(Boolean);
+  for (const d of dirs) { try { for (const f of fs.readdirSync(d)) if (/^HyperMate.*\.(exe|app)$/i.test(f)) cand.push(path.join(d, f)); } catch {} }
+  if (process.platform === "darwin") cand.push("/Applications/HyperMate.app");
   const exe = cand.filter((f) => fs.existsSync(f)).sort((a, b) => fs.statSync(b).mtimeMs - fs.statSync(a).mtimeMs)[0];
   if (!exe) return { ok: false };
   const { spawn } = require("child_process");
@@ -265,7 +265,7 @@ handle("brain:cuts", async ({ id, sectionIndex, look }) => {
 
 // ---------- performance materials -> production list ----------
 handle("materials:add", ({ id, files }) => workspace().addMaterials(id, files.map(uploaded)));
-// 새 프로덕션·명령창 첨부: 이미지는 레퍼런스, 나머지는 00_자료로
+// 새 프로덕션·명령창 첨부: 이미지는 references, 나머지는 00_source로
 handle("project:addMaterials", ({ id, paths }) => {
   const ws = workspace(), files = (paths || []).map(uploaded);
   const imgs = files.filter((f) => /\.(png|jpe?g|webp|gif)$/i.test(f)), docs = files.filter((f) => !imgs.includes(f));
@@ -365,7 +365,7 @@ handle("look:entries", ({ id, withConcept }) => {
     const ref = ws.generationRefs(id, "cut").find((r) => r.group === "확정 시안");
     if (ref) entries.push({ url: ref.url, label: "Approved key visual" });
   }
-  for (const r of ws.generationRefs(id, "concept").filter((r) => r.group !== "원본 아트워크").slice(0, 3)) entries.push({ url: r.url, label: "Reference (" + r.group + ")" });
+  for (const r of ws.generationRefs(id, "concept").filter((r) => r.group !== "원본 artwork").slice(0, 3)) entries.push({ url: r.url, label: "Reference (" + r.group + ")" });
   return { entries, artworks: arts.map((f) => path.basename(f)) };
 });
 
@@ -376,7 +376,7 @@ handle("cut:fromArtwork", ({ id, cutId, artwork, rect, width, file }) => {
   const data = ws.readProject(id);
   const cut = findCut(data.board, cutId);
   cut.image = path.basename(ws.putFile(id, "board", "cut_" + cutId + ".png", uploaded(file)));
-  cut.imageTool = "아트워크에서 잘라옴";
+  cut.imageTool = "artwork에서 잘라옴";
   cut.artRegion = { artwork: path.basename(src), from: rect.x / width, to: (rect.x + rect.width) / width, rect };
   ws.saveBoard(id, data.board);
   return true;
@@ -394,9 +394,9 @@ handle("board:splitArtwork", ({ id, sectionIndex, artwork, width, seconds, slice
     const cid = newId();
     const file = ws.putFile(id, "board", "cut_" + cid + ".png", uploaded(sl.file));
     sec.cuts.push({
-      id: cid, title: start + i + 1 + ". 아트워크 " + (i + 1) + "/" + slices.length, seconds: Number(seconds) || 5,
+      id: cid, title: start + i + 1 + ". artwork " + (i + 1) + "/" + slices.length, seconds: Number(seconds) || 5,
       description: "", camera: "", prompt: "", videoPrompt: "", image: path.basename(file), video: "",
-      imageTool: "아트워크에서 잘라옴", artRegion: { artwork: path.basename(src), from: sl.rect.x / width, to: (sl.rect.x + sl.rect.width) / width, rect: sl.rect },
+      imageTool: "artwork에서 잘라옴", artRegion: { artwork: path.basename(src), from: sl.rect.x / width, to: (sl.rect.x + sl.rect.width) / width, rect: sl.rect },
     });
   });
   ws.saveBoard(id, data.board);
@@ -410,7 +410,7 @@ handle("concept:fromArtwork", ({ id, artwork }) => {
   const data = ws.readProject(id);
   const cid = newId();
   const file = ws.putFile(id, "concept", "시안_" + cid + path.extname(src).toLowerCase(), src);
-  data.concepts.push({ id: cid, title: "원본 아트워크 · " + path.basename(src, path.extname(src)), prompt: "", file: path.basename(file), selected: false, tool: "원본 아트워크" });
+  data.concepts.push({ id: cid, title: "원본 artwork · " + path.basename(src, path.extname(src)), prompt: "", file: path.basename(file), selected: false, tool: "원본 artwork" });
   ws.saveConcepts(id, data.concepts);
   return cid;
 });
@@ -496,8 +496,9 @@ require("./share")({ handle, workspace, progress });
 require("./collab")({ handle, progress, workspace, settings, platform });
 require("./edit")({ handle, workspace, progress, invoke, settings });
 require("./feedback")({ handle, progress });
+require("./matebot")({ handle, invoke }); // 하이퍼 메이트 챗봇
 require("./license")({ handle });
-// 데스크톱 앱 창 조작: 다른 앱(hyperflow ↔ hyperfactory) 열기 · 작게 보기 · 항상 위
+// 데스크톱 앱 창 조작: 다른 앱(hyperflow ↔ hypermate) 열기 · 작게 보기 · 항상 위
 handle("app:win", ({ cmd }) => new Promise((ok, bad) => {
   if (!process.listenerCount("hs-win")) return bad(new Error("이 기능은 PC 앱에서만 쓸 수 있어요."));
   process.emit("hs-win", String(cmd || ""), (err, res) => (err ? bad(new Error(err)) : ok(res || {})));
@@ -545,7 +546,7 @@ const server = http.createServer(async (req, res) => {
     if (!sameOrigin(req)) return json(res, 403, { ok: false, error: "forbidden" });
     const u = new URL(req.url, "http://localhost");
 
-    // 하이퍼 팩토리: AD 지시·보고는 같은 PC의 하이퍼 플로우(4170)와 같은 대화를 쓴다
+    // 하이퍼 메이트: AD 지시·보고는 같은 PC의 하이퍼 플로우(4170)와 같은 대화를 쓴다
     if (process.env.HF_APP === "factory" && req.method === "POST" && (/^\/api\/(work|ad):/.test(u.pathname) || ["/api/projects:list", "/upload"].includes(u.pathname))) {
       const FLOW_PORT = Number(process.env.HS_FLOW_PORT) || 4170;
       const body = await readBody(req, 512 * 1024 * 1024);

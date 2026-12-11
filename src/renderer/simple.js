@@ -113,7 +113,7 @@ function tabPick() {
   const sub = GEN.pickSub === "acuts" ? "acuts" : "cands";
   const seg = '<div class="seg"><button class="' + (sub === "cands" ? "on" : "") + '" data-act="pickSub" data-s="cands">후보 <em>' + res + "</em></button>" +
     '<button class="' + (sub === "acuts" ? "on" : "") + '" data-act="pickSub" data-s="acuts">채택 컷 <em>' + a + "</em></button>" +
-    '<span class="muted seghint">' + (sub === "cands" ? "좋음 = 다음 생성 참고 · 하트 = 채택 컷에 모으기 · 🗑 = 휴지통" : "채택한 컷과 고른 과정이에요. 원본(하트·고화질)은 영상으로 넘어갈 때 받아 01_시안에 정리해요.") + "</span></div>";
+    '<span class="muted seghint">' + (sub === "cands" ? "좋음 = 다음 생성 참고 · 하트 = 채택 컷에 모으기 · 🗑 = 휴지통" : "채택한 컷과 고른 과정이에요. 원본(하트·고화질)은 영상으로 넘어갈 때 받아 01_concept에 정리해요.") + "</span></div>";
   return seg + (sub === "acuts" ? tabAcuts() : tabCands());
 }
 

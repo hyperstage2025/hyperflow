@@ -1,4 +1,4 @@
-/* 프로젝트 삭제 — 바로 지우지 않고 '프로젝트/_휴지통' 으로 옮긴다. 휴지통에서 되돌리기·완전 삭제. PC·휴대폰 공용 */
+/* 프로젝트 삭제 — 바로 지우지 않고 '프로젝트/_trash' 으로 옮긴다. 휴지통에서 되돌리기·완전 삭제. PC·휴대폰 공용 */
 /* global S, ACT, esc, call, toast, render, dialogBox, closeDialog */
 (function () {
   const when = (iso) => { if (!iso) return ""; const d = new Date(iso); return (d.getMonth() + 1) + "월 " + d.getDate() + "일 " + String(d.getHours()).padStart(2, "0") + ":" + String(d.getMinutes()).padStart(2, "0"); };
@@ -16,7 +16,7 @@
   Object.assign(ACT, {
     async projTrash(d) {
       const p = (S.projects || []).find((x) => x.id === d.id) || { id: d.id, name: d.id };
-      if (!confirm("'" + p.name + "' 프로젝트를 삭제할까요?\n\n휴지통(프로젝트/_휴지통)으로 옮겨지고, 언제든 되돌릴 수 있어요.")) return;
+      if (!confirm("'" + p.name + "' 프로젝트를 삭제할까요?\n\n휴지통(프로젝트/_trash)으로 옮겨지고, 언제든 되돌릴 수 있어요.")) return;
       closeDialog();
       try { await call("project:trash", { id: d.id }); } catch (e) { return toast(e.message, true); }
       if (S.cur && S.cur.id === d.id) { S.cur = null; S.gen = null; S.view = "projects"; S.tab = "home"; }

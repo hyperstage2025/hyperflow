@@ -1,5 +1,5 @@
-// 자료 속 그림 꺼내기 — 00_자료의 PDF·PPT·워드·한글(HWPX)·엑셀 안에 들어 있는 이미지를
-// 레퍼런스/자료이미지/ 에 저장하고, 그림마다 '어디에 있던 그림인지 + 주변 글(맥락)'을 목록.json에 남긴다.
+// 자료 속 그림 꺼내기 — 00_source의 PDF·PPT·워드·한글(HWPX)·엑셀 안에 들어 있는 이미지를
+// references/doc_images/ 에 저장하고, 그림마다 '어디에 있던 그림인지 + 주변 글(맥락)'을 index.json에 남긴다.
 // 장면에 붙일 때는 이 맥락과 AI가 본 내용(what/use)을 보고 '그 장면에 맞는 그림만' 고른다 — 아무 데나 붙이지 않음.
 "use strict";
 const fs = require("fs");
@@ -7,7 +7,7 @@ const path = require("path");
 const zlib = require("zlib");
 const crypto = require("crypto");
 
-const OUT_SUB = path.join("레퍼런스", "자료이미지");
+const OUT_SUB = path.join("references", "doc_images");
 const MIN_BYTES = 6 * 1024, MIN_SIDE = 160, MAX_PER_FILE = 40, MAX_PAGES = 60;
 const DOC = /\.(pdf|pptx|docx|hwpx|xlsx)$/i;
 
@@ -146,8 +146,8 @@ async function pdfImages(file, onImg) {
 // ---------- 전체 ----------
 // projDir의 00_자료(하위 2단계까지) 문서를 훑어 새로 바뀐 것만 꺼낸다. 돌려주는 것: 목록(items)
 async function extractAll(projDir, opts = {}) {
-  const src = path.join(projDir, "00_자료"), outDir = path.join(projDir, OUT_SUB);
-  const idxFile = path.join(outDir, "목록.json");
+  const src = path.join(projDir, "00_source"), outDir = path.join(projDir, OUT_SUB);
+  const idxFile = path.join(outDir, "index.json");
   let idx = { sources: {}, items: [] }; try { idx = Object.assign(idx, JSON.parse(fs.readFileSync(idxFile, "utf8"))); } catch {}
   const walk = (d, depth) => { let r = []; try { for (const f of fs.readdirSync(d)) { if (f.startsWith(".") || f.startsWith("~$")) continue; const fp = path.join(d, f), st = fs.statSync(fp); if (st.isDirectory()) { if (depth < 2) r = r.concat(walk(fp, depth + 1)); } else if (DOC.test(f)) r.push(fp); } } catch {} return r; };
   const docs = walk(src, 0); let changed = false; const errors = [];
@@ -184,13 +184,13 @@ async function extractAll(projDir, opts = {}) {
   if (changed) { fs.mkdirSync(outDir, { recursive: true }); fs.writeFileSync(idxFile, JSON.stringify(idx, null, 2), "utf8"); }
   return { items: idx.items, errors, dir: OUT_SUB.replace(/\\/g, "/") };
 }
-function readIndex(projDir) { try { return JSON.parse(fs.readFileSync(path.join(projDir, OUT_SUB, "목록.json"), "utf8")); } catch { return { sources: {}, items: [] }; } }
+function readIndex(projDir) { try { return JSON.parse(fs.readFileSync(path.join(projDir, OUT_SUB, "index.json"), "utf8")); } catch { return { sources: {}, items: [] }; } }
 // AI가 본 내용(what: 무엇이 찍혀 있는지, use: 장소·사물·의상·무드·도면·로고글자·기타, scenes: 맞는 장면 힌트)을 목록에 기록
 function annotate(projDir, notes) {
   const idx = readIndex(projDir); if (!idx.items.length || !Array.isArray(notes)) return idx;
   const norm = (x) => String(x || "").replace(/\\/g, "/").replace(/^\.\//, "");
   for (const n of notes) { const it = idx.items.find((x) => norm(x.file) === norm(n.file) || norm(x.file).endsWith("/" + path.basename(norm(n.file)))); if (!it) continue; if (n.what) it.what = String(n.what).slice(0, 200); if (n.use) it.use = String(n.use).slice(0, 20); if (n.scene) it.scene = String(n.scene).slice(0, 120); }
-  fs.writeFileSync(path.join(projDir, OUT_SUB, "목록.json"), JSON.stringify(idx, null, 2), "utf8");
+  fs.writeFileSync(path.join(projDir, OUT_SUB, "index.json"), JSON.stringify(idx, null, 2), "utf8");
   return idx;
 }
 // 장면 기획에 넘길 짧은 목록 (경로 · 출처 · 무엇 · 쓰임 · 주변 글)

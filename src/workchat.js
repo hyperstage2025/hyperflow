@@ -99,7 +99,7 @@ module.exports = function ({ handle, invoke, progress, workspace }) {
     const qs = (j.questions || []).filter(Boolean).slice(0, 3);
     return { card: { type: "brief", title: "작업 설명", fields, note: next.intent }, text: qs.length ? "확인할 것: " + qs.join(" / ") : "", actions: [{ type: "open", tab: "brief", label: "직접 고치기" }, { type: "say", text: "스타일 방향 잡아줘", label: "다음: 스타일 방향 잡기" }] };
   }
-  // ---- 스타일 방향: 레퍼런스·작업 설명으로 바이블 초안을 만들고 카드로 ----
+  // ---- 스타일 방향: references·작업 설명으로 바이블 초안을 만들고 카드로 ----
   async function style(pid, text) {
     const v = await invoke("plan:run", { id: pid, task: "bible", note: text });
     const b = (v && v.bible) || {};
@@ -108,8 +108,8 @@ module.exports = function ({ handle, invoke, progress, workspace }) {
   }
   // ---- 새 프로젝트 첫 대화: 종류별 인사 → 자료를 받으면 기획 정리 카드 ----
   const GREET = {
-    video: "무엇을 만들지 자료를 끌어다 놓거나 Ctrl+V로 붙여 넣어 주세요. 기획서·대본·레퍼런스 이미지·로고·도면 무엇이든 괜찮아요. 한 줄 설명만 적어도 돼요.",
-    image: "어떤 이미지를 만들지 자료를 끌어다 놓거나 붙여 넣어 주세요. 레퍼런스 이미지·로고·문구·용도(포스터, 썸네일, 배경 등)를 알려 주시면 기획부터 정리할게요.",
+    video: "무엇을 만들지 자료를 끌어다 놓거나 Ctrl+V로 붙여 넣어 주세요. 기획서·대본·references 이미지·로고·도면 무엇이든 괜찮아요. 한 줄 설명만 적어도 돼요.",
+    image: "어떤 이미지를 만들지 자료를 끌어다 놓거나 붙여 넣어 주세요. references 이미지·로고·문구·용도(포스터, 썸네일, 배경 등)를 알려 주시면 기획부터 정리할게요.",
     img2vid: "영상으로 만들 이미지를 끌어다 놓거나 Ctrl+V로 붙여 넣어 주세요. 원하는 움직임을 한 줄 적어 주시면 더 좋아요. 이미지 생성은 건너뛰고 바로 영상으로 가요.",
     plan: "기획서·대본·큐시트·메일 같은 자료를 넣어 주세요. 읽고 만들 것 목록과 클라이언트에게 확인할 질문으로 정리할게요.",
     stage3d: "무대나 공간 도면(DWG·DXF·PDF)·스케치·현장 사진을 넣어 주세요. 크기를 읽어 3D로 세울게요.",
@@ -160,7 +160,7 @@ module.exports = function ({ handle, invoke, progress, workspace }) {
   async function attachNote(p, files) {
     try {
       const r = await invoke("project:addMaterials", { id: p, paths: files.map((f) => f.path) });
-      const names = [].concat((r.refs || []).map((x) => "레퍼런스/" + path.basename(x)), (r.materials || []).map((x) => "00_자료/" + path.basename(x)));
+      const names = [].concat((r.refs || []).map((x) => "references/" + path.basename(x)), (r.materials || []).map((x) => "00_source/" + path.basename(x)));
       return names.length ? "\n\n[첨부 파일 " + names.length + "개 — 이 프로덕션에 넣어 둠: " + names.join(", ") + "]" : "";
     } catch (e) { return ""; }
   }
@@ -185,18 +185,18 @@ module.exports = function ({ handle, invoke, progress, workspace }) {
           const r = await WR.readUrl(u);
           if (!r.text || r.text.length < 40) { notes.push("[링크 " + u + " — 열었지만 읽을 글이 없었어요 (로그인이 필요한 페이지일 수 있어요)]"); continue; }
           for (const f of WR.toFiles(r)) files.push({ path: f, name: require("path").basename(f) });
-          notes.push("[링크 내용 읽음: 「" + (r.title || u) + "」 글 " + r.text.length + "자 · 이미지 " + r.images.length + "장 — 자료로 넣어 둠]\n--- 페이지 글 (앞부분) ---\n" + r.text.slice(0, 12000) + (r.text.length > 12000 ? "\n…(나머지는 00_자료의 웹자료 파일에)" : ""));
+          notes.push("[링크 내용 읽음: 「" + (r.title || u) + "」 글 " + r.text.length + "자 · 이미지 " + r.images.length + "장 — 자료로 넣어 둠]\n--- 페이지 글 (앞부분) ---\n" + r.text.slice(0, 12000) + (r.text.length > 12000 ? "\n…(나머지는 00_source의 웹자료 파일에)" : ""));
         } catch (e) { notes.push("[링크 " + u + " 를 읽지 못했어요: " + (e.message || e) + "]"); }
       }
       text = text + "\n\n" + notes.join("\n\n");
     }
     const kind = kind0;
-    // 첨부 파일을 프로덕션에 넣는다 (이미지 → 레퍼런스, 문서 → 00_자료) — 지시문에 어디 넣었는지 덧붙인다
+    // 첨부 파일을 프로덕션에 넣는다 (이미지 → references, 문서 → 00_source) — 지시문에 어디 넣었는지 덧붙인다
     const attachTo = async (p) => {
       if (!files.length || !p) return "";
       try {
         const r = await invoke("project:addMaterials", { id: p, paths: files.map((f) => f.path) });
-        const names = [].concat((r.refs || []).map((x) => "레퍼런스/" + require("path").basename(x)), (r.materials || []).map((x) => "00_자료/" + require("path").basename(x)));
+        const names = [].concat((r.refs || []).map((x) => "references/" + require("path").basename(x)), (r.materials || []).map((x) => "00_source/" + require("path").basename(x)));
         return names.length ? "\n\n[첨부 파일 " + names.length + "개 — 이 프로덕션에 넣어 둠: " + names.join(", ") + "]" : "";
       } catch (e) { return "\n\n[첨부 파일을 넣지 못함: " + (e.message || e) + "]"; }
     };

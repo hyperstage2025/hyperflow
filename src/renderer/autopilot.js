@@ -19,7 +19,7 @@
       '<p class="sub">' + esc(pj.name || "") + " · 화면 비율 " + esc(pj.ratio || "16:9") + (pj.seconds ? " · " + pj.seconds + "초" : "") + "</p>" +
       '<div class="apsum"><div><b>이미지</b> ' + imgs + "장 · Flow · Nano Banana 2.1</div>" +
       (video ? "<div><b>영상</b> " + items.length + "개 · Flow · " + esc((S.settings && S.settings.videoModel) || "Veo 3.1 Lite") + (Number(S.settings && S.settings.videoCount) > 1 ? " · 장면당 " + S.settings.videoCount + "개" : "") + "</div>" : "") +
-      (edit ? "<div><b>컷편집</b> 장면 순서대로 이어 붙인 mp4 + 프리미어 시퀀스 → 05_편집</div>" : "") + "</div>" +
+      (edit ? "<div><b>컷편집</b> 장면 순서대로 이어 붙인 mp4 + 프리미어 시퀀스 → 05_edit</div>" : "") + "</div>" +
       '<div class="apopts">' +
       (video ? '<label class="f"><span>진행 방식' + (fromText.flow ? " · 지시에서 읽음" : "") + "</span>" + seg("flow", flow0, [["oneshot", "한 번에 끝까지"], ["step", "단계마다 확인"]]) +
         '<em class="muted apnote" data-for="flow"></em></label>' : "") +

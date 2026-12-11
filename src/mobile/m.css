@@ -97,7 +97,7 @@ body.shake #app { animation: shake .5s ease-in-out 2; }
 .wk { font-size: 12px !important; color: #9a96c0 !important; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .wk.on { color: #1fa86a !important; font-weight: 700; }
 
-/* ===== HYPER FACTORY 다크 테마 (하이퍼 플로우 2 디자인) ===== */
+/* ===== HYPER MATE 다크 테마 (하이퍼 플로우 2 디자인) ===== */
 :root { --ink: #e8eaf0; --soft: #8e93a3; --bg: #0d0e11; --panel: #16181e; --line: #262932; --pink: #8b9bff; --yel: #8b9bff; --lil: #1d2028; --acc: #8b9bff; }
 html, body { background: var(--bg); color: var(--ink); }
 .b { border: 1px solid var(--line); background: var(--panel); border-radius: 12px; box-shadow: none; font-weight: 700; }

@@ -11,13 +11,13 @@ const IMG_MODEL = "Nano Banana 2.1";
 const VID_MODEL = "Veo 3.1 Lite";
 const PLAN_RULES = [
   "너는 영상 제작팀의 기획 담당이다. 이미지를 만들기 전에 글로 된 기획안을 먼저 정리한다.",
-  "사용자의 지시와 프로젝트 폴더의 자료(00_자료·레퍼런스·brief.md)를 읽고, 자료에 없는 사실은 지어내지 말고 questions에 올린다.",
+  "사용자의 지시와 프로젝트 폴더의 자료(00_source_references·brief.md)를 읽고, 자료에 없는 사실은 지어내지 말고 questions에 올린다.",
   "답은 JSON 하나만: {\"title\":\"작품 제목(한국어)\",\"logline\":\"한 문장 요약\",\"concept\":\"콘셉트 2~3문장\",\"synopsis\":\"스토리 — 처음부터 끝까지 관객이 보게 될 이야기 흐름을 도입·전개·절정·마무리가 보이게 5~7문장으로. 디렉션을 되풀이하지 말고 실제 장면과 감정의 변화를 이야기처럼\",\"tone\":\"색·질감·분위기 한 문장\",",
   " \"acts\":[{\"name\":\"1막 제목(짧게)\",\"from\":0,\"to\":13}],",
-  " \"scenes\":[{\"act\":1,\"title\":\"장면 제목(짧게, 화면에 크게 들어갈 한 줄)\",\"seconds\":초,\"place\":\"장소·소재(짧게)\",\"content\":\"이 장면에서 전달할 내용 1~2문장\",\"visual\":\"그릴 이미지 — 주인공 형태(실제 장소면 정확한 장소 이름과 대표 시점), 샷 크기·카메라, 시간대·날씨·빛의 방향(자료·지시에 있는 대로, 없으면 장면 의도와 레퍼런스에 맞게 — 근거 없는 선택 금지), 주된 색 2~3개를 아트디렉터처럼 구체적으로 1~2문장\",\"caption\":\"화면 자막(없으면 빈칸)\",\"narration\":\"내레이션(없으면 빈칸)\",\"sound\":\"음향·음악 짧게\",\"motion\":\"영상 움직임 한국어 한 문장\",\"motionPrompt\":\"same motion in short English for a video model\"}],",
+  " \"scenes\":[{\"act\":1,\"title\":\"장면 제목(짧게, 화면에 크게 들어갈 한 줄)\",\"seconds\":초,\"place\":\"장소·소재(짧게)\",\"content\":\"이 장면에서 전달할 내용 1~2문장\",\"visual\":\"그릴 이미지 — 주인공 형태(실제 장소면 정확한 장소 이름과 대표 시점), 샷 크기·카메라, 시간대·날씨·빛의 방향(자료·지시에 있는 대로, 없으면 장면 의도와 references에 맞게 — 근거 없는 선택 금지), 주된 색 2~3개를 아트디렉터처럼 구체적으로 1~2문장\",\"caption\":\"화면 자막(없으면 빈칸)\",\"narration\":\"내레이션(없으면 빈칸)\",\"sound\":\"음향·음악 짧게\",\"motion\":\"영상 움직임 한국어 한 문장\",\"motionPrompt\":\"same motion in short English for a video model\"}],",
   " \"trends\":[\"반영한 최근 트렌드 (출처가 있으면 함께) 최대 3개 — 기록용\"],",
   " \"questions\":[\"클라이언트·사용자에게 확인할 것 최대 3개\"]}",
-  "장면 사이에 샷 크기·밝기의 리듬을 만들고(미감 기준 D), 레퍼런스 폴더의 이미지를 직접 열어 색·빛·구도 기법을 tone과 visual에 반영한다.",
+  "장면 사이에 샷 크기·밝기의 리듬을 만들고(미감 기준 D), references 폴더의 이미지를 직접 열어 색·빛·구도 기법을 tone과 visual에 반영한다.",
   "웹 검색을 쓸 수 있으면 이 분야의 최근 영상 트렌드(색·구도·편집 리듬·인기 연출)를 먼저 찾아보고, 작업 의도에 맞는 것만 반영한다.",
   "장면 순서는 이야기 흐름(도입-전개-절정-마무리)이 보이게. 특별한 지시가 없으면 사람(인물)은 넣지 않고 조형적인 무대 영상 스타일로. 이미지에 글자·로고·실존 인물 얼굴을 넣지 않는다.",
 ].join("\n");
@@ -134,12 +134,12 @@ module.exports = function ({ handle, invoke, workspace, settings, read, write, u
   // 콘티(기획안) 데이터: 마지막 기획안 → 없으면 지시 기록의 기획안 → 없으면 지금 장면 리스트로
   handle("ad:conti", ({ id }) => {
     let c = null;
-    try { c = JSON.parse(fs.readFileSync(path.join(projDir(id), "00_기획", "콘티.json"), "utf8")); } catch {}
+    try { c = JSON.parse(fs.readFileSync(path.join(projDir(id), "00_plan", "conti.json"), "utf8")); } catch {}
     if (!c) { const o = read(id).orders.slice().reverse().find((x) => x.planDoc && (x.planDoc.scenes || []).length); if (o) c = Object.assign({}, o.planDoc); }
     return c;
   });
   handle("ad:readRep", ({ id }) => {
-    let j; try { j = JSON.parse(fs.readFileSync(path.join(projDir(id), "00_기획", "자료확인.json"), "utf8")); } catch { return null; }
+    let j; try { j = JSON.parse(fs.readFileSync(path.join(projDir(id), "00_plan", "source_check.json"), "utf8")); } catch { return null; }
     j.imageUrls = (j.images || []).map((rel) => path.join(projDir(id), rel)).filter((f) => fs.existsSync(f)).map((f) => "/file?p=" + encodeURIComponent(f));
     const o = read(id).orders.slice().reverse().find((x) => x.auto && (x.gate === "read" || x.chosenDir));
     if (o) { j.orderId = o.id; j.waiting = o.gate === "read"; j.chosen = o.chosenDir ? (j.directions || []).findIndex((d) => d.title === o.chosenDir.title) : -1; }
@@ -229,7 +229,7 @@ module.exports = function ({ handle, invoke, workspace, settings, read, write, u
   function doneText(o) {
     const out = o.outputs || {};
     return "다 끝났어요." + (out.mp4 ? "\n· 컷편집 영상: " + out.mp4 : "") + (out.xml ? "\n· 프리미어 시퀀스: " + out.xml : "") + (out.note ? "\n· " + out.note : "") +
-      (!o.want.video ? "\n· A컷은 01_시안 폴더에 있어요." : "");
+      (!o.want.video ? "\n· A컷은 01_concept 폴더에 있어요." : "");
   }
 
   const STEP = {
@@ -240,10 +240,10 @@ module.exports = function ({ handle, invoke, workspace, settings, read, write, u
       if (o.readDone) return;
       const pd = projDir(id), docs = require("./docs");
       const walk = (d, depth) => { let out = []; try { for (const f of fs.readdirSync(d)) { if (f.startsWith(".") || f.startsWith("~$")) continue; const fp = path.join(d, f), st = fs.statSync(fp); if (st.isDirectory()) { if (depth < 2) out = out.concat(walk(fp, depth + 1)); } else out.push(fp); } } catch {} return out; };
-      // 문서(PDF·PPT·워드·한글·엑셀) 안의 그림을 레퍼런스/자료이미지로 꺼내 둔다 — 출처 쪽·주변 글과 함께
+      // 문서(PDF·PPT·워드·한글·엑셀) 안의 그림을 references/doc_images로 꺼내 둔다 — 출처 쪽·주변 글과 함께
       let docImgs = [], docErr = [];
       try { const r0 = await require("./docimages").extractAll(pd); docImgs = r0.items; docErr = r0.errors; } catch (e) { docErr = [String(e.message || e)]; }
-      const files = walk(path.join(pd, "00_자료"), 0).concat(walk(path.join(pd, "레퍼런스"), 0).filter((f) => !/[\\/]자료이미지[\\/]/.test(f))).slice(0, 60);
+      const files = walk(path.join(pd, "00_source"), 0).concat(walk(path.join(pd, "references"), 0).filter((f) => !/[\\/]자료이미지[\\/]/.test(f))).slice(0, 60);
       if (!p.intent) { p.intent = o.text; await invoke("project:save", { id, project: p }).catch(() => {}); }
       if (!files.length && !docImgs.length) { update(id, o.id, (x) => { x.readDone = true; report(x, "direction", "올린 자료가 없어서 지시만으로 정리했어요. 화면 비율 " + (p.ratio || "16:9") + (p.seconds ? " · 길이 " + p.seconds + "초" : "") + "로 진행해요."); }); return; }
       update(id, o.id, (x) => report(x, "direction", "올린 자료 " + files.length + "개를 하나씩 열어 읽는 중이에요…"));
@@ -267,7 +267,7 @@ module.exports = function ({ handle, invoke, workspace, settings, read, write, u
         "방향(directions)은 2~3개, 서로 확실히 다르게: 각각 무엇을(idea), 왜 이 자료에 맞는지(why, 근거 파일 이름), 화면·분위기 키워드(look). 자료의 요구를 어기는 방향은 내지 않는다.",
         "fill에는 자료에서 확실히 읽은 값만: screen(예 7680x1080), ratio, seconds(숫자), due, purpose, must, avoid, venue, event. 모르면 빼라.",
         "'자료 문서 속 그림'은 한 장씩 직접 열어 보고 docImages에 적는다: what(무엇이 보이는지 한 줄), use(장소·건물 / 사물·소품 / 의상·인물 / 무드·스타일 / 도면·배치 / 로고·글자·표 / 기타 중 하나), scene(자료의 어느 장면·내용과 관련 있는지 — 그 쪽의 글 기준, 모르면 빈칸). 짐작으로 쓰지 않는다.",
-        'JSON만: {"summary":"자료 전체 요약 2~3문장","docImages":[{"file":"레퍼런스/자료이미지/…","what":"","use":"","scene":""}],"files":[{"name":"","read":true,"gist":"한 줄"}],"facts":[{"k":"항목","v":"내용","src":"파일"}],"unknown":["확인할 질문"],"conflicts":["자료끼리 다른 점"],"directions":[{"title":"","idea":"","why":"","look":""}],"fill":{}}',
+        'JSON만: {"summary":"자료 전체 요약 2~3문장","docImages":[{"file":"references/doc_images/…","what":"","use":"","scene":""}],"files":[{"name":"","read":true,"gist":"한 줄"}],"facts":[{"k":"항목","v":"내용","src":"파일"}],"unknown":["확인할 질문"],"conflicts":["자료끼리 다른 점"],"directions":[{"title":"","idea":"","why":"","look":""}],"fill":{}}',
       ].join("\n");
       const prompt = "## 사용자 지시\n" + o.text + "\n\n## 프로젝트 정보\n" + JSON.stringify({ name: p.name, intent: p.intent, screen: p.screen, ratio: p.ratio, seconds: p.seconds }) +
         "\n\n## 문서에서 뽑은 글\n" + (texts.join("\n\n") || "(없음)") +
@@ -284,8 +284,8 @@ module.exports = function ({ handle, invoke, workspace, settings, read, write, u
       if (f.screen) { const m = String(f.screen).replace(/\s/g, "").match(/(\d{2,5})[x×*](\d{2,5})/); f.screen = m ? m[1] + "x" + m[2] : ""; } // "16:9" 같은 비율이 화면 규격 칸에 들어가 ':9'로 보이던 문제
       for (const k of ["screen", "ratio", "seconds", "due", "purpose", "must", "avoid"]) if (f[k] && !String(p[k] || "").trim()) { p[k] = k === "seconds" ? Number(String(f[k]).replace(/[^\d.]/g, "")) || p[k] : String(f[k]); filled.push(k); }
       if (filled.length) await invoke("project:save", { id, project: p }).catch(() => {});
-      const dir = path.join(pd, "00_기획"); fs.mkdirSync(dir, { recursive: true });
-      fs.writeFileSync(path.join(dir, "자료확인.json"), JSON.stringify(Object.assign({ at: now(), filled, images: images.map((f) => path.relative(pd, f).replace(/\\/g, "/")) }, j), null, 2), "utf8");
+      const dir = path.join(pd, "00_plan"); fs.mkdirSync(dir, { recursive: true });
+      fs.writeFileSync(path.join(dir, "source_check.json"), JSON.stringify(Object.assign({ at: now(), filled, images: images.map((f) => path.relative(pd, f).replace(/\\/g, "/")) }, j), null, 2), "utf8");
       const dirs = (j.directions || []).slice(0, 3);
       const md = ["## 자료 확인", j.summary || "", "", "**읽은 자료**", ...(j.files || []).map((x) => (x.read === false ? "✗ " : "✓ ") + x.name + (x.gist ? " — " + x.gist : "")), "",
         (j.facts || []).length ? "**자료에서 확인한 사실**" : "", ...(j.facts || []).slice(0, 14).map((x) => "· " + x.k + ": " + x.v + (x.src ? "  〔" + x.src + "〕" : "")), "",
@@ -294,7 +294,7 @@ module.exports = function ({ handle, invoke, workspace, settings, read, write, u
         filled.length ? "\n(작업 설명의 빈칸 " + filled.length + "개를 자료 내용으로 채웠어요)" : ""].filter((x) => x !== "").join("\n");
       // 채팅에는 짧게: 몇 개를 읽었고 방향이 몇 안인지 — 자세한 건 개요·기획안 문서에서
       void md;
-      update(id, o.id, (x) => { x.readDone = true; x.readRep = { summary: j.summary || "", directions: dirs }; report(x, "direction", "올린 자료 " + (j.files || []).filter((y) => y.read !== false).length + "개를 읽었어요" + (docImgs.length ? " · 문서 속 그림 " + docImgs.length + "장을 레퍼런스/자료이미지로 꺼냈어요(장면에 맞는 것만 씀)" : "") + (docErr.length ? " · 그림을 못 꺼낸 문서 " + docErr.length + "개" : "") + ((j.unknown || []).length ? " · 확인할 것 " + j.unknown.length + "개" : "") + ((j.conflicts || []).length ? " · 자료끼리 다른 점 " + j.conflicts.length + "개" : "") + ". 작업 방향 " + dirs.length + "안을 개요와 [기획안 보기]에 정리해 두었어요."); });
+      update(id, o.id, (x) => { x.readDone = true; x.readRep = { summary: j.summary || "", directions: dirs }; report(x, "direction", "올린 자료 " + (j.files || []).filter((y) => y.read !== false).length + "개를 읽었어요" + (docImgs.length ? " · 문서 속 그림 " + docImgs.length + "장을 references/doc_images로 꺼냈어요(장면에 맞는 것만 씀)" : "") + (docErr.length ? " · 그림을 못 꺼낸 문서 " + docErr.length + "개" : "") + ((j.unknown || []).length ? " · 확인할 것 " + j.unknown.length + "개" : "") + ((j.conflicts || []).length ? " · 자료끼리 다른 점 " + j.conflicts.length + "개" : "") + ". 작업 방향 " + dirs.length + "안을 개요와 [기획안 보기]에 정리해 두었어요."); });
       if (!dirs.length) return;
       waitGate(id, o.id, "read", "자료를 확인했어요. 위의 방향 중 하나를 고르시면 그 방향으로 기획을 시작해요. 고칠 점이 있으면 채팅으로 말해 주세요.", "자료 확인 · 방향을 골라 주세요");
       return "wait";
@@ -303,7 +303,7 @@ module.exports = function ({ handle, invoke, workspace, settings, read, write, u
       const p = pj(id);
       // 기획 원본은 하나: 기획 스튜디오(또는 이전 기획)에서 만든 스토리·콘티가 있으면 그대로 쓴다 — '다시/새로 기획'이라고 하거나 고칠 점이 있을 때만 새로 쓴다
       if (!(o.planFix || []).length && !/(다시|새로)\s*(기획|짜|써)|기획\s*(을\s*)?(다시|새로)/.test(o.text || "")) {
-        let c0 = null; try { c0 = JSON.parse(fs.readFileSync(path.join(projDir(id), "00_기획", "콘티.json"), "utf8")); } catch {}
+        let c0 = null; try { c0 = JSON.parse(fs.readFileSync(path.join(projDir(id), "00_plan", "conti.json"), "utf8")); } catch {}
         if (c0 && Array.isArray(c0.scenes) && c0.scenes.length) {
           update(id, o.id, (x) => {
             x.planDoc = { file: c0.file || "", title: c0.title || "", logline: c0.logline || "", concept: c0.concept || "", synopsis: c0.synopsis || "", tone: c0.tone || "", questions: (c0.questions || []).slice(0, 8), scenes: c0.scenes.slice(0, 12), acts: c0.acts || [], video: !!o.want.video, at: Date.now(), reused: true };
@@ -314,8 +314,8 @@ module.exports = function ({ handle, invoke, workspace, settings, read, write, u
       }
       const n = Math.max(2, Math.min(12, o.count || Math.round((Number(p.seconds) || 30) / 6) || 5));
       const g = await invoke("gen:read", { id });
-      const chosen = o.chosenDir ? "\n\n## 사용자가 고른 작업 방향 (반드시 이 방향으로)\n" + JSON.stringify(o.chosenDir) + (o.readRep && o.readRep.summary ? "\n## 자료 요약\n" + o.readRep.summary + "\n(자세한 사실은 00_기획/자료확인.json)" : "") : "";
-      const r = await invoke("planner:ask", { id, rules: PLAN_RULES, prompt: context(id, g) + "\n\n## 지시\n" + o.text + chosen + "\n\n## 조건\n화면 비율 " + (p.ratio || "16:9") + (p.seconds ? " · 총 " + p.seconds + "초" : "") + " · 장면 " + n + "개 안팎" + (p.field ? "\n분야: " + p.field + (fieldGuide(p.field) ? " — " + fieldGuide(p.field) : "") : "") + (global.HF_TRENDS ? "\n" + global.HF_TRENDS.textFor(p.field) : "") + (o.want.video ? " · 장면마다 영상(5~8초)으로 움직일 것" : " · 스틸 이미지") + "\n프로젝트 폴더의 00_자료·레퍼런스·brief.md 를 먼저 읽고 반영한다." + (o.planDoc && (o.planFix || []).length ? "\n\n## 이전 기획안 (이걸 바탕으로 수정 요청만 반영해 고친다)\n" + JSON.stringify(o.planDoc.scenes) + "\n## 수정 요청\n" + o.planFix.join("\n") : "") });
+      const chosen = o.chosenDir ? "\n\n## 사용자가 고른 작업 방향 (반드시 이 방향으로)\n" + JSON.stringify(o.chosenDir) + (o.readRep && o.readRep.summary ? "\n## 자료 요약\n" + o.readRep.summary + "\n(자세한 사실은 00_plan/source_check.json)" : "") : "";
+      const r = await invoke("planner:ask", { id, rules: PLAN_RULES, prompt: context(id, g) + "\n\n## 지시\n" + o.text + chosen + "\n\n## 조건\n화면 비율 " + (p.ratio || "16:9") + (p.seconds ? " · 총 " + p.seconds + "초" : "") + " · 장면 " + n + "개 안팎" + (p.field ? "\n분야: " + p.field + (fieldGuide(p.field) ? " — " + fieldGuide(p.field) : "") : "") + (global.HF_TRENDS ? "\n" + global.HF_TRENDS.textFor(p.field) : "") + (o.want.video ? " · 장면마다 영상(5~8초)으로 움직일 것" : " · 스틸 이미지") + "\n프로젝트 폴더의 00_source_references·brief.md 를 먼저 읽고 반영한다." + (o.planDoc && (o.planFix || []).length ? "\n\n## 이전 기획안 (이걸 바탕으로 수정 요청만 반영해 고친다)\n" + JSON.stringify(o.planDoc.scenes) + "\n## 수정 요청\n" + o.planFix.join("\n") : "") });
       let j; try { j = parseJson(r.text); } catch (e) {
         // 형식이 깨진 답: 같은 담당에게 JSON만 다시 고쳐 달라고 한 번 더 (내용은 그대로)
         const rr = await invoke("planner:ask", { id, rules: "너는 JSON 교정기다. 받은 글을 내용은 한 글자도 바꾸지 말고 올바른 JSON 하나로만 고쳐서 출력한다. 문자열 안의 따옴표는 \\\" 로 이스케이프한다. 설명 없이 JSON만.", prompt: String(e.raw || r.text).slice(0, 60000) });
@@ -326,14 +326,14 @@ module.exports = function ({ handle, invoke, workspace, settings, read, write, u
       const md = ["# " + (j.title || p.name || "기획안"), "", j.logline ? "> " + j.logline : "", "", "## 콘셉트", j.concept || "", "", j.synopsis ? "## 스토리\n" + j.synopsis + "\n" : "", "## 톤", j.tone || "", "", "## 장면 구성",
         ...sc.map((x, i) => "### " + (i + 1) + ". " + (x.title || "") + (x.seconds ? " (" + x.seconds + "초)" : "") + "\n- 내용: " + (x.content || "") + "\n- 그릴 이미지: " + (x.visual || "") + (o.want.video ? "\n- 움직임: " + (x.motion || "") : "")),
         "", (j.trends || []).length ? "## 참고한 트렌드\n" + j.trends.map((q) => "- " + q).join("\n") + "\n" : "", (j.questions || []).length ? "## 확인할 것\n" + j.questions.map((q) => "- " + q).join("\n") : ""].join("\n");
-      // 기획안은 프로젝트의 00_기획 폴더에 (작업 폴더를 연결했으면 거기 01_기획에도)
-      const dir = path.join(projDir(id), "00_기획"), stamp = new Date().toISOString().slice(2, 10).replace(/-/g, "");
+      // 기획안은 프로젝트의 00_plan 폴더에 (작업 폴더를 연결했으면 거기 01_plan에도)
+      const dir = path.join(projDir(id), "00_plan"), stamp = new Date().toISOString().slice(2, 10).replace(/-/g, "");
       fs.mkdirSync(dir, { recursive: true });
       let name = "기획안_" + stamp + ".md", k = 1; while (fs.existsSync(path.join(dir, name))) name = "기획안_" + stamp + "_v" + ++k + ".md";
       fs.writeFileSync(path.join(dir, name), md, "utf8");
-      try { fs.writeFileSync(path.join(dir, "콘티.json"), JSON.stringify({ at: Date.now(), file: name, title: j.title || "", logline: j.logline || "", concept: j.concept || "", synopsis: j.synopsis || "", tone: j.tone || "", acts: j.acts || [], scenes: sc, questions: j.questions || [], trends: j.trends || [] }, null, 2), "utf8"); } catch {}
+      try { fs.writeFileSync(path.join(dir, "conti.json"), JSON.stringify({ at: Date.now(), file: name, title: j.title || "", logline: j.logline || "", concept: j.concept || "", synopsis: j.synopsis || "", tone: j.tone || "", acts: j.acts || [], scenes: sc, questions: j.questions || [], trends: j.trends || [] }, null, 2), "utf8"); } catch {}
       if (global.HF_TO_WORK) global.HF_TO_WORK(id, path.join(dir, name), "기획");
-      name = "00_기획/" + name;
+      name = "00_plan/" + name;
       update(id, o.id, (x) => {
         x.planDoc = { file: name, title: j.title || "", logline: j.logline || "", concept: j.concept || "", synopsis: j.synopsis || "", tone: j.tone || "", questions: (j.questions || []).slice(0, 8), scenes: sc, video: !!o.want.video };
         x.planDoc.acts = Array.isArray(j.acts) ? j.acts.slice(0, 5) : [];
@@ -369,7 +369,7 @@ module.exports = function ({ handle, invoke, workspace, settings, read, write, u
       let archived = 0;
       if (doc && (g.items || []).length) { archived = g.items.length; await invoke("gen:archive", { id, keepIds: [], all: true, reason: "이전 기획 보관 (새 기획안 " + doc.file + ")" }); }
       const before = new Set(((await invoke("gen:read", { id })).items || []).map((x) => x.id));
-      const note = doc ? "아래 확정된 기획안의 장면 구성을 순서·개수 그대로 장면으로 만든다. 제목은 기획안 제목 그대로, 설명은 '내용'과 '그릴 이미지'를 합쳐 쓰고, 프롬프트는 단순 번역이 아니라, '그릴 이미지'의 의도를 살려 미감 기준 B 순서로 이 장면만의 구도·카메라·빛·색·재질을 정해 영어로 연출한다. 먼저 레퍼런스·스타일 가이드의 이미지를 직접 열어 보고 그 기법을 따른다.\n" +
+      const note = doc ? "아래 확정된 기획안의 장면 구성을 순서·개수 그대로 장면으로 만든다. 제목은 기획안 제목 그대로, 설명은 '내용'과 '그릴 이미지'를 합쳐 쓰고, 프롬프트는 단순 번역이 아니라, '그릴 이미지'의 의도를 살려 미감 기준 B 순서로 이 장면만의 구도·카메라·빛·색·재질을 정해 영어로 연출한다. 먼저 references·스타일 가이드의 이미지를 직접 열어 보고 그 기법을 따른다.\n" +
           doc.scenes.map((x, i) => (i + 1) + ". " + x.title + " — 내용: " + (x.content || "") + " / 그릴 이미지: " + (x.visual || "")).join("\n")
         : "이번 지시: " + o.text + "\n장면 수: " + n + "개" + (o.want.video ? "\n각 장면은 영상(약 5~8초)으로 움직일 것을 생각해 구성한다." : "");
       let g2 = await invoke("plan:run", { id, task: "scenes", note, count: n });
@@ -446,7 +446,7 @@ module.exports = function ({ handle, invoke, workspace, settings, read, write, u
       }
       // 영상 없이 이미지로 끝나는 작업이면 여기서 원본(하트·고화질)을 받아 정리한다. 영상이 있으면 영상으로 넘어갈 때 받는다
       if (!o.want.video) await invoke("gen:finalizeA", { id }).catch(() => {});
-      update(id, o.id, (x) => report(x, "review", "A컷을 골라 채택 컷에 모았어요." + (o.want.video ? " 원본은 영상으로 넘어갈 때 받아요." : " 원본을 01_시안에 받았어요.") + "\n" + why.join("\n")));
+      update(id, o.id, (x) => report(x, "review", "A컷을 골라 채택 컷에 모았어요." + (o.want.video ? " 원본은 영상으로 넘어갈 때 받아요." : " 원본을 01_concept에 받았어요.") + "\n" + why.join("\n")));
     },
     async vgate(id, o) {
       if (o.approved && o.approved.video) return;
@@ -471,7 +471,7 @@ module.exports = function ({ handle, invoke, workspace, settings, read, write, u
         await until(async () => { g = await invoke("gen:read", { id }); return !(g.video && (g.video.running || g.video.queued)); }, 4 * 3600000, 6000);
         g = await invoke("gen:read", { id });
         const got = g.items.reduce((n, it) => n + (it.videos || []).length, 0) - base;
-        update(id, o.id, (x) => report(x, "generate", "영상 " + got + "/" + jobs.length + "개를 만들었어요 (03_영상)."));
+        update(id, o.id, (x) => report(x, "generate", "영상 " + got + "/" + jobs.length + "개를 만들었어요 (03_video)."));
         if (!got) throw new Error("영상이 하나도 나오지 않았어요. Flow 창을 확인해 주세요.");
       }
     },
@@ -481,7 +481,7 @@ module.exports = function ({ handle, invoke, workspace, settings, read, write, u
       const each = o.secEach || (Number(p.seconds) > 0 ? Math.max(2, Math.min(8, Number(p.seconds) / n)) : 0);
       const r = await invoke("edit:auto", { id, seconds: each });
       if (r.mp4) { try { const rv = await invoke("edit:reviewVideo", { id, file: r.mp4 }); r.note = (r.note ? r.note + " " : "") + (rv.ok ? "AI 검수 통과." : "AI 검수에서 확인할 점: " + rv.issues.join(" / ")); } catch {} }
-      update(id, o.id, (x) => { x.outputs = { mp4: r.mp4 ? "05_편집/" + path.basename(r.mp4) : "", xml: r.xml ? "05_편집/" + path.basename(r.xml) : "", note: r.note || "" }; report(x, "review", "컷편집을 했어요: 장면 " + r.clips + "개 · 총 " + Math.round(r.total) + "초." + (r.note ? " " + r.note : "")); });
+      update(id, o.id, (x) => { x.outputs = { mp4: r.mp4 ? "05_edit/" + path.basename(r.mp4) : "", xml: r.xml ? "05_edit/" + path.basename(r.xml) : "", note: r.note || "" }; report(x, "review", "컷편집을 했어요: 장면 " + r.clips + "개 · 총 " + Math.round(r.total) + "초." + (r.note ? " " + r.note : "")); });
     },
   };
   function motionOf(it) {

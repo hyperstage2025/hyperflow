@@ -1,7 +1,7 @@
 // 함께 작업 + 파일 보내기
 // 1) 팀 공개 프로젝트: 프로젝트 폴더를 회사 공유 폴더(teamRoot/프로젝트)로 옮겨 팀원 모두 같은 파일로 작업한다.
 //    제작리스트의 상태·담당·마감·메모와 댓글은 팀 서버로도 동기화해 사무실 밖(휴대폰)에서도 보고 고칠 수 있다.
-//    밖에서 고친 내용은 팀 서버에 rev 번호로 쌓이고, 그 프로젝트 파일을 열 수 있는 PC가 제작리스트.json 에 넣는다.
+//    밖에서 고친 내용은 팀 서버에 rev 번호로 쌓이고, 그 프로젝트 파일을 열 수 있는 PC가 worklist.json 에 넣는다.
 // 2) 파일 보내기(에어드롭처럼): 받는 사람이 수락하면 팀 서버를 거쳐 바로 전송한다(서버에는 남지 않음).
 //    상대 PC가 꺼져 있으면 공유 폴더에 놓아두고 메신저로 알려 준다.
 const fs = require("fs");
@@ -25,7 +25,7 @@ module.exports = function collab({ handle, progress, workspace, settings, platfo
   const team = () => new Promise((r) => { let done = false; process.emit("hs-team-me", (me, users) => { done = true; r({ me, users: users || [] }); }); if (!done) setTimeout(() => r({ me: null, users: [] }), 0); });
   const buffered = () => new Promise((r) => { let v = 0; process.emit("hs-team-buffered", (n) => { v = n; }); r(v); });
   const ws = () => { try { return workspace(); } catch { return null; } };
-  const planFile = (w, id) => path.join(w.projDir(id), "제작리스트.json");
+  const planFile = (w, id) => path.join(w.projDir(id), "worklist.json");
   const emit = (o) => progress(Object.assign({ type: "projects" }, o));
 
   // ---------- 팀 서버 보드 → 밖에서 고친 제작리스트를 파일에 넣기 ----------

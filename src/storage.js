@@ -1,6 +1,6 @@
 // 저장 공간 정리 — 작업하다 보면 PC에 쌓이는 것들을 한 화면에서 보고 지운다.
 //   임시 파일 · 휴지통(이미지·영상) · 진단 기록 · 오래된 후보(좋음·채택 아닌 것) · 브라우저 캐시(로그인은 그대로)
-// 지우지 않는 것: 채택 컷(01_시안) · 채택/좋음 영상 · 05_편집 · 자료·레퍼런스 · Flow 로그인(쿠키)
+// 지우지 않는 것: 채택 컷(01_concept) · 채택/좋음 영상 · 05_edit · 자료·references · Flow 로그인(쿠키)
 const fs = require("fs");
 const path = require("path");
 const os = require("os");
@@ -42,14 +42,14 @@ module.exports = function ({ handle, workspace, invoke, progress }) {
     const limit = Date.now() - OLD_DAYS * 86400000;
     for (const p of list) {
       const dir = ws.projDir(p.id);
-      for (const t of [path.join(dir, "04_생성", "_휴지통"), path.join(dir, "03_영상", "_휴지통")]) if (fs.existsSync(t)) out.trash.push({ id: p.id, name: p.name, path: t });
-      const dg = path.join(dir, "04_생성", "_진단"); if (fs.existsSync(dg)) out.diag.push({ id: p.id, name: p.name, path: dg });
+      for (const t of [path.join(dir, "04_generate", "_trash"), path.join(dir, "03_video", "_trash")]) if (fs.existsSync(t)) out.trash.push({ id: p.id, name: p.name, path: t });
+      const dg = path.join(dir, "04_generate", "_diagnostics"); if (fs.existsSync(dg)) out.diag.push({ id: p.id, name: p.name, path: dg });
       try {
         const g = await invoke("gen:read", { id: p.id });
         const picks = [];
         for (const it of g.items || []) for (const r of it.results || []) {
           if (r.liked || r.aFile || r.hearted || !r.file) continue;
-          const f = path.join(dir, "04_생성", r.file);
+          const f = path.join(dir, "04_generate", r.file);
           try { if (fs.statSync(f).mtimeMs < limit) picks.push({ itemId: it.id, mediaId: r.mediaId, file: f }); } catch {}
         }
         if (picks.length) out.old.push({ id: p.id, name: p.name, picks });
@@ -95,7 +95,7 @@ module.exports = function ({ handle, workspace, invoke, progress }) {
     if (keys.has("trash")) {
       for (const x of (await projItems()).trash) {
         const s = sizeOf(x.path);
-        if (/04_생성/.test(x.path)) { try { await invoke("gen:trashEmpty", { id: x.id }); } catch {} }
+        if (/04_generate/.test(x.path)) { try { await invoke("gen:trashEmpty", { id: x.id }); } catch {} }
         rm(x.path); freed += s;
       }
     }

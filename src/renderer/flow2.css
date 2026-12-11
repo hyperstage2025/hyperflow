@@ -171,7 +171,7 @@ progress.rs-bar::-webkit-progress-bar{background:#2a2d37;border-radius:2px}
 progress.rs-bar::-webkit-progress-value{background:#8b9bff;border-radius:2px}
 progress.rs-bar.amber::-webkit-progress-value{background:#f2b14c}
 .rs-link{color:#aeb8ff;cursor:pointer;text-decoration:underline}
-/* ===== 팀 허브 · HYPER FACTORY — 한 화면에 꽉 차게 (페이지 스크롤 없음) ===== */
+/* ===== 팀 허브 · HYPER MATE — 한 화면에 꽉 차게 (페이지 스크롤 없음) ===== */
 #main.fit { overflow: hidden; padding: 16px 20px; display: flex; flex-direction: column; }
 #main.fit > .hubx { flex: 1; min-height: 0; max-width: none; }
 .hubx { display: flex; flex-direction: column; gap: 12px; height: 100%; min-height: 0; }
@@ -219,7 +219,7 @@ progress.rs-bar.amber::-webkit-progress-value{background:#f2b14c}
 .hx-msg #tdock .tlist, .hx-msg #tdock .tmsgs { flex: 1; min-height: 0; overflow: auto; }
 @media (max-width: 1100px) { .hx-floor { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr); } .hx-side { display: none; } .hx-kan { grid-template-columns: repeat(3, minmax(0, 1fr)); } .hx-col { height: 96px; } }
 .hx-ch .en{font-size:9.5px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0}
-/* HYPER FACTORY 앱 모드: 왼쪽 메뉴 없이 팀 스튜디오만 */
+/* HYPER MATE 앱 모드: 왼쪽 메뉴 없이 팀 스튜디오만 */
 html.app-factory #side { display: none; }
 html.app-factory #main.fit { padding: 18px 24px; }
 html.app-factory body { background: #0d0e11; }
@@ -525,7 +525,7 @@ html.shell-win body, html.shell-mac body { overscroll-behavior: none; }
 /* 창 버튼(오른쪽 위)과 겹치지 않게: 윈도우 앱에서는 본문 위쪽을 띄운다 */
 html.shell-win:not(.app-factory) #main { padding-top: 52px !important; }
 html.shell-win.app-factory .fxtop { padding-right: 132px !important; }
-/* 하이퍼 팩토리 현황판: 어떤 창 크기에서도 공장 화면이 빈틈 없이 채워 보이게 */
+/* 하이퍼 메이트 현황판: 어떤 창 크기에서도 공장 화면이 빈틈 없이 채워 보이게 */
 .hx-kan { grid-template-columns: repeat(5, minmax(0, 1fr)); }
 .hx-col { height: auto; min-height: 96px; max-height: 128px; }
 .hx-col .hx-ch .en { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }

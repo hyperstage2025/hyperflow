@@ -1,4 +1,4 @@
-/* 팀 보드 — 하이퍼 팩토리 안: 캘린더 · 예약 지시 · 요청 보드 · 팀 프로덕션(공개/비공개) */
+/* 팀 보드 — 하이퍼 메이트 안: 캘린더 · 예약 지시 · 요청 보드 · 팀 프로덕션(공개/비공개) */
 /* global S, TM, ACT, esc, ico, btn, call, toast, render, dialogBox, closeDialog, tmUser, av, saveProject */
 (function () {
   const BD = (window.BD = { tab: "cal", month: "", wcat: "물품" });
@@ -76,7 +76,9 @@
   // 팀 프로덕션 탭은 collab.js 가 그린다 (함께 작업)
   const projHtml = () => (window.collabHtml ? window.collabHtml() : "");
   window.boardHtml = function () {
-    const tabs = [["cal", "일정"], ["note", "예약 지시"], ["wish", "요청 보드"], ["proj", "팀 프로덕션"]];
+    // 하이퍼 메이트: 예약 지시 · 물품 요청은 '내 메이트' 대화로 (따로 탭 없음) — 여기엔 일정 · 팀 프로덕션만
+    const tabs = window.HF_APP === "factory" ? [["cal", "일정"], ["proj", "팀 프로덕션"]] : [["cal", "일정"], ["note", "예약 지시"], ["wish", "요청 보드"], ["proj", "팀 프로덕션"]];
+    if (window.HF_APP === "factory" && (BD.tab === "note" || BD.tab === "wish")) BD.tab = "cal";
     const head = '<div class="btabs">' + tabs.map(([k, l]) => '<button class="' + (BD.tab === k ? "on" : "") + '" data-act="bdTab" data-t="' + k + '">' + l + (k === "note" && on() && B().notes.some((n) => !n.sent) ? " <i>" + B().notes.filter((n) => !n.sent).length + "</i>" : "") + "</button>").join("") + "</div>";
     if (!on() && BD.tab !== "cal") return '<div id="tboard">' + head + '<div class="card muted">팀 메신저에 들어가면 예약 지시·요청 보드·팀 프로덕션을 함께 써요.</div></div>';
     const body = BD.tab === "note" ? notesHtml() : BD.tab === "wish" ? wishHtml() : BD.tab === "proj" ? projHtml() : calHtml();

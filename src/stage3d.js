@@ -1,14 +1,14 @@
 // 무대 3D: 무대 도면(DXF · DWG)을 읽어 레이어마다 역할(무대·LED·벽·트러스·객석)을 정하고 3D로 세운다.
 //  - DWG는 이 PC의 무료 변환기(ODA File Converter, 없으면 LibreDWG dwg2dxf)로 DXF로 바꿔서 읽는다.
 //  - 결과: 앱 화면의 3D 미리보기, OBJ(블렌더용) · DAE(스케치업용) 파일, 블렌더(.blend) 파일(블렌더가 있으면).
-//  - AI 렌더: 화면에서 잡은 흰색 3D 장면을 레퍼런스로 Flow(나노바나나)에 보내 조명이 들어간 무대 이미지로 (승인 후에만).
-// 프로젝트 폴더/06_무대3D 에 모두 저장한다. 원본 파일은 고치지 않는다.
+//  - AI 렌더: 화면에서 잡은 흰색 3D 장면을 references로 Flow(나노바나나)에 보내 조명이 들어간 무대 이미지로 (승인 후에만).
+// 프로젝트 폴더/06_stage3d 에 모두 저장한다. 원본 파일은 고치지 않는다.
 const fs = require("fs");
 const os = require("os");
 const path = require("path");
 const { spawn, spawnSync } = require("child_process");
 
-const DIR = "06_무대3D";
+const DIR = "06_stage3d";
 const ROLES = ["stage", "led", "wall", "truss", "seat", "drape", "line", "ignore"];
 const ROLE_KO = { stage: "무대", led: "LED", wall: "벽", truss: "트러스", seat: "객석", drape: "막 (다리막·머리막)", line: "참고선", ignore: "숨김" };
 const DEF_PARAMS = { units: "auto", stageH: 1.0, ledBottom: 1.0, ledH: 4.0, ledT: 0.15, wallH: 6.0, wallT: 0.2, trussH: 7.0, trussS: 0.4, seatH: 0.45, fixtureGap: 2.0, drapeTop: 0, borderDrop: 1.8, yaw: 0, realWidth: 0, materials: {} };
@@ -685,7 +685,7 @@ const PLAN_RULES = [
 module.exports = function register({ handle, workspace, progress, invoke }) {
   const projDir = (id) => workspace().projDir(id);
   const sDir = (id, sub) => { const d = path.join(projDir(id), DIR, sub || ""); fs.mkdirSync(d, { recursive: true }); return d; };
-  const stateFile = (id) => path.join(sDir(id), "무대3D.json");
+  const stateFile = (id) => path.join(sDir(id), "stage3d.json");
   const fileUrl = (p) => "/file?p=" + encodeURIComponent(p) + "&t=" + Math.floor(fs.statSync(p).mtimeMs);
   const cache = new Map(); // dxf 경로 → {flat, header}
 
@@ -710,7 +710,7 @@ module.exports = function register({ handle, workspace, progress, invoke }) {
 
   handle("s3d:read", ({ id }) => view(id));
 
-  // 도면 넣기: 업로드된 파일 → 06_무대3D/원본 (DWG면 DXF로 변환)
+  // 도면 넣기: 업로드된 파일 → 06_stage3d/원본 (DWG면 DXF로 변환)
   handle("s3d:import", async ({ id, file }) => {
     const up = path.resolve(String(file || ""));
     if (!fs.existsSync(up)) throw new Error("올린 파일을 찾을 수 없습니다.");
@@ -920,7 +920,7 @@ module.exports = function register({ handle, workspace, progress, invoke }) {
     return { path: path.join(d, n), view: view(id) };
   });
 
-  // 앱 안 조명 렌더(three.js) 저장 → 06_무대3D/렌더
+  // 앱 안 조명 렌더(three.js) 저장 → 06_stage3d/렌더
   handle("s3d:saveRender", ({ id, file, name }) => {
     const up = path.resolve(String(file || ""));
     if (!fs.existsSync(up)) throw new Error("렌더 파일을 찾을 수 없습니다.");
@@ -932,11 +932,11 @@ module.exports = function register({ handle, workspace, progress, invoke }) {
   // 높이·조명 간격·방향만 바꿔 저장 (다시 세우지 않고)
   handle("s3d:setParams", ({ id, params }) => { const st = readState(id); st.params = Object.assign({}, st.params || {}, params || {}); writeState(id, st); return true; });
 
-  // AI 렌더: 캡처를 레퍼런스로 Flow(나노바나나 2.1)에서 한 장 (승인 후에만)
+  // AI 렌더: 캡처를 references로 Flow(나노바나나 2.1)에서 한 장 (승인 후에만)
   handle("s3d:render", async ({ id, shot, prompt, approved, tool }) => {
     if (!approved) throw new Error("생성 승인이 확인되지 않았습니다.");
     const ref = path.resolve(String(shot || ""));
-    if (!ref.startsWith(path.join(projDir(id), DIR) + path.sep) || !fs.existsSync(ref)) throw new Error("레퍼런스 캡처를 찾을 수 없습니다.");
+    if (!ref.startsWith(path.join(projDir(id), DIR) + path.sep) || !fs.existsSync(ref)) throw new Error("references 캡처를 찾을 수 없습니다.");
     const providers = require("./providers");
     const p = providers.get(tool === "gemini" ? "gemini" : "flow");
     const out = await p.image({}, { prompt, refs: [ref], projectId: id, ratio: "16:9" }, (m) => progress(m));

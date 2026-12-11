@@ -58,6 +58,23 @@ jobs:
           name: HyperFlow-mac
           path: dist/*-pkg.zip
           retention-days: 90
+      # 하이퍼 메이트(팀 메신저) — 따로 설치되는 별개 앱
+      - run: npx electron-builder --config build/mate.config.js --mac dir --arm64 --x64 -c.mac.identity=- -c.mac.hardenedRuntime=false --publish never
+        env:
+          CSC_IDENTITY_AUTO_DISCOVERY: "false"
+      - name: 하이퍼 메이트 설치 프로그램(.pkg)
+        run: |
+          export PATH="$(brew --prefix cpio)/bin:$PATH" MKBOM="$RUNNER_TEMP/mkbom.sh" PKG_APP_NAME=HyperMate PKG_APP_ID=kr.hyperstage.hypermate PKG_TITLE="하이퍼 메이트"
+          VER=$(node -p "require('./package.json').version")
+          python3 build/macpkg/make_pkg.py "$VER" "$(ls -d dist-mate/mac-arm64/*.app | head -1)" - "dist-mate/HyperMate-mac-AppleSilicon-$VER.pkg"
+          python3 build/macpkg/make_pkg.py "$VER" - "$(ls -d dist-mate/mac/*.app | head -1)" "dist-mate/HyperMate-mac-Intel-$VER.pkg"
+          (cd dist-mate && for f in HyperMate-mac-*-$VER.pkg; do ditto -c -k --sequesterRsrc "$f" "${f%.pkg}-pkg.zip"; done)
+          ls -la dist-mate
+      - uses: actions/upload-artifact@v4
+        with:
+          name: HyperMate-mac
+          path: dist-mate/*-pkg.zip
+          retention-days: 90
 
   win:
     runs-on: windows-latest
@@ -71,6 +88,12 @@ jobs:
         with:
           name: HyperFlow-win
           path: dist/*.exe
+          retention-days: 90
+      - run: npx electron-builder --config build/mate.config.js --win nsis --x64 --publish never
+      - uses: actions/upload-artifact@v4
+        with:
+          name: HyperMate-win
+          path: dist-mate/*.exe
           retention-days: 90
 
   release:

@@ -1,4 +1,4 @@
-/* hyperfactory — 메신저형 작은 창 (카카오톡처럼 한쪽에 띄워 두기). 홈(오늘의 공장) · 대화(팀 메신저) · 설정 */
+/* hypermate — 메신저형 작은 창 (카카오톡처럼 한쪽에 띄워 두기). 홈(오늘의 공장) · 대화(팀 메신저) · 설정 */
 /* global S, TM, ACT, esc, render, call, toast, avatarSvg, presenceOf, STATUS_LABEL, teamOpen, renderDrawer, teamPicker, hfLogo, hfWord */
 (function () {
   if (window.HF_APP !== "factory") return;
@@ -37,7 +37,7 @@
       '<div class="fxrow" data-act="fxOpen" data-id="all"><span class="fxav all">🏭</span><div class="fxt"><b>전체방</b><span>팀 모두에게</span></div>' + (TM.unread.all ? "<em>" + TM.unread.all + "</em>" : "") + "</div>" +
       users.filter((u) => u.id !== TM.me.id).map(row).join("");
   }
-  // 원래 하이퍼 팩토리의 공장 화면 — 좁은 창에서도 같은 비율 그대로 줄여서 보여 준다
+  // 원래 하이퍼 메이트의 공장 화면 — 좁은 창에서도 같은 비율 그대로 줄여서 보여 준다
   function scene() {
     if (typeof teamFactory !== "function") return "";
     let h = ""; try { h = teamFactory({ global: true }); } catch { return ""; }
@@ -102,7 +102,7 @@
     return '<div class="fx2-lh"><b>대화</b><span class="sp"></span></div>' +
       '<label class="fx2-q">' + ic2("search") + '<input id="fx2Q" placeholder="이름 · 대화 검색" value="' + esc(FX.q || "") + '"></label>' +
       (working.length ? '<div class="fx2-work"><span>지금 작업 중</span>' + working.slice(0, 6).map((u) => '<button class="fx2-wa" data-act="fxOpen" data-id="' + (u.id === TM.me.id ? "all" : u.id) + '" title="' + esc(u.name + " · " + (((TM.work || {})[u.id] || {}).name || "")) + '">' + avatarSvg(u.avatar, "happy") + "<i></i></button>").join("") + "</div>" : "") +
-      '<div class="fx2-pin' + (FX.room === "ad" ? " act" : "") + '" data-act="fxRoom" data-r="ad"><span class="fx2-pav">' + hfLogo(30, "flow") + '</span><div class="tr-t"><b>플로우 데스크 <em>고정</em></b><span>지시 · 보고 · 승인 — 하이퍼 플로우와 같은 대화</span></div></div>';
+      (window.mateBotPin ? mateBotPin(FX.room === "bot") : '');
   }
   window.fxListAfter = (d) => {
     // 검색어로 목록 거르기
@@ -123,19 +123,18 @@
       '<button class="fxib fxmode" data-act="fxMode" title="' + (big ? "작은 창(메신저만)으로" : "넓게 보기 — 대화 · 대화방 · 팀 현황") + '">' + (big ? "작게 보기" : "넓게 보기") + "</button>" +
       (FX.desk ? '<button class="fxib' + (FX.onTop ? " on" : "") + '" data-act="fxTop" title="항상 위에 두기">' + ic("pin") + "</button>" +
         '<button class="fxib" data-act="winCmd" data-cmd="dockRight" title="화면 오른쪽에 붙이기">' + ic("dock") + "</button>" : "") + "</header>";
-    const rail = '<nav class="fxrail">' + rb("chat", "대화", unread()) + rb("team", "오늘의 공장 · 팀원") + rb("cal", "일정 · 예약 지시") +
-      '<button class="fxri" data-act="dropOpen" title="상자 보내기 (파일을 선물 상자로)" aria-label="상자 보내기">' + ic2("drop") + "</button>" +
+    const rail = '<nav class="fxrail">' + rb("chat", "대화", unread()) + rb("team", "오늘의 공장 · 팀원") + rb("cal", "일정") +
       '<span class="sp"></span><button class="fxri other" data-act="openOtherApp" title="hyperflow 열기">' + hfLogo(26, "flow") + "</button>" + rb("set", "설정") + "</nav>";
     let body;
     if (t === "chat") {
-      const room = FX.room === "ad" ? '<div id="fxAd" class="fxad"></div>' : '<div id="tchat2" class="tdock fxdock fx2-room"></div>';
+      const room = FX.room === "bot" ? '<div id="fxBot" class="fxbot"></div>' : FX.room === "ad" ? '<div id="fxAd" class="fxad"></div>' : '<div id="tchat2" class="tdock fxdock fx2-room"></div>';
       body = '<section class="fx2-list"><div class="fx2-lwrap">' + listHead() + '<div id="tdock" class="tdock fxdock fx2-tl"></div></div></section>' +
         '<section class="fx2-main">' + room + "</section>" + (teamOn() ? '<aside class="fx2-side">' + sidePanel() + "</aside>" : "");
     } else if (t === "team") body = '<section class="fxpane fx2-one">' + home() + "</section>" + (teamOn() ? '<aside class="fx2-side">' + sidePanel() + "</aside>" : "");
     else if (t === "fac") body = '<section class="fxstage fx2-one">' + scene().replace('class="fxscene"', 'class="fxscene big"') + "</section>";
     else if (t === "cal") body = '<section class="fxpane fx2-one"><div class="fxboard">' + (window.boardHtml ? ((window.BD && (BD.tab = FX.btab || "cal")), boardHtml()) : "") + "</div></section>";
     else body = '<section class="fxpane fx2-one"><div class="fxset">' + (window.themeSettingsHtml ? themeSettingsHtml() : "") + (window.teamSettingsHtml ? teamSettingsHtml() : "") + "</div></section>";
-    const open = t === "chat" && (FX.room === "ad" || (TM.view === "chat" && TM.open));
+    const open = t === "chat" && (FX.room === "ad" || FX.room === "bot" || (TM.view === "chat" && TM.open));
     return '<div class="fx fx2' + (big ? " big" : "") + '">' + top + '<div class="fxbody fx2b' + (open ? " room-open" : "") + '">' + rail + body + "</div></div>";
   };
   // 그린 뒤: 목록 · 대화방 · 플로우 데스크 채우기
@@ -143,7 +142,7 @@
     const r = _rr2.apply(this, arguments);
     if (S.view === "factory" && FX.tab === "chat") setTimeout(() => {
       if (window.renderDrawer) renderDrawer();
-      if (FX.room === "ad") { if (window.wchatPaint) wchatPaint(); } else if (!(TM.view === "chat" && TM.open)) window.fxRoomEmpty();
+      if (FX.room === "bot") { if (window.mateBotPaint) mateBotPaint(); } else if (FX.room === "ad") { if (window.wchatPaint) wchatPaint(); } else if (!(TM.view === "chat" && TM.open)) window.fxRoomEmpty();
       const q = document.getElementById("fx2Q"); if (q && !q.dataset.b) { q.dataset.b = 1; q.oninput = () => { FX.q = q.value; const d = document.getElementById("tdock"); if (d) window.fxListAfter(d); }; }
     }, 0);
     return r;
@@ -159,7 +158,7 @@
     fxTab(d) { FX.tab = d.t; if (d.t === "chat" && FX.room !== "ad") FX.room = "chat"; render(); if (d.t === "ad") setTimeout(() => window.wchatPaint && wchatPaint(), 0); if (d.t === "chat") setTimeout(() => window.renderDrawer && renderDrawer(), 0); },
     async fxTop() { try { const r = await call("app:win", { cmd: "top" }); FX.onTop = !!r.onTop; render(); toast(FX.onTop ? "항상 위에 두었어요." : "항상 위 풀었어요."); } catch (e) { toast(e.message, true); } },
     fxOpen(d) { FX.tab = "chat"; FX.room = "chat"; render(); setTimeout(() => teamOpen(d.id), 0); },
-    fxRoom(d) { FX.tab = "chat"; FX.room = d.r; if (d.r === "ad") { TM.view = "list"; TM.open = null; } render(); },
+    fxRoom(d) { FX.tab = "chat"; FX.room = d.r; if (d.r === "ad" || d.r === "bot") { TM.view = "list"; TM.open = null; } render(); },
     fxPick() { if (window.teamPicker) teamPicker(); },
   });
   // 팀 소식이 오면 홈을 다시 그린다

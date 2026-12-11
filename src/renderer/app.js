@@ -4,9 +4,12 @@ const $ = (sel, root) => (root || document).querySelector(sel);
 const main = $("#main");
 const esc = (s) => String(s == null ? "" : s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 
-// HYPER FACTORY 앱(같은 코드, 팀 스튜디오만 보이는 모드): 주소 끝 ?app=factory
+// HYPER MATE 앱(같은 코드, 팀 스튜디오만 보이는 모드): 주소 끝 ?app=factory
 window.HF_APP = /[?&]app=factory\b/.test(location.search) ? "factory" : "flow";
-if (window.HF_APP === "factory") { document.documentElement.classList.add("app-factory"); document.title = "HYPER FACTORY"; }
+if (window.HF_APP === "factory") { document.documentElement.classList.add("app-factory"); document.title = "HYPER MATE"; }
+// 하이퍼 메이트 위젯 창(창을 닫으면 화면 구석에 남는 캡슐)
+window.HF_WIDGET = window.HF_APP === "factory" && /[?&]widget=1\b/.test(location.search);
+if (window.HF_WIDGET) document.documentElement.classList.add("hf-widget");
 const S = { view: "projects", settings: null, tools: [], presets: { genres: [], styles: [], templates: [] }, projects: [], cur: null, tab: "brief", sec: 0 };
 
 // ---------- plumbing ----------
@@ -289,10 +292,10 @@ const ICON = {
 };
 const ico = (k) => '<svg class="ico" viewBox="0 0 24 24" aria-hidden="true">' + (ICON[k] || "") + "</svg>";
 
-// 아케이드 모드(하이퍼 팩토리 게임 화면) 켜기/끄기 — PC마다 저장
+// 아케이드 모드(하이퍼 메이트 게임 화면) 켜기/끄기 — PC마다 저장
 window.arcadeOn = () => { try { return localStorage.getItem("hsArcade") !== "off"; } catch { return true; } };
-// 하이퍼 팩토리 메뉴 옆 작은 ↗ — 누르면 메신저(하이퍼 팩토리 앱) 창을 바로 연다. 메뉴 자체는 앱 안 팩토리 화면으로
-window.factoryOpenPill = () => '<button class="nvx" data-act="openOtherApp" title="메신저 창으로 열기 (하이퍼 팩토리 앱)" aria-label="메신저 창으로 열기"><svg viewBox="0 0 24 24" width="12" height="12" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M8 16L16 8M9 8h7v7"/></svg></button>';
+// 하이퍼 메이트 메뉴 옆 작은 ↗ — 누르면 메신저(하이퍼 메이트 앱) 창을 바로 연다. 메뉴 자체는 앱 안 팩토리 화면으로
+window.factoryOpenPill = () => '<button class="nvx" data-act="openOtherApp" title="메신저 창으로 열기 (하이퍼 메이트 앱)" aria-label="메신저 창으로 열기"><svg viewBox="0 0 24 24" width="12" height="12" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M8 16L16 8M9 8h7v7"/></svg></button>';
 function sideHtml() {
   // 로고를 누르면 언제나 대시보드(홈)로
   const brand = '<div class="brandrow"><button class="brand" data-nav="overview" title="대시보드로" aria-label="hyperflow 대시보드로">' + hfLogo(32) + '<i class="bdiv"></i><span class="bt">' + hfWord() + (window.HF_VERSION ? '<small class="bver">v' + esc(window.HF_VERSION) + "</small>" : "") + "</span></button>" +
@@ -300,9 +303,9 @@ function sideHtml() {
   const ws = S.settings && S.settings.workspace ? '<div class="side-foot" title="' + esc(S.settings.workspace) + '">' + ico("folder") + "<span>" + esc(S.settings.workspace.split(/[\\/]/).filter(Boolean).slice(-2).join(" / ")) + "</span></div>" : "";
   if (S.view === "project" && S.cur && window.homeSideHtml) return brand + homeSideHtml();
   // 주 메뉴 — 설계안: 대시보드 · 프로덕션 · 렌더 큐 · 에셋 · 팀 허브 · 일정 · 설정
-  const items = [["overview", "대시보드", "OVERVIEW", "grid"], ["projects", "프로덕션", "PRODUCTIONS", "film"], ["queue", "진행 중인 작업", "LIVE", "list"], ["library", "에셋 라이브러리", "ASSETS", "lib"], ["factory", "하이퍼 팩토리", "TEAM", "team"], ["board", "일정", "SCHEDULE", "calendar"], ["settings", "설정", "SETTINGS", "gear"]];
-  return brand + '<nav class="pnav">' + items.map(([k, label, en, ic]) => { const b = '<button class="navi' + (S.view === k ? " on" : "") + '" data-nav="' + k + '">' + ico(ic) + "<span>" + label + '</span><em class="nen">' + en + "</em></button>"; return k === "factory" && window.HF_APP !== "factory" ? '<button class="navi" data-act="openOtherApp" title="팀 메신저 · 하이퍼 팩토리 앱 열기">' + ico(ic) + "<span>" + label + '</span><em class="nen">↗ APP</em></button>' : b; }).join("") + "</nav>" +
-    // 하이퍼 플로우는 업무 도구, 팀 메신저는 하이퍼 팩토리 앱에서만 (두 앱을 확실히 나눔)
+  const items = [["overview", "대시보드", "OVERVIEW", "grid"], ["projects", "프로덕션", "PRODUCTIONS", "film"], ["queue", "진행 중인 작업", "LIVE", "list"], ["library", "에셋 라이브러리", "ASSETS", "lib"], ["factory", "하이퍼 메이트", "TEAM", "team"], ["board", "일정", "SCHEDULE", "calendar"], ["settings", "설정", "SETTINGS", "gear"]];
+  return brand + '<nav class="pnav">' + items.map(([k, label, en, ic]) => { const b = '<button class="navi' + (S.view === k ? " on" : "") + '" data-nav="' + k + '">' + ico(ic) + "<span>" + label + '</span><em class="nen">' + en + "</em></button>"; return k === "factory" && window.HF_APP !== "factory" ? '<button class="navi" data-act="openOtherApp" title="팀 메신저 · 하이퍼 메이트 앱 열기">' + ico(ic) + "<span>" + label + '</span><em class="nen">↗ APP</em></button>' : b; }).join("") + "</nav>" +
+    // 하이퍼 플로우는 업무 도구, 팀 메신저는 하이퍼 메이트 앱에서만 (두 앱을 확실히 나눔)
     (S.settings && S.settings.setupDone ? (window.teamSideHtml && window.HF_APP === "factory" ? teamSideHtml() : "") + '<button class="navguide" data-act="tourOpen">' + ico("help") + "사용 가이드</button><button class=\"navguide\" data-act=\"fbOpen\" title=\"지금 화면과 함께 고칠 점 · 버그 · 아이디어 남기기\">" + ico("send") + "의견 보내기</button>" + (window.usageHtml && (!window.rsInSide || rsInSide()) ? usageHtml() : "") : "") + ws;
 }
 
@@ -357,6 +360,7 @@ window.addEventListener("mousedown", (e) => { if (e.button === 3 || e.button ===
 window.addEventListener("keydown", (e) => { if (e.altKey && (e.key === "ArrowLeft" || e.key === "ArrowRight") && !/^(INPUT|TEXTAREA)$/.test((document.activeElement || {}).tagName || "")) { e.preventDefault(); navGo(e.key === "ArrowLeft" ? -1 : 1); } });
 
 function render() {
+  if (window.HF_WIDGET) { if (window.renderWidget) renderWidget(); return; }
   if (S.view === "project" && window.normTab) normTab();
   navRecord();
   $("#side").innerHTML = sideHtml();
@@ -415,7 +419,7 @@ const TAB_SUB = {
   scenes: "만들 컷 목록입니다. 컷을 누르면 오른쪽에서 프롬프트를 보고, 결과에 피드백해서 다시 만들 수 있어요.",
   queue: "장면마다 만든 영상과 채택 이미지를 한눈에 봅니다. AI 연결·기본 모델은 설정에서 한 번만 정하면 돼요.",
   cands: "생성된 후보입니다. 좋음을 누르면 다음 라운드에 반영되고, 채택 컷으로 확정하면 2K로 받습니다.",
-  acuts: "확정한 채택 컷. Flow 하트 + 2K 원본과 화면 비율 버전이 01_시안에 저장됩니다.",
+  acuts: "확정한 채택 컷. Flow 하트 + 2K 원본과 화면 비율 버전이 01_concept에 저장됩니다.",
   concept: "시안 방향을 정리하고 확정합니다.", board: "확정한 시안으로 컷을 구성합니다.", video: "컷을 영상으로 만듭니다.", stage3d: "① 무대 만들기(도면·러프 이미지 / 직접 모델링 / 3D 파일) → ② 모델 다듬기 → ③ 맵핑·조명 — 어느 방식이든 같은 3D 모델로 이어져요.",
 };
 function viewProject() {
@@ -549,7 +553,7 @@ function tabVideo() {
       "<div>" + field("영상 프롬프트 (영어, 카메라와 움직임)", p + ".videoPrompt", "area", 'rows="4"') + '<div class="cols">' + field("길이 (초)", p + ".seconds", "number", 'min="3" max="15"') + "</div>" +
       '<div class="muted">카메라 메모: ' + esc(c.camera || "없음") + "</div></div></div>";
   }).join("");
-  return '<div class="note">컷 이미지를 시작 컷으로 삼아 컷별 영상 클립을 만듭니다. 결과는 사전 시각화(프리비즈) 수준이며, 클립을 하나로 이어 붙이는 기능은 아직 없습니다. 클립은 프로젝트의 03_영상 폴더에 저장됩니다.</div>' +
+  return '<div class="note">컷 이미지를 시작 컷으로 삼아 컷별 영상 클립을 만듭니다. 결과는 사전 시각화(프리비즈) 수준이며, 클립을 하나로 이어 붙이는 기능은 아직 없습니다. 클립은 프로젝트의 03_video 폴더에 저장됩니다.</div>' +
     sectionTabs() + '<div class="row spread"><h2>컷 영상</h2><button class="btn primary" data-act="genAllVideos">영상 없는 컷 모두 생성</button></div>' +
     (rows || '<div class="card muted">스토리보드에 컷이 없습니다.</div>');
 }

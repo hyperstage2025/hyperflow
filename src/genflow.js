@@ -1,7 +1,7 @@
 // "AI 생성" tab — the design process:
 //   스타일 가이드(고정) → 장면 리스트 → 탐색(방향 변주) → 좋음 표시 → 수렴(다듬기) → 확정(A컷: Flow 하트 + 2K) → 납품 규격
 // Planning (bible, scenes, variants, refine) is done by Claude Code on this PC (planner.js); drawing by Google Flow (flow.js).
-// Files: 프로젝트/<id>/04_생성/생성리스트.json, 스타일바이블.json, preview images; A-cuts → 01_시안; deliverables → 05_납품.
+// Files: 프로젝트/<id>/04_generate/genlist.json, style_bible.json, preview images; A-cuts → 01_concept; deliverables → 05_delivery.
 const fs = require("fs");
 const path = require("path");
 const os = require("os");
@@ -10,15 +10,15 @@ const { Runway, Gemini, ClaudeUsage, Higgsfield, HF_FLOOR } = require("./sites")
 const planner = require("./planner");
 const codex = require("./codex");
 
-const DIR = "04_생성";
-const LIST = "생성리스트.json";
-const BIBLE = "스타일바이블.json";
-const OUTDIR = "05_납품";
+const DIR = "04_generate";
+const LIST = "genlist.json";
+const BIBLE = "style_bible.json";
+const OUTDIR = "05_delivery";
 const MODEL = "Flow · Nano Banana 2.1";
 const GPT_MODEL = "ChatGPT · GPT Image 2";
 const GEM_MODEL = "Gemini · Nano Banana (Gemini 앱)";
-const VID_DIR = "03_영상";
-const VID_LIST = "영상리스트.json";
+const VID_DIR = "03_video";
+const VID_LIST = "video_list.json";
 const VIDEO_EXT = /\.(mp4|webm|mov)$/i;
 const IMG = /\.(png|jpe?g|webp)$/i;
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -135,7 +135,7 @@ module.exports = function register({ handle, workspace, progress, settings, invo
   function flowShared(id, url) {
     if (!url) return [];
     const out = [];
-    try { for (const p of workspace().listProjects()) { if (p.id === id) continue; try { const j = readJson(path.join(projDir(p.id), "04_생성", LIST), null); if (j && j.flowUrl && j.flowUrl.split("?")[0] === url.split("?")[0]) out.push(p.name || p.id); } catch {} } } catch {}
+    try { for (const p of workspace().listProjects()) { if (p.id === id) continue; try { const j = readJson(path.join(projDir(p.id), "04_generate", LIST), null); if (j && j.flowUrl && j.flowUrl.split("?")[0] === url.split("?")[0]) out.push(p.name || p.id); } catch {} } } catch {}
     return out;
   }
   const gemUrlOf = (id) => { if (!id) return ""; try { return readJson(path.join(projDir(id), "project.json"), {}).gemUrl || ""; } catch { return ""; } };
@@ -172,10 +172,10 @@ module.exports = function register({ handle, workspace, progress, settings, invo
   const taste = require("./taste");
   const genDir = (id, make) => { const d = path.join(projDir(id), DIR); if (make) fs.mkdirSync(d, { recursive: true }); return d; };
   const fileUrl = (p) => "/file?p=" + encodeURIComponent(p) + "&t=" + Math.floor(fs.statSync(p).mtimeMs);
-  const diagDir = (id) => path.join(genDir(id, true), "_진단");
+  const diagDir = (id) => path.join(genDir(id, true), "_diagnostics");
   const snap = async (id, tag, err) => {
     const base = await flow.snapshot(diagDir(id), tag, err);
-    if (base) event({ log: "진단 기록 저장: 04_생성/_진단/" + base + " (AI 도우미에게 원인을 물어볼 수 있습니다)", diag: true });
+    if (base) event({ log: "진단 기록 저장: 04_generate/_diagnostics/" + base + " (AI 도우미에게 원인을 물어볼 수 있습니다)", diag: true });
     return base;
   };
 
@@ -222,23 +222,23 @@ module.exports = function register({ handle, workspace, progress, settings, invo
   const bibleText = (b) => !b.locked ? "" : [
     "요약: " + b.summary, "색: " + (b.palette || []).map((c) => c.name + " " + c.hex).join(", "), "질감: " + b.texture, "구도: " + b.composition,
     "매체: " + (b.medium || "") + (b.cameraLook ? " — " + b.cameraLook : ""), "조명: " + b.lighting, "분위기: " + b.mood, "반드시: " + toList(b.must).join(", "), "피할 것: " + toList(b.avoid).join(", "), "promptCore: " + b.promptCore,
-    (b.refRead || []).length ? "레퍼런스 해부: " + b.refRead.map((r) => (r.file || "") + " — " + (r.why || "") + " / 가져올 것: " + (r.take || "")).join(" | ") : "",
+    (b.refRead || []).length ? "references 해부: " + b.refRead.map((r) => (r.file || "") + " — " + (r.why || "") + " / 가져올 것: " + (r.take || "")).join(" | ") : "",
   ].filter(Boolean).join("\n");
 
   // ---------- 휴지통 (삭제한 후보 이미지 — 되돌릴 수 있음) ----------
-  const TRASH = "_휴지통";
+  const TRASH = "_trash";
   const trashDir = (id) => path.join(genDir(id, true), TRASH);
-  const readTrash = (id) => readJson(path.join(trashDir(id), "목록.json"), { items: [] });
-  const writeTrash = (id, t) => { fs.mkdirSync(trashDir(id), { recursive: true }); fs.writeFileSync(path.join(trashDir(id), "목록.json"), JSON.stringify(t, null, 2), "utf8"); };
+  const readTrash = (id) => readJson(path.join(trashDir(id), "index.json"), { items: [] });
+  const writeTrash = (id, t) => { fs.mkdirSync(trashDir(id), { recursive: true }); fs.writeFileSync(path.join(trashDir(id), "index.json"), JSON.stringify(t, null, 2), "utf8"); };
 
   // ---------- 디렉팅 (프로젝트 방향) ----------
-  const DIRF = "디렉팅.json";
+  const DIRF = "directing.json";
   function readDir(id) { const d = readJson(path.join(genDir(id), DIRF), null) || {}; d.notes = d.notes || []; return d; }
   function writeDir(id, d) { fs.writeFileSync(path.join(genDir(id, true), DIRF), JSON.stringify(d, null, 2), "utf8"); }
   const directionText = (id, exceptId) => readDir(id).notes.filter((n) => n.active && n.id !== exceptId).map((n, i) => "- " + (i === 0 ? "(최신) " : "") + n.text).join("\n");
 
   function view(id) {
-    const dir = projDir(id), gdir = genDir(id), cdir = path.join(dir, "01_시안");
+    const dir = projDir(id), gdir = genDir(id), cdir = path.join(dir, "01_concept");
     const job = read(id);
     for (const it of job.items) for (const r of it.results) {
       const p = r.file && path.join(gdir, r.file); r.url = p && fs.existsSync(p) ? fileUrl(p) : "";
@@ -254,7 +254,7 @@ module.exports = function register({ handle, workspace, progress, settings, invo
     }
     job.video = { running: vtrack.some((t) => t.id === id && t.status === "생성 중"), item: (vtrack.find((t) => t.id === id && t.status === "생성 중") || {}).itemId || null, tool: (vtrack.find((t) => t.id === id && t.status === "생성 중") || {}).tool || "", queued: 0 };
     const choices = [];
-    for (const sub of ["아트워크", "레퍼런스", "01_시안"]) {
+    for (const sub of ["artwork", "references", "01_concept"]) {
       const d = path.join(dir, sub);
       if (!fs.existsSync(d)) continue;
       for (const f of fs.readdirSync(d).filter((x) => IMG.test(x)).sort()) choices.push({ ref: sub + "/" + f, group: sub, name: f, url: fileUrl(path.join(d, f)) });
@@ -278,8 +278,8 @@ module.exports = function register({ handle, workspace, progress, settings, invo
   function stageInfo(id) {
     const dir = projDir(id), out = { images: [], led: null, size: null, has3d: false };
     const add = (sub, n) => { const d = path.join(dir, sub); if (!fs.existsSync(d)) return; for (const f of fs.readdirSync(d).filter((x) => IMG.test(x)).sort().reverse().slice(0, n)) out.images.push({ name: f, group: sub, path: path.join(d, f), rel: sub + "/" + f, url: fileUrl(path.join(d, f)) }); };
-    add(STAGE_DIR, 6); add("06_무대3D/렌더", 2); add("06_무대3D/캡처", 1);
-    const model = readJson(path.join(dir, "06_무대3D", "model.json"), null);
+    add(STAGE_DIR, 6); add("06_stage3d/렌더", 2); add("06_stage3d/캡처", 1);
+    const model = readJson(path.join(dir, "06_stage3d", "model.json"), null);
     if (model) {
       out.has3d = true; out.size = model.size || null;
       try {
@@ -323,13 +323,25 @@ module.exports = function register({ handle, workspace, progress, settings, invo
     const add = (r) => { const k = r.mediaId || r.file; if (!seen.has(k)) { seen.add(k); out.push(r); } };
     const fileRef = (r) => {
       const f = path.resolve(dir, r);
-      if (!f.startsWith(dir + path.sep) || !fs.existsSync(f)) throw new Error("레퍼런스 파일이 없습니다: " + r);
+      if (!f.startsWith(dir + path.sep) || !fs.existsSync(f)) throw new Error("references 파일이 없습니다: " + r);
       return { file: f };
     };
+    // Flow 결과는 이 PC에 받아 둔 파일도 같이 넘긴다 → Flow 화면에 그 이미지가 없으면 파일을 올려서 이어 간다
+    const localOf = (h) => {
+      if (!h) return "";
+      const cands = [h.aFile && path.join(dir, "01_concept", h.aFile), h.file && path.join(genDir(id), h.file)].filter(Boolean);
+      return cands.find((f) => fs.existsSync(f)) || "";
+    };
+    const mref = (h) => {
+      const file = localOf(h);
+      if (!h.mediaId || /^(gpt|gem|hf|imp)-/.test(h.mediaId)) return file ? { file } : null; // Flow에 없는 이미지(ChatGPT·Gemini·가져온 것)는 바로 파일로
+      return file ? { mediaId: h.mediaId, file } : { mediaId: h.mediaId };
+    };
+    const byMedia = (m) => job.items.flatMap((x) => x.results || []).find((y) => y.mediaId === m);
     for (const r of it.refs) {
-      if (r === "좋음") for (const h of it.results.filter((y) => y.liked && y.mediaId).slice(-2)) add({ mediaId: h.mediaId });
-      else if (r === "하트") for (const h of job.items.flatMap((x) => x.results.filter((y) => y.hearted && y.mediaId)).slice(-2)) add({ mediaId: h.mediaId });
-      else if (r.startsWith("flow:")) add({ mediaId: r.slice(5) });
+      if (r === "좋음") for (const h of it.results.filter((y) => y.liked && y.mediaId).slice(-2)) { const x = mref(h); if (x) add(x); }
+      else if (r === "하트") for (const h of job.items.flatMap((x) => x.results.filter((y) => y.hearted && y.mediaId)).slice(-2)) { const x = mref(h); if (x) add(x); }
+      else if (r.startsWith("flow:")) { const m = r.slice(5); const x = mref(byMedia(m) || { mediaId: m }); if (x) add(x); }
       else add(fileRef(r));
     }
     if (bible.locked && it.useBible !== false) for (const r of bible.refs || []) { try { add(fileRef(r)); } catch {} }
@@ -378,12 +390,15 @@ module.exports = function register({ handle, workspace, progress, settings, invo
   });
 
   // 작업 폴더 구조 — 연결한 작업 폴더에 단계별로 정리해서 넣는다
-  const WF = { plan: "01_기획", image: "02_이미지_A컷", video: "03_영상_A컷", edit: "04_편집", deliver: "05_납품", ref: "00_자료·레퍼런스" };
+  const WF = { plan: "01_plan", image: "02_image_A", video: "03_video_A", edit: "04_edit", deliver: "05_delivery", ref: "00_source_references" };
   const SUBMAP = { "A컷": WF.image, "편집": WF.edit, "기획": WF.plan, "영상": WF.video, "납품": WF.deliver };
-  const WF_README = ["하이퍼 플로우가 이 폴더를 단계별로 정리해요.", "", "00_자료·레퍼런스 — 받은 자료와 참고 이미지 (직접 넣어 두면 기획할 때 읽어요)", "01_기획 — 기획안·제작 리스트", "02_이미지_A컷 — 확정한 A컷 이미지 (2K)", "03_영상_A컷 — 확정한 영상", "04_편집 — 컷편집 mp4·프리미어 시퀀스·PSD·AE 프로젝트", "05_납품 — 규격에 맞춘 최종 파일", "", "같은 이름이 있으면 덮어쓰지 않고 _v2, _v3 를 붙여요."].join("\r\n");
+  const WF_README = ["하이퍼 플로우가 이 폴더를 단계별로 정리해요.", "", "00_source_references — 받은 자료와 참고 이미지 (직접 넣어 두면 기획할 때 읽어요)", "01_plan — 기획안·제작 리스트", "02_image_A — 확정한 A컷 이미지 (2K)", "03_video_A — 확정한 영상", "04_edit — 컷편집 mp4·프리미어 시퀀스·PSD·AE 프로젝트", "05_delivery — 규격에 맞춘 최종 파일", "", "같은 이름이 있으면 덮어쓰지 않고 _v2, _v3 를 붙여요."].join("\r\n");
   function ensureWorkTree(f) {
+    // 예전 한글 단계 폴더가 있으면 영문 이름으로 바꿔 쓴다 (영문 폴더가 아직 없을 때만)
+    for (const [ko, en] of require("./ennames").DIRS) if (Object.values(WF).includes(en)) { const a = path.join(f, ko), b = path.join(f, en); try { if (fs.existsSync(a) && !fs.existsSync(b)) fs.renameSync(a, b); } catch {} }
+    try { const a = path.join(f, "폴더 안내.txt"); if (fs.existsSync(a)) fs.unlinkSync(a); } catch {}
     for (const d of Object.values(WF)) fs.mkdirSync(path.join(f, d), { recursive: true });
-    const rd = path.join(f, "폴더 안내.txt"); if (!fs.existsSync(rd)) fs.writeFileSync(rd, WF_README, "utf8");
+    const rd = path.join(f, "README.txt"); if (!fs.existsSync(rd)) fs.writeFileSync(rd, WF_README, "utf8");
   }
   // 프로젝트에 작업 폴더를 연결해 두면 결과물(A컷 등)을 그 폴더에도 바로 넣는다 (기존 파일은 덮어쓰지 않음)
   function toWorkFolder(id, file, sub) {
@@ -409,13 +424,13 @@ module.exports = function register({ handle, workspace, progress, settings, invo
     ensureWorkTree(f);
     const job = read(id), n = { plan: 0, image: 0, video: 0, edit: 0 };
     const put = (file, sub, k) => { if (file && fs.existsSync(file) && toWorkFolder(id, file, sub)) n[k]++; };
-    for (const x of fs.readdirSync(dir)) if (/^기획안_.*\.md$|^제작리스트\.json$/.test(x)) put(path.join(dir, x), "기획", "plan");
-    const pd = path.join(dir, "00_기획"); if (fs.existsSync(pd)) for (const x of fs.readdirSync(pd)) put(path.join(pd, x), "기획", "plan");
+    for (const x of fs.readdirSync(dir)) if (/^기획안_.*\.md$|^worklist\.json$/.test(x)) put(path.join(dir, x), "기획", "plan");
+    const pd = path.join(dir, "00_plan"); if (fs.existsSync(pd)) for (const x of fs.readdirSync(pd)) put(path.join(pd, x), "기획", "plan");
     for (const it of job.items) {
-      for (const r of it.results) if (r.aFile) put(path.join(dir, "01_시안", r.aFile), "A컷", "image");
+      for (const r of it.results) if (r.aFile) put(path.join(dir, "01_concept", r.aFile), "A컷", "image");
       for (const v of it.videos || []) if (v.aFile) put(path.join(vidDir(id), v.aFile), "영상", "video");
     }
-    const ed = path.join(dir, "05_편집"); if (fs.existsSync(ed)) for (const x of fs.readdirSync(ed)) if (/\.(mp4|xml|psd|aep)$/i.test(x)) put(path.join(ed, x), "편집", "edit");
+    const ed = path.join(dir, "05_edit"); if (fs.existsSync(ed)) for (const x of fs.readdirSync(ed)) if (/\.(mp4|xml|psd|aep)$/i.test(x)) put(path.join(ed, x), "편집", "edit");
     event({ log: "작업 폴더 정리: 기획 " + n.plan + " · 이미지 " + n.image + " · 영상 " + n.video + " · 편집 " + n.edit + "개를 넣었어요.", changed: true });
     return Object.assign({ folder: f }, n);
   });
@@ -434,7 +449,7 @@ module.exports = function register({ handle, workspace, progress, settings, invo
   });
   // 겹친 장면 묶음 정리(버튼 하나): 기획안별로 묶어 지금 기획안(콘티) 묶음을 남기고, 없으면 가장 최근에 만든 묶음을 남긴다 — 나머지는 '이전 기획'으로(다시 꺼낼 수 있음)
   function planGroups(id, items) {
-    let conti = null; try { conti = JSON.parse(fs.readFileSync(path.join(projDir(id), "00_기획", "콘티.json"), "utf8")); } catch {}
+    let conti = null; try { conti = JSON.parse(fs.readFileSync(path.join(projDir(id), "00_plan", "conti.json"), "utf8")); } catch {}
     const groups = new Map();
     // 표시가 없는 예전 장면: 제목 앞 번호 모양(예: 'A-1' / '[A] #1')으로 묶음을 나눈다
     const shape = (t) => { const m = String(t || "").match(/^\s*([\[(]?[A-Za-z]?[\])]?\s*[-#.]?\s*\d{1,2}[.)]?)/); return m ? m[1].replace(/[A-Za-z]/g, "A").replace(/\d+/g, "9").replace(/\s+/g, " ") : ""; };
@@ -530,7 +545,7 @@ module.exports = function register({ handle, workspace, progress, settings, invo
       ctx.refs = bible.refs.length ? bible.refs : job.items.length ? [] : [];
       if (!ctx.refs.length) {
         // no style refs chosen yet: use the project's artwork and reference folders
-        for (const sub of ["아트워크", "레퍼런스"]) {
+        for (const sub of ["artwork", "references"]) {
           const d = path.join(dir, sub);
           if (fs.existsSync(d)) for (const f of fs.readdirSync(d).filter((x) => IMG.test(x)).slice(0, 6)) ctx.refs.push(sub + "/" + f);
         }
@@ -632,7 +647,7 @@ module.exports = function register({ handle, workspace, progress, settings, invo
       n++;
     }
     write(id, job); writeTrash(id, t);
-    event({ log: "후보 이미지 " + n + "장을 휴지통으로 옮겼습니다. (04_생성/_휴지통 · 되돌릴 수 있음)", changed: true });
+    event({ log: "후보 이미지 " + n + "장을 휴지통으로 옮겼습니다. (04_generate/_trash · 되돌릴 수 있음)", changed: true });
     return view(id);
   });
   // 컷(장면) 여러 개를 한 번에 빼기 — 이미지·영상 파일은 휴지통으로 (버려진 파일이 폴더에 쌓이지 않게)
@@ -655,7 +670,7 @@ module.exports = function register({ handle, workspace, progress, settings, invo
       }
       for (const v of it.videos || []) {
         if (v.file && fs.existsSync(path.join(vidDir(id), v.file))) {
-          const tdir = path.join(vidDir(id, true), "_휴지통"); fs.mkdirSync(tdir, { recursive: true });
+          const tdir = path.join(vidDir(id, true), "_trash"); fs.mkdirSync(tdir, { recursive: true });
           fs.renameSync(path.join(vidDir(id), v.file), path.join(tdir, unique(tdir, path.basename(v.file, path.extname(v.file)), path.extname(v.file)))); vids++;
         }
       }
@@ -882,12 +897,12 @@ module.exports = function register({ handle, workspace, progress, settings, invo
     const RULES = "너는 영상팀 아트디렉터다. 같은 장면의 후보 이미지들을 하나씩 직접 열어 보고 가장 좋은 한 장을 고른다.\n" +
       "1순위: 프로젝트 디렉션을 지켰는지 — 디렉션에서 금지한 것(예: 목업, 건물, 사람, 글자)이 보이거나 반드시 할 것을 어긴 결과는 아무리 좋아도 고르지 않고 violations에 이유와 함께 적는다.\n" +
       "2순위: 장면 설명·스타일 가이드와 맞는지, 구도·완성도, 일그러짐·뭉개짐·글자 같은 AI 티가 없는지, 영상으로 움직이기 좋은지.\n" +
-      "미감 기준 F의 8가지를 각 후보마다 10점 만점으로 매기고 합계가 가장 높은 것을 고른다. 비교 기준 이미지(스타일 레퍼런스·이미 고른 A컷)와 색·빛·질감이 어긋나면 크게 감점한다.\n" +
+      "미감 기준 F의 8가지를 각 후보마다 10점 만점으로 매기고 합계가 가장 높은 것을 고른다. 비교 기준 이미지(스타일 references·이미 고른 A컷)와 색·빛·질감이 어긋나면 크게 감점한다.\n" +
       "모든 후보가 디렉션을 어기면 n은 0. JSON만: {\"scores\":[{\"n\":번호,\"total\":합계}],\"n\":번호(1부터, 없으면 0),\"why\":\"한국어 한 문장 — 왜 이것이 가장 아름답고 장면에 맞는지\",\"violations\":[{\"n\":번호,\"reason\":\"어긴 점 한국어 짧게\"}]}";
     let pick = null, why = "", rejected = [];
     try {
       const a = await invoke("planner:ask", { id, images: rs.map((r) => path.join(genDir(id), r.file)).concat(styleRefs, aRefs), rules: RULES,
-        prompt: "## 프로젝트 디렉션 (반드시 지킬 것)\n" + (rules || "(따로 없음)") + "\n\n## 장면: " + it.title + " — " + (it.desc || "") + "\n최신 라운드(R" + latest + ") 후보 파일 (프로젝트 폴더 기준, 하나씩 열어서 볼 것):\n" + rs.map((r, k) => (k + 1) + ". 04_생성/" + r.file).join("\n") +
+        prompt: "## 프로젝트 디렉션 (반드시 지킬 것)\n" + (rules || "(따로 없음)") + "\n\n## 장면: " + it.title + " — " + (it.desc || "") + "\n최신 라운드(R" + latest + ") 후보 파일 (프로젝트 폴더 기준, 하나씩 열어서 볼 것):\n" + rs.map((r, k) => (k + 1) + ". 04_generate/" + r.file).join("\n") +
           (styleRefs.length || aRefs.length ? "\n\n## 비교 기준 이미지 (후보 아님 — 색·빛·질감·완성도의 기준)\n" + styleRefs.concat(aRefs).map((f) => "- " + path.relative(projDir(id), f).replace(/\\/g, "/")).join("\n") : "") });
       const t = String(a.text || ""); const m = /```(?:json)?\s*([\s\S]*?)```/.exec(t); const j = require("./jsonfix").parseLoose(t);
       rejected = (j.violations || []).map((v) => ({ r: rs[Number(v.n) - 1], reason: String(v.reason || "디렉션 위반").slice(0, 100) })).filter((v) => v.r);
@@ -1001,7 +1016,7 @@ module.exports = function register({ handle, workspace, progress, settings, invo
     fs.cpSync(src, dst, { recursive: true, errorOnExist: false });
     const pj = Object.assign({}, meta, { name: name || base }); delete pj.flowUrl; delete pj.gemUrl; delete pj.visibility;
     ws.saveProject(nid, pj);
-    try { const lf = path.join(dst, "04_생성", LIST); if (fs.existsSync(lf)) { const j = readJson(lf, {}); delete j.flowUrl; delete j.gemUrl; fs.writeFileSync(lf, JSON.stringify(j, null, 2)); } } catch {}
+    try { const lf = path.join(dst, "04_generate", LIST); if (fs.existsSync(lf)) { const j = readJson(lf, {}); delete j.flowUrl; delete j.gemUrl; fs.writeFileSync(lf, JSON.stringify(j, null, 2)); } } catch {}
     progress({ type: "projects", changed: true });
     return nid;
   });
@@ -1081,21 +1096,21 @@ module.exports = function register({ handle, workspace, progress, settings, invo
     if (!job.flowUrl) checks.push({ name: "이 프로젝트에 Flow 연결", ok: false, detail: "Flow 창에서 프로젝트를 연 뒤 '이 Flow 프로젝트 연결'을 누르세요" });
     const base = id ? await flow.snapshot(diagDir(id), "점검", null) : null;
     const result = { at: now(), checks, snapshot: base };
-    if (id) fs.writeFileSync(path.join(diagDir(id), "점검_최근.json"), JSON.stringify(result, null, 2), "utf8");
+    if (id) fs.writeFileSync(path.join(diagDir(id), "check_latest.json"), JSON.stringify(result, null, 2), "utf8");
     const bad = checks.filter((c) => !c.ok);
     event({ log: bad.length ? "Flow 점검: 문제 " + bad.length + "개 — " + bad.map((c) => c.name).join(", ") : "Flow 점검: 모두 정상", error: bad.length > 0, changed: true });
     return result;
   }));
   function diagList(id, n) {
-    const d = path.join(genDir(id), "_진단");
+    const d = path.join(genDir(id), "_diagnostics");
     if (!fs.existsSync(d)) return [];
-    return fs.readdirSync(d).filter((f) => /\.json$/.test(f) && f !== "점검_최근.json").sort().reverse().slice(0, n || 10).map((f) => {
+    return fs.readdirSync(d).filter((f) => /\.json$/.test(f) && f !== "check_latest.json").sort().reverse().slice(0, n || 10).map((f) => {
       const j = readJson(path.join(d, f), {});
       const png = path.join(d, f.replace(/\.json$/, ".png"));
-      return { name: f.replace(/\.json$/, ""), at: j.at, step: j.step, error: j.error, png: fs.existsSync(png) ? png : "", url: fs.existsSync(png) ? fileUrl(png) : "", rel: "04_생성/_진단/" + f.replace(/\.json$/, "") };
+      return { name: f.replace(/\.json$/, ""), at: j.at, step: j.step, error: j.error, png: fs.existsSync(png) ? png : "", url: fs.existsSync(png) ? fileUrl(png) : "", rel: "04_generate/_diagnostics/" + f.replace(/\.json$/, "") };
     });
   }
-  handle("diag:list", ({ id }) => ({ items: diagList(id, 12), check: readJson(path.join(genDir(id), "_진단", "점검_최근.json"), null) }));
+  handle("diag:list", ({ id }) => ({ items: diagList(id, 12), check: readJson(path.join(genDir(id), "_diagnostics", "check_latest.json"), null) }));
 
   // ---------- AI 도우미 (대화) ----------
   const ASSIST_RULES = [
@@ -1115,7 +1130,7 @@ module.exports = function register({ handle, workspace, progress, settings, invo
     "```",
     "파일을 만들거나 고치지 않는다.",
   ].join("\n");
-  const chatFile = (id) => path.join(genDir(id, true), "대화기록.json");
+  const chatFile = (id) => path.join(genDir(id, true), "chat_log.json");
   handle("assist:history", ({ id }) => (id ? readJson(chatFile(id), []) : []));
   handle("assist:clear", ({ id }) => { if (id) fs.writeFileSync(chatFile(id), "[]", "utf8"); return []; });
   handle("assist:chat", async ({ id, message, logs, attach }) => {
@@ -1150,7 +1165,7 @@ module.exports = function register({ handle, workspace, progress, settings, invo
         for (const d of dl) lines.push("- " + d.rel + ".png / .json · " + d.at + " · 단계: " + (d.step || "-") + " · 오류: " + (d.error || "-"));
         if (dl[0].png) images = [dl[0].png];
       }
-      const chk = readJson(path.join(genDir(id), "_진단", "점검_최근.json"), null);
+      const chk = readJson(path.join(genDir(id), "_diagnostics", "check_latest.json"), null);
       if (chk) { lines.push("", "## 최근 Flow 점검 (" + chk.at + ")"); for (const c of chk.checks) lines.push("- " + (c.ok ? "정상" : "문제") + " · " + c.name + (c.detail ? " — " + c.detail : "")); }
       hist = readJson(chatFile(id), []);
     }
@@ -1202,7 +1217,7 @@ module.exports = function register({ handle, workspace, progress, settings, invo
   // AI 장면 제안 — 지시한 컷 외에 AI 디렉터가 스스로 판단한 더 나은 방향 2가지 (생성은 하지 않음)
   const SUGGEST_RULES = [
     "너는 영상 프로덕션의 AI 디렉터다. 사용자가 지시한 컷을 그대로 따르는 것 말고, 너의 판단으로 더 좋아질 수 있는 방향을 제안한다.",
-    "프로젝트 폴더의 brief.md, 04_생성/스타일바이블.json, 레퍼런스를 먼저 읽고 맥락(분야 · 무대 구조 · 화면 비율 · 앞뒤 컷)을 파악한다.",
+    "프로젝트 폴더의 brief.md, 04_generate/style_bible.json, 레퍼런스를 먼저 읽고 맥락(분야 · 무대 구조 · 화면 비율 · 앞뒤 컷)을 파악한다.",
     "제안 2개: A는 지시의 의도는 지키되 완성도를 높이는 안(구도 · 연속성 · 무대 구조와의 연결), B는 더 과감한 안(트렌드 · 새로운 연출).",
     "각 제안의 prompt는 이미지 생성용 영어로 짧게(40단어 이내) 핵심만. title · desc · why 는 한국어.",
     "flow 에는 컷 사이 흐름 제안(예: 브릿지 컷 추가, 순서 바꾸기)이 있으면 한 문장, 없으면 빈 문자열.",
@@ -1328,7 +1343,7 @@ module.exports = function register({ handle, workspace, progress, settings, invo
           } catch (e) {
             if (useHf) await H.snapshot(diagDir(id), "생성실패_" + (it.title || ""), e);
             else if (useGem) await GM.snapshot(diagDir(id), "생성실패_" + (it.title || ""), e);
-            else if (!useGpt) { const b = await F.snapshot(diagDir(id), "생성실패_" + (it.title || ""), e); if (b) ev({ log: "진단 기록 저장: 04_생성/_진단/" + b, diag: true }); }
+            else if (!useGpt) { const b = await F.snapshot(diagDir(id), "생성실패_" + (it.title || ""), e); if (b) ev({ log: "진단 기록 저장: 04_generate/_diagnostics/" + b, diag: true }); }
             cur = read(id); it = cur.items.find((x) => x.id === itemId);
             if (it) { it.error = e.message + (F && F.step ? " (단계: " + F.step + ")" : ""); write(id, cur); } else it = { title: "지운 컷" };
             ev({ log: "실패: " + (it.title || "장면") + " — " + e.message, error: true, changed: true });
@@ -1375,15 +1390,15 @@ module.exports = function register({ handle, workspace, progress, settings, invo
   // Runway 화면에서 목록을 못 읽을 때도 고를 수 있게: Runway 공식 모델 목록(2026-12 기준) — 화면에서 읽으면 그 목록이 우선
   const RW_BUILTIN = {
     video: [["Runway", "Gen-4.5", "텍스트·이미지 → 영상 · Runway 대표"], ["Runway", "Gen-4 Turbo", "이미지 → 영상 · 빠름"], ["Runway", "Aleph 2.0", "영상 편집 · 키프레임"], ["Runway", "Act-Two", "연기·표정 옮기기"],
-      ["Google", "Veo 3.1", ""], ["Google", "Veo 3.1 Fast", ""], ["Google", "Gemini Omni 1.2 Flash", "생성·편집"], ["Kling", "Kling 4.0", ""], ["Kling", "Kling 4.0 Flash", ""], ["Kling", "Kling 3.0 Pro", "1080p · 3~15초"], ["Kling", "Kling O3 Pro", "레퍼런스 이미지"],
+      ["Google", "Veo 3.1", ""], ["Google", "Veo 3.1 Fast", ""], ["Google", "Gemini Omni 1.2 Flash", "생성·편집"], ["Kling", "Kling 4.0", ""], ["Kling", "Kling 4.0 Flash", ""], ["Kling", "Kling 3.0 Pro", "1080p · 3~15초"], ["Kling", "Kling O3 Pro", "references 이미지"],
       ["ByteDance", "Seedance 2.5", ""], ["ByteDance", "Seedance 2.5 Flash", ""], ["ByteDance", "Seedance 2.0", ""], ["MiniMax", "MiniMax H3", ""], ["Alibaba", "WAN 3.0", ""], ["xAI", "Grok Imagine Video 1.5", ""]],
-    image: [["Runway", "Gen-4 Image", "레퍼런스 일관성"], ["Runway", "Gen-4 Image Turbo", "빠름"], ["Google", "Nano Banana 2.1", ""], ["Google", "Nano Banana Pro", ""], ["Google", "Nano Banana 2", ""],
+    image: [["Runway", "Gen-4 Image", "references 일관성"], ["Runway", "Gen-4 Image Turbo", "빠름"], ["Google", "Nano Banana 2.1", ""], ["Google", "Nano Banana Pro", ""], ["Google", "Nano Banana 2", ""],
       ["OpenAI", "GPT Image 2.6 Flare", ""], ["OpenAI", "GPT Image 2.6 Sunburst", ""], ["ByteDance", "Seedream 5.5", ""], ["Ideogram", "Ideogram 4.5", ""], ["MiniMax", "MiniMax H3 Image", ""], ["xAI", "Grok Imagine Image 2", ""], ["Bria", "FIBO 1.5", ""]],
   };
   const rwBuiltin = (k) => ({ list: RW_BUILTIN[k].map(([g, n, d]) => ({ id: n, name: n, desc: d, group: g })), at: Date.now(), builtin: true });
   // 결과 이미지(후보·A컷) 하나 → 시작 프레임 파일
   function sourceOf(id, it, r) {
-    const cands = [r.aFile && path.join(projDir(id), "01_시안", r.aFile), r.fitFile && path.join(projDir(id), "01_시안", r.fitFile), r.file && path.join(genDir(id), r.file)].filter(Boolean);
+    const cands = [r.aFile && path.join(projDir(id), "01_concept", r.aFile), r.fitFile && path.join(projDir(id), "01_concept", r.fitFile), r.file && path.join(genDir(id), r.file)].filter(Boolean);
     const f = cands.find((x) => fs.existsSync(x));
     if (!f) throw new Error("시작 이미지 파일을 찾을 수 없습니다.");
     return f;
@@ -1393,7 +1408,7 @@ module.exports = function register({ handle, workspace, progress, settings, invo
     const job = read(id), it = job.items.find((x) => x.id === itemId);
     if (!it) throw new Error("장면을 찾을 수 없습니다.");
     let r = mediaId ? it.results.find((x) => x.mediaId === mediaId) : null;
-    // 채택 표시만 된 컷이면 영상으로 넘어가기 전에 원본(하트·2K/4K)을 받아 01_시안에 정리한다 (한 장씩 차례로)
+    // 채택 표시만 된 컷이면 영상으로 넘어가기 전에 원본(하트·2K/4K)을 받아 01_concept에 정리한다 (한 장씩 차례로)
     if (r && r.aPick && !r.aFile && !source) {
       event({ log: (it.title || "장면") + " — 영상 전에 채택 컷 원본을 받는 중", project: id });
       try { await finalizeOne(id, itemId, mediaId); } catch (e) { event({ log: (it.title || "장면") + ": 원본을 받지 못해 후보 이미지로 진행해요 (" + (e.message || e) + ")", project: id }); }
@@ -1431,7 +1446,7 @@ module.exports = function register({ handle, workspace, progress, settings, invo
       usedModel = "Flow · " + vm;
       if (!job.flowUrl) job.flowUrl = await flowFor(id);
       // Flow에 이미 있는 이미지면 업로드 없이 그대로 붙인다
-      const refs = r && r.mediaId && !/^(gpt|gem|hf)-/.test(r.mediaId) ? [{ mediaId: r.mediaId }] : src ? [{ file: src }] : [];
+      const refs = r && r.mediaId && !/^(gpt|gem|hf)-/.test(r.mediaId) ? [Object.assign({ mediaId: r.mediaId }, src ? { file: src } : {})] : src ? [{ file: src }] : []; // 화면에 없으면 src 파일을 올려서
       const F = flow.worker("vid:" + itemId);
       if (onWorker) onWorker(F);
       try {
@@ -1441,7 +1456,7 @@ module.exports = function register({ handle, workspace, progress, settings, invo
         // 장면당 여러 개(x2·x4)를 골랐으면 나머지도 모두 받아 같은 장면 영상으로 저장한다
         var more = [];
         for (const k of keys.slice(1)) { try { more.push({ key: k, out: await F.fetchVideo(k) }); } catch (e) { event({ log: (it.title || "장면") + ": 영상 하나를 받지 못했어요 (" + e.message + ") — Flow 창에 있어요." }); } }
-      } catch (e) { const b = await F.snapshot(diagDir(id), "영상실패", e); if (b) event({ log: "진단 기록 저장: 04_생성/_진단/" + b, diag: true }); throw e; } finally { F.close(); }
+      } catch (e) { const b = await F.snapshot(diagDir(id), "영상실패", e); if (b) event({ log: "진단 기록 저장: 04_generate/_diagnostics/" + b, diag: true }); throw e; } finally { F.close(); }
     }
     const tag = tool === "runway" ? "RW" : tool === "higgsfield" ? "HF" : /^Omni/i.test(usedModel.replace(/^Flow · /, "")) ? "Omni" : "Veo";
     const all = [{ key: vkey, out }].concat(typeof more !== "undefined" ? more : []);
@@ -1452,9 +1467,9 @@ module.exports = function register({ handle, workspace, progress, settings, invo
       recs.push({ id: newId(), key: v.key, tool: tool === "runway" || tool === "higgsfield" ? tool : "flow", model: usedModel, prompt: pr, source: rel, fromMedia: mediaId || "", file: name, at: now(), liked: false });
     }
     const j2 = read(id), t2 = j2.items.find((x) => x.id === itemId);
-    if (!t2) { event({ log: "영상을 만드는 동안 이 컷이 지워져서, 영상 파일만 03_영상 폴더에 남겼어요.", changed: true }); return recs[0]; }
+    if (!t2) { event({ log: "영상을 만드는 동안 이 컷이 지워져서, 영상 파일만 03_video 폴더에 남겼어요.", changed: true }); return recs[0]; }
     t2.videos.push(...recs); write(id, j2);
-    // 영상리스트.json: 사람이 보기 쉬운 기록
+    // video_list.json: 사람이 보기 쉬운 기록
     const lf = path.join(vidDir(id), VID_LIST), log = readJson(lf, []);
     for (const rec of recs) log.push(Object.assign({ scene: t2.title, sceneId: itemId }, rec));
     fs.writeFileSync(lf, JSON.stringify(log, null, 2), "utf8");
@@ -1479,10 +1494,10 @@ module.exports = function register({ handle, workspace, progress, settings, invo
     return { pass, last };
   }
   // 여러 개를 차례로 (중지 가능)
-  // 영상 움직임 프롬프트를 기획에서 채운다: 장면의 motion(기획안 움직임) → 콘티.json의 같은 장면 → 없으면 기획 담당 AI가 장면 설명·기획 흐름으로 짧게 작성
+  // 영상 움직임 프롬프트를 기획에서 채운다: 장면의 motion(기획안 움직임) → conti.json의 같은 장면 → 없으면 기획 담당 AI가 장면 설명·기획 흐름으로 짧게 작성
   handle("vid:planPrompts", async ({ id, itemIds, ai }) => {
     const job = read(id), out = {}, need = [];
-    let conti = null; try { conti = JSON.parse(fs.readFileSync(path.join(projDir(id), "00_기획", "콘티.json"), "utf8")); } catch {}
+    let conti = null; try { conti = JSON.parse(fs.readFileSync(path.join(projDir(id), "00_plan", "conti.json"), "utf8")); } catch {}
     const norm = (t) => String(t || "").replace(/^[\d\s.#①-⑳]+/, "").replace(/[\s—\-·:()「」"']/g, "").toLowerCase();
     for (const iid of itemIds || []) {
       const it = job.items.find((x) => x.id === iid); if (!it) continue;
@@ -1589,11 +1604,11 @@ module.exports = function register({ handle, workspace, progress, settings, invo
     for (const p of ws.listProjects()) {
       let job = { items: [] }; try { job = read(p.id); } catch {}
       const dir = projDir(p.id);
-      const plan = readJson(path.join(dir, "제작리스트.json"), null);
+      const plan = readJson(path.join(dir, "worklist.json"), null);
       const bible = readJson(path.join(genDir(p.id), BIBLE), null);
       const res = job.items.reduce((n, it) => n + (it.results || []).length, 0);
       const sel = job.items.reduce((n, it) => n + (it.results || []).filter((r) => r.aFile).length, 0);
-      const odir = path.join(dir, "05_납품");
+      const odir = path.join(dir, "05_delivery");
       const outs = fs.existsSync(odir) ? fs.readdirSync(odir).filter((f) => !f.startsWith(".")).length : 0;
       let stage = 0;
       if (bible && (bible.summary || bible.locked)) stage = 1;
@@ -1602,7 +1617,7 @@ module.exports = function register({ handle, workspace, progress, settings, invo
       if (sel) stage = 4;
       const running = runsOf(p.id).length > 0 || vtrack.some((t) => t.id === p.id && t.status === "생성 중"), queued = false;
       prods.push({ id: p.id, name: p.name, mode: p.mode, field: readJson(path.join(dir, "project.json"), {}).field || "", due: p.due, visibility: p.visibility, shared: p.shared, thumb: p.thumb, stage, stageName: STAGES[stage], cuts: job.items.length, results: res, selects: sel, outs, planItems: plan && plan.items ? plan.items.length : 0, running, queued, planning: plans.get(p.id) || "" });
-      const orders = readJson(path.join(genDir(p.id), "작업지시.json"), null);
+      const orders = readJson(path.join(genDir(p.id), "orders.json"), null);
       for (const o of (orders && orders.orders) || []) {
         if (o.status === "승인 대기") approvals.push({ pid: p.id, project: p.name, orderId: o.id, text: o.text, at: o.at });
         const last = (o.reports || []).slice(-1)[0];
@@ -1655,11 +1670,11 @@ module.exports = function register({ handle, workspace, progress, settings, invo
     const job = read(id), it = job.items.find((x) => x.id === itemId), v = it && it.videos.find((x) => x.id === vid);
     if (!v) return view(id);
     if (v.file && fs.existsSync(path.join(vidDir(id), v.file))) {
-      const tdir = path.join(vidDir(id, true), "_휴지통"); fs.mkdirSync(tdir, { recursive: true });
+      const tdir = path.join(vidDir(id, true), "_trash"); fs.mkdirSync(tdir, { recursive: true });
       fs.renameSync(path.join(vidDir(id), v.file), path.join(tdir, unique(tdir, path.basename(v.file, path.extname(v.file)), path.extname(v.file))));
     }
     it.videos = it.videos.filter((x) => x !== v); write(id, job);
-    event({ log: "영상을 03_영상/_휴지통으로 옮겼습니다.", changed: true });
+    event({ log: "영상을 03_video/_휴지통으로 옮겼습니다.", changed: true });
     return view(id);
   });
 
@@ -1731,8 +1746,8 @@ module.exports = function register({ handle, workspace, progress, settings, invo
   // 모델 목록: 저장된 것 → refresh면 화면에서 새로 읽기
   // Higgsfield 화면에서 목록을 못 읽을 때도 고를 수 있게: Higgsfield 공식 모델 목록(2026-12 기준)
   const HF_BUILTIN = {
-    video: [["Bytedance", "Seedance 2.5", "텍스트·레퍼런스 → 영상 · 4~30초"], ["Bytedance", "Seedance 2.5 Flash", "빠름"], ["Bytedance", "Seedance 2.0", "레퍼런스 중심"], ["Bytedance", "Seedance 2.0 Mini", "저렴"],
-      ["Kling", "Kling 4.0", "키프레임·레퍼런스"], ["Kling", "Kling 4.0 Flash", "빠름 · 720p"], ["Kling", "Kling 3.0 Omni", "레퍼런스 7장까지"], ["Kling", "Kling v3.0", "멀티샷"], ["Kling", "Kling 3.0 Turbo", "빠름"], ["Kling", "Kling 2.6 Video", ""],
+    video: [["Bytedance", "Seedance 2.5", "텍스트·references → 영상 · 4~30초"], ["Bytedance", "Seedance 2.5 Flash", "빠름"], ["Bytedance", "Seedance 2.0", "references 중심"], ["Bytedance", "Seedance 2.0 Mini", "저렴"],
+      ["Kling", "Kling 4.0", "키프레임·references"], ["Kling", "Kling 4.0 Flash", "빠름 · 720p"], ["Kling", "Kling 3.0 Omni", "references 7장까지"], ["Kling", "Kling v3.0", "멀티샷"], ["Kling", "Kling 3.0 Turbo", "빠름"], ["Kling", "Kling 2.6 Video", ""],
       ["Higgsfield", "Cinema Studio 4.0", "시네마급"], ["Higgsfield", "Cinema Studio Video 3.0", ""], ["MiniMax", "MiniMax H3", "키프레임"], ["MiniMax", "MiniMax H3 Max", ""], ["MiniMax", "Minimax Hailuo", ""],
       ["xAI", "Grok Video 1.5", ""], ["Black Forest Labs", "FLUX 3 Video", ""], ["Sand AI", "MAGI-2", ""], ["Wan", "Wan 2.6 Video", ""]],
     image: [["Google", "Nano Banana 2.1", ""], ["Google", "Nano Banana 3", ""], ["Google", "Nano Banana Pro", ""], ["Google", "Nano Banana 2", ""], ["OpenAI", "GPT Image 2.6", ""], ["OpenAI", "GPT Image 2.5", ""],
@@ -1767,7 +1782,7 @@ module.exports = function register({ handle, workspace, progress, settings, invo
       let p;
       try {
         p = await Promise.race([W.prepare({ kind, model, ratio, duration }), new Promise((_, rej) => setTimeout(() => rej(new Error("2분 안에 Higgsfield 화면에서 크레딧을 읽지 못했어요 (현재 단계: " + (W.step || "화면 여는 중") + ")")), 120000))]);
-        if (p.cost == null && id) { const b = await W.snapshot(diagDir(id), "크레딧조회", new Error(p.notes.join(" · "))); if (b) p.notes.push("진단 기록: 04_생성/_진단/" + b); }
+        if (p.cost == null && id) { const b = await W.snapshot(diagDir(id), "크레딧조회", new Error(p.notes.join(" · "))); if (b) p.notes.push("진단 기록: 04_generate/_diagnostics/" + b); }
       } catch (e) { if (id) await W.snapshot(diagDir(id), "크레딧조회실패", e).catch(() => {}); throw e; }
       finally { W.close().catch(() => {}); }
       if (p.balance == null) { const hv = usage.view().hf; if (hv && hv.balance != null) { p.balance = hv.balance; p.notes.push("잔액은 마지막으로 읽은 값 기준"); } }
@@ -1889,7 +1904,7 @@ module.exports = function register({ handle, workspace, progress, settings, invo
     try { await F.page(flow.pinnedUrl || undefined); return await F.scanCatalog(); } finally { try { await F.cdp.send("Target.closeTarget", { targetId: F.targetId }); } catch {} }
   });
 
-  // ---------- 확정: A-cut = heart in Flow + 2K download → 01_시안 ----------
+  // ---------- 확정: A-cut = heart in Flow + 2K download → 01_concept ----------
   // 채택(표시만): 후보에서 고른 것을 '채택 컷' 보드에 모아 과정을 보여 준다. 원본(하트·2K/4K 다운로드)은 영상으로 넘어갈 때 받는다
   handle("gen:choose", ({ id, itemId, mediaId, on }) => {
     const job = read(id), it = job.items.find((x) => x.id === itemId), r = it && it.results.find((x) => x.mediaId === mediaId);
@@ -1898,15 +1913,15 @@ module.exports = function register({ handle, workspace, progress, settings, invo
     write(id, job); event({ changed: true, project: id });
     return view(id);
   });
-  // 확정된 채택 컷 취소: 앱의 채택 표시만 푼다 (받아 둔 01_시안 파일은 지우지 않고 '_취소' 폴더로 옮겨 보관)
+  // 확정된 채택 컷 취소: 앱의 채택 표시만 푼다 (받아 둔 01_concept 파일은 지우지 않고 '_취소' 폴더로 옮겨 보관)
   handle("gen:unA", ({ id, itemId, mediaId }) => {
     const job = read(id), it = job.items.find((x) => x.id === itemId), r = it && it.results.find((x) => x.mediaId === mediaId);
     if (!r) throw new Error("결과를 찾을 수 없습니다.");
-    const sd = path.join(projDir(id), "01_시안"), bk = path.join(sd, "_취소");
+    const sd = path.join(projDir(id), "01_concept"), bk = path.join(sd, "_취소");
     for (const f of [r.aFile, r.fitFile].filter(Boolean)) { try { const a = path.join(sd, f); if (fs.existsSync(a)) { fs.mkdirSync(bk, { recursive: true }); fs.renameSync(a, path.join(bk, f)); } } catch {} }
     delete r.aFile; delete r.fitFile; r.aPick = false; delete r.aPickAt;
     if (!it.results.some((x) => x.aFile)) it.stage = it.stage === "확정" ? "수렴" : it.stage;
-    write(id, job); event({ changed: true, project: id, log: (it.title || "장면") + " — 채택 취소 (받아 둔 파일은 01_시안/_취소에 보관)" });
+    write(id, job); event({ changed: true, project: id, log: (it.title || "장면") + " — 채택 취소 (받아 둔 파일은 01_concept/_취소에 보관)" });
     return view(id);
   });
   // 채택 표시만 된 컷의 원본을 받는다 (하트 + 2K/4K, 한 장씩 차례로) — 영상으로 넘어갈 때 · '원본 받기'를 눌렀을 때
@@ -1923,10 +1938,10 @@ module.exports = function register({ handle, workspace, progress, settings, invo
     const r = it && it.results.find((x) => x.mediaId === mediaId);
     if (!r) throw new Error("결과를 찾을 수 없습니다.");
     r.aPick = true;
-    if (r.aFile && fs.existsSync(path.join(projDir(id), "01_시안", r.aFile))) return view(id);
+    if (r.aFile && fs.existsSync(path.join(projDir(id), "01_concept", r.aFile))) return view(id);
     if (/^(ChatGPT|Gemini|Higgsfield|가져온)/.test(String(r.model || ""))) {
       // ChatGPT images are already full size on this PC: copy as the A-cut (no Flow heart/2K)
-      const cdir0 = path.join(projDir(id), "01_시안");
+      const cdir0 = path.join(projDir(id), "01_concept");
       fs.mkdirSync(cdir0, { recursive: true });
       const src = path.join(genDir(id), r.file);
       const name0 = unique(cdir0, "A컷_" + safe(it.title) + "_" + mediaId.slice(0, 10) + (mediaId.startsWith("gem-") ? "_Gemini" : "_GPT"), path.extname(r.file) || ".png");
@@ -1934,13 +1949,18 @@ module.exports = function register({ handle, workspace, progress, settings, invo
       const j0 = read(id); const t0 = j0.items.find((x) => x.id === itemId); const r0 = t0.results.find((x) => x.mediaId === mediaId);
       r0.liked = true; r0.aFile = name0; t0.stage = "확정"; write(id, j0);
       signal({ type: "acut", media: mediaId, project: id, title: t0.title, prompt: r0.prompt || t0.prompt, image: path.join(cdir0, name0) });
-      event({ log: "A컷 저장: 01_시안/" + name0 + toWorkFolder(id, path.join(cdir0, name0), "A컷"), changed: true });
+      event({ log: "A컷 저장: 01_concept/" + name0 + toWorkFolder(id, path.join(cdir0, name0), "A컷"), changed: true });
       return view(id);
     }
     await flow.ensureProject(job.flowUrl);
     event({ log: "Flow에서 하트를 누르는 중…" });
-    await flow.heart(mediaId);
-    r.hearted = true; write(id, job);
+    let inFlow = true;
+    try { await flow.heart(mediaId); r.hearted = true; write(id, job); }
+    catch (e) {
+      if (!/찾지 못했/.test(String(e.message || e))) throw e;
+      inFlow = false; // Flow 화면에 그 이미지가 없음 → 이 PC에 받아 둔 결과 파일로 이어 간다
+      event({ log: "Flow 화면에서 그 이미지를 찾지 못해, 이 PC에 받아 둔 결과 파일로 A컷을 저장해요." });
+    }
     // 프로젝트 해상도대로 받는다: 2K / 4K(유료 요금제) / 8K(Flow는 4K까지 → 설정에 따라 4K 그대로 또는 8K로 단순 확대)
     const pr = readJson(path.join(projDir(id), "project.json"), {});
     const want = ["2K", "4K", "8K"].includes(pr.resolution) ? pr.resolution : "2K";
@@ -1950,18 +1970,23 @@ module.exports = function register({ handle, workspace, progress, settings, invo
     // 업스케일이 안 되면 받을 수 있는 가장 큰 크기로: 4K → 2K → 1K → 화면 미리보기 원본 (4K에서 '멈추고 물어보기'를 고른 경우만 멈춤)
     const chain = (size === "4K" ? ["4K", "2K", "1K"] : ["2K", "1K"]);
     let dl = null, lastErr = null;
-    for (const sz of chain) {
+    for (const sz of inFlow ? chain : []) {
       if (sz !== chain[0] && chain[0] === "4K" && fb === "stop") break;
       event({ log: sz + "로 받는 중… (한 번에 한 장씩)", changed: true });
       try { dl = await flow.download(mediaId, sz); size = sz; break; } catch (e) { lastErr = e; event({ log: sz + "로 받지 못했어요: " + String(e.message || e).slice(0, 80) }); }
     }
-    if (!dl && !(chain[0] === "4K" && fb === "stop")) {
+    if (!dl && inFlow && !(chain[0] === "4K" && fb === "stop")) {
       // 다운로드 메뉴가 안 되면 Flow 화면에 보이는 이미지 그대로 저장
       try { const img = await flow.fetchPreview(mediaId); const tmp = path.join(require("os").tmpdir(), "hf_prev_" + mediaId.slice(0, 8) + img.ext); fs.writeFileSync(tmp, img.buffer); dl = { file: tmp, name: mediaId + img.ext }; size = "미리보기"; } catch (e) { lastErr = e; }
     }
+    if (!dl && r.file && fs.existsSync(path.join(genDir(id), r.file))) {
+      // 마지막 방법: 생성 때 이 PC에 받아 둔 결과 파일 (원본은 그대로 두고 복사)
+      const tmp = path.join(require("os").tmpdir(), "hf_local_" + mediaId.slice(0, 8) + (path.extname(r.file) || ".png"));
+      fs.copyFileSync(path.join(genDir(id), r.file), tmp); dl = { file: tmp, name: r.file }; size = "미리보기";
+    }
     if (!dl) { await snap(id, "다운로드실패", lastErr || new Error("다운로드 실패")); throw chain[0] === "4K" && fb === "stop" ? new Error("4K로 받지 못했어요 (Flow 유료 요금제가 필요해요). 프로젝트 설정 → 해상도에서 '2K로 받고 알려 주기'로 바꾸거나 요금제를 확인해 주세요.") : (lastErr || new Error("이미지를 받지 못했어요.")); }
     if (size !== chain[0]) event({ log: chain[0] + " 업스케일이 안 돼서 " + size + (size === "미리보기" ? " 이미지" : "") + "로 받았어요.", notice: chain[0] + "로 받지 못해 " + (size === "미리보기" ? "Flow 화면의 이미지 그대로" : size + "로") + " 받았어요. 채택 컷 파일 이름에 크기가 적혀 있어요.", changed: true });
-    const cdir = path.join(projDir(id), "01_시안");
+    const cdir = path.join(projDir(id), "01_concept");
     fs.mkdirSync(cdir, { recursive: true });
     const ext = path.extname(dl.name) || ".png";
     const name = unique(cdir, "A컷_" + safe(it.title) + "_" + mediaId.slice(0, 8) + "_" + size, ext); // never overwrite
@@ -1969,13 +1994,13 @@ module.exports = function register({ handle, workspace, progress, settings, invo
     try { fs.unlinkSync(dl.file); } catch {}
     if (want === "8K" && fb === "up" && size === "4K") {
       const up = unique(cdir, "A컷_" + safe(it.title) + "_" + mediaId.slice(0, 8) + "_8K확대", ext);
-      try { await invoke("edit:upscaleImage", { src: path.join(cdir, name), dst: path.join(cdir, up), w: 7680 }); event({ log: "8K로 확대한 파일도 저장: 01_시안/" + up + " (단순 확대)" }); }
+      try { await invoke("edit:upscaleImage", { src: path.join(cdir, name), dst: path.join(cdir, up), w: 7680 }); event({ log: "8K로 확대한 파일도 저장: 01_concept/" + up + " (단순 확대)" }); }
       catch (e) { event({ log: "8K 확대는 하지 못했어요: " + (e.message || e) + " — 4K 파일은 저장됐어요." }); }
     }
     const j2 = read(id); const t2 = j2.items.find((x) => x.id === itemId); const r2 = t2.results.find((x) => x.mediaId === mediaId);
     r2.hearted = true; r2.liked = true; r2.aFile = name; t2.stage = "확정"; write(id, j2);
     signal({ type: "acut", media: mediaId, project: id, title: t2.title, prompt: r2.prompt || t2.prompt, image: path.join(cdir, name) });
-    event({ log: "A컷 저장: 01_시안/" + name + toWorkFolder(id, path.join(cdir, name), "A컷"), changed: true });
+    event({ log: "A컷 저장: 01_concept/" + name + toWorkFolder(id, path.join(cdir, name), "A컷"), changed: true });
     return view(id);
   }));
 
@@ -1989,7 +2014,7 @@ module.exports = function register({ handle, workspace, progress, settings, invo
   handle("gen:importImages", ({ id, paths }) => {
     const list = (Array.isArray(paths) ? paths : []).map((x) => path.resolve(String(x || ""))).filter((x) => IMG.test(x) && fs.existsSync(x)).slice(0, 60);
     if (!list.length) throw new Error("넣을 이미지가 없습니다 (jpg·png·webp).");
-    const gdir = genDir(id), cdir = path.join(projDir(id), "01_시안");
+    const gdir = genDir(id), cdir = path.join(projDir(id), "01_concept");
     fs.mkdirSync(gdir, { recursive: true }); fs.mkdirSync(cdir, { recursive: true });
     const job = read(id);
     for (const src of list) {
@@ -2004,6 +2029,25 @@ module.exports = function register({ handle, workspace, progress, settings, invo
     event({ log: "이미지 " + list.length + "장을 컷으로 넣었어요 (바로 영상화 가능).", changed: true });
     return Object.assign(view(id), { added: list.length });
   });
+  // 가져온 이미지를 참고 이미지로 붙여 고화질로 다시 만들 장면을 만든다 (생성은 플로우 데스크가 승인을 받고 진행)
+  handle("gen:remaster", ({ id, paths }) => {
+    const list = (Array.isArray(paths) ? paths : []).map((x) => path.resolve(String(x || ""))).filter((x) => IMG.test(x) && fs.existsSync(x)).slice(0, 20);
+    if (!list.length) throw new Error("다시 만들 이미지가 없습니다.");
+    const rdir = path.join(projDir(id), "references"); fs.mkdirSync(rdir, { recursive: true });
+    const job = read(id), titles = [];
+    for (const src of list) {
+      const base = path.basename(src).replace(/\.[^.]+$/, ""), ext = path.extname(src) || ".png";
+      const rname = unique(rdir, "remaster_" + safe(base), ext); fs.copyFileSync(src, path.join(rdir, rname));
+      const title = (base.slice(0, 30) + " 고화질").trim();
+      job.items.push(normItem({ title, desc: "가져온 이미지를 참고 이미지로 고화질로 다시 만들기 — 구도 · 색 · 질감 · 요소 배치 그대로, 새 요소 없이", stage: "탐색", status: "대기",
+        prompt: "Faithful high-resolution remaster of the reference image. Keep the exact composition, shapes, proportions, colors and texture. Crisp clean edges, rich detail, no new elements, no text.",
+        refs: ["references/" + rname], remasterOf: src }));
+      titles.push(title);
+    }
+    write(id, job);
+    event({ log: "고화질로 다시 만들 장면 " + titles.length + "개를 만들었어요: " + titles.join(", "), changed: true });
+    return { titles };
+  });
   const fromUploads = (file) => {
     const src = path.resolve(String(file || ""));
     const up = path.join(os.tmpdir(), "hyperstudio-uploads");
@@ -2017,7 +2061,7 @@ module.exports = function register({ handle, workspace, progress, settings, invo
     const r = it && it.results.find((x) => x.mediaId === mediaId);
     if (!r || !r.aFile) throw new Error("먼저 A컷으로 저장하세요.");
     const src = fromUploads(file);
-    const cdir = path.join(projDir(id), "01_시안");
+    const cdir = path.join(projDir(id), "01_concept");
     const name = unique(cdir, r.aFile.replace(/_2K(_v\d+)?\.[a-z]+$/i, "").replace(/\.[a-z0-9]+$/i, "") + "_" + w + "x" + h, ".png");
     fs.copyFileSync(src, path.join(cdir, name));
     r.fitFile = name; write(id, job);
@@ -2067,10 +2111,10 @@ module.exports = function register({ handle, workspace, progress, settings, invo
     const src = path.resolve(String(file || ""));
     const inProj = [ws.p("프로젝트"), ws.teamBase()].filter(Boolean).some((b) => src.startsWith(b + path.sep));
     if (!inProj || !IMG.test(src) || !fs.existsSync(src)) throw new Error("가져올 파일을 찾을 수 없습니다.");
-    const rdir = path.join(projDir(id), "레퍼런스");
+    const rdir = path.join(projDir(id), "references");
     fs.mkdirSync(rdir, { recursive: true });
     const name = unique(rdir, "라이브러리_" + path.basename(src, path.extname(src)), path.extname(src));
     fs.copyFileSync(src, path.join(rdir, name));
-    return "레퍼런스/" + name;
+    return "references/" + name;
   });
 };

@@ -191,7 +191,7 @@ Object.assign(ACT, {
     const it = G().items.find((x) => x.id === d.item);
     const r = it && it.results.find((x) => x.mediaId === d.media);
     if (!r) return;
-    if (r.aFile && !confirm("채택 컷으로 확정한 이미지입니다. 후보에서 지울까요?\n(01_시안에 받은 채택 파일은 그대로 남습니다)")) return;
+    if (r.aFile && !confirm("채택 컷으로 확정한 이미지입니다. 후보에서 지울까요?\n(01_concept에 받은 채택 파일은 그대로 남습니다)")) return;
     await doTrash([{ itemId: it.id, mediaId: r.mediaId }]);
   },
   genSelMode() { GEN.candSel = GEN.candSel ? null : new Set(); render(); },
@@ -200,7 +200,7 @@ Object.assign(ACT, {
     const picks = Array.from(GEN.candSel || []).map((k) => { const [itemId, mediaId] = k.split("|"); return { itemId, mediaId }; });
     if (!picks.length) return toast("지울 이미지를 선택하세요.", true);
     const acut = picks.filter((p) => { const it = G().items.find((x) => x.id === p.itemId); const r = it && it.results.find((x) => x.mediaId === p.mediaId); return r && r.aFile; }).length;
-    if (!confirm(picks.length + "장을 휴지통으로 옮길까요?" + (acut ? "\n채택 컷 " + acut + "장 포함 (01_시안의 채택 파일은 그대로 남습니다)" : "") + "\n휴지통에서 되돌릴 수 있습니다.")) return;
+    if (!confirm(picks.length + "장을 휴지통으로 옮길까요?" + (acut ? "\n채택 컷 " + acut + "장 포함 (01_concept의 채택 파일은 그대로 남습니다)" : "") + "\n휴지통에서 되돌릴 수 있습니다.")) return;
     await doTrash(picks);
     GEN.candSel = null; render();
   },
@@ -217,7 +217,7 @@ Object.assign(ACT, {
       '<div class="trm"><b>' + esc(e.itemTitle || "") + '</b> <span class="muted">R' + (e.round || 1) + (e.acut ? " · 채택 컷" : "") + "</span><div class=\"muted\">" + esc(e.deletedAt || "") + "</div></div>" +
       '<button class="btn small" data-restore="' + esc(e.key) + '">' + ico("refresh") + "되돌리기</button></div>").join("") + "</div>"
       : '<p class="muted">휴지통이 비어 있습니다.</p>';
-    const m = dialogBox("<h2>휴지통 " + list.length + "장</h2><p class=\"sub\">삭제한 후보는 프로젝트의 04_생성/_휴지통에 보관됩니다. Flow 프로젝트에 있는 원본은 지우지 않습니다.</p>" + grid +
+    const m = dialogBox("<h2>휴지통 " + list.length + "장</h2><p class=\"sub\">삭제한 후보는 프로젝트의 04_generate/_trash에 보관됩니다. Flow 프로젝트에 있는 원본은 지우지 않습니다.</p>" + grid +
       '<div class="row spread">' + (list.length ? '<button class="btn ghost danger" id="trEmpty">' + ico("trash") + "휴지통 비우기 (완전 삭제)</button>" : "<span></span>") +
       '<div class="row"><button class="btn" id="trNo">닫기</button>' + (list.length ? '<button class="btn primary" id="trAll">모두 되돌리기</button>' : "") + "</div></div>", "wide");
     m.querySelectorAll("[data-restore]").forEach((b) => (b.onclick = async () => { S.gen = await call("gen:restore", { id: S.cur.id, keys: [b.dataset.restore] }); toast("되돌렸습니다."); render(); ACT.genTrashOpen(); }));

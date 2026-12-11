@@ -11,7 +11,7 @@ const hub = require("./hub");
 const CFG = () => appDataDir("team.json");
 // 웹 팀 서버(늘 켜져 있는 고정 주소). 주소를 따로 정하지 않은 PC도 여기로 붙는다
 const DEFAULT_SERVER = "https://hyperstage-team.hyperstage2025.workers.dev";
-// 하이퍼 팩토리는 데이터 폴더가 따로라서, 같은 PC의 하이퍼 플로우가 쓰는 팀 접속 정보를 이어받는다
+// 하이퍼 메이트는 데이터 폴더가 따로라서, 같은 PC의 하이퍼 플로우가 쓰는 팀 접속 정보를 이어받는다
 function flowCfg() {
   if ((process.env.HF_DATA || "HyperStudio") === "HyperStudio") return null;
   try { const p = path.join(path.dirname(appDataDir()), "HyperStudio", "team.json"); return JSON.parse(fs.readFileSync(p, "utf8")); } catch { return null; }

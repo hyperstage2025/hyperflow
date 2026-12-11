@@ -1,5 +1,5 @@
 // 기획 스튜디오 — 같은 브리프를 Claude · ChatGPT · Gemini 에 보내 기획안을 나란히 받고, 고른 항목을 합쳐 기획서 페이퍼로 내보낸다.
-// 저장: 프로덕션/00_기획/기획안_비교.json · 내보내기: 00_기획/기획서_*.docx|pptx|pdf|md (덮어쓰지 않음)
+// 저장: 프로덕션/00_plan/plan_compare.json · 내보내기: 00_plan/기획서_*.docx|pptx|pdf|md (덮어쓰지 않음)
 const fs = require("fs");
 const path = require("path");
 
@@ -17,8 +17,8 @@ const kk = (k) => KO[k] || k;
 
 module.exports = function register({ handle, workspace, progress, planner, codex, gemini, invoke }) {
   const projDir = (id) => workspace().projDir(id);
-  const dir = (id) => { const d = path.join(projDir(id), "00_기획"); fs.mkdirSync(d, { recursive: true }); return d; };
-  const file = (id) => path.join(dir(id), "기획안_비교.json");
+  const dir = (id) => { const d = path.join(projDir(id), "00_plan"); fs.mkdirSync(d, { recursive: true }); return d; };
+  const file = (id) => path.join(dir(id), "plan_compare.json");
   const read = (id) => { try { return JSON.parse(fs.readFileSync(file(id), "utf8")); } catch { return { brief: "", plans: {}, picks: {} }; } };
   const write = (id, st) => fs.writeFileSync(file(id), JSON.stringify(st, null, 2), "utf8");
   const parse = (t) => { t = String(t || ""); const m = /```(?:json)?\s*([\s\S]*?)```/.exec(t); return JSON.parse(m ? m[1] : t.slice(t.indexOf("{"), t.lastIndexOf("}") + 1)); };
@@ -37,7 +37,7 @@ module.exports = function register({ handle, workspace, progress, planner, codex
     let attText = "";
     for (const r of attDocs) { try { const e = require("./docs").extract(require("path").join(dir, r)); if (e && e.text) attText += "\n\n## 첨부: " + r + "\n" + String(e.text).slice(0, 12000); else attText += "\n\n## 첨부: " + r + " (직접 열어서 읽을 것)"; } catch { attText += "\n\n## 첨부: " + r + " (직접 열어서 읽을 것)"; } }
     if (attImgs.length) attText += "\n\n## 첨부 사진 (직접 열어서 볼 것 — 프로젝트 폴더 기준)\n" + attImgs.map((r) => "- " + r).join("\n");
-    const prompt = "# 프로젝트 정보\n" + briefText(id) + (st.brief ? "\n\n# 이번에 추가로 전하는 말\n" + st.brief : "") + (attText ? "\n\n# 이번에 함께 보낸 자료" + attText : "") + "\n\n(프로젝트 폴더의 brief.md 와 00_자료 · 레퍼런스가 있으면 함께 참고)\n\n위 내용으로 기획안 JSON을 만들어 줘.";
+    const prompt = "# 프로젝트 정보\n" + briefText(id) + (st.brief ? "\n\n# 이번에 추가로 전하는 말\n" + st.brief : "") + (attText ? "\n\n# 이번에 함께 보낸 자료" + attText : "") + "\n\n(프로젝트 폴더의 brief.md 와 00_source · 레퍼런스가 있으면 함께 참고)\n\n위 내용으로 기획안 JSON을 만들어 줘.";
     const attAbs = attImgs.map((r) => require("path").join(dir, r));
     for (const k of list) {
       const t0 = Date.now();
@@ -108,13 +108,13 @@ module.exports = function register({ handle, workspace, progress, planner, codex
     const t = from("concept");
     const sections = SECTIONS.map(([sec, h]) => { const f = from(sec); return { sec, h, from: f ? ENG[f.k] : "", v: f ? f.v : "" }; });
     // ② 스토리 · 콘티의 스토리를 컨셉 다음에 (기획서에 이야기가 들어가게)
-    let c = null; try { c = JSON.parse(fs.readFileSync(path.join(projDir(id), "00_기획", "콘티.json"), "utf8")); } catch {}
+    let c = null; try { c = JSON.parse(fs.readFileSync(path.join(projDir(id), "00_plan", "conti.json"), "utf8")); } catch {}
     if (c && String(c.synopsis || "").trim()) sections.splice(1, 0, { sec: "story", h: "스토리", from: c.source === "studio" ? "스토리 · 콘티" : "플로우 데스크", v: c.synopsis });
     return { title: title || (t && t.d.title) || (c && c.title) || "기획서", sections, points: (t && t.d.points) || [] };
   }
   handle("plan2:merged", ({ id, title }) => merged(id, title));
-  // ---------- ② 스토리 · 콘티 (기획 원본은 00_기획/콘티.json 하나 — 플로우 데스크도 같은 파일을 쓴다) ----------
-  const contiFile = (id) => path.join(dir(id), "콘티.json");
+  // ---------- ② 스토리 · 콘티 (기획 원본은 00_plan/conti.json 하나 — 플로우 데스크도 같은 파일을 쓴다) ----------
+  const contiFile = (id) => path.join(dir(id), "conti.json");
   const readConti = (id) => { try { return JSON.parse(fs.readFileSync(contiFile(id), "utf8")); } catch { return null; } };
   handle("plan2:conti", ({ id }) => ({ conti: readConti(id), job: read(id).contiJob || null }));
   handle("plan2:toConti", ({ id, note }) => {
@@ -122,13 +122,13 @@ module.exports = function register({ handle, workspace, progress, planner, codex
     if (!doc.sections.some((x) => x.v && (Array.isArray(x.v) ? x.v.length : String(x.v).trim()))) throw new Error("먼저 ① 안 비교에서 기획안을 받아 주세요.");
     st.contiJob = { status: "작성 중", at: Date.now() }; write(id, st); progress({ type: "plan2", id, engine: "conti" });
     let pj = {}; try { pj = JSON.parse(fs.readFileSync(path.join(projDir(id), "project.json"), "utf8")); } catch {}
-    let notes = ""; try { notes = (JSON.parse(fs.readFileSync(path.join(projDir(id), "04_생성", "디렉팅.json"), "utf8")).notes || []).filter((n) => n.active !== false).map((n, i) => "- " + (i === 0 ? "(최신) " : "") + n.text).join("\n"); } catch {}
+    let notes = ""; try { notes = (JSON.parse(fs.readFileSync(path.join(projDir(id), "04_generate", "directing.json"), "utf8")).notes || []).filter((n) => n.active !== false).map((n, i) => "- " + (i === 0 ? "(최신) " : "") + n.text).join("\n"); } catch {}
     const secs = Number(pj.seconds) || 0, n = Math.max(3, Math.min(12, Math.round((secs || 30) / 6)));
     const R = require("./autopilot").PLAN_RULES + "\n이번에는 아래 '고른 기획안'이 원본이다. 그 컨셉 · 구성안 · 영상 연출을 바꾸지 말고, 관객이 보게 될 이야기(synopsis)와 장면별 콘티로 풀어 쓴다. 구성안의 시간 배분을 따른다.";
     const prompt = "## 프로젝트\n" + JSON.stringify({ name: pj.name, field: pj.field, ratio: pj.ratio, screen: pj.screen, seconds: pj.seconds, intent: pj.intent, must: pj.must, avoid: pj.avoid }) +
       (notes ? "\n\n## 디렉션 (위가 최신 — 서로 다르면 위의 것이 우선)\n" + notes : "") +
       "\n\n## 고른 기획안 (기획 스튜디오 ① 안 비교에서 고른 항목)\n" + JSON.stringify({ title: doc.title, sections: doc.sections.map((x) => ({ 항목: x.h, 작성: x.from, 내용: x.v })) }) +
-      (note ? "\n\n## 이번 요청\n" + note : "") + "\n\n## 조건\n화면 비율 " + (pj.ratio || "16:9") + (secs ? " · 총 " + secs + "초" : "") + " · 장면 " + n + "개 안팎. 프로젝트 폴더의 00_자료 · 레퍼런스가 있으면 함께 참고.";
+      (note ? "\n\n## 이번 요청\n" + note : "") + "\n\n## 조건\n화면 비율 " + (pj.ratio || "16:9") + (secs ? " · 총 " + secs + "초" : "") + " · 장면 " + n + "개 안팎. 프로젝트 폴더의 00_source · 레퍼런스가 있으면 함께 참고.";
     invoke("planner:ask", { id, rules: R, prompt }).then((r) => {
       let j; try { j = parse(r.text); } catch { throw new Error("답을 정리하지 못했어요. 다시 눌러 주세요."); }
       const sc = (Array.isArray(j.scenes) ? j.scenes : []).slice(0, 12);
@@ -157,10 +157,10 @@ module.exports = function register({ handle, workspace, progress, planner, codex
   // 스토리보드 컷: 생성 리스트에서 장면마다 A컷(없으면 최근 이미지) · 제목 · 설명
   function boardCuts(id, local) {
     try {
-      const pd = workspace().projDir(id), g = JSON.parse(fs.readFileSync(path.join(pd, "04_생성", "생성리스트.json"), "utf8"));
+      const pd = workspace().projDir(id), g = JSON.parse(fs.readFileSync(path.join(pd, "04_generate", "genlist.json"), "utf8"));
       return (g.items || []).map((it, i) => {
         const rs = it.results || [], a = rs.slice().reverse().find((r) => r.aFile), r = a || rs[rs.length - 1];
-        const f = r ? (a ? path.join(pd, "01_시안", a.aFile) : path.join(pd, "04_생성", r.file || "")) : "";
+        const f = r ? (a ? path.join(pd, "01_concept", a.aFile) : path.join(pd, "04_generate", r.file || "")) : "";
         const ok = f && fs.existsSync(f);
         return { n: i + 1, title: it.title || "장면 " + (i + 1), desc: it.desc || "", sec: it.seconds || "", img: ok ? (local ? "file:///" + f.replace(/\\/g, "/").replace(/^\/+/, "") : "/file?p=" + encodeURIComponent(f)) : "", file: ok ? f : "" };
       });
@@ -171,21 +171,21 @@ module.exports = function register({ handle, workspace, progress, planner, codex
   function deckFor(id, title, local, orient) {
     const doc = merged(id, title), pd = workspace().projDir(id);
     const rj = (f, d) => { try { return JSON.parse(fs.readFileSync(f, "utf8")); } catch { return d; } };
-    const plan = rj(path.join(pd, "제작리스트.json"), {}) || {};
+    const plan = rj(path.join(pd, "worklist.json"), {}) || {};
     const url = (f) => (local ? "file:///" + f.replace(/\\/g, "/").replace(/^\/+/, "") : "/file?p=" + encodeURIComponent(f));
     let cuts = [];
-    const board = rj(path.join(pd, "02_스토리보드", "storyboard.json"), null);
+    const board = rj(path.join(pd, "02_storyboard", "storyboard.json"), null);
     if (board && Array.isArray(board.sections)) {
       let n = 0;
       for (const sec of board.sections) for (const c of sec.cuts || []) {
-        const f = c.image ? path.resolve(pd, "02_스토리보드", c.image) : "", ok = f && fs.existsSync(f);
+        const f = c.image ? path.resolve(pd, "02_storyboard", c.image) : "", ok = f && fs.existsSync(f);
         if (!ok && !clean(c.description) && !clean(c.title)) continue;
         n++; cuts.push({ n, title: clean(c.title).replace(/^\d+\.\s*$/, "") || "장면 " + n, desc: clean(c.description), sec: c.seconds || "", camera: clean(c.camera), sound: clean(c.sound || c.audio), img: ok ? url(f) : "", file: ok ? f : "", group: clean(sec.heading || sec.program) });
       }
     }
     if (!cuts.length) {
       // 스토리 · 콘티가 있으면 그 장면 순서·글로, 그림은 같은 제목(없으면 같은 순서)의 생성 장면 A컷에서
-      const ct = rj(path.join(pd, "00_기획", "콘티.json"), null), gen = boardCuts(id, local);
+      const ct = rj(path.join(pd, "00_plan", "conti.json"), null), gen = boardCuts(id, local);
       if (ct && Array.isArray(ct.scenes) && ct.scenes.length) {
         const norm = (t) => String(t || "").replace(/[\s·,.!?'"“”‘’—\-_()]+/g, "").toLowerCase(), used = new Set();
         cuts = ct.scenes.map((x, i) => {
@@ -226,7 +226,7 @@ module.exports = function register({ handle, workspace, progress, planner, codex
   const pname = (id) => { try { return workspace().readProjectMeta(id).name || id; } catch { return id; } };
   // ---------- 페이퍼 스튜디오: 디자인(테마)·폰트·배치·로고·글 고치기 ----------
   const PS = require("./paperstudio");
-  const cfgFile = (id) => path.join(dir(id), "페이퍼설정.json");
+  const cfgFile = (id) => path.join(dir(id), "paper_settings.json");
   const readCfg = (id) => { try { return JSON.parse(fs.readFileSync(cfgFile(id), "utf8")); } catch { return { theme: "mono", edits: {}, layouts: {} }; } };
   const writeCfg = (id, c) => { fs.writeFileSync(cfgFile(id), JSON.stringify(c, null, 2), "utf8"); return c; };
   handle("plan2:paperCfg", ({ id }) => Object.assign(readCfg(id), { themes: PS.THEMES.map((t) => ({ id: t.id, name: t.name, desc: t.desc, accent: t.accent || "#404040", bg: t.bg || "#fff", ink: t.ink || "#333", font: t.font })), fonts: Object.entries(PS.FONTS).map(([k, f]) => ({ id: k, name: f.name, family: f.family, css: f.css })), layoutNames: PS.LAYOUTS }));
