@@ -206,12 +206,12 @@ module.exports = function register({ handle, workspace, progress, settings, invo
   }
   function readBible(id) {
     const b = readJson(path.join(genDir(id), BIBLE), null) || {};
-    return Object.assign({ summary: "", palette: [], texture: "", composition: "", lighting: "", mood: "", must: [], avoid: [], promptCore: "", refs: [], locked: false, note: "" }, b);
+    return Object.assign({ summary: "", palette: [], texture: "", composition: "", lighting: "", mood: "", must: [], avoid: [], promptCore: "", medium: "", cameraLook: "", negative: "", refs: [], locked: false, note: "" }, b);
   }
   function writeBible(id, b) {
     let wasLocked = false; try { wasLocked = !!readBible(id).locked; } catch {}
     if (b.locked && !wasLocked) setTimeout(() => funAward("style"), 0);
-    const keep = ["summary", "palette", "texture", "composition", "lighting", "mood", "must", "avoid", "promptCore", "refs", "locked", "note", "updatedAt"];
+    const keep = ["summary", "palette", "texture", "composition", "lighting", "mood", "must", "avoid", "promptCore", "medium", "cameraLook", "negative", "refRead", "refs", "locked", "note", "updatedAt"];
     const out = {}; for (const k of keep) out[k] = b[k];
     out.must = toList(out.must); out.avoid = toList(out.avoid);
     out.refs = (out.refs || []).slice(0, 3);
@@ -221,7 +221,7 @@ module.exports = function register({ handle, workspace, progress, settings, invo
   const toList = (v) => Array.isArray(v) ? v.map(String).map((s) => s.trim()).filter(Boolean) : String(v || "").split(/\r?\n|,\s*/).map((s) => s.trim()).filter(Boolean);
   const bibleText = (b) => !b.locked ? "" : [
     "요약: " + b.summary, "색: " + (b.palette || []).map((c) => c.name + " " + c.hex).join(", "), "질감: " + b.texture, "구도: " + b.composition,
-    "조명: " + b.lighting, "분위기: " + b.mood, "반드시: " + toList(b.must).join(", "), "피할 것: " + toList(b.avoid).join(", "), "promptCore: " + b.promptCore,
+    "매체: " + (b.medium || "") + (b.cameraLook ? " — " + b.cameraLook : ""), "조명: " + b.lighting, "분위기: " + b.mood, "반드시: " + toList(b.must).join(", "), "피할 것: " + toList(b.avoid).join(", "), "promptCore: " + b.promptCore,
     (b.refRead || []).length ? "레퍼런스 해부: " + b.refRead.map((r) => (r.file || "") + " — " + (r.why || "") + " / 가져올 것: " + (r.take || "")).join(" | ") : "",
   ].filter(Boolean).join("\n");
 
@@ -340,9 +340,26 @@ module.exports = function register({ handle, workspace, progress, settings, invo
     for (const x of job.items) { const r = x.results.find((y) => y.mediaId === mediaId); if (r && r.file) return path.join(genDir(id), r.file); }
     return null;
   };
-  const fullPrompt = (p, bible, it) => {
+  // 매체(실사 시네마틱 등): 스타일 방향에 정해져 있으면 그대로, 없으면 분야로 — 스타일을 고정하지 않아도 항상 붙는다 (만화·어설픈 CG 느낌 방지)
+  const REAL_LOOK = "cinematic film still, shot on ARRI Alexa 35 with a 35mm prime lens, natural motivated light, realistic textures and true-to-life proportions, candid natural moment, subtle film grain, restrained filmic color grade";
+  const REAL_NEG = "not cartoon, not illustration, not CGI render, no plastic skin, no oversaturated colors, no HDR glow";
+  function lookOf(id, bible) {
+    const m = String(bible.medium || "");
+    if (/실사|photo|live/i.test(m)) return { real: true, cam: bible.cameraLook || REAL_LOOK, neg: bible.negative || REAL_NEG };
+    if (m) return { real: false, cam: bible.cameraLook || "", neg: bible.negative || "" };
+    let pj = {}; try { pj = readJson(path.join(projDir(id), "project.json"), {}); } catch {}
+    const f = String(pj.field || "") + " " + String(pj.genre || "") + " " + String(pj.intent || "");
+    if (/홍보|광고|관광|브랜드|숏폼|쇼츠|릴스|뮤직비디오|다큐|영화|드라마|실사/.test(f)) return { real: true, cam: REAL_LOOK, neg: REAL_NEG };
+    return { real: false, cam: "", neg: "" };
+  }
+  const fullPrompt = (p, bible, it, id) => {
     p = String(p || "").trim().replace(/[.\s]+$/, "");
+    // 빈말·과장 단어는 지운다 (플라스틱·CG·만화 느낌의 원인)
+    p = p.replace(/\b(ultra[- ]?detailed|hyper[- ]?realistic|hyperdetailed|8k|4k|HDR|vibrant|epic|magical|masterpiece|award[- ]winning|trending on artstation)\b,?\s*/gi, "").replace(/\s{2,}/g, " ").replace(/\s*,\s*([.,]|$)/g, "$1").replace(/[,.\s]+$/, "").trim();
     if (bible.locked && it.useBible !== false && bible.promptCore) p += ". " + bible.promptCore.trim();
+    const L = id ? lookOf(id, bible) : null;
+    if (L && L.cam && !/film still|ARRI|Alexa|prime lens/i.test(p)) p += ". " + L.cam;
+    if (L && L.neg && !/not cartoon|no plastic/i.test(p)) p += ". " + L.neg;
     return p;
   };
 
@@ -526,6 +543,7 @@ module.exports = function register({ handle, workspace, progress, settings, invo
       try { const DI = require("./docimages"); await DI.extractAll(dir); ctx.docRefs = DI.catalogText(dir); } catch (e) { event({ log: "자료 속 그림을 꺼내지 못했어요: " + (e.message || e), error: true }); }
     }
     if (it) Object.assign(ctx, { title: it.title, desc: it.desc, prompt: it.prompt });
+    { const L = lookOf(id, bible); ctx.look = (bible.medium || (L.real ? "실사 시네마틱" : "")) + (L.cam ? " — " + L.cam : ""); }
     if (task === "refine") {
       const liked = it.results.filter((r) => r.liked);
       if (!liked.length) throw new Error("먼저 마음에 드는 결과에 '좋음'을 눌러 주세요.");
@@ -1265,7 +1283,7 @@ module.exports = function register({ handle, workspace, progress, settings, invo
           ev({ log: "(" + n + "/" + total + ") " + (it.title || "장면") + (g.variant ? " · " + g.variant : "") + " 생성 중", changed: true });
           try {
             const refs = resolveRefs(id, cur, it, bible);
-            const prompt = fullPrompt(g.prompt, bible, it);
+            const prompt = fullPrompt(g.prompt, bible, it, id);
             const saved = [];
             if (useGpt) {
               const files = refs.map((r) => r.file || localOf(id, cur, r.mediaId)).filter(Boolean);
