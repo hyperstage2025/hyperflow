@@ -27,7 +27,13 @@
   }
   function contiHtml() {
     const pj = PD.pj || {}, c = PD.conti || {}, R = rows();
-    if (!R.length) return '<div class="cn-empty"><b>아직 기획안(콘티)이 없어요</b><p>자료를 넣고 채팅에 "기획 진행해줘"라고 하면 장면별 콘티로 정리해요.</p></div>';
+    if (!R.length) {
+      const g = PD.g || {}, notes = ((g.direction || {}).notes || []).filter((n) => n.active !== false), b = g.bible || {};
+      const have = [pj.intent && "작업 설명", notes.length && "디렉션 " + notes.length + "개", b.summary && "스타일 방향"].filter(Boolean);
+      return '<div class="cn-empty cn-make"><span class="cn-mk-k">STORY · CONTI</span><b>아직 스토리와 장면 구성이 없어요</b>' +
+        '<p>지금까지 정한 것은 ' + (have.length ? E(have.join(" · ")) : "아직 없음") + '이에요. 이건 기획의 바탕이고, 기획안에는 <em>관객이 보게 될 이야기(스토리)</em>와 <em>장면별 콘티(시간 · 화면 · 자막 · 내레이션 · 음향)</em>가 들어가야 해요.</p>' +
+        '<button class="btn primary big" data-act="planDocMakeStory">스토리 · 콘티 만들기</button><small>플로우 데스크가 글로 된 기획안만 먼저 만들어요 — 이미지는 만들지 않아요.</small></div>';
+    }
     const total = R.reduce((n, x) => n + (Number(x.s.seconds) || 0), 0) || Number(pj.seconds) || 0;
     const acts = (c.acts || []).length ? c.acts : [{ name: "", from: 0 }];
     let t = 0;
@@ -39,7 +45,10 @@
       "<h1>" + E(c.title || pj.name || "") + "</h1>" + (c.logline ? '<p class="cn-log">' + E(c.logline) + "</p>" : "") + (c.concept ? '<p class="cn-con">' + E(c.concept) + "</p>" : "") +
       '<div class="cn-stats"><div><b>' + (total ? total + "초" : "—") + "</b><span>길이</span></div><div><b>" + R.length + "컷</b><span>장면</span></div><div><b>" + E(pj.screen ? pj.screen.replace("x", "×") : pj.ratio || "16:9") + "</b><span>화면</span></div>" + (groups.length > 1 ? "<div><b>" + groups.length + "막</b><span>구성</span></div>" : "") + "</div>" +
       (c.tone ? '<p class="cn-tone"><span>톤</span>' + E(c.tone) + "</p>" : "") + "</div>" + shot(R[0].it, c.title || pj.name, true) + "</header>";
-    const body = groups.map((g) => {
+    // 스토리: 기획 담당이 쓴 시놉시스, 없으면 장면 내용을 이어 이야기 흐름으로
+    const flow = c.synopsis ? '<p class="cn-syn">' + E(c.synopsis) + "</p>" : '<ol class="cn-flow">' + withT.map((x) => "<li><span>" + tc(x.st) + "</span><b>" + E(x.s.title || "") + "</b>" + (x.s.content ? " — " + E(x.s.content) : "") + "</li>").join("") + "</ol>";
+    const story = '<section class="cn-sec cn-story"><h2>스토리</h2>' + flow + "</section>";
+    const body = story + groups.map((g) => {
       const col = ACC[g.k % ACC.length], a0 = g.list[0].st, a1 = g.list[g.list.length - 1].en;
       void col; return '<section class="cn-act ac' + (g.k % ACC.length) + '">'  + (g.ac.name || groups.length > 1 ? '<h2><b>' + (g.k + 1) + "막</b> " + E(g.ac.name || "") + '<small>' + tc(a0) + "–" + tc(a1) + "</small></h2>" : "") +
         g.list.map((x) => '<div class="cn-row">' + shot(x.it, x.s.title) +
@@ -72,13 +81,13 @@
     const items = g.items || [];
     const need = FIELDS.filter(([k]) => !String(pj[k] || "").trim()).map(([, l]) => l).concat(META.filter(([k]) => !String(pj[k] || "").trim() && k !== "due").map(([, l]) => l));
     const total = Number(pj.seconds) || 0;
-    const tabs = '<div class="cn-tabs">' + [["conti", "콘티"], ["read", "자료 확인"], ["brief", "작업 설명 · 스타일"]].map(([k, l]) => '<button class="' + (PD.tab === k ? "on" : "") + '" data-pdtab="' + k + '">' + l + "</button>").join("") + "</div>";
+    const tabs = '<div class="cn-tabs">' + [["conti", "스토리 · 콘티"], ["brief", "작업 설명 · 디렉션 · 스타일"], ["read", "자료 확인"]].map(([k, l]) => '<button class="' + (PD.tab === k ? "on" : "") + '" data-pdtab="' + k + '">' + l + "</button>").join("") + "</div>";
     if (PD.tab === "conti") return '<div class="pd-wrap"><div class="pd-top"><div class="pd-kick">기획안 · 콘티</div>' + tabs + '<div class="pd-acts"><span class="pd-save" id="pdSave"></span><button class="btn small ghost" data-act="planDocPrint">인쇄 · PDF</button><button class="btn small" data-act="planDocClose">닫기</button></div></div><article class="cn-doc">' + contiHtml() + "</article></div>";
     if (PD.tab === "read") return '<div class="pd-wrap"><div class="pd-top"><div class="pd-kick">기획안 · 자료 확인</div>' + tabs + '<div class="pd-acts"><button class="btn small" data-act="planDocClose">닫기</button></div></div><article class="pd-doc">' + readHtml() + "</article></div>";
     return '<div class="pd-wrap"><div class="pd-top"><div class="pd-kick">기획안 · ' + E(new Date().toLocaleDateString("ko-KR")) + '</div>' + tabs + '<div class="pd-acts"><span class="pd-save" id="pdSave"></span><button class="btn small ghost" data-act="planDocPrint">인쇄 · PDF</button><button class="btn small" data-act="planDocClose">닫기</button></div></div>' +
       '<article class="pd-doc">' +
       '<header class="pd-cover"><h1>' + E(pj.name || PD.pid) + '</h1>' +
-        '<div class="pd-meta">' + META.map(([k, l]) => '<div><span>' + l + "</span>" + ed("pj", k, pj[k], "확인 필요", "pd-one") + "</div>").join("") + "</div></header>" +
+        '<div class="pd-meta">' + META.map(([k, l]) => '<div><span>' + l + "</span>" + ed("pj", k, k === "screen" && !/^\d{2,5}\s*[x×]\s*\d{2,5}$/.test(String(pj.screen || "")) ? "" : pj[k], "확인 필요", "pd-one") + "</div>").join("") + "</div></header>" +
       (PD.rep ? '<section class="pd-sec pd-rep"><h2><i>00</i>올린 자료 확인 <small>' + E(new Date(PD.rep.at || Date.now()).toLocaleString("ko-KR")) + "</small></h2>" + (PD.rep.summary ? '<p class="pd-lead">' + E(PD.rep.summary) + "</p>" : "") +
         '<div class="pd-files">' + (PD.rep.files || []).map((f) => '<div class="' + (f.read === false ? "no" : "ok") + '"><b>' + (f.read === false ? "✗" : "✓") + "</b><span>" + E(f.name) + (f.gist ? "<em>" + E(f.gist) + "</em>" : "") + "</span></div>").join("") + "</div>" +
         ((PD.rep.facts || []).length ? '<table class="pd-facts">' + PD.rep.facts.map((x) => "<tr><th>" + E(x.k) + "</th><td>" + E(x.v) + "</td><td class=\"src\">" + E(x.src || "") + "</td></tr>").join("") + "</table>" : "") +
@@ -86,7 +95,7 @@
         ((PD.rep.directions || []).length ? '<div class="pd-dirs2">' + PD.rep.directions.map((d, k) => '<div><i>' + (k + 1) + '안</i><b>' + E(d.title) + "</b><p>" + E(d.idea) + "</p>" + (d.why ? '<p class="why">근거: ' + E(d.why) + "</p>" : "") + (d.look ? '<p class="why">느낌: ' + E(d.look) + "</p>" : "") + "</div>").join("") + "</div>" : "") + "</section>" : "") +
       (need.length ? '<section class="pd-need"><b>확인이 필요한 것</b> ' + need.map((x) => "<em>" + E(x) + "</em>").join("") + "</section>" : "") +
       '<section class="pd-sec"><h2><i>01</i>작업 설명</h2><div class="pd-fields">' + FIELDS.map(([k, l, ph]) => '<div class="pd-f"><label>' + l + "</label>" + ed("pj", k, pj[k], ph) + "</div>").join("") + "</div></section>" +
-      '<section class="pd-sec"><h2><i>02</i>디렉션 <small>모든 기획·생성에 먼저 반영돼요</small></h2>' + (notes.length ? '<ol class="pd-dirs">' + notes.map((n) => "<li>" + E(n.text) + "</li>").join("") + "</ol>" : '<p class="pd-muted">아직 정한 디렉션이 없어요. 플로우 데스크에 방향을 말하면 여기에 쌓여요.</p>') + "</section>" +
+      '<section class="pd-sec"><h2><i>02</i>디렉션 <small>모든 기획·생성에 먼저 반영돼요</small></h2>' + (notes.length ? '<ol class="pd-dirs">' + notes.map((n, i) => "<li>" + (i === 0 && notes.length > 1 ? '<em class="pd-new">최신 · 우선</em>' : "") + E(n.text) + "</li>").join("") + "</ol>" : '<p class="pd-muted">아직 정한 디렉션이 없어요. 플로우 데스크에 방향을 말하면 여기에 쌓여요.</p>') + "</section>" +
       '<section class="pd-sec"><h2><i>03</i>스타일 방향 <small>' + (b.locked ? "확정됨" : "초안") + "</small></h2>" +
         ((b.palette || []).length ? '<div class="pd-pal">' + b.palette.map((p) => '<div><i style="background:' + E(p.hex || p) + '"></i><span>' + E(p.name || "") + "</span><code>" + E(p.hex || p) + "</code></div>").join("") + "</div>" : "") +
         (b.summary ? '<p class="pd-lead">' + E(b.summary) + "</p>" : '<p class="pd-muted">아직 스타일 가이드가 없어요.</p>') +
@@ -149,12 +158,17 @@
     pid = pid || (S.cur && S.cur.id); if (!pid) return toast("프로젝트를 먼저 열어 주세요.", true);
     try {
       const [d, g, rep, conti] = await Promise.all([call("project:read", { id: pid }), call("gen:read", { id: pid }), call("ad:readRep", { id: pid }).catch(() => null), call("ad:conti", { id: pid }).catch(() => null)]);
-      Object.assign(PD, { pid, pj: d.project || d, g, rep, conti, tab: (conti && (conti.scenes || []).length) || ((g.items || []).length) ? "conti" : rep ? "read" : "brief" }); paint();
+      Object.assign(PD, { pid, pj: d.project || d, g, rep, conti, tab: "conti" }); paint();
     } catch (e) { toast("기획안을 불러오지 못했어요: " + (e.message || e), true); }
   };
   Object.assign(ACT, {
     planDocOpen(d) { openPlanDoc(d && d.pid); },
     planDocClose() { close(); },
+    async planDocMakeStory() {
+      const pid = PD.pid; if (!pid) return;
+      try { await call("ad:order", { id: pid, text: "기획만 먼저 정리해 줘 — 지금까지 정한 작업 설명·디렉션(최신 것이 우선)·스타일로 스토리(시놉시스)와 장면별 콘티(시간·화면·자막·내레이션·음향)를 만들어 줘. 이미지는 아직 만들지 마." }); toast("플로우 데스크가 스토리·콘티를 쓰기 시작했어요. 다 되면 여기서 볼 수 있어요."); close(); if (window.wchatOpen) wchatOpen("work"); }
+      catch (e) { toast(e.message || String(e), true); }
+    },
     planDocPrint() { document.documentElement.classList.add("pd-print"); setTimeout(() => { window.print(); document.documentElement.classList.remove("pd-print"); }, 60); },
   });
   document.addEventListener("keydown", (e) => { if (e.key === "Escape" && document.getElementById("plandoc") && !(document.activeElement && document.activeElement.classList.contains("pd-ed"))) close(); });

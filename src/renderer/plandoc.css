@@ -127,3 +127,17 @@ html.pd-print .cn-doc { box-shadow: none; border-radius: 0; padding: 0; }
 .cn-act.ac2 { --ac: #6741d9; }
 .cn-act.ac3 { --ac: #2b8a3e; }
 .cn-act.ac4 { --ac: #c2255c; }
+/* 스토리 (2026-12-11) */
+.cn-story { margin-top: 36px; }
+.cn-syn { font-size: 17px; line-height: 1.9; color: #24262d; margin: 0; word-break: keep-all; max-width: 760px; }
+.cn-flow { margin: 0; padding: 0; list-style: none; display: grid; gap: 10px; counter-reset: f; }
+.cn-flow li { font-size: 15.5px; line-height: 1.7; color: #3a3d47; word-break: keep-all; display: grid; grid-template-columns: 52px 1fr; column-gap: 12px; }
+.cn-flow li span { font-variant-numeric: tabular-nums; color: #8a8d98; font-size: 13px; padding-top: 3px; grid-row: span 2; }
+.cn-flow li b { color: #15161b; }
+.cn-make { padding: 80px 40px; display: grid; justify-items: center; gap: 14px; }
+.cn-make .cn-mk-k { font-size: 12px; letter-spacing: .18em; font-weight: 700; color: #6c63ff; }
+.cn-make b { font-size: 26px; letter-spacing: -.02em; color: #15161b; }
+.cn-make p { font-size: 15.5px; line-height: 1.8; max-width: 560px; margin: 0; color: #4c4f5a; word-break: keep-all; }
+.cn-make p em { font-style: normal; font-weight: 700; color: #15161b; }
+.cn-make small { font-size: 13px; color: #8a8d98; }
+.pd-dirs .pd-new { font-style: normal; font-size: 11.5px; font-weight: 700; color: #0c0e20; background: #8f9bff; border-radius: 99px; padding: 1px 8px; margin-right: 8px; vertical-align: 1px; }

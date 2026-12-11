@@ -107,7 +107,7 @@ module.exports = function ({ handle, invoke, workspace, progress, settings }) {
   }
   function context(id, g) {
     const b = g.bible || {}, items = g.items || [];
-    const notes = ((g.direction && g.direction.notes) || []).filter((n) => n.active).map((n) => "- " + n.text).join("\n");
+    const notes = ((g.direction && g.direction.notes) || []).filter((n) => n.active).map((n, i) => "- " + (i === 0 ? "(최신 · 서로 다르면 이것이 우선) " : "") + n.text).join("\n");
     let brief = "";
     try { const pj = JSON.parse(fs.readFileSync(path.join(workspace().projDir(id), "project.json"), "utf8")); brief = [pj.name, pj.field && "분야: " + pj.field, pj.genre, pj.ratio, pj.intent, pj.must && "필수: " + pj.must, pj.avoid && "피할 것: " + pj.avoid, (pj.refNotes && Object.keys(pj.refNotes).length ? "참고 이미지 메모: " + Object.entries(pj.refNotes).map(([k, n]) => k + " — " + n).join(" / ") : "")].filter(Boolean).join(" / "); } catch {}
     return [

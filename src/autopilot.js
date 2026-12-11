@@ -12,7 +12,7 @@ const VID_MODEL = "Veo 3.1 Lite";
 const PLAN_RULES = [
   "너는 영상 제작팀의 기획 담당이다. 이미지를 만들기 전에 글로 된 기획안을 먼저 정리한다.",
   "사용자의 지시와 프로젝트 폴더의 자료(00_자료·레퍼런스·brief.md)를 읽고, 자료에 없는 사실은 지어내지 말고 questions에 올린다.",
-  "답은 JSON 하나만: {\"title\":\"작품 제목(한국어)\",\"logline\":\"한 문장 요약\",\"concept\":\"콘셉트 2~3문장\",\"tone\":\"색·질감·분위기 한 문장\",",
+  "답은 JSON 하나만: {\"title\":\"작품 제목(한국어)\",\"logline\":\"한 문장 요약\",\"concept\":\"콘셉트 2~3문장\",\"synopsis\":\"스토리 — 처음부터 끝까지 관객이 보게 될 이야기 흐름을 도입·전개·절정·마무리가 보이게 5~7문장으로. 디렉션을 되풀이하지 말고 실제 장면과 감정의 변화를 이야기처럼\",\"tone\":\"색·질감·분위기 한 문장\",",
   " \"acts\":[{\"name\":\"1막 제목(짧게)\",\"from\":0,\"to\":13}],",
   " \"scenes\":[{\"act\":1,\"title\":\"장면 제목(짧게, 화면에 크게 들어갈 한 줄)\",\"seconds\":초,\"place\":\"장소·소재(짧게)\",\"content\":\"이 장면에서 전달할 내용 1~2문장\",\"visual\":\"그릴 이미지 — 주인공 형태(실제 장소면 정확한 장소 이름과 대표 시점), 샷 크기·카메라, 시간대·날씨·빛의 방향(자료·지시에 있는 대로, 없으면 장면 의도와 레퍼런스에 맞게 — 근거 없는 선택 금지), 주된 색 2~3개를 아트디렉터처럼 구체적으로 1~2문장\",\"caption\":\"화면 자막(없으면 빈칸)\",\"narration\":\"내레이션(없으면 빈칸)\",\"sound\":\"음향·음악 짧게\",\"motion\":\"영상 움직임 한국어 한 문장\",\"motionPrompt\":\"same motion in short English for a video model\"}],",
   " \"trends\":[\"반영한 최근 트렌드 (출처가 있으면 함께) 최대 3개 — 기록용\"],",
@@ -281,6 +281,7 @@ module.exports = function ({ handle, invoke, workspace, settings, read, write, u
       try { if (Array.isArray(j.docImages) && j.docImages.length) require("./docimages").annotate(pd, j.docImages); } catch {}
       // 비어 있는 작업 설명만 자료에서 읽은 값으로 채운다 (사용자가 적은 값은 건드리지 않음)
       const f = j.fill || {}, filled = [];
+      if (f.screen) { const m = String(f.screen).replace(/\s/g, "").match(/(\d{2,5})[x×*](\d{2,5})/); f.screen = m ? m[1] + "x" + m[2] : ""; } // "16:9" 같은 비율이 화면 규격 칸에 들어가 ':9'로 보이던 문제
       for (const k of ["screen", "ratio", "seconds", "due", "purpose", "must", "avoid"]) if (f[k] && !String(p[k] || "").trim()) { p[k] = k === "seconds" ? Number(String(f[k]).replace(/[^\d.]/g, "")) || p[k] : String(f[k]); filled.push(k); }
       if (filled.length) await invoke("project:save", { id, project: p }).catch(() => {});
       const dir = path.join(pd, "00_기획"); fs.mkdirSync(dir, { recursive: true });
@@ -311,7 +312,7 @@ module.exports = function ({ handle, invoke, workspace, settings, read, write, u
       }
       const sc = (Array.isArray(j.scenes) ? j.scenes : []).slice(0, 12);
       if (!sc.length) throw new Error("기획안을 만들지 못했어요. 다시 이어서를 눌러 주세요.");
-      const md = ["# " + (j.title || p.name || "기획안"), "", j.logline ? "> " + j.logline : "", "", "## 콘셉트", j.concept || "", "", "## 톤", j.tone || "", "", "## 장면 구성",
+      const md = ["# " + (j.title || p.name || "기획안"), "", j.logline ? "> " + j.logline : "", "", "## 콘셉트", j.concept || "", "", j.synopsis ? "## 스토리\n" + j.synopsis + "\n" : "", "## 톤", j.tone || "", "", "## 장면 구성",
         ...sc.map((x, i) => "### " + (i + 1) + ". " + (x.title || "") + (x.seconds ? " (" + x.seconds + "초)" : "") + "\n- 내용: " + (x.content || "") + "\n- 그릴 이미지: " + (x.visual || "") + (o.want.video ? "\n- 움직임: " + (x.motion || "") : "")),
         "", (j.trends || []).length ? "## 참고한 트렌드\n" + j.trends.map((q) => "- " + q).join("\n") + "\n" : "", (j.questions || []).length ? "## 확인할 것\n" + j.questions.map((q) => "- " + q).join("\n") : ""].join("\n");
       // 기획안은 프로젝트의 00_기획 폴더에 (작업 폴더를 연결했으면 거기 01_기획에도)
@@ -319,11 +320,11 @@ module.exports = function ({ handle, invoke, workspace, settings, read, write, u
       fs.mkdirSync(dir, { recursive: true });
       let name = "기획안_" + stamp + ".md", k = 1; while (fs.existsSync(path.join(dir, name))) name = "기획안_" + stamp + "_v" + ++k + ".md";
       fs.writeFileSync(path.join(dir, name), md, "utf8");
-      try { fs.writeFileSync(path.join(dir, "콘티.json"), JSON.stringify({ at: Date.now(), file: name, title: j.title || "", logline: j.logline || "", concept: j.concept || "", tone: j.tone || "", acts: j.acts || [], scenes: sc, questions: j.questions || [], trends: j.trends || [] }, null, 2), "utf8"); } catch {}
+      try { fs.writeFileSync(path.join(dir, "콘티.json"), JSON.stringify({ at: Date.now(), file: name, title: j.title || "", logline: j.logline || "", concept: j.concept || "", synopsis: j.synopsis || "", tone: j.tone || "", acts: j.acts || [], scenes: sc, questions: j.questions || [], trends: j.trends || [] }, null, 2), "utf8"); } catch {}
       if (global.HF_TO_WORK) global.HF_TO_WORK(id, path.join(dir, name), "기획");
       name = "00_기획/" + name;
       update(id, o.id, (x) => {
-        x.planDoc = { file: name, title: j.title || "", logline: j.logline || "", concept: j.concept || "", tone: j.tone || "", questions: (j.questions || []).slice(0, 8), scenes: sc, video: !!o.want.video };
+        x.planDoc = { file: name, title: j.title || "", logline: j.logline || "", concept: j.concept || "", synopsis: j.synopsis || "", tone: j.tone || "", questions: (j.questions || []).slice(0, 8), scenes: sc, video: !!o.want.video };
         x.planDoc.acts = Array.isArray(j.acts) ? j.acts.slice(0, 5) : [];
         x.planDoc.at = Date.now();
         // 채팅에는 짧게만 — 자세한 내용은 콘티 문서로 (긴 글을 채팅에 늘어놓지 않는다)

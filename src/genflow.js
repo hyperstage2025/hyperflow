@@ -235,7 +235,7 @@ module.exports = function register({ handle, workspace, progress, settings, invo
   const DIRF = "디렉팅.json";
   function readDir(id) { const d = readJson(path.join(genDir(id), DIRF), null) || {}; d.notes = d.notes || []; return d; }
   function writeDir(id, d) { fs.writeFileSync(path.join(genDir(id, true), DIRF), JSON.stringify(d, null, 2), "utf8"); }
-  const directionText = (id, exceptId) => readDir(id).notes.filter((n) => n.active && n.id !== exceptId).map((n) => "- " + n.text).join("\n");
+  const directionText = (id, exceptId) => readDir(id).notes.filter((n) => n.active && n.id !== exceptId).map((n, i) => "- " + (i === 0 ? "(최신) " : "") + n.text).join("\n");
 
   function view(id) {
     const dir = projDir(id), gdir = genDir(id), cdir = path.join(dir, "01_시안");
@@ -805,6 +805,10 @@ module.exports = function register({ handle, workspace, progress, settings, invo
     if (!String(text || "").trim()) throw new Error("디렉션 내용을 적어 주세요.");
     const d = readDir(id);
     const n = { id: newId(), text: String(text).trim(), at: now(), active: true, applied: [] };
+    // 전체 길이(예: 60초 오프닝 ↔ 30초 오프닝)가 다른 예전 디렉션은 새 것으로 대체 — 서로 다른 길이가 함께 기획·생성에 들어가던 문제
+    const lenOf = (t) => { const m = String(t || "").match(/(\d{1,4})\s*초\s*(?:짜리\s*)?(?:오프닝|영상|분량|길이|버전|티저|광고)/); return m ? Number(m[1]) : null; };
+    const L = lenOf(n.text);
+    if (L) for (const o of d.notes) if (o.active !== false && lenOf(o.text) && lenOf(o.text) !== L) { o.active = false; o.supersededBy = n.id; }
     d.notes.unshift(n); writeDir(id, d);
     event({ log: "새 디렉션: " + n.text, changed: true });
     signal({ type: "direction", project: id, text: n.text });
