@@ -955,3 +955,6 @@ html.shell-mac .fxtop { padding-left: 84px !important; }
 #wchat .wccomp .wccr .wcsend { margin-left: auto !important; order: 9; }
 #wchat .wccomp .wcatt { order: -1; width: 100%; display: flex; }
 #wchat.wcd.open .wccomp .wcattb { order: 0 !important; margin: 0 !important; }
+/* 기획 스튜디오 세로(페이지) 보기: 아래까지 스크롤되게 (#main이 overflow:hidden이라 잘려 있던 문제) */
+#main:has(.pl-cols.one) { overflow-y: auto !important; overflow-x: hidden !important; }
+.cadw:has(.pl-cols.one) { max-height: none !important; padding-bottom: 60px; }
