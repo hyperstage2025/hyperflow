@@ -20,7 +20,7 @@ const RULES = [
   " \"direction\":\"프로젝트 전체 방향으로 기록할 내용(한국어). 방향과 관계없는 지시면 빈 문자열\",",
   " \"bible\":\"keep | make | update\" (스타일 가이드이 없거나 스타일을 바꾸라는 지시면 make/update),",
   " \"bibleNote\":\"바이블을 만들 때 반영할 메모(한국어)\",",
-  " \"scenes\":{\"add\":새로 만들 장면 수(없으면 0, 최대 12),\"note\":\"장면 기획 메모(한국어)\",\"replace\":기존 장면을 버리고 새 기획으로 다시 짜라는 뜻이면 true(이전 장면은 보관함으로 — 두 벌로 겹치지 않게)},",
+  " \"scenes\":{\"add\":새로 만들 장면 수(없으면 0, 최대 12),\"note\":\"장면 기획 메모(한국어)\",\"replace\":기존 장면을 버리고 새 기획으로 다시 짜라는 뜻이면 true(이전 장면은 '이전 기획'으로 — 두 벌로 겹치지 않게)},",
   " \"rewrite\":기존 장면 프롬프트를 이번 지시에 맞게 고쳐야 하면 true,",
   " \"draw\":\"none | new | changed | all\" (그림을 만들어 보라는 뜻이면 new/changed/all, 아니면 none),",
   " \"ops\":[바로 처리할 정리 작업 목록, 없으면 []],",
@@ -35,7 +35,7 @@ const RULES = [
   " {\"op\":\"stage\",\"scene\":..,\"stage\":\"탐색|수렴|확정\"}",
   " {\"op\":\"brief\",\"field\":\"intent|ratio|seconds|screen|must|avoid|due|purpose\",\"value\":\"..\"} — 작업 설명 고치기",
   " {\"op\":\"restore\"} — 휴지통 이미지 모두 되돌리기",
-  " {\"op\":\"tidy\"} — 장면이 두 벌로 겹쳤을 때 지금 기획안 묶음만 남기고 나머지는 보관함으로(되살릴 수 있음)",
+  " {\"op\":\"tidy\"} — 장면이 두 벌로 겹쳤을 때 지금 기획안 묶음만 남기고 나머지는 '이전 기획'으로(다시 꺼낼 수 있음)",
   " {\"op\":\"review\",\"scene\":\"*\",\"confirm\":false} — 팀(AI)이 만든 결과를 직접 보고 검수해서 장면마다 가장 좋은 컷을 'AI 추천'으로 골라 이유와 함께 보여 주기. confirm:true면 A컷으로 확정(Flow 하트 + 2K)까지",
   "포토샵·애프터 이펙트·프리미어·컷편집 이야기가 나오면 psd·ae·premiere·cut op로 직접 처리한다 (애프터 이펙트 렌더는 사용자가 '렌더'를 지시했을 때만 aerender op로 — AI 검수를 통과해야 렌더된다).",
   "사용자가 '골라줘', '선별해', '검수해', 'A컷 골라 보여줘', '니가 알아서 골라'처럼 말하면 반드시 review op를 쓴다 (화면만 열고 끝내지 않는다). '확정까지', '받아줘', '바로 A컷으로'가 있으면 confirm:true.",
@@ -220,7 +220,7 @@ module.exports = function ({ handle, invoke, workspace, progress, settings }) {
       } else if (op.op === "restore") {
         await invoke("gen:restore", { id, keys: [] }); done.push("휴지통 이미지를 되돌렸어요");
       } else if (op.op === "tidy") {
-        const r = await invoke("gen:tidy", { id }); done.push(r.tidy && r.tidy.moved ? "겹친 장면을 정리했어요 — " + r.tidy.kept + "개를 남기고 " + r.tidy.moved + "개는 보관함으로 (되살릴 수 있어요)" : "겹친 장면이 없어요");
+        const r = await invoke("gen:tidy", { id }); done.push(r.tidy && r.tidy.moved ? "겹친 장면을 정리했어요 — " + r.tidy.kept + "개를 남기고 " + r.tidy.moved + "개는 '이전 기획'으로 (언제든 다시 꺼낼 수 있어요)" : "겹친 장면이 없어요");
       } else if (op.op === "psd") {
         const r = await invoke("edit:psd", { id }); done.push("포토샵 레이어 PSD " + (r.made || []).length + "개를 만들었어요 (05_편집)" + (r.notes ? " — " + r.notes : ""));
       } else if (op.op === "ae") {
@@ -375,7 +375,7 @@ module.exports = function ({ handle, invoke, workspace, progress, settings }) {
             const n = Math.max(1, Math.min(12, Number(plan.scenes && plan.scenes.add) || 4));
             // 다시 기획이면 이전 장면은 모두 보관함으로 (새 장면과 섞여 두 벌이 되지 않게)
             const replanTxt = /(다시|새로)\s*(기획|짜|구성)|기획\s*(을\s*)?(다시|새로|바꿔|변경)|장면\s*(을\s*)?(다시|새로)\s*(짜|만들|구성)/.test(o.text || "");
-            if ((plan.scenes && plan.scenes.replace || replanTxt) && (before.items || []).length) { await invoke("gen:archive", { id, keepIds: [], all: true, reason: "다시 기획 — 이전 장면 보관" }); update(id, orderId, (x) => report(x, "planning", "이전 장면 " + before.items.length + "개는 보관함에 넣었어요(되살릴 수 있어요).")); }
+            if ((plan.scenes && plan.scenes.replace || replanTxt) && (before.items || []).length) { await invoke("gen:archive", { id, keepIds: [], all: true, reason: "다시 기획 — 이전 장면 보관" }); update(id, orderId, (x) => report(x, "planning", "이전 장면 " + before.items.length + "개는 '이전 기획'으로 옮겼어요(언제든 다시 꺼낼 수 있어요).")); }
             const g = await invoke("plan:run", { id, task: "scenes", note: [plan.scenes && plan.scenes.note, "이번 지시: " + o.text, "장면 수: " + n + "개"].filter(Boolean).join("\n"), count: n });
             const add = g.items.filter((x) => !startIds.has(x.id));
             update(id, orderId, (x) => { x.newScenes = add.map((y) => y.id); step(x, "scenes").status = "완료"; report(x, "planning", "장면 " + add.length + "개를 만들었어요: " + add.map((y) => y.title).join(", ")); });

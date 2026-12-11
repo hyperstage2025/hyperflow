@@ -412,10 +412,10 @@ module.exports = function register({ handle, workspace, progress, settings, invo
     cur.archive = (cur.archive || []).concat(out.map((x) => Object.assign(x, { archivedAt: now(), archivedWhy: reason || "다시 기획" })));
     const moved = new Set(out.map((x) => x.id));
     cur.items = cur.items.filter((x) => !moved.has(x.id)); write(id, cur); // 채택 컷·영상이 있는 장면은 그대로 남긴다 (예전엔 목록에서 빠질 수 있었음)
-    event({ log: "이전 기획 장면 " + out.length + "개를 보관함으로 옮겼어요 (결과 파일은 그대로).", changed: true, project: id });
+    event({ log: "이전 기획 장면 " + out.length + "개를 '이전 기획'으로 옮겼어요 (결과 파일은 그대로).", changed: true, project: id });
     return view(id);
   });
-  // 겹친 장면 묶음 정리(버튼 하나): 기획안별로 묶어 지금 기획안(콘티) 묶음을 남기고, 없으면 가장 최근에 만든 묶음을 남긴다 — 나머지는 보관함으로(되살릴 수 있음)
+  // 겹친 장면 묶음 정리(버튼 하나): 기획안별로 묶어 지금 기획안(콘티) 묶음을 남기고, 없으면 가장 최근에 만든 묶음을 남긴다 — 나머지는 '이전 기획'으로(다시 꺼낼 수 있음)
   function planGroups(id, items) {
     let conti = null; try { conti = JSON.parse(fs.readFileSync(path.join(projDir(id), "00_기획", "콘티.json"), "utf8")); } catch {}
     const groups = new Map();
@@ -436,7 +436,7 @@ module.exports = function register({ handle, workspace, progress, settings, invo
     if (moved > 0) { cur.archive = (cur.archive || []).concat(items.filter((x) => !keepIds.includes(x.id)).map((x) => Object.assign(x, { archivedAt: now(), archivedWhy: "겹친 장면 정리" }))); cur.items = items.filter((x) => keepIds.includes(x.id)); write(id, cur); }
     // 제목이 같은 겹침도 함께
     const d = dupsOf(cur.items || []); if (d.length) { const c2 = read(id); c2.archive = (c2.archive || []).concat(c2.items.filter((x) => d.includes(x.id)).map((x) => Object.assign(x, { archivedAt: now(), archivedWhy: "같은 장면이 겹쳐 있어 정리" }))); c2.items = c2.items.filter((x) => !d.includes(x.id)); write(id, c2); }
-    event({ log: "겹친 장면을 정리했어요 — " + keepIds.length + "개를 남기고 " + (moved + d.length) + "개는 보관함으로 (되살릴 수 있어요).", changed: true, project: id });
+    event({ log: "겹친 장면을 정리했어요 — " + keepIds.length + "개를 남기고 " + (moved + d.length) + "개는 '이전 기획'으로 (언제든 다시 꺼낼 수 있어요).", changed: true, project: id });
     return Object.assign(view(id), { tidy: { kept: keepIds.length, moved: moved + d.length } });
   });
   // 같은 장면이 겹쳐 있는 것 찾기 — 결과가 없는 쪽(나중에 생긴 쪽)이 겹친 것
@@ -452,7 +452,7 @@ module.exports = function register({ handle, workspace, progress, settings, invo
     if (!out.length) return view(id);
     cur.archive = (cur.archive || []).concat(out.map((x) => Object.assign(x, { archivedAt: now(), archivedWhy: "같은 장면이 겹쳐 있어 정리" })));
     const moved = new Set(out.map((x) => x.id)); cur.items = cur.items.filter((x) => !moved.has(x.id)); write(id, cur);
-    event({ log: "겹친 장면 " + out.length + "개를 보관함으로 옮겼어요 (결과 파일은 그대로 · 보관함에서 되살릴 수 있어요).", changed: true, project: id });
+    event({ log: "겹친 장면 " + out.length + "개를 '이전 기획'으로 옮겼어요 (결과 파일은 그대로 · '이전 기획'에서 다시 꺼낼 수 있어요).", changed: true, project: id });
     return view(id);
   });
   handle("gen:unarchive", ({ id, ids }) => {
@@ -1090,7 +1090,7 @@ module.exports = function register({ handle, workspace, progress, settings, invo
     " {\"type\":\"check\",\"label\":\"Flow 점검 실행\"},",
     " {\"type\":\"set_prompt\",\"scene\":\"장면 id\",\"prompt\":\"영어 프롬프트(짧게)\",\"label\":\"이 프롬프트로 바꾸기\"},",
     " {\"type\":\"run\",\"scene\":\"장면 id\",\"label\":\"이 장면 다시 생성\"},",
-    " {\"type\":\"tidy\",\"label\":\"겹친 장면 정리\"}  — 장면이 두 벌로 겹쳤을 때: 지금 기획안 묶음만 남기고 나머지는 보관함으로(되살릴 수 있음)",
+    " {\"type\":\"tidy\",\"label\":\"겹친 장면 정리\"}  — 장면이 두 벌로 겹쳤을 때: 지금 기획안 묶음만 남기고 나머지는 '이전 기획'으로(다시 꺼낼 수 있음)",
     " {\"type\":\"say\",\"text\":\"플로우 데스크에 보낼 지시 한 문장(디렉션 등록·다시 기획 등을 한 번에)\",\"label\":\"버튼 이름\"}]",
     "```",
     "파일을 만들거나 고치지 않는다.",

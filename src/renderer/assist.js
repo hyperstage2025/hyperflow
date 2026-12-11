@@ -104,7 +104,7 @@ async function runAction(a) {
   }
   if (a.type === "tidy") {
     if (!S.cur) return toast("프로젝트를 먼저 여세요.", true);
-    try { const r = await call("gen:tidy", { id: S.cur.id }); S.gen = r; if (window.GEN) GEN.job = r; render(); toast(r.tidy && r.tidy.moved ? "정리했어요 — " + r.tidy.kept + "개 남기고 " + r.tidy.moved + "개는 보관함으로 (되살릴 수 있어요)" : "겹친 장면이 없어요."); } catch (e) { toast(e.message, true); }
+    try { const r = await call("gen:tidy", { id: S.cur.id }); S.gen = r; if (window.GEN) GEN.job = r; render(); toast(r.tidy && r.tidy.moved ? "정리했어요 — " + r.tidy.kept + "개 남기고 " + r.tidy.moved + "개는 '이전 기획'으로 (언제든 다시 꺼낼 수 있어요)" : "겹친 장면이 없어요."); } catch (e) { toast(e.message, true); }
     return;
   }
   // 채팅 카드 버튼: 말 보내기 / 스타일 방향 확정

@@ -379,7 +379,7 @@ module.exports = function ({ handle, invoke, workspace, settings, read, write, u
         fresh.forEach((it, i) => { it.plan = doc.file; const d = doc.scenes[i]; if (d) { if (d.motionPrompt) it.motion = d.motionPrompt; if (d.seconds) it.seconds = Number(d.seconds) || it.seconds; } });
         g2 = await invoke("gen:save", { id, job: g2 });
       }
-      update(id, o.id, (x) => report(x, "planning", (archived ? "이전 기획 장면 " + archived + "개는 보관함에 넣었어요(되살릴 수 있어요). " : "") + "기획안대로 그릴 이미지 " + g2.items.filter((y) => !before.has(y.id)).length + "장면을 정리했어요: " + g2.items.filter((y) => !before.has(y.id)).map((y) => y.title).slice(0, 8).join(", ")));
+      update(id, o.id, (x) => report(x, "planning", (archived ? "이전 기획 장면 " + archived + "개는 '이전 기획'으로 옮겼어요(언제든 다시 꺼낼 수 있어요). " : "") + "기획안대로 그릴 이미지 " + g2.items.filter((y) => !before.has(y.id)).length + "장면을 정리했어요: " + g2.items.filter((y) => !before.has(y.id)).map((y) => y.title).slice(0, 8).join(", ")));
     },
     async gate(id, o) {
       if (o.approved && o.approved.images) return;

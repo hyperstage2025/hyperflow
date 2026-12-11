@@ -193,13 +193,13 @@ function flowBar() {
 }
 function tabScenes() {
   const d = (G().dups || []).length;
-  const dup = d ? '<div class="dupbar"><b>같은 장면이 ' + d + "개 겹쳐 있어요.</b><span>지시가 두 번 돌면서 같은 기획이 한 번 더 들어간 장면이에요. 결과가 없는 쪽만 보관함으로 옮겨요 (좋음·채택·영상이 있는 장면은 그대로).</span>" + '<button class="btn small primary" data-act="genDedupe">겹친 장면 정리</button></div>' : "";
+  const dup = d ? '<div class="dupbar"><b>같은 장면이 ' + d + "개 겹쳐 있어요.</b><span>지시가 두 번 돌면서 같은 기획이 한 번 더 들어간 장면이에요. 결과가 없는 쪽만 '이전 기획'으로 옮겨요 (좋음·채택·영상이 있는 장면은 그대로).</span>" + '<button class="btn small primary" data-act="genDedupe">겹친 장면 정리</button></div>' : "";
   const ds = G().dupSets;
-  const sets = ds ? '<div class="dupbar"><b>장면이 ' + ds.sets + "벌로 겹쳐 있어요.</b><span>지금 기획안에 맞는 " + ds.keep + "개만 남기고 나머지는 보관함으로 옮겨요 — 결과·채택 컷 파일은 그대로이고 되살릴 수 있어요.</span>" + btn("한 벌만 남기기", "genTidy", { ic: "check", cls: "primary" }) + "</div>" : "";
+  const sets = ds ? '<div class="dupbar"><b>장면이 ' + ds.sets + "벌로 겹쳐 있어요.</b><span>지금 기획안에 맞는 " + ds.keep + "개만 남기고 나머지는 '이전 기획'으로 옮겨요 — 결과·채택 컷 파일은 그대로이고 언제든 다시 꺼낼 수 있어요.</span>" + btn("한 벌만 남기기", "genTidy", { ic: "check", cls: "primary" }) + "</div>" : "";
   return flowBar() + sets + dup + tabScenes0();
 }
-ACT.genTidy = async () => { try { const r = await call("gen:tidy", { id: S.cur.id }); S.gen = r; render(); toast(r.tidy && r.tidy.moved ? "정리했어요 — " + r.tidy.kept + "개를 남기고 " + r.tidy.moved + "개는 보관함으로" : "겹친 장면이 없어요."); } catch (e) { toast(e.message || String(e), true); } };
-ACT.genDedupe = async () => { try { S.gen = await call("gen:dedupe", { id: S.cur.id }); render(); toast("겹친 장면을 보관함으로 옮겼어요."); } catch (e) { toast(e.message || String(e), true); } };
+ACT.genTidy = async () => { try { const r = await call("gen:tidy", { id: S.cur.id }); S.gen = r; render(); toast(r.tidy && r.tidy.moved ? "정리했어요 — " + r.tidy.kept + "개를 남기고 " + r.tidy.moved + "개는 '이전 기획'으로" : "겹친 장면이 없어요."); } catch (e) { toast(e.message || String(e), true); } };
+ACT.genDedupe = async () => { try { S.gen = await call("gen:dedupe", { id: S.cur.id }); render(); toast("겹친 장면을 '이전 기획'으로 옮겼어요."); } catch (e) { toast(e.message || String(e), true); } };
 function tabScenes0() {
   const g = G();
   if (!g.items.length) return emptyState("컷이 아직 없습니다", "Claude가 브리프·자료·스타일 가이드을 읽고 컷을 제안합니다. 직접 추가해도 됩니다.", btn("Claude로 컷 만들기", "genPlan", { ic: "spark", cls: "primary", data: { task: "scenes" } }) + btn("컷 추가", "genAdd", { ic: "plus" }));
@@ -218,7 +218,7 @@ function tabScenes0() {
         sceneThumbs(it, 3) + pill(st, st === "실패" ? "err" : st === "완료" ? "ok" : busy ? "run" : "") + "</div>";
     }).join("") + "</div>";
   const arc = (g.archive || []);
-  const arcHtml = arc.length ? '<details class="card arcbox"><summary>이전 기획 보관함 · 장면 ' + arc.length + '개 <span class="muted">다시 기획하면 이전 장면은 여기로 옮겨져요 (파일은 그대로)</span></summary><div class="arclist">' +
+  const arcHtml = arc.length ? '<details class="card arcbox"><summary>이전 기획 · 장면 ' + arc.length + '개 <span class="muted">다시 기획하면 이전 장면은 여기로 옮겨져요 (파일은 그대로)</span></summary><div class="arclist">' +
     arc.slice().reverse().map((x) => { const a = (x.results || []).slice().reverse().find((r) => r.aUrl) || (x.results || []).slice().reverse().find((r) => r.url); return '<div class="arcit">' + (a ? '<img src="' + esc(a.aUrl || a.url) + '" alt="">' : "<i></i>") + "<div><b>" + esc(x.title || "장면") + '</b><span class="muted">' + esc(x.archivedAt || "") + " · 결과 " + (x.results || []).length + "장</span></div>" + btn("되살리기", "genRestore", { cls: "ghost small", data: { id: x.id } }) + "</div>"; }).join("") + "</div></details>" : "";
   return '<div class="split">' + list + sceneDetail(g.items.findIndex((x) => x.id === GEN.cur)) + "</div>" + arcHtml;
 }
