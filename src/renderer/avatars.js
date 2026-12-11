@@ -3,7 +3,7 @@
 // 이름은 사용자가 직접 붙인다 (여기 이름은 종류 설명일 뿐)
 const AVATAR_LIST = [
   { id: "sora", name: "삼색 강아지" }, { id: "jihyun", name: "흰 고양이" }, { id: "suho", name: "검은 강아지" }, { id: "yeojin", name: "줄무늬 고양이" },
-  ...["rabbit", "bear", "panda", "fox", "raccoon", "hamster", "penguin", "koala", "tiger", "lion", "sheep", "deer", "mouse", "pig", "frog", "monkey", "otter", "owl", "duck", "seal", "chick"]
+  ...["maltipoo", "rabbit", "bear", "panda", "fox", "raccoon", "hamster", "penguin", "koala", "tiger", "lion", "sheep", "deer", "mouse", "pig", "frog", "monkey", "otter", "owl", "duck", "seal", "chick"]
     .map((k) => ({ id: "a-" + k, name: (typeof ANIMALS !== "undefined" && ANIMALS[k] ? ANIMALS[k].label : k) })),
   { id: "worker-y", name: "노랑 헬멧" }, { id: "worker-p", name: "분홍 헬멧" }, { id: "worker-b", name: "파랑 헬멧" }, { id: "worker-g", name: "초록 헬멧" },
 ];

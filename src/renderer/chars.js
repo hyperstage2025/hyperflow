@@ -139,7 +139,7 @@ const _std = (mood, o) => { o = o || {}; return lpEyes(45, 75, o.ey || 54, mood,
 
 const ANIMALS = {
   rabbit: { label: "토끼", shirt: "#ff9fbf", fur: "#f7f3ee", draw(m, d) {
-    return lpEllipse(42, 10, 9, 24, d.fur, 8) + lpEllipse(78, 10, 9, 24, d.fur, 8) + lpEllipse(42, 12, 4.5, 16, "#ffc2cf", 6) + lpEllipse(78, 12, 4.5, 16, "#ffc2cf", 6) +
+    return lpEllipse(43, 22, 8.5, 21, d.fur, 8) + lpEllipse(77, 22, 8.5, 21, d.fur, 8) + lpEllipse(43, 23, 4, 14, "#ffc2cf", 6) + lpEllipse(77, 23, 4, 14, "#ffc2cf", 6) +
       _head(d.fur) + _std(m) + _nose("#ff8fa3", 64, 4) + _mouth(m, 74); } },
   bear: { label: "곰", shirt: "#5e9fe0", fur: "#a86f45", draw(m, d) {
     return _roundEars(d.fur, "#d9a47a") + _head(d.fur) + lpEllipse(60, 70, 16, 11, "#e6c39e", 8) + _std(m) + _nose("#2b1d14", 63, 6) + _mouth(m, 74); } },
@@ -199,6 +199,17 @@ const ANIMALS = {
   seal: { label: "물범", shirt: "#e05a7a", fur: "#d9dee6", draw(m, d) {
     return _head(d.fur) + '<circle cx="38" cy="38" r="2" fill="#b8c0cc"/><circle cx="82" cy="40" r="2.4" fill="#b8c0cc"/><circle cx="74" cy="30" r="1.8" fill="#b8c0cc"/>' +
       _std(m, { big: 1.25 }) + lpEllipse(60, 68, 13, 8, "#f3f5f8", 8) + lpEllipse(60, 64, 5, 3.6, "#2b2b33", 6) + _mouth(m, 74, "#5a6070") + _whisk("#9aa2b0"); } },
+  maltipoo: { label: "말티푸", shirt: "#8fd6c4", fur: "#c98a55", draw(m, d) {
+    // 곱슬곱슬한 갈색 털: 머리 둘레를 작은 털뭉치로, 귀는 길게 늘어진 곱슬 귀
+    let s = "";
+    s += lpEllipse(60, 54, 37, 34, d.fur, 18, 0.1, 0.1);
+    // 길게 늘어진 곱슬 귀 (머리 옆으로 축 처짐)
+    for (const x of [22, 98]) { s += lpEllipse(x, 62, 13, 24, "#a5683a", 10, 0.2, 0.14); s += lpEllipse(x, 84, 9, 7, "#9a5f33", 7, 0.3, 0.16); }
+    for (const [x, y, r] of [[40, 24, 11], [60, 19, 12], [80, 24, 11], [30, 34, 9], [90, 34, 9]]) s += lpEllipse(x, y, r, r, "#d69a62", 8, 0.3, 0.14);
+    s += lpEllipse(60, 70, 18, 13, "#e8c39a", 10, 0.2, 0.08);
+    s += _std(m, { big: 1.12, ey: 55 }) + lpEllipse(60, 65, 5.5, 4.2, "#2b1d14", 6) + '<circle cx="58.5" cy="63.8" r="1.3" fill="#fff" opacity=".7"/>' + _mouth(m, 73);
+    s += '<path d="M44 20 q-6 2 -4 8 M74 18 q6 0 6 7" stroke="#a86a38" stroke-width="1.6" fill="none" stroke-linecap="round" opacity=".7"/>';
+    return s; } },
   chick: { label: "병아리", shirt: "#8fd0ff", fur: "#ffd84a", draw(m, d) {
     return '<path d="M56 18 q4 -12 8 0 q4 -10 7 2" fill="' + d.fur + '" stroke="#f2b81a" stroke-width="1.5"/>' + lpEllipse(60, 56, 40, 38, d.fur, 14, 0.1, 0.06) + _std(m) +
       lpPoly([[53, 64], [67, 64], [60, 72]], "#ff9a3a", 1) + (m === "happy" || m === "alert" ? lpPoly([[54, 72], [66, 72], [60, 78]], "#e46a2a", 1) : ""); } },
