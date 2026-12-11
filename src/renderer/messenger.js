@@ -167,6 +167,9 @@ function renderSideTeam() { const s = $("#side .tside"); const html = teamSideHt
 // ---------- 서랍(목록·대화) ----------
 const dockEl = () => document.getElementById("tdock");
 const panelEl = () => dockEl() || $("#tdrawer");
+// 하이퍼 팩토리: 대화 목록(#tdock)과 대화방(#tchat2)을 나란히 (카카오톡처럼)
+const splitEl = () => document.getElementById("tchat2");
+const chatEl = () => splitEl() || panelEl();
 const panelOpen = () => !!dockEl() || TM.drawer;
 let tmBound = false;
 function ensureDrawer() {
@@ -177,7 +180,7 @@ function ensureDrawer() {
   document.addEventListener("dragover", (e) => { if (!inChat(e)) return; e.preventDefault(); const d = e.target.closest("#tdrawer, #tdock"); d && d.classList.add("tdragon"); }, true);
   document.addEventListener("dragleave", (e) => { const d = e.target && e.target.closest && e.target.closest("#tdrawer, #tdock"); if (d && !d.contains(e.relatedTarget)) d.classList.remove("tdragon"); }, true);
   document.addEventListener("drop", (e) => { if (!inChat(e) || !e.dataTransfer || !e.dataTransfer.files.length) return; e.preventDefault(); e.stopPropagation(); const d = e.target.closest("#tdrawer, #tdock"); d && d.classList.remove("tdragon"); chatFiles(e.dataTransfer.files); }, true);
-  document.addEventListener("click", (e) => { if (e.target.closest("#tdrawer, #tdock, #twork")) onDrawerClick(e); });
+  document.addEventListener("click", (e) => { if (e.target.closest("#tdrawer, #tdock, #twork, #tchat2")) onDrawerClick(e); });
   document.addEventListener("keydown", (e) => {
     if (e.target.id === "tinput" && e.key === "Enter" && !e.shiftKey && !e.isComposing) { e.preventDefault(); sendInput(); }
   });
@@ -189,7 +192,7 @@ function renderDrawer() {
   const d = dock || dr; if (!d) return;
   if (!dock && !TM.drawer) return;
   if (TM.state !== "on" || !TM.me) { d.innerHTML = '<div class="tdh"><b>팀 메신저</b>' + (dock ? "" : '<button class="tx" data-t="close">✕</button>') + '</div><div class="tempty">팀 서버에 연결되어 있지 않아요.<br>' + '<button class="btn primary" data-t="pick">들어가기</button></div>'; return; }
-  if (TM.view === "chat" && TM.open) return renderChat();
+  if (TM.view === "chat" && TM.open && !splitEl()) return renderChat();
   const me = TM.me;
   const row = (u) => {
     const p = TM.presence[u.id] || {}, st = presenceOf(p), n = TM.unread[u.id] || 0;
@@ -198,17 +201,22 @@ function renderDrawer() {
       '<div class="tr-t"><b>' + esc(u.name) + (p.devices && p.devices.includes("mobile") ? ' <i class="tdev">📱</i>' : "") + "</b><span>" + (st === "offline" ? "⚪ " + (agoText(p.lastSeen) ? agoText(p.lastSeen) + " 접속" : "오프라인") : STATUS_LABEL[st] + (p.statusText ? " · " + esc(p.statusText) : "")) + "</span>" +
       (TM.work && TM.work[u.id] && TM.work[u.id].pid && window.workLine ? '<span class="tr-work' + (TM.work[u.id].active && st !== "offline" ? " on" : "") + '">' + esc(workLine(TM.work[u.id])) + "</span>" : "") +
       (last ? '<span class="tr-last">' + esc(last.kind === "knock" ? "🚪 노크" : last.text).slice(0, 40) + "</span>" : "") + "</div>" +
-      (n ? '<i class="tbadge">' + n + "</i>" : "") + '<button class="tknock" data-t="knock" data-id="' + u.id + '" title="노크하기">🚪<span>노크</span></button></div>';
+      '<div class="tr-r">' + (last ? '<span class="tr-tm">' + timeOf(last.ts) + "</span>" : "") + (n ? '<i class="tbadge">' + n + "</i>" : "") + "</div>" + '<button class="tknock" data-t="knock" data-id="' + u.id + '" title="노크하기">🚪<span>노크</span></button></div>';
   };
   const others = tmOthers().sort((a, b) => (TM.presence[b.id] && TM.presence[b.id].online ? 1 : 0) - (TM.presence[a.id] && TM.presence[a.id].online ? 1 : 0) || a.name.localeCompare(b.name));
   d.dataset.chat = ""; d.innerHTML = '<div class="tdh">' + av(me.avatar, "happy", "me") + '<div class="tdh-t"><b>' + esc(me.name) + '</b><select id="tstatus">' + ["online", "away", "field", "busy"].map((k) => '<option value="' + k + '"' + ((me.status || "online") === k ? " selected" : "") + ">" + STATUS_LABEL[k] + "</option>").join("") + "</select></div>" +
     '<button class="tx" data-t="pick" title="다른 사용자로">⇄</button>' + (dock ? "" : '<button class="tx" data-t="close">✕</button>') + "</div>" +
-    '<div class="tlist"><div class="trow all" data-t="open" data-id="all"><span class="tav-w"><span class="tav allv">🏭</span></span><div class="tr-t"><b>전체방</b><span>팀 모두에게 · 접속 ' + (tmOnline().length + 1) + "명</span></div>" + (TM.unread.all ? '<i class="tbadge">' + TM.unread.all + "</i>" : "") + "</div>" +
+    '<div class="tlist"><div class="trow all" data-t="open" data-id="all"><span class="tav-w"><span class="tav allv">🏭</span></span><div class="tr-t"><b>전체방</b><span>팀 모두에게 · 접속 ' + (tmOnline().length + 1) + "명</span>" + ((TM.chats.all || []).length ? '<span class="tr-last">' + esc((() => { const l = TM.chats.all.slice(-1)[0], f = tmUser(l.from); return (f ? f.name + ": " : "") + (l.kind === "knock" ? "🚪 노크" : l.text); })()).slice(0, 44) + "</span>" : "") + "</div>" + '<div class="tr-r">' + ((TM.chats.all || []).length ? '<span class="tr-tm">' + timeOf(TM.chats.all.slice(-1)[0].ts) + "</span>" : "") + (TM.unread.all ? '<i class="tbadge">' + TM.unread.all + "</i>" : "") + "</div></div>" +
     '<div class="tsec">팀원 ' + others.length + "명</div>" + (others.length ? others.map(row).join("") : '<div class="tempty small">아직 다른 팀원이 없어요. 팀원 PC나 휴대폰에서 같은 팀 서버로 들어오면 여기 보여요.</div>') + "</div>";
   const sel = $("#tstatus", d); if (sel) sel.onchange = () => setStatus(sel.value);
+  if (splitEl()) {
+    d.querySelectorAll(".trow[data-id]").forEach((r) => r.classList.toggle("act", TM.view === "chat" && r.dataset.id === TM.open));
+    if (TM.view === "chat" && TM.open) renderChat(); else if (window.fxRoomEmpty) fxRoomEmpty();
+    if (window.fxListAfter) fxListAfter(d);
+  }
 }
 function renderChat() {
-  const d = panelEl(); if (!d || !TM.open) return;
+  const d = chatEl(); if (!d || !TM.open) return;
   const k = TM.open, all = k === "all", u = all ? null : tmUser(k);
   const p = u ? TM.presence[u.id] || {} : {};
   const msgs = TM.chats[k] || [];
@@ -234,7 +242,7 @@ function renderChat() {
     (all ? "" : '<button class="tknock" data-t="knock" data-id="' + u.id + '">🚪<span>노크</span></button>') + (dockEl() ? "" : '<button class="tx" data-t="close">✕</button>') + "</div>" +
     '<div class="tmsgs">' + (body || '<div class="tempty small">' + (all ? "전체방에 첫 인사를 남겨 보세요 👋" : esc(u.name) + "님과의 첫 대화예요. 노크로 먼저 불러도 좋아요!") + "</div>") + '<div class="ttyping"></div></div>' +
     '<div class="tquick">' + ["👍", "❤️", "🎉", "😂", "🙏", "👀", "☕", "🔥"].map((e) => '<button data-t="emo" data-e="' + e + '">' + e + "</button>").join("") + "</div>" +
-    '<div class="tin"><button class="tclip" data-t="attach" title="파일 보내기 (여러 개 · 용량 제한 없음)" aria-label="파일 보내기">📎</button><textarea id="tinput" rows="1" placeholder="메시지 입력 · 파일은 Ctrl+V 붙여넣기나 끌어다 놓기 (용량 제한 없음)"></textarea><button class="btn primary tsend" data-t="send" title="전송 (Enter)" aria-label="전송">' + ico("send") + "</button></div>";
+    '<div class="tin"><button class="tclip" data-t="attach" title="파일 보내기 (여러 개 · 용량 제한 없음)" aria-label="파일 보내기">📎</button><textarea id="tinput" rows="1" placeholder="메시지 입력" title="파일은 Ctrl+V 붙여넣기나 끌어다 놓기 (용량 제한 없음)"></textarea><button class="btn primary tsend" data-t="send" title="전송 (Enter)" aria-label="전송">' + ico("send") + "</button></div>";
   const box = $(".tmsgs", d); box.scrollTop = box.scrollHeight;
   renderTyping();
   if (TM.focusChat || !dockEl()) { const want = TM.focusChat; setTimeout(() => { const i = $("#tinput"); if (i && i.offsetParent && (want || !(window.userBusyTyping && userBusyTyping(i)))) i.focus(); TM.focusChat = false; }, 30); }
@@ -293,7 +301,7 @@ async function onDrawerClick(e) {
   const t = b.dataset.t;
   if (t === "close") { TM.drawer = false; renderDrawer(); }
   else if (t === "openpj") { const w = TM.work && TM.me ? TM.work[TM.me.id] : null; if (w && w.pid && window.openProject) openProject(w.pid); }
-  else if (t === "back") { TM.view = "list"; TM.open = null; renderDrawer(); }
+  else if (t === "back") { TM.view = "list"; TM.open = null; renderDrawer(); if (window.fxRoomEmpty && splitEl()) fxRoomEmpty(); }
   else if (t === "pick") { TM.drawer = false; renderDrawer(); teamPicker(); }
   else if (t === "knock") { e.stopPropagation(); teamKnock(b.dataset.id).catch(() => {}); }
   else if (t === "open") teamOpen(b.dataset.id);

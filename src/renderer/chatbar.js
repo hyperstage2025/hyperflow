@@ -144,7 +144,7 @@ const CH = (window.CH = { open: false, msgs: [], busy: false, orders: {}, target
   function workBody() {
     const ex = kickoffPending() ? ["이 자료로 기획부터 영상까지 쭉 가 줘", "30초 · 16:9로 만들 거야", "기획만 먼저 정리해 줘"] : curPid() ? ["이대로 이어서 진행해줘", "좋음·채택 아닌 이미지 다 지워줘", "기획 바뀌었어, 장면 새 기획에 맞게 정리해줘", "2번 장면 맨 앞으로 옮겨줘", "비율 9:16으로 바꿔줘", "지금 어디까지 됐어?"] : ["오프닝 영상 시안 만들어줘", "share에서 무대 도면 찾아줘", "자료 분석해서 산출물 목록 만들어줘"];
     return '<div class="wctg">' + targetSel() + "</div>" +
-      '<div class="wcmsgs" id="wcMsgs">' + (threadMsgs().length ? threadHtml() : '<div class="wcempty"><b>무엇을 만들까요?</b><p>하고 싶은 작업을 편하게 적어 주세요. AD가 단계를 나눠 진행하고, 진행 상황과 확인할 것을 이 창에 알려 드려요. 자료 파일은 끌어다 놓거나 Ctrl+V로 함께 보낼 수 있어요.</p></div>') +
+      '<div class="wcmsgs" id="wcMsgs">' + (threadMsgs().length ? threadHtml() : '<div class="wcempty"><b>무엇을 만들까요?</b><p>하고 싶은 작업을 편하게 적어 주세요. 플로우 데스크가 단계를 나눠 진행하고, 진행 상황과 확인할 것을 이 창에 알려 드려요. 자료 파일은 끌어다 놓거나 Ctrl+V로 함께 보낼 수 있어요.</p></div>') +
       (CH.busy ? '<div class="wcm ai"><div class="wcb typing"><span></span><span></span><span></span></div></div>' : "") + "</div>" +
       (kickoffPending() ? '<button class="wcdrop" data-act="wcAttach">' + ico("clip") + "<span><b>파일을 여기로 끌어다 놓기</b><em>Ctrl+V 붙여넣기 · PDF · 한글 · 워드 · PPT · 이미지 · 영상 · 도면</em></span></button>" : "") +
       '<div class="wcex">' + ex.map((t) => '<button data-act="wcEx" data-t="' + esc(t) + '">' + esc(t) + "</button>").join("") + "</div>" +
