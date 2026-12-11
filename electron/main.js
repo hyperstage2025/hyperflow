@@ -226,7 +226,7 @@ function createWindow() {
     // 애플 앱처럼: 상단바 없는 둥근 창 + 뒤가 은은하게 비치는 유리 (맥은 기본 신호등 버튼, 윈도우는 화면이 직접 그림)
     // 윈도우: frame:false 이면 아크릴(뒤 비침)이 꺼지므로 상단바만 숨기는 방식(hidden)을 쓴다 — 크기 조절·화면 가장자리 붙이기도 그대로
     titleBarStyle: process.platform === "darwin" ? "hiddenInset" : process.platform === "win32" ? "hidden" : undefined,
-    trafficLightPosition: process.platform === "darwin" ? { x: 22, y: 22 } : undefined,
+    trafficLightPosition: process.platform === "darwin" ? (FACTORY ? { x: 16, y: 17 } : { x: 22, y: 22 }) : undefined, // 팩토리는 위 띠(46px) 가운데에 맞춤
     // 창 안에 노을 하늘을 직접 그린다 (바탕화면이 비치면 밝은 테마에서 하얗게 바램)
     backgroundMaterial: WIN_GLASS ? "acrylic" : undefined,
     vibrancy: process.platform === "darwin" ? "under-window" : undefined, visualEffectState: process.platform === "darwin" ? "active" : undefined,

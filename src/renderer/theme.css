@@ -747,7 +747,7 @@ html.app-factory .brand .hflogo { box-shadow: 0 6px 16px rgba(70, 50, 210, .3); 
 .otherapp:focus-visible .hflogo { outline: 2px solid rgba(255, 255, 255, .45); outline-offset: 2px; border-radius: 6px; }
 
 /* 하이퍼 팩토리 홈: 공장 미리보기 카드 (메신저 창 비율) */
-.fxscene.card { position: relative; cursor: pointer; margin: 0 14px 14px; border-radius: 16px; }
+.fxscene.card { position: relative; cursor: default; margin: 0 14px 14px; border-radius: 16px; }
 .fxscene.card .fxsin { position: absolute; left: 0; top: 0; width: 760px; transform-origin: 0 0; pointer-events: none; }
 .fxscene.card .fhud, .fxscene.card .femobar, .fxscene.card .frooms, .fxscene.card .fmini, .fxscene.card .fkeys, .fxscene.card .fbanner, .fxscene.card .fbanner2, .fxscene.card .fpanel, .fxscene.card .fpop, .fxscene.card .ftv { display: none !important; }
 .fxscene.card .fscroll { overflow: visible !important; }
@@ -981,7 +981,7 @@ html.shell-mac .fxtop { padding-left: 84px !important; }
 .fx2 .fxtop { height: 46px; border-bottom: 1px solid var(--line); background: rgba(8,12,32,.55); backdrop-filter: blur(14px); -webkit-app-region: drag; }
 .fx2 .fxtop button { -webkit-app-region: no-drag; }
 html.shell-win .fx2 .fxtop { padding-right: 150px !important; }
-html.shell-mac .fx2 .fxtop { padding-left: 84px !important; }
+html.shell-mac .fx2 .fxtop { padding-left: 92px !important; } /* 맥 신호등 버튼(빨강·노랑·초록) 자리 비우기 */
 .fx2 .fxmode { width: auto; padding: 0 12px; font-size: 13px; font-weight: 600; color: var(--text); background: var(--raise); }
 .fx2b { container-type: inline-size; container-name: fx2; display: flex; min-height: 0; flex: 1; }
 .fx2 .fxrail { width: 64px; background: rgba(6,9,26,.45); gap: 8px; padding: 14px 0; }
@@ -1107,3 +1107,8 @@ html.shell-mac .fx2 .fxtop { padding-left: 84px !important; }
 .fx2 .tin textarea { overflow-y: auto; scrollbar-width: none; }
 .fx2-side > * { flex: none; }
 @media (max-width: 600px) { .fx2 .fxbrand .hfword { display: none !important; } .fx2 .fxmode { padding: 0 10px; font-size: 12.5px; } }
+
+/* 맥: 창 버튼(신호등)과 겹치지 않게 — 왼쪽 위 72px 안에는 아무것도 두지 않는다 */
+html.shell-mac .fx2 .fxrail { padding-top: 6px; }
+html.shell-mac #side .brandrow { padding-top: 46px; }
+html.shell-mac .modal-full .mhead, html.shell-mac .fullview .fvtop, html.shell-mac .pd-top, html.shell-mac .cad-fs .cadtop { padding-left: 84px; }

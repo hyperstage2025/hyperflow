@@ -22,7 +22,7 @@
   const ROLES = [
     ["video", "VIDEO PRODUCTION", "영상 제작", "무대 영상 · 브랜드 필름 · 숏폼. AI 이미지 · 영상 생성, 컷 고르기까지.", ["video"]],
     ["stage", "STAGE DESIGN", "무대 제작", "도면을 3D로 세우고 직접 모델링, 조명 배치, 도면 출력, 객석 뷰포인트.", ["stage"]],
-    ["plan", "PLANNING", "기획", "여러 AI에게 기획안을 받아 비교하고, 좋은 부분을 합쳐 기획서 페이퍼로.", ["plan"]],
+    ["plan", "PLANNING", "기획", "자료를 넣으면 스토리 · 콘티와 기획서까지 한 번에.", ["plan"]],
     ["event", "EVENT · ALL-IN-ONE", "공연 · 행사 종합", "기획부터 무대, 영상까지 한 팀이 모두 하는 회사용 전체 구성.", ["video", "stage", "plan"]],
     ["graphic", "GRAPHIC · KEY VISUAL", "그래픽 · 키비주얼", "포스터 · 키비주얼 · 인쇄물. 이미지 생성과 고르기 · 채택.", ["video.image", "video.review"]],
     ["custom", "CUSTOM", "직접 고르기", "빈 상태로 시작하고 필요한 플러그인만 하나씩 켭니다.", []],

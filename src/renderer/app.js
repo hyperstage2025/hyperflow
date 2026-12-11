@@ -172,6 +172,7 @@ window.confirmBox = confirmBox;
 async function boot() {
   S.settings = await call("settings:get");
   if (window.HF_APP === "factory") S.view = "factory";
+  else if (!S.settings) return; // 설정을 읽기 전(켜지는 중)에는 그리지 않는다
   else if (!S.settings.workspace || !S.settings.setupDone) S.view = "start";
   else S.view = "overview";
   if (S.settings.workspace) await refreshAll().catch(() => {});
@@ -300,8 +301,9 @@ function sideHtml() {
   if (S.view === "project" && S.cur && window.homeSideHtml) return brand + homeSideHtml();
   // 주 메뉴 — 설계안: 대시보드 · 프로덕션 · 렌더 큐 · 에셋 · 팀 허브 · 일정 · 설정
   const items = [["overview", "대시보드", "OVERVIEW", "grid"], ["projects", "프로덕션", "PRODUCTIONS", "film"], ["queue", "진행 중인 작업", "LIVE", "list"], ["library", "에셋 라이브러리", "ASSETS", "lib"], ["factory", "하이퍼 팩토리", "TEAM", "team"], ["board", "일정", "SCHEDULE", "calendar"], ["settings", "설정", "SETTINGS", "gear"]];
-  return brand + '<nav class="pnav">' + items.map(([k, label, en, ic]) => { const b = '<button class="navi' + (S.view === k ? " on" : "") + '" data-nav="' + k + '">' + ico(ic) + "<span>" + label + '</span><em class="nen">' + en + "</em></button>"; return k === "factory" ? '<div class="navwrap">' + b + factoryOpenPill() + "</div>" : b; }).join("") + "</nav>" +
-    (S.settings && S.settings.setupDone ? (window.teamSideHtml ? teamSideHtml() : "") + '<button class="navguide" data-act="tourOpen">' + ico("help") + "사용 가이드</button><button class=\"navguide\" data-act=\"fbOpen\" title=\"지금 화면과 함께 고칠 점 · 버그 · 아이디어 남기기\">" + ico("send") + "의견 보내기</button>" + (window.usageHtml && (!window.rsInSide || rsInSide()) ? usageHtml() : "") : "") + ws;
+  return brand + '<nav class="pnav">' + items.map(([k, label, en, ic]) => { const b = '<button class="navi' + (S.view === k ? " on" : "") + '" data-nav="' + k + '">' + ico(ic) + "<span>" + label + '</span><em class="nen">' + en + "</em></button>"; return k === "factory" && window.HF_APP !== "factory" ? '<button class="navi" data-act="openOtherApp" title="팀 메신저 · 하이퍼 팩토리 앱 열기">' + ico(ic) + "<span>" + label + '</span><em class="nen">↗ APP</em></button>' : b; }).join("") + "</nav>" +
+    // 하이퍼 플로우는 업무 도구, 팀 메신저는 하이퍼 팩토리 앱에서만 (두 앱을 확실히 나눔)
+    (S.settings && S.settings.setupDone ? (window.teamSideHtml && window.HF_APP === "factory" ? teamSideHtml() : "") + '<button class="navguide" data-act="tourOpen">' + ico("help") + "사용 가이드</button><button class=\"navguide\" data-act=\"fbOpen\" title=\"지금 화면과 함께 고칠 점 · 버그 · 아이디어 남기기\">" + ico("send") + "의견 보내기</button>" + (window.usageHtml && (!window.rsInSide || rsInSide()) ? usageHtml() : "") : "") + ws;
 }
 
 // ---------- 앞/뒤 페이지 (마우스 옆 버튼 · Alt+←/→) ----------
@@ -360,6 +362,7 @@ function render() {
   $("#side").innerHTML = sideHtml();
   placeBusyChips();
   if (window.HF_APP === "factory") S.view = "factory";
+  else if (!S.settings) return; // 설정을 읽기 전(켜지는 중)에는 그리지 않는다
   else if (!S.settings.workspace || !S.settings.setupDone || S.view === "start") { main.innerHTML = viewStart(); main.classList.remove("wide"); return startTick(); }
   main.innerHTML = { overview: () => (window.viewOverview ? viewOverview() : ""), queue: () => (window.viewQueue ? viewQueue() : ""), factory: () => viewFactory(), projects: viewProjects, project: viewProject, library: () => viewLibrary(), board: () => (window.viewBoard ? viewBoard() : ""), settings: viewSettings, taste: () => viewTaste() }[S.view]();
   main.classList.toggle("hf", S.view === "factory");

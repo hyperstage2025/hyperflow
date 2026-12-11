@@ -79,8 +79,9 @@ function publicView() {
     shareRoots: Array.isArray(s.shareRoots) ? s.shareRoots : [],
     teamRoot: typeof s.teamRoot === "string" ? s.teamRoot : "",
     teamRoles: s.teamRoles || null,
-    workWindow: s.workWindow === "back" ? "back" : "show",
+    workWindow: s.workWindow === "show" ? "show" : "back", // 기본: 창 없이 뒤에서 (보고 싶을 때만 라이브)
     autopilot: s.autopilot && typeof s.autopilot === "object" ? s.autopilot : {},
+    siteLogin: s.siteLogin && typeof s.siteLogin === "object" ? s.siteLogin : {}, // 사이트별 마지막으로 확인한 로그인 상태 (창이 없어도 보여 주기)
     keys,
     encrypted: false,
   };
@@ -88,7 +89,7 @@ function publicView() {
 
 function update(patch) {
   const s = load();
-  for (const k of ["workspace", "imageTool", "videoTool", "textTool", "plannerEngine", "adEngine", "enginePicked", "adModel", "downloadDir", "psPath", "aePath", "prPath", "setupDone", "flowSignedIn", "tourApp2", "tourProject5", "teamRoles", "flowModel", "videoModel", "videoCount", "videoRetry", "runwayModel", "runwayImageModel", "runwaySession", "gptModel", "imgTool", "vidTool", "hfImageModel", "hfVideoModel", "hfVideoDur", "roles", "plugins", "rolesDone", "company", "suggestLevel", "shareRoots", "teamRoot", "autopilot", "workWindow"]) if (patch[k] !== undefined) s[k] = patch[k];
+  for (const k of ["workspace", "imageTool", "videoTool", "textTool", "plannerEngine", "adEngine", "enginePicked", "adModel", "downloadDir", "psPath", "aePath", "prPath", "setupDone", "flowSignedIn", "tourApp2", "tourProject5", "teamRoles", "flowModel", "videoModel", "videoCount", "videoRetry", "runwayModel", "runwayImageModel", "runwaySession", "gptModel", "imgTool", "vidTool", "hfImageModel", "hfVideoModel", "hfVideoDur", "roles", "plugins", "rolesDone", "company", "suggestLevel", "shareRoots", "teamRoot", "autopilot", "workWindow", "siteLogin"]) if (patch[k] !== undefined) s[k] = patch[k];
   save(s);
   return publicView();
 }

@@ -35,12 +35,12 @@
   window.tabPlan2 = function () {
     if (!PL.d || PL.pid !== (S.cur && S.cur.id)) { load(); return '<div class="cadw"><div class="card muted">기획 스튜디오를 여는 중…</div></div>'; }
     const d = PL.d, plans = d.plans || {}, picks = d.picks || {}, secs = d.sections || [];
-    const head = '<div class="cad-head"><div><span class="nen">PLANNING STUDIO · ' + esc(S.cur.project.name || "") + "</span><h1>" + (PL.view === "paper" ? "③ 기획서" : PL.view === "conti" ? "② 스토리 · 콘티" : "① 안 비교 · 합치기") + "</h1></div>" +
-      '<div class="cad-seg" role="tablist"><button role="tab" class="' + (PL.view === "compare" ? "on" : "") + '" data-act="plView" data-v="compare">① 안 비교</button><button role="tab" class="' + (PL.view === "conti" ? "on" : "") + '" data-act="plView" data-v="conti">② 스토리 · 콘티</button><button role="tab" class="' + (PL.view === "paper" ? "on" : "") + '" data-act="plView" data-v="paper">③ 기획서</button></div>' +
-      '<div class="cad-hbtn">' + (PL.view === "conti" ? "" : PL.view === "paper" ? (PL.cfg && PL.cfg.theme && PL.cfg.theme !== "company" ? '<button class="btn" data-act="plPaperExport" data-f="html">HTML</button><button class="btn primary" data-act="plPaperExport" data-f="pdf">PDF 내보내기</button>' : ["md", "pptx", "docx"].map((f) => '<button class="btn" data-act="plExport" data-f="' + f + '">' + f.toUpperCase() + "</button>").join("") + '<button class="btn primary" data-act="plExport" data-f="pdf">PDF 내보내기</button>') : '<button class="btn" data-act="plRun">세 AI에 다시 받기</button><button class="btn primary" data-act="plView" data-v="paper">합친 안으로 페이퍼 만들기</button>') + "</div></div>";
+    const head = '<div class="cad-head"><div><span class="nen">PLANNING STUDIO · ' + esc(S.cur.project.name || "") + "</span><h1>" + (PL.view === "paper" ? "③ 기획서" : PL.view === "conti" ? "② 스토리 · 콘티" : "① 기획안 고르기") + "</h1></div>" +
+      '<div class="cad-seg" role="tablist"><button role="tab" class="' + (PL.view === "compare" ? "on" : "") + '" data-act="plView" data-v="compare">① 기획안</button><button role="tab" class="' + (PL.view === "conti" ? "on" : "") + '" data-act="plView" data-v="conti">② 스토리 · 콘티</button><button role="tab" class="' + (PL.view === "paper" ? "on" : "") + '" data-act="plView" data-v="paper">③ 기획서</button></div>' +
+      '<div class="cad-hbtn">' + (PL.view === "conti" ? "" : PL.view === "paper" ? (PL.cfg && PL.cfg.theme && PL.cfg.theme !== "company" ? '<button class="btn" data-act="plPaperExport" data-f="html">HTML</button><button class="btn primary" data-act="plPaperExport" data-f="pdf">PDF 내보내기</button>' : ["md", "pptx", "docx"].map((f) => '<button class="btn" data-act="plExport" data-f="' + f + '">' + f.toUpperCase() + "</button>").join("") + '<button class="btn primary" data-act="plExport" data-f="pdf">PDF 내보내기</button>') : '<button class="btn" data-act="plRun">다른 안 다시 받기</button><button class="btn primary" data-act="plView" data-v="paper">합친 안으로 페이퍼 만들기</button>') + "</div></div>";
     if (PL.view === "conti") { const pid = S.cur.id; setTimeout(() => { const h = document.getElementById("plContiHost"); if (h && window.planDocInline) planDocInline(h, pid); }, 0); return '<div class="cadw pl-contiw">' + head + '<div id="plContiHost" class="pl-conti"><div class="card muted">스토리 · 콘티를 여는 중…</div></div></div>'; }
     if (PL.view === "paper") { if (!PL.cfg) { call("plan2:paperCfg", { id: S.cur.id }).then((c) => { PL.cfg = c; render(); }).catch(() => {}); } return '<div class="cadw">' + head + paperBar() + paper(d) + "</div>"; }
-    const brief = '<div class="pl-brief"><div class="nen">세 AI에 같은 내용을 보내요 · 프로젝트 정보는 자동으로 붙어요</div><textarea id="plBrief" rows="2" placeholder="추가로 전할 말만 적어 주세요 (비워 두면 프로젝트 정보만 보내요)">' + esc(d.brief && d.brief !== d.defaultBrief && !/^#\s.*\n-\s*상태:/.test(d.brief) ? d.brief : "") + '</textarea><button class="btn primary" data-act="plRun">세 AI에 보내기</button>' +
+    const brief = '<div class="pl-brief"><div class="nen">기획안 받기 · 프로젝트 정보는 자동으로 붙어요</div><textarea id="plBrief" rows="2" placeholder="추가로 전할 말만 적어 주세요 (비워 두면 프로젝트 정보만 보내요)">' + esc(d.brief && d.brief !== d.defaultBrief && !/^#\s.*\n-\s*상태:/.test(d.brief) ? d.brief : "") + '</textarea><button class="btn primary" data-act="plRun">기획안 받기</button>' +
       '<div class="pl-att">' + (PL.att || []).map((a, i) => '<span class="pl-chip" title="' + esc(a.rel) + '">' + (a.thumb ? '<img src="' + esc(a.thumb) + '" alt="">' : '<i>' + esc((a.name.split(".").pop() || "").toUpperCase().slice(0, 4)) + "</i>") + "<b>" + esc(a.name) + '</b><button class="pl-x" data-act="plAttDel" data-i="' + i + '" title="빼기">×</button></span>').join("") +
       '<button class="pl-add" data-act="plAttPick" title="자료·사진 추가 — 끌어다 놓거나 Ctrl+V로 붙여넣어도 돼요">＋ 자료 · 사진</button><span class="pl-atth">끌어다 놓기 · Ctrl+V로도 넣을 수 있어요 · 넣은 파일은 프로젝트 자료에도 저장돼요</span></div></div>';
     // 보기 방식: 나란히(넓은 화면) / 한 안씩 크게(좁은 화면 기본) — 한 안씩일 때는 위 탭으로 바꿔 본다
@@ -119,7 +119,7 @@
     },
     async plAttPick() { const ps = await pickUpload("*/*", true); if (ps && ps.length) await plAddPaths(ps.map((p) => ({ path: p, name: String(p).split(/[\\/]/).pop() }))); },
     plAttDel(d) { (PL.att || []).splice(Number(d.i), 1); render(); },
-    async plRun() { const b = $("#plBrief"); const brief = b ? b.value.trim() : ""; PL.d = Object.assign(PL.d || {}, await call("plan2:run", { id: S.cur.id, brief, files: (PL.att || []).map((a) => a.rel) })); toast("세 AI에 기획안을 요청했어요. 오는 대로 여기에 보여요."); render(); },
+    async plRun() { const b = $("#plBrief"); const brief = b ? b.value.trim() : ""; PL.d = Object.assign(PL.d || {}, await call("plan2:run", { id: S.cur.id, brief, files: (PL.att || []).map((a) => a.rel) })); toast("기획안을 만들고 있어요. 나오는 대로 여기에 보여요."); render(); },
     async plPick(d) { const pk = Object.assign({}, PL.d.picks || {}); pk[d.s] = pk[d.s] === d.k ? "" : d.k; PL.d.picks = pk; render(); try { await call("plan2:pick", { id: S.cur.id, picks: pk }); } catch {} },
     async plExport(d) { try { const r = await busy("기획서를 " + d.f.toUpperCase() + "로 만드는 중…", () => call("plan2:export", { id: S.cur.id, format: d.f, orient: PL.orient, company: (PL.cfg && PL.cfg.company) || "" })); toast("저장했어요: " + r.name); call("shell:show", { target: r.path }).catch(() => {}); } catch (e) { toast("내보내지 못했어요: " + e.message, true); } },
   });
@@ -162,7 +162,7 @@ async function plAddPaths(items) {
     const rel = (img ? "레퍼런스/" : "00_자료/") + base;
     if (!PL.att.some((a) => a.rel === rel)) PL.att.push({ name: base, rel, thumb: x.thumb || "" });
   });
-  render(); toast("자료 " + items.length + "개를 넣었어요. 세 AI에 보낼 때 함께 전달돼요.");
+  render(); toast("자료 " + items.length + "개를 넣었어요. 기획할 때 함께 읽어요.");
 }
 async function plAddFiles(files) {
   const st = () => { const d = new Date(), t = (n) => String(n).padStart(2, "0"); return t(d.getHours()) + t(d.getMinutes()) + t(d.getSeconds()); };

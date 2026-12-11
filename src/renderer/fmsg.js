@@ -47,15 +47,16 @@
   function sceneCard(on, work) {
     const h = scene(); if (!h) return "";
     const rate = work.length ? Math.round(work.reduce((n, [, w]) => n + (w.total || 0), 0) / work.length) : 0;
-    return h.replace('class="fxscene"', 'class="fxscene card" data-act="fxMode" title="공장 크게 보기"') .replace(/<\/div><\/div>$/, "") +
-      '</div><div class="fxcard-top"><span>가동률 <b>' + rate + '%</b></span><span>' + on + '명 출근</span></div><span class="fxcard-go">크게 보기 ⤢</span></div>';
+    return h.replace('class="fxscene"', 'class="fxscene card"').replace(/<\/div><\/div>$/, "") +
+      '</div><div class="fxcard-top"><span>가동률 <b>' + rate + '%</b></span><span>' + on + '명 출근</span></div></div>';
   }
   function fitScene() {
     document.querySelectorAll(".fxscene.card").forEach((box) => {
       const inner = box.firstElementChild; if (!inner) return;
-      const W = box.clientWidth || 1, H = Math.round(Math.max(170, Math.min(360, W * 0.58)));
+      // 창을 넓히지 않고 세로 비율로: 좁은 창에서도 공장 바닥이 세로로 꽉 차게 보인다
+      const W = box.clientWidth || 1, H = Math.round(Math.max(260, Math.min(620, W * 1.25)));
       box.style.height = H + "px";
-      const z = Math.max(W / 760, H / 428) * 1.18; // 바닥이 꽉 차게 조금 더 당겨서
+      const z = Math.max(W / 760, H / 428); // 세로 높이에 맞춰 공장 바닥 가운데를 보여 준다
       inner.style.zoom = "";
       inner.style.transform = "translate(" + Math.round((W - 760 * z) / 2) + "px," + Math.round((H - 428 * z) / 2) + "px) scale(" + z.toFixed(3) + ")";
       box.classList.toggle("tiny", W < 560);
@@ -115,13 +116,14 @@
     document.querySelector(".fx2b") && document.querySelector(".fx2b").classList.remove("room-open");
   };
   window.viewFactory = function () {
+    if (FX.tab === "fac") FX.tab = "team"; // 공장 화면은 '오늘의 공장'으로 합침
     const t = FX.tab, big = FX.mode === "big";
     const rb = (k, title, badge) => '<button class="fxri' + (t === k ? " on" : "") + '" data-act="fxTab" data-t="' + k + '" title="' + title + '" aria-label="' + title + '">' + ic2(k) + (badge ? "<em>" + badge + "</em>" : "") + "</button>";
     const top = '<header class="fxtop"><span class="fxbrand">' + hfLogo(22) + hfWord() + '</span><span class="sp"></span>' +
       '<button class="fxib fxmode" data-act="fxMode" title="' + (big ? "작은 창(메신저만)으로" : "넓게 보기 — 대화 · 대화방 · 팀 현황") + '">' + (big ? "작게 보기" : "넓게 보기") + "</button>" +
       (FX.desk ? '<button class="fxib' + (FX.onTop ? " on" : "") + '" data-act="fxTop" title="항상 위에 두기">' + ic("pin") + "</button>" +
         '<button class="fxib" data-act="winCmd" data-cmd="dockRight" title="화면 오른쪽에 붙이기">' + ic("dock") + "</button>" : "") + "</header>";
-    const rail = '<nav class="fxrail">' + rb("chat", "대화", unread()) + rb("team", "팀원 · 오늘의 공장") + rb("fac", "공장 화면") + rb("cal", "일정 · 예약 지시") +
+    const rail = '<nav class="fxrail">' + rb("chat", "대화", unread()) + rb("team", "오늘의 공장 · 팀원") + rb("cal", "일정 · 예약 지시") +
       '<button class="fxri" data-act="dropOpen" title="상자 보내기 (파일을 선물 상자로)" aria-label="상자 보내기">' + ic2("drop") + "</button>" +
       '<span class="sp"></span><button class="fxri other" data-act="openOtherApp" title="hyperflow 열기">' + hfLogo(26, "flow") + "</button>" + rb("set", "설정") + "</nav>";
     let body;

@@ -21,6 +21,20 @@ const readJson = (p, fallback) => {
   try { return JSON.parse(fs.readFileSync(p, "utf8").replace(/^﻿/, "")); } catch { return fallback; }
 };
 const writeJson = (p, v) => fs.writeFileSync(p, JSON.stringify(v, null, 2), "utf8");
+// 한글 이름 → 영문 폴더 이름 (국어의 로마자 표기법 기본 규칙) — 폴더·파일 이름은 영문으로, 화면에 보이는 이름은 그대로 한글
+const RO_I = ["g", "kk", "n", "d", "tt", "r", "m", "b", "pp", "s", "ss", "", "j", "jj", "ch", "k", "t", "p", "h"];
+const RO_V = ["a", "ae", "ya", "yae", "eo", "e", "yeo", "ye", "o", "wa", "wae", "oe", "yo", "u", "wo", "we", "wi", "yu", "eu", "ui", "i"];
+const RO_F = ["", "k", "k", "k", "n", "n", "n", "t", "l", "k", "m", "l", "l", "l", "p", "l", "m", "p", "p", "t", "t", "ng", "t", "t", "k", "t", "p", "t"];
+function romanize(str) {
+  let out = "";
+  for (const ch of String(str || "")) {
+    const c = ch.charCodeAt(0) - 0xac00;
+    if (c >= 0 && c < 11172) out += RO_I[Math.floor(c / 588)] + RO_V[Math.floor((c % 588) / 28)] + RO_F[c % 28];
+    else out += ch;
+  }
+  return out;
+}
+const enName = (s) => romanize(s).normalize("NFKD").replace(/[^\x20-\x7e]/g, "").replace(/[\\/:*?"<>|·.,'()\[\]{}!@#$%^&+=~`]/g, " ").trim().replace(/\s+/g, "_").replace(/_+/g, "_").toLowerCase().slice(0, 50);
 const safeName = (s) => String(s || "").replace(/[\\/:*?"<>|]/g, "").replace(/\s+/g, "_").replace(/^\.+/, "").slice(0, 60);
 const newId = () => Math.random().toString(36).slice(2, 8);
 
@@ -232,9 +246,10 @@ class Workspace {
   createProject(data) {
     const d = new Date();
     const stamp = String(d.getFullYear()).slice(2) + String(d.getMonth() + 1).padStart(2, "0") + String(d.getDate()).padStart(2, "0");
-    const name = safeName(data.name);
-    if (!name) throw new Error("프로젝트 이름을 입력하세요");
-    const id = stamp + "_" + name;
+    if (!safeName(data.name)) throw new Error("프로젝트 이름을 입력하세요");
+    const name = enName(data.name) || "project"; // 폴더 이름은 영문 (화면 이름은 data.name 그대로)
+    let id = stamp + "_" + name;
+    for (let n = 2; exists(this.projDir(id)) && n < 50; n++) id = stamp + "_" + name + "_" + n;
     if (exists(this.projDir(id)) || (this.teamBase() && exists(path.join(this.teamBase(), id)))) throw new Error("같은 이름의 프로젝트가 이미 있습니다");
     for (const sub of [D.materials, D.art, D.refs, D.concept, D.board, D.video]) mk(path.join(this.projDir(id), sub));
     this.saveProject(id, Object.assign({ status: "작업 설명 작성됨" }, data));
@@ -399,4 +414,4 @@ class Workspace {
   }
 }
 
-module.exports = { Workspace, D, IMG, VID, newId, safeName };
+module.exports = { Workspace, D, IMG, VID, newId, safeName, romanize, enName };

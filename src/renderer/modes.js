@@ -305,19 +305,20 @@ function newProduction(preset) {
     const fields = () => PFIELDS.map((f) => '<button type="button" class="npfc' + (field === f.k ? " on" : "") + '" data-f="' + esc(f.k) + '">' + esc(f.ko) + "</button>").join("") +
       ((PFIELDS.find((f) => f.k === field) || {}).sub ? '<div class="npsub">' + PFIELDS.find((f) => f.k === field).sub.map((x) => '<button type="button" class="npfc sm' + (sub === x ? " on" : "") + '" data-s="' + esc(x) + '">' + esc(x) + "</button>").join("") + "</div>" : "");
     const cards = () => CATS.map((c) => '<button class="npc' + (picks.has(c.k) ? " on" : "") + '" data-k="' + c.k + '" aria-pressed="' + picks.has(c.k) + '"><span class="npic">' + c.ic + "</span><span><b>" + esc(c.ko) + "</b><em>" + esc(c.desc) + "</em></span></button>").join("");
-    const m = dialogBox('<div class="npq"><h2>무엇을 만들까요?</h2><p class="sub">만들 것을 고르세요. 여러 개 함께 골라도 돼요 (예: 기획안 + 영상 + 3D). 나머지는 채팅에서 자료를 넣으며 정해요.</p>' +
+    // 처음 시작은 단순하게: 만들 것 고르기 → 이름(선택) → 시작. 분야·해상도·규격 등은 접힌 '세부 설정' 안에 (나중에 프로젝트 설정에서도 바꿈)
+    const m = dialogBox('<div class="npq"><h2>무엇을 만들까요?</h2><p class="sub">고르고 시작하면 채팅에서 자료를 넣고 한 줄로 지시하면 돼요.</p>' +
       '<div class="npcs" id="npCats">' + cards() + "</div>" +
-      '<div class="npf"><span class="npfh">분야</span><div class="npfs" id="npFields">' + fields() + "</div></div>" +
-      '<div class="npf"><span class="npfh">해상도</span><div class="npfs" id="npRes">' + ["2K", "4K", "8K"].map((r) => '<button type="button" class="npfc' + (r === res ? " on" : "") + '" data-r="' + r + '">' + r + "</button>").join("") + '</div><em class="npresnote" id="npResNote"></em></div>' +
-      '<details class="npmore"><summary>세부 설정 (선택) — 화면 규격 · 길이 · 마감 · 클라이언트 · 작업 설명</summary><div class="npmg">' +
+      '<div class="npqrow"><input id="npName" placeholder="프로젝트 이름 (비워 두면 자동으로)"><button class="btn primary big" id="npYes">시작하기 →</button></div>' +
+      '<details class="npmore"><summary>세부 설정 (선택)</summary>' +
+        '<div class="npf"><span class="npfh">분야</span><div class="npfs" id="npFields">' + fields() + "</div></div>" +
+        '<div class="npf"><span class="npfh">해상도</span><div class="npfs" id="npRes">' + ["2K", "4K", "8K"].map((r) => '<button type="button" class="npfc' + (r === res ? " on" : "") + '" data-r="' + r + '">' + r + "</button>").join("") + '</div><em class="npresnote" id="npResNote"></em></div>' +
+        '<div class="npmg">' +
         '<label>화면 규격' + (window.sizeInput ? sizeInput("npScr", "") : '<input id="npScrW">') + '</label>' +
         '<label>길이 (초)<input id="npSec" type="number" min="0" step="1" placeholder="예: 180"></label>' +
         '<label>마감<input id="npDue" type="date"></label>' +
-        '<label>행사·클라이언트<input id="npClient" placeholder="예: 전남광주 관광국"></label>' +
-        '<label class="w">작업 설명<textarea id="npIntent" rows="2" placeholder="무엇을 왜 만드는지 한두 줄 (자료를 넣으면 AD가 채워요)"></textarea></label>' +
-        '<p class="npmh">나중에도 프로젝트 화면 위 「설정」에서 이름까지 모두 바꿀 수 있어요.</p></div></details>' +
-      '<div class="npqrow"><input id="npName" placeholder="이름 (비워 두면 종류와 날짜로 지어요)"><button class="btn primary big" id="npYes">시작하기 →</button></div>' +
-      '<p class="npqhint">분야를 고르면 화면 비율과 기획 방식이 그 분야에 맞춰져요. 길이 · 세부 사항은 자료와 대화로 맞춰요. <button class="linkbtn" id="npNo">취소</button></p></div>', "npq-dlg");
+        '<label>클라이언트<input id="npClient" placeholder="예: 전남광주 관광국"></label>' +
+        '<label class="w">작업 설명<textarea id="npIntent" rows="2" placeholder="비워 두면 자료를 읽고 채워요"></textarea></label></div></details>' +
+      '<p class="npqhint"><button class="linkbtn" id="npNo">취소</button></p></div>', "npq-dlg");
     const bindF = () => m.querySelectorAll("#npFields .npfc").forEach((b) => (b.onclick = () => { if (b.dataset.s != null) sub = sub === b.dataset.s ? "" : b.dataset.s; else { field = b.dataset.f; sub = ""; } $("#npFields", m).innerHTML = fields(); bindF(); }));
     bindF();
     const resNote = () => { $("#npResNote", m).textContent = RES_NOTE[res]; };

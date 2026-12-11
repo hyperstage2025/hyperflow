@@ -15,6 +15,8 @@ function pageLib() {
   H.txt = (e) => (((e.getAttribute && (e.getAttribute("aria-label") || e.getAttribute("title") || "")) || "") + " " + (e.innerText || e.value || "")).replace(/\s+/g, " ").trim();
   H.words = (e) => { const w = document.createTreeWalker(e, NodeFilter.SHOW_TEXT), a = []; for (let n = w.nextNode(); n; n = w.nextNode()) { const t = (n.textContent || "").trim(); if (t) a.push(t); } return a.join(" ").replace(/\s+/g, " ").trim(); };
   H.find = (sel, re, root) => H.qa(sel, root).find((e) => H.vis(e) && re.test(H.txt(e)));
+  // 로그인 버튼 찾기: 글자와 aria-label이 둘 다 'Sign in'이면 H.txt가 두 번 붙으므로 각각 본다 (화면 밖 탭에서도 찾게 보이는지 여부는 따지지 않음)
+  H.signBtn = (re, vis) => H.qa("a, button, [role=button]").filter((b) => !vis || H.vis(b)).some((b) => re.test(((b.innerText || "").replace(/\s+/g, " ").trim())) || re.test((b.getAttribute("aria-label") || "").trim()));
   H.disabled = (b) => !!(b && (b.disabled || b.getAttribute("aria-disabled") === "true"));
   H.alerts = () => H.qa("[role=alert], [role=status], .toast, [class*=toast], [class*=Toast], [class*=snack]").filter(H.vis).map((e) => (e.innerText || "").trim()).filter(Boolean).join(" / ").slice(0, 400);
 }
@@ -80,7 +82,7 @@ class Site {
     w.close = async function () { const t = this.targetId; this.targetId = null; this.session = null; if (t && base.cdp) await base.cdp.send("Target.closeTarget", { targetId: t }).catch(() => {}); };
     return w;
   }
-  async front() { if (this.isWorker) return; try { await this.cdp.send("Target.activateTarget", { targetId: this.targetId }); } catch {} }
+  async front() { if (this.isWorker || this.flow.windowMode === "back") return; try { await this.cdp.send("Target.activateTarget", { targetId: this.targetId }); } catch {} }
   send(method, params, timeout) { return this.cdp.send(method, params, this.session, timeout); }
 
   // fn(H, ...args) 를 페이지에서 실행하고 값을 돌려받는다
@@ -202,7 +204,9 @@ class Site {
       return base;
     } catch { return null; }
   }
-  async open() { await this.page(true); try { const w = await this.cdp.send("Browser.getWindowForTarget", { targetId: this.targetId }); await this.cdp.send("Browser.setWindowBounds", { windowId: w.windowId, bounds: { windowState: "normal" } }); } catch {} await this.front(); return this.status(); }
+  // 사용자가 '열기 · 로그인'을 누르면: 숨은 창이어도 바로 보이는 창으로 바꿔 이 사이트 탭을 앞으로
+  async open() { const r = await this.flow.showForUser(this.home); if (r && r.waiting) return { waiting: true }; await this.page(true); await this.reveal(); return this.status(); }
+  async reveal() { try { const w = await this.cdp.send("Browser.getWindowForTarget", { targetId: this.targetId }); await this.cdp.send("Browser.setWindowBounds", { windowId: w.windowId, bounds: { windowState: "normal" } }); } catch {} try { await this.cdp.send("Target.activateTarget", { targetId: this.targetId }); } catch {} await this.send("Page.bringToFront", {}).catch(() => {}); }
 }
 
 // ======================= Runway (Unlimited 전용) =======================
@@ -228,7 +232,7 @@ const R = {
     const modeBtn = H.qa("button[aria-expanded], button[aria-haspopup]").filter((b) => H.vis(b) && b.getAttribute("data-testid") !== "account-switcher" && !b.closest("nav, aside")).find((b) => /^(∞\s*)?unlimited$/i.test(H.words(b)) || /^[\d,]+\s*credits?(\s|$)/i.test(H.words(b)));
     const mode = modeBtn ? (/unlimited/i.test(H.words(modeBtn)) ? "unlimited" : "credits") : "";
     if (mode && !(toggle && toggle.radio)) toggle = { on: mode === "unlimited", label: H.words(modeBtn).slice(0, 40), header: true };
-    const signIn = /\/(login|signin|sign-in|signup)/i.test(location.pathname) || !!H.find("button, a", /^(log in|sign in|로그인)$/i);
+    const signIn = /\/(login|signin|sign-in|signup)/i.test(location.pathname) || H.signBtn(/^(log in|sign in|로그인)$/i, true);
     const mb = H.qa("button").filter(H.vis).find((b) => /^(video|image) models$/i.test(b.getAttribute("aria-label") || ""));
     const model = mb ? H.words(mb) : H.qa("button, [role=combobox]").filter(H.vis).map(H.txt).find((t) => t.length < 60 && /(gen-?\d|seedance|veo|kling|aleph|wan\b|hailuo|act-?two|frames)/i.test(t)) || "";
     const costText = genText.replace(/gen-?\d(\.\d)?/ig, "");
@@ -272,7 +276,8 @@ class Runway extends Site {
       const s = await this.page(false);
       if (!s) return { running: true, open: false };
       const i = await this.run(R.inspect);
-      return { running: true, open: true, url: i.url, signIn: i.signIn, ready: i.hasPrompt && i.hasGen, unlimited: this.unlimitedOk(i), unlimitedText: i.toggle ? (i.toggle.on ? "켜짐" : "꺼짐") : i.unlimitedText ? "표시 있음" : "확인 안 됨", cost: i.cost, model: i.model };
+      const li = await this.run((H) => !!H.qa("button, a").find((b) => /personal\s*·|\bworkspace\b|my assets|내 에셋/i.test(H.txt(b))) || !!H.qa("a[href*='sessionId=']").length).catch(() => false);
+      return { running: true, open: true, url: i.url, signIn: i.signIn, loggedIn: !i.signIn && (li || (i.hasPrompt && i.hasGen)), ready: i.hasPrompt && i.hasGen, unlimited: this.unlimitedOk(i), unlimitedText: i.toggle ? (i.toggle.on ? "켜짐" : "꺼짐") : i.unlimitedText ? "표시 있음" : "확인 안 됨", cost: i.cost, model: i.model };
     } catch (e) { return { running: true, open: true, error: e.message }; }
   }
   unlimitedOk(i) { return !i.cost && !i.getCredits && !!(i.toggle && i.toggle.on); }
@@ -525,7 +530,7 @@ const G = {
     const body = last ? (last.querySelector("message-content") || last) : null;
     const imgs = last ? H.qa("img", last).filter((im) => im.naturalWidth >= 256 && !/avatar|profile|logo|favicon/i.test(im.src + " " + (im.alt || ""))) : [];
     const stop = H.qa("button").filter(H.vis).find((b) => /대답 생성 중지|생성 중지|stop response|stop generating|^stop$/i.test(b.getAttribute("aria-label") || ""));
-    const signIn = /accounts\.google\.com/.test(location.href) || !!H.find("a, button", /^(로그인|sign in)$/i);
+    const signIn = /accounts\.google\.com/.test(location.href) || H.signBtn(/^(로그인|sign in)$/i);
     return { n: rs.length, text: body ? (body.innerText || "").trim() : "", busy: !!stop, imgs: imgs.map((im) => im.currentSrc || im.src), signIn, alerts: H.alerts(),
       editor: !!H.qa("rich-textarea [contenteditable], div.ql-editor[contenteditable], [role=textbox][contenteditable], [contenteditable][aria-label*=프롬프트], [contenteditable][aria-label*=prompt i], [contenteditable][aria-label*=Gemini], textarea[aria-label*=Gemini], textarea[aria-label*=프롬프트]").filter((e) => e.getAttribute("contenteditable") !== "false").some((e) => H.vis(e) || (e.isConnected && getComputedStyle(e).display !== "none")),
       chips: H.qa("uploader-file-preview, [data-test-id*=file-preview], .file-preview, img[src^='blob:']").filter(H.vis).length };
@@ -576,8 +581,7 @@ class Gemini extends Site {
     if (!ok) {
       // 그래도 없으면: 탭을 잠깐 앞으로 가져와 그리게 한 뒤 다시 (이미지 생성처럼 꼭 필요할 때)
       this.log("· Gemini 입력칸이 안 보여 탭을 깨워서 다시 찾아요…");
-      try { if (this.cdp && this.targetId) await this.cdp.send("Target.activateTarget", { targetId: this.targetId }); } catch {}
-      await this.send("Page.bringToFront", {}).catch(() => {});
+      if (this.flow.headless || this.flow.windowMode !== "back") { try { if (this.cdp && this.targetId) await this.cdp.send("Target.activateTarget", { targetId: this.targetId }); } catch {} await this.send("Page.bringToFront", {}).catch(() => {}); }
       await this.dismissGeminiPopups().catch(() => {});
       ok = await this.waitUntil(G.editor, [], 20000);
     }
@@ -859,7 +863,7 @@ const HFP = {
         const m = t.match(/^([\d,]+(?:\.\d+)?)\s*(credits?|크레딧)$/i); if (m) { balance = Number(m[1].replace(/,/g, "")); break; }
       }
     }
-    const signIn = !!H.qa("button, a").filter(H.vis).find((b) => /^(get started|sign in|log in|sign up|로그인|가입하기|회원가입|지금 시작하기)$/i.test(H.txt(b))) || /\/(auth|login|sign)/i.test(location.pathname);
+    const signIn = H.signBtn(/^(get started|sign in|log in|sign up|로그인|가입하기|회원가입|지금 시작하기)$/i, true) || /\/(auth|login|sign)/i.test(location.pathname);
     const op = (() => { const b = H.qa("button").filter(H.vis).find((x) => /^(model|모델)$/i.test((x.getAttribute("aria-label") || "").trim())); return b ? H.words(b).replace(/^(Model|모델)\s*/i, "") : ""; })();
     const media = kind === "video"
       ? H.qa("video").map((v) => v.currentSrc || v.src || (v.querySelector("source") || {}).src || "").filter((s) => s && !/^(data|blob):/.test(s))

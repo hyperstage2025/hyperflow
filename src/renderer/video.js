@@ -13,14 +13,14 @@ function sitesCards() {
   const s = GEN.sites, p = GEN.planner;
   if (!s && !GEN.sitesLoading) { GEN.sitesLoading = true; ACT.genSitesCheck(true); }
   const gm = (s && s.gemini) || null, rw = (s && s.runway) || null;
-  const st = (x) => !x ? ["확인 중", ""] : x.error ? ["확인 실패", "warn"] : !x.running ? ["창 닫힘", "warn"] : !x.open ? ["탭 없음", "warn"] : x.signIn ? ["로그인 필요", "warn"] : ["열림", "ok"];
+  const st = (x) => !x ? ["확인 중", ""] : window.siteState(x);
   const eng = (p && p.engine) || "claude";
   const gState = st(gm);
   const gemCard = '<div class="card svc"><div class="svh"><span class="dot ' + gState[1] + '"></span><div class="grow"><div class="cn">Gemini</div><div class="muted">기획 · 이미지 생성(Gemini 앱) · 내 구글 구독</div></div>' + pill(gState[0], gState[1]) + "</div>" +
     '<div class="svb"><p class="muted">Flow와 같은 전용 크롬 창에 Gemini 탭을 열어 씁니다. 처음 한 번 그 탭에서 구글 로그인만 하면 됩니다. API 요금은 따로 들지 않습니다.</p></div>' +
     '<div class="svf">' + btn("Gemini 열기", "genGeminiOpen", { ic: "arrow" }) + btn("점검", "genGeminiCheck", { cls: "small", title: "질문·생성 없이 로그인·입력칸·업로드 버튼을 확인합니다" }) +
     (eng === "gemini" ? pill("기획 담당", "run") : btn("기획 담당으로 쓰기", "genEngine", { cls: "small", data: { e: "gemini" } })) + "</div></div>";
-  const rState = !rw ? ["확인 중", ""] : rw.signIn ? ["로그인 필요", "warn"] : rw.open && rw.running && !rw.error ? (rw.unlimited ? ["Unlimited 켜짐", "ok"] : ["Unlimited 확인 필요", "warn"]) : st(rw);
+  const rState = !rw ? ["확인 중", ""] : rw.open && rw.running && !rw.error ? (rw.signIn ? ["로그인 필요", "warn"] : rw.unlimited ? ["Unlimited 켜짐", "ok"] : ["로그인됨 · Unlimited 확인", ""]) : st(rw);
   const want = (s && s.runwayModel) || "";
   const rwCard = '<div class="card svc"><div class="svh"><span class="dot ' + rState[1] + '"></span><div class="grow"><div class="cn">Runway</div><div class="muted">영상 · 이미지 · Unlimited(Explore) 모드 전용</div></div>' + pill(rState[0], rState[1]) + "</div>" +
     '<div class="svb">' + (rw && rw.model ? '<div class="kvl"><span>화면의 모델</span><code>' + esc(rw.model) + "</code></div>" : "") +
@@ -38,7 +38,7 @@ function sitesCards() {
     '<p class="muted">크레딧 모드로는 절대 생성하지 않습니다. Unlimited 스위치가 꺼져 있으면 켜 보고, 그래도 확인이 안 되거나 생성 버튼에 크레딧 숫자가 보이면 멈춥니다.</p></div>' +
     '<div class="svf">' + btn("Runway 열기", "genRunwayOpen", { ic: "arrow" }) + btn("점검", "genRunwayCheck", { cls: "small", title: "생성 없이 로그인·Unlimited·모델·버튼을 확인합니다" }) + "</div></div>";
   const hs = (s && s.higgsfield) || null;
-  const hState = !hs ? ["확인 중", ""] : hs.signIn ? ["로그인 필요", "warn"] : hs.open && hs.running && !hs.error ? (hs.balance != null ? [hs.balance.toLocaleString() + " 크레딧", hs.balance < 2500 ? "warn" : "ok"] : ["열림", "ok"]) : st(hs);
+  const hState = !hs ? ["확인 중", ""] : hs.signIn ? ["로그인 필요", "warn"] : hs.open && hs.running && !hs.error ? (hs.balance != null ? [hs.balance.toLocaleString() + " 크레딧", hs.balance < 2500 ? "warn" : "ok"] : ["로그인됨", "ok"]) : st(hs);
   const hfCard = '<div class="card svc"><div class="svh"><span class="dot ' + hState[1] + '"></span><div class="grow"><div class="cn">Higgsfield</div><div class="muted">이미지 · 영상 · 웹 구독 크레딧 · 모든 모델</div></div>' + pill(hState[0], hState[1]) + "</div>" +
     '<div class="svb">' + (hs && hs.model ? '<div class="kvl"><span>화면의 모델</span><code>' + esc(hs.model) + "</code></div>" : "") +
     '<p class="muted">전용 크롬 창의 Higgsfield 탭을 씁니다. 처음 한 번 그 탭에서 로그인만 하면 됩니다. 생성 전에 화면의 Generate 버튼 크레딧과 잔액을 읽어 보여 주고, 승인해야 만듭니다. 생성 전에 쓸 크레딧과 남은 크레딧을 먼저 보여 드려요.</p></div>' +
@@ -204,19 +204,24 @@ Object.assign(ACT, {
   async genSitesCheck(silent) {
     const before = JSON.stringify(GEN.sites || null);
     try { GEN.sites = await call("sites:status"); } catch { GEN.sites = GEN.sites || {}; } finally { GEN.sitesLoading = false; }
+    // 창이 없어 상태를 모르면: 뒤에서(창 없이) 한 번 열어 로그인 상태만 읽어 온다
+    const unknown = ["runway", "gemini", "higgsfield"].some((k) => { const x = GEN.sites[k]; return x && !x.running && x.known === undefined; });
+    if (unknown && !GEN.probed) { GEN.probed = true; call("sites:probe").then(async () => { try { GEN.sites = await call("sites:status"); GEN.flow = await call("flow:status").catch(() => GEN.flow); } catch {} render(); }).catch(() => {}); }
     const changed = before !== JSON.stringify(GEN.sites);
     if ((S.view === "project" && ["queue", "dash"].includes(S.tab)) || (S.view === "settings" && changed)) render();
     if (silent !== true) toast("Gemini·Runway 상태를 새로 읽었습니다.");
   },
   async genGeminiOpen() {
-    await busy("Gemini 탭을 여는 중입니다.", () => call("gemini:open"));
-    await ACT.genSitesCheck(true);
+    const o = await busy("Gemini 탭을 여는 중입니다.", () => call("gemini:open"));
+    if (o && o.waiting) return toast("지금 생성이 돌고 있어요. 끝나는 대로 창이 바로 열려요.");
+        await ACT.genSitesCheck(true);
     const g = GEN.sites && GEN.sites.gemini;
     toast(g && g.signIn ? "열린 창의 Gemini 탭에서 구글 로그인을 해 주세요. 처음 한 번만 하면 됩니다." : "Gemini 탭을 열었습니다.");
   },
   async genHfOpen() {
-    await busy("Higgsfield 탭을 여는 중입니다.", () => call("hf:open", { kind: "video" }));
-    await ACT.genSitesCheck(true);
+    const o = await busy("Higgsfield 탭을 여는 중입니다.", () => call("hf:open", { kind: "video" }));
+    if (o && o.waiting) return toast("지금 생성이 돌고 있어요. 끝나는 대로 창이 바로 열려요.");
+        await ACT.genSitesCheck(true);
     const h = GEN.sites && GEN.sites.higgsfield;
     toast(h && h.signIn ? "열린 창의 Higgsfield 탭에서 로그인해 주세요. 로그인하면 잔액이 여기 보여요." : "Higgsfield 탭을 열었어요." + (h && h.balance != null ? " 잔액 " + h.balance.toLocaleString() + " 크레딧" : ""));
   },
@@ -258,8 +263,9 @@ Object.assign(ACT, {
   },
   async genRunwayUnpin(d) { await call("runway:unpin", { kind: d.k }); await ACT.genSitesCheck(true); toast("세션 지정을 풀었어요."); },
   async genRunwayOpen() {
-    await busy("Runway 탭을 여는 중입니다.", () => call("runway:open"));
-    await ACT.genSitesCheck(true);
+    const o = await busy("Runway 탭을 여는 중입니다.", () => call("runway:open"));
+    if (o && o.waiting) return toast("지금 생성이 돌고 있어요. 끝나는 대로 창이 바로 열려요.");
+        await ACT.genSitesCheck(true);
     const r = GEN.sites && GEN.sites.runway;
     toast(r && r.signIn ? "열린 창의 Runway 탭에서 로그인한 뒤, 영상 생성 화면을 열고 Unlimited(Explore) 모드를 켜 주세요." : "Runway 탭에서 영상 생성 화면을 열고 Unlimited 모드를 확인하세요.");
   },

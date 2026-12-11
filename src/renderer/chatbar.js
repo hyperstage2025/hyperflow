@@ -124,7 +124,7 @@ const CH = (window.CH = { open: false, msgs: [], busy: false, orders: {}, target
   // 고정(📌)이면 늘 펼쳐져 있고, 아니면 일이 생길 때 펼쳐졌다가 한동안 손대지 않으면 저절로 접힌다.
   const store = (k, v) => { try { if (v === undefined) return localStorage.getItem(k); localStorage.setItem(k, v); } catch {} return null; };
   const wide = () => window.innerWidth > 1100;
-  CH.pin = store("hfWcPin") === "1" || (store("hfWcPin") === null && wide()); CH.tab = store("hfWcTab") || "work"; CH.dock = store("hfWcDock") === "bottom" ? "bottom" : "side"; CH.open = CH.pin || store("hfWcOpen") !== "0";
+  CH.pin = store("hfWcPin") === "1" || (store("hfWcPin") === null && wide()); CH.tab = "work"; // 팀 메신저는 하이퍼 팩토리 앱에서만 CH.dock = store("hfWcDock") === "bottom" ? "bottom" : "side"; CH.open = CH.pin || store("hfWcOpen") !== "0";
   const tdock = (window.__tdock = Object.assign(document.createElement("div"), { id: "tdock", className: "tdock wcdock" }));
   let idleT = null, hover = false;
   const unread = () => { try { return Object.values(window.TM && TM.unread || {}).reduce((a, b) => a + b, 0); } catch { return 0; } };
@@ -244,7 +244,6 @@ const CH = (window.CH = { open: false, msgs: [], busy: false, orders: {}, target
         '<div class="fdclip"><button class="fdch an-' + st.k + '" data-act="wcRail" data-t="work" title="' + esc(st.tip) + '" aria-label="플로우 데스크 열기">' + face + "</button></div>" +
         (st.k === "happy" ? '<span class="fdconf"><i></i><i></i><i></i><i></i><i></i><i></i></span>' : "") + "</div>" +
         '<div class="fdtab"><button class="fdopen" data-act="wcRail" data-t="work" title="플로우 데스크 펼치기 — ' + esc(st.tip) + '">플로우 데스크 <svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><path d="M6 15l6-6 6 6"/></svg></button>' +
-        '<button class="fdmsg" data-act="wcRail" data-t="msg" title="팀 메신저' + (un ? " · 안 읽은 메시지 " + un : "") + '">' + ico("team") + (un ? "<em>" + un + "</em>" : "") + "</button>" +
         (sm.wait ? '<span class="fdbadge">' + sm.wait + "</span>" : "") + "</div></div>";
       return;
     }
@@ -252,7 +251,7 @@ const CH = (window.CH = { open: false, msgs: [], busy: false, orders: {}, target
       // 접힌 상태(휴대폰): 화면 아래에 늘 떠 있는 명령 바 (바로 입력 · 첨부 · 보내기)
       const last = [...CH.msgs].reverse().find((m) => m.role !== "user");
       el.innerHTML = '<div class="wcbtabs"><button class="wcr" data-act="wcRail" data-t="work" title="명령창 펼치기">' + ico("chat") + "<span>명령</span>" + (sm.wait ? '<i class="warn">' + sm.wait + "</i>" : sm.run ? '<i class="run">' + sm.run + "</i>" : "") + "</button>" +
-        '<button class="wcr" data-act="wcRail" data-t="msg" title="팀 메신저">' + ico("team") + "<span>메신저</span>" + (un ? "<i>" + un + "</i>" : "") + "</button></div>" +
+        "</div>" +
         '<div class="wcbar2">' + attHtml() + '<div class="wcbrow"><button class="ib wcattb" data-act="wcAttach" title="파일 첨부 (여러 개)" aria-label="파일 첨부">' + ico("clip") + "</button>" +
         '<textarea id="wcText" rows="1" placeholder="' + (curPid() ? esc(pname(curPid())) + "에 보낼 말 · 파일은 Ctrl+V · 끌어다 놓기" : "AI 디렉터에게 보낼 말 · 파일은 Ctrl+V · 끌어다 놓기") + '">' + esc(CH.draft || "") + "</textarea>" +
         '<button class="btn primary small wcsend" data-act="wcSend" title="' + (CH.busy ? "답변 중에도 보낼 수 있어요 — 이어서 전달돼요" : "전송 (Enter)") + '" aria-label="전송">' + ico("send") + "</button></div>" +
@@ -266,9 +265,9 @@ const CH = (window.CH = { open: false, msgs: [], busy: false, orders: {}, target
       return;
     }
     const tabs = '<div class="wch"><div class="wctabs"><button class="' + (CH.tab === "work" ? "on" : "") + '" data-act="wcTab" data-t="work"><span class="wcav fd">' + hfLogo(30) + '</span><span class="wcti"><b>플로우 데스크</b><small>● ' + esc(adEngLabel()) + '</small></span>' + (sm.wait ? ' <i class="warn" data-act="wcWaitGo" title="확인을 기다리는 일 ' + sm.wait + '개 — 눌러서 바로 가기 (승인하거나 멈추면 사라져요)">' + sm.wait + "</i>" : "") + "</button>" +
-      '<button class="' + (CH.tab === "msg" ? "on" : "") + '" data-act="wcTab" data-t="msg">팀 메신저' + (un ? " <i>" + un + "</i>" : "") + "</button></div>" +
+      "</div>" +
       '<button class="ib wcdock" data-act="wcDock" title="' + (CH.dock === "bottom" ? "오른쪽 옆으로 보기" : "화면 아래에 크게 보기") + '">' + (CH.dock === "bottom" ? '<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M15 4v16"/></svg>' : '<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M3 12h18"/></svg>') + "</button>" +
-      '<button class="ib" data-act="dropOpen" title="상자 보내기 (팀원에게 파일을 선물 상자로)">' + ico("drop") + "</button>" + '<button class="ib' + (CH.pin ? " on" : "") + '" data-act="wcPin" title="' + (CH.pin ? "고정 풀기 (쓰지 않으면 저절로 접혀요)" : "펼친 채로 고정") + '">' + ico("pin") + "</button>" +
+'<button class="ib' + (CH.pin ? " on" : "") + '" data-act="wcPin" title="' + (CH.pin ? "고정 풀기 (쓰지 않으면 저절로 접혀요)" : "펼친 채로 고정") + '">' + ico("pin") + "</button>" +
       (CH.tab === "work" ? '<button class="ib" data-act="wcClear" title="명령 기록 지우기">' + ico("trash") + "</button>" : "") +
       '<button class="ib" data-act="wcFold" title="접기">' + ico("back") + "</button></div>";
     el.innerHTML = '<div class="wcbox">' + tabs + (CH.tab === "msg" ? '<div class="wcmsg" data-slot="tdock"></div>' : workBody()) + "</div>" + (rsHere() && window.usageHtml ? '<div class="wcres">' + usageHtml() + "</div>" : "");
@@ -309,7 +308,7 @@ const CH = (window.CH = { open: false, msgs: [], busy: false, orders: {}, target
     // 명령창 위치: 오른쪽 옆 ↔ 화면 아래 크게
     wcDock() { CH.dock = CH.dock === "bottom" ? "side" : "bottom"; store("hfWcDock", CH.dock); CH.open = true; paint(); },
     wcFold() { CH.open = false; CH.pin = false; store("hfWcPin", "0"); store("hfWcOpen", "0"); paint(); },
-    wcRail(d) { openPanel(d.t || CH.tab); if ((d.t || CH.tab) === "work") setTimeout(() => { const t = el.querySelector("#wcText"); if (t) t.focus(); }, 30); },
+    wcRail(d) { d = Object.assign({}, d, { t: d.t ? "work" : "" }); openPanel(d.t || CH.tab); if ((d.t || CH.tab) === "work") setTimeout(() => { const t = el.querySelector("#wcText"); if (t) t.focus(); }, 30); },
     // 숫자를 누르면 확인을 기다리는 가장 최근 일로 바로 간다
     wcWaitGo() {
       const w = waiting(); if (!w.length) return;
@@ -317,7 +316,7 @@ const CH = (window.CH = { open: false, msgs: [], busy: false, orders: {}, target
       CH.open = true; CH.tab = "work"; CH.target = pid; paint();
       setTimeout(() => { const card = [...el.querySelectorAll("[data-order]")].find((b) => b.dataset.order === o.id); const box = card && card.closest(".wcm"); if (box) { box.scrollIntoView({ block: "center", behavior: "smooth" }); box.classList.add("flash"); setTimeout(() => box.classList.remove("flash"), 1600); } else toast("확인을 기다리는 일: " + (o.text || "").slice(0, 40)); }, 120);
     },
-    wcTab(d) { CH.tab = d.t; store("hfWcTab", d.t); paint(); armIdle(); },
+    wcTab(d) { CH.tab = "work"; paint(); armIdle(); },
     wcPin() { CH.pin = !CH.pin; store("hfWcPin", CH.pin ? "1" : "0"); if (CH.pin) CH.open = true; paint(); armIdle(); toast(CH.pin ? "채팅창을 펼친 채로 고정했어요." : "쓰지 않으면 저절로 접혀요."); },
     wcTeamPick() { if (typeof teamPicker === "function") teamPicker(); },
     wcEx(d) { const t = el.querySelector("#wcText"); if (t) { t.value = d.t; CH.draft = d.t; t.focus(); } },

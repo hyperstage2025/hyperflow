@@ -962,7 +962,7 @@ module.exports = function register({ handle, workspace, progress, settings, invo
   handle("flow:picked", async () => ({ targetId: await flow.pollPick() }));
   handle("flow:disarm", async () => { await flow.disarmPick(); return true; });
   // 작업 창: 보면서(직접) / 뒤에서(백그라운드) — 설정에 기억
-  try { flow.windowMode = (settings && settings.publicView().workWindow) || "show"; } catch {}
+  try { flow.windowMode = (settings && settings.publicView().workWindow) || "back"; } catch {}
   handle("flow:windowMode", async ({ mode }) => { const m = await flow.setWindowMode(mode).catch(() => (flow.windowMode = mode === "back" ? "back" : "show")); try { settings.update({ workWindow: m }); } catch {} return m; });
   handle("flow:pin", ({ id, targetId }) => {
     const doPin = async () => {
@@ -1008,7 +1008,7 @@ module.exports = function register({ handle, workspace, progress, settings, invo
   handle("project:trashList", () => workspace().listTrash());
   handle("project:restore", ({ key }) => { const r = workspace().restoreProject(key); progress({ type: "projects", changed: true }); return r; });
   handle("project:purge", ({ key }) => workspace().purgeProject(key));
-  handle("flow:status", async () => Object.assign(await flow.status(), { busy: state.running, pinned: await flow.pinnedInfo().catch(() => null) }));
+  handle("flow:status", async () => { const f = await flow.status(); if (f.url && /flow|labs\.google|accounts\.google/.test(f.url)) rememberLogin("flow", f); return Object.assign(f, { known: siteKnown().flow, busy: state.running, pinned: await flow.pinnedInfo().catch(() => null) }); });
   // ---------- 시작 준비 (도구 자동 설치 + 로그인만) ----------
   const setup = require("./setup");
   let setupBusy = null;
@@ -1017,6 +1017,7 @@ module.exports = function register({ handle, workspace, progress, settings, invo
     let f = { running: false };
     try { f = await flow.status(); } catch {}
     st.flow = { running: !!f.running, signIn: !!f.signIn, ready: !!(f.running && !f.signIn && /flow|labs\.google/.test(f.url || "")) };
+    rememberLogin("flow", f.url && /flow|labs\.google|accounts\.google/.test(f.url) ? f : null);
     // 로그인을 마쳤으면 다음부터는 원래 모드(사일런트면 숨은 브라우저)로
     if (st.flow.ready && flow.needLogin && Date.now() - (flow.loginOpenedAt || 0) > 5000) flow.needLogin = false;
     if (st.flow.ready) { const s0 = settings.publicView(); if (!s0.flowSignedIn) { try { settings.update({ flowSignedIn: true }); } catch {} } }
@@ -1061,14 +1062,15 @@ module.exports = function register({ handle, workspace, progress, settings, invo
   handle("setup:claudeCode", ({ code }) => setup.sendClaudeCode(code));
   handle("setup:claudeCancel", () => setup.cancelClaudeLogin());
   // 로그인은 사람이 직접 해야 하므로 언제나 '보이는 창'으로 연다 (사일런트 모드의 숨은 브라우저로 열면 창이 안 떠서 로그인할 수 없었다)
-  const openVisible = async (url) => { flow.needLogin = true; await flow.open(url); flow.loginOpenedAt = Date.now(); try { await flow.showNow(); } catch {} };
+  // '열기 · 로그인'을 누르면 바로 보이는 창으로 (생성 중이면 끝나는 대로) — 이후 작업은 다시 숨은 창으로 돌아간다
+  const openVisible = async (url) => { const r = await flow.showForUser(url); if (r.waiting) return r; await flow.open(url); flow.loginOpenedAt = Date.now(); try { await flow.showNow(); } catch {} return r; };
   handle("setup:flowLogin", () => openVisible().then(() => setupStatus()));
   handle("setup:finish", () => { settings.update({ setupDone: true }); return true; });
 
   handle("flow:open", async ({ id }) => {
     const job = id ? read(id) : null;
-    await openVisible(job && job.flowUrl ? job.flowUrl : undefined);
-    return flow.status();
+    const r = await openVisible(job && job.flowUrl ? job.flowUrl : undefined);
+    return Object.assign(await flow.status(), { waiting: !!(r && r.waiting) });
   });
 
   // ---------- Flow 점검 + 진단 기록 ----------
@@ -1662,15 +1664,47 @@ module.exports = function register({ handle, workspace, progress, settings, invo
   });
 
   // ---------- Runway · Gemini 창 ----------
+  // 로그인 상태 기억: 창·탭이 없어도 마지막으로 확인한 상태를 보여 준다 (매번 다시 로그인할 필요 없게)
+  const siteKnown = () => Object.assign({}, settings.publicView().siteLogin || {});
+  const rememberLogin = (k, st) => {
+    if (!st || !st.running || st.open === false || st.error) return;
+    // 확실할 때만 기억: 로그인 화면이면 '필요', 로그인된 표시가 보일 때만 '로그인됨' (페이지가 덜 떴을 때 잘못 기억하지 않게)
+    const ok = k === "flow" ? !!(st.url && /flow\.google|labs\.google/.test(st.url) && !/\/about/.test(st.url)) : k === "runway" ? !!st.loggedIn : k === "gemini" ? !!st.ready : k === "higgsfield" ? st.balance != null : false;
+    if (!st.signIn && !ok) return;
+    const v = !st.signIn && ok, cur = siteKnown();
+    if (cur[k] !== v) { cur[k] = v; try { settings.update({ siteLogin: cur }); } catch {} if (k === "flow" && v) try { settings.update({ flowSignedIn: true }); } catch {} }
+  };
+  // 숨은 브라우저에서 각 사이트를 뒤에서 열어 로그인 여부만 확인하고 닫는다 (창이 뜨지 않음)
+  let probing = null;
+  async function probeLogins() {
+    if (probing) return probing;
+    probing = (async () => {
+      if (flow.userOpenAt && Date.now() - flow.userOpenAt < 900000 && !flow.headless) {} // 사용자가 보고 있는 창은 그대로 쓴다
+      await flow.launch(undefined, { quiet: true });
+      const one = async (k, site) => { const w = site.worker("probe"); try { await w.page(true); await sleep(2500); const st = await w.status(); rememberLogin(k, st); } catch {} finally { await w.close().catch(() => {}); } };
+      const fw = flow.worker("probe");
+      await Promise.all([
+        (async () => { try { const st = await fw.status(); rememberLogin("flow", st); } catch {} finally { await fw.close().catch(() => {}); } })(),
+        one("runway", runway), one("gemini", gemini), one("higgsfield", hf),
+      ]);
+      return siteKnown();
+    })().finally(() => { probing = null; });
+    return probing;
+  }
+  handle("sites:probe", () => probeLogins().catch((e) => ({ error: e.message })));
+  // 앱을 켠 뒤 한 번: 창 없이 로그인 상태를 읽어 둔다
+  setTimeout(() => { if (flow.windowMode === "back") probeLogins().catch(() => {}); }, 15000);
   handle("sites:status", async () => {
     const [rw, gm, hs] = await Promise.all([runway.status().catch((e) => ({ error: e.message })), gemini.status().catch((e) => ({ error: e.message })), hf.status().catch((e) => ({ error: e.message }))]);
+    rememberLogin("runway", rw); rememberLogin("gemini", gm); rememberLogin("higgsfield", hs);
+    const kn = siteKnown(); rw.known = kn.runway; gm.known = kn.gemini; hs.known = kn.higgsfield;
     gemLast = Object.assign({ checked: true }, gm);
     if (hs && hs.balance != null) usage.setHf({ balance: hs.balance });
     return { runway: rw, gemini: gm, higgsfield: Object.assign({ floor: HF_FLOOR }, hs), runwayModel: RUNWAY_MODEL(), runwayImageModel: (settings.publicView().runwayImageModel || ""), runwaySession: (settings.publicView().runwaySession || {}), video: { running: vstate.running } };
   });
-  handle("runway:open", () => runway.queue(async () => runway.open()));
+  handle("runway:open", () => runway.open());
   handle("gemini:state", async () => { try { const s = await gemini.status(); gemLast = Object.assign({ checked: true }, s); return gemLast; } catch (e) { return { error: e.message }; } });
-  handle("gemini:open", () => gemini.queue(async () => { const s = await gemini.open(); gemLast = Object.assign({ checked: true }, s); return s; }));
+  handle("gemini:open", async () => { const s = await gemini.open(); gemLast = Object.assign({ checked: true }, s); return s; });
   handle("runway:check", ({ id }) => runway.queue(async () => {
     event({ log: "Runway 점검을 시작합니다. (생성하지 않습니다)" });
     const checks = await runway.selfCheck();
@@ -1690,7 +1724,7 @@ module.exports = function register({ handle, workspace, progress, settings, invo
   }));
   // ---------- Higgsfield (웹 구독 크레딧) ----------
   // 로그인할 때만 창을 앞으로 띄운다
-  handle("hf:open", ({ kind } = {}) => hf.queue(async () => { await hf.ensure(kind === "image" ? "image" : "video"); await hf.front(); return hf.status(); }));
+  handle("hf:open", async ({ kind } = {}) => { const r = await flow.showForUser(); if (r.waiting) return { waiting: true }; await hf.ensure(kind === "image" ? "image" : "video"); await hf.reveal(); return hf.status(); });
   handle("hf:status", async () => { const st = await hf.status().catch((e) => ({ error: e.message })); if (st && st.balance != null) usage.setHf({ balance: st.balance }); return Object.assign({ floor: HF_FLOOR, usage: usage.view().hf, spentToday: (usage.view().counts || {}).hfCredits || 0 }, st); });
   // 잔액 새로 읽기 (창 없이 사이트 데이터로)
   handle("hf:balance", async () => { await readHfBalance(true); const v = usage.view(); progress({ type: "usage", usage: v }); return v.hf; });

@@ -115,11 +115,11 @@ function tabDash() {
     '<div class="strip">' + recent.map(({ it, r }) => '<div class="sthumb' + (r.aFile ? " a" : r.liked ? " liked" : "") + '" data-act="genZoom" data-item="' + it.id + '" data-media="' + esc(r.mediaId) + '">' + (r.url ? '<img src="' + esc(r.url) + '" alt="">' : "") + '<span class="cap">' + esc(it.title) + "</span></div>").join("") + "</div></div>" : "";
   const f = GEN.flow, p = GEN.planner;
   const conn = '<div class="sect"><h2>연결</h2><div class="conns">' +
-    connCard("Google Flow", "이미지 생성 · " + ((S.settings && S.settings.flowModel) || "Nano Banana 2.1"), !f ? ["확인 중", ""] : !f.running ? ["창 닫힘", "warn"] : f.signIn ? ["로그인 필요", "warn"] : g.flowUrl ? ["연결됨", "ok"] : ["프로젝트 연결 필요", "warn"]) +
+    connCard("Google Flow", "이미지 생성 · " + ((S.settings && S.settings.flowModel) || "Nano Banana 2.1"), !f ? ["확인 중", ""] : f.running && f.url && f.signIn ? ["로그인 필요", "warn"] : !f.running && f.known === false ? ["로그인 필요", "warn"] : !f.running && f.known !== true ? ["확인 전", ""] : g.flowUrl ? ["연결됨", "ok"] : ["로그인됨", "ok"]) +
     connCard("Claude Code", "기획 · 내 Claude 구독" + (p && p.engine !== "codex" ? " · 기획 담당" : ""), !p ? ["확인 중", ""] : p.found ? ["연결됨", "ok"] : ["설치 필요", "warn"]) +
     connCard("ChatGPT · Codex", "기획 · GPT Image 2 · 내 ChatGPT 구독" + (p && p.engine === "codex" ? " · 기획 담당" : ""), !p || !p.codex ? ["확인 중", ""] : !p.codex.found ? ["설치 필요", "warn"] : !p.codex.loggedIn ? ["로그인 필요", "warn"] : ["연결됨", "ok"]) +
-    connCard("Gemini", "기획 · 이미지 생성 · 내 구글 구독" + (p && p.engine === "gemini" ? " · 기획 담당" : ""), (() => { const g = GEN.sites && GEN.sites.gemini; return !g ? ["확인 전", ""] : !g.running || !g.open ? ["탭 닫힘", ""] : g.signIn ? ["로그인 필요", "warn"] : ["열림", "ok"]; })()) +
-    connCard("Runway", "영상 · Unlimited 전용", (() => { const r = GEN.sites && GEN.sites.runway; return !r ? ["확인 전", ""] : !r.running || !r.open ? ["탭 닫힘", ""] : r.signIn ? ["로그인 필요", "warn"] : r.unlimited ? ["Unlimited", "ok"] : ["Unlimited 확인 필요", "warn"]; })()) +
+    connCard("Gemini", "기획 · 이미지 생성 · 내 구글 구독" + (p && p.engine === "gemini" ? " · 기획 담당" : ""), (() => { const g = GEN.sites && GEN.sites.gemini; return siteState(g); })()) +
+    connCard("Runway", "영상 · Unlimited 전용", (() => { const r = GEN.sites && GEN.sites.runway; return !r || !r.running || !r.open ? siteState(r) : r.signIn ? ["로그인 필요", "warn"] : r.unlimited ? ["Unlimited", "ok"] : ["로그인됨 · Unlimited 확인", ""]; })()) +
     "</div></div>";
   const pj = S.cur.project;
   const brief = '<div class="sect"><h2>작업 정보</h2><div class="card kv">' +
@@ -271,7 +271,7 @@ function sceneDetail(i) {
 function aiConnHtml() {
   const g = S.cur ? G() : { items: [] }, f = GEN.flow, p = GEN.planner;
   if (!GEN.flow && !GEN.checking) { GEN.checking = true; ACT.genCheck(true); }
-  const flowState = !f ? ["확인 중", ""] : !f.running ? ["창 닫힘", "warn"] : f.signIn ? ["로그인 필요", "warn"] : f.project ? ["열림", "ok"] : ["프로젝트를 여세요", "warn"];
+  const flowState = !f ? ["확인 중", ""] : f.running && f.url ? (f.signIn ? ["로그인 필요", "warn"] : ["로그인됨", "ok"]) : f.known === true ? ["로그인됨", "ok"] : f.known === false ? ["로그인 필요", "warn"] : ["확인 전", ""];
   const warn = "";
   const flowCard = '<div class="card svc"><div class="svh"><span class="dot ' + flowState[1] + '"></span><div class="grow"><div class="cn">Google Flow</div><div class="muted">이미지 생성 · ' + esc(((S.settings && S.settings.flowModel) || "Nano Banana 2.1") + " · 생성할 때 고른 모델로 자동 전환") + "</div></div>" + pill(flowState[0], flowState[1]) + "</div>" +
     '<div class="svb">' + (f && f.pinned ? '<div class="kvl"><span>생성 위치</span><code>' + esc(f.pinned.title || "") + "</code></div>" + (f.pinned.project ? "" : '<div class="note err">지정한 탭이 아직 Flow 프로젝트 화면이 아닙니다. 그 탭에서 프로젝트를 열어 주세요.</div>') : "") +
@@ -647,6 +647,13 @@ function genAskDialog(title, sub, placeholder, withCount) {
     $("#aYes", m).onclick = () => { const r = { note: $("#aNote", m).value.trim(), count: withCount ? Number($("#aCount", m).value) || undefined : undefined }; closeDialog(); resolve(r); };
   });
 }
+// 사이트 연결 상태: 탭이 열려 있으면 화면 그대로, 없으면 마지막으로 확인한 로그인 상태 (창을 띄우지 않고도 보이게)
+function siteState(x) {
+  if (!x) return ["확인 전", ""];
+  if (x.running && x.open && !x.error) return x.signIn ? ["로그인 필요", "warn"] : ["로그인됨", "ok"];
+  return x.known === true ? ["로그인됨", "ok"] : x.known === false ? ["로그인 필요", "warn"] : ["확인 전", ""];
+}
+window.siteState = siteState;
 const IS_MAC = /Mac/i.test(navigator.platform || navigator.userAgent);
 const PLANNER_HELP = '<h2>기획 담당 · Claude Code 설치</h2><p class="sub">쓰고 계신 Claude 구독(Pro/Max)으로 돌아가며 API 요금이 따로 들지 않습니다. 관리자 권한도 필요 없습니다.</p>' +
   (IS_MAC
@@ -774,6 +781,7 @@ Object.assign(ACT, {
   async genFlowOpen() {
     GEN.flow = await busy("Flow 창을 여는 중입니다.", () => call("flow:open", { id: S.cur.id }));
     render();
+    if (GEN.flow.waiting) return toast("지금 생성이 돌고 있어요. 끝나는 대로 Flow 창이 바로 열려요.");
     if (GEN.flow.signIn) toast("열린 Flow 창에서 구글 로그인을 해 주세요. 로그인은 처음 한 번만 하면 됩니다.");
     else if (!G().flowUrl) toast("Flow 창에서 이 작업용 프로젝트를 연 다음 '이 Flow 프로젝트 연결'을 누르세요.");
   },

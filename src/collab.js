@@ -134,7 +134,7 @@ module.exports = function collab({ handle, progress, workspace, settings, platfo
     return { files, total };
   }
   // 받은 파일은 한 폴더로 (설치할 때·설정에서 고른 폴더, 없으면 다운로드\하이퍼플로우 받은 파일) — 받을 때마다 새 폴더를 만들지 않는다
-  const inboxRoot = () => { let d = ""; try { d = String((settings.publicView() || {}).downloadDir || ""); } catch {} return d || path.join(os.homedir(), "Downloads", "하이퍼플로우 받은 파일"); };
+  const inboxRoot = () => { let d = ""; try { d = String((settings.publicView() || {}).downloadDir || ""); } catch {} return d || path.join(os.homedir(), "Downloads", "HyperFlow Inbox"); };
   function freeName(dir, name) {
     let n = name, i = 2; const ext = path.extname(name), b = name.slice(0, name.length - ext.length);
     while (fs.existsSync(path.join(dir, n))) n = b + " (" + i++ + ")" + ext;

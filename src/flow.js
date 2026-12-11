@@ -123,13 +123,16 @@ class Flow {
       // 반대로 '사일런트'인데 보이는 창이 떠 있으면, 쉬는 동안 숨은 브라우저로 바꿔 연다 (창을 닫아도 작업이 끊기지 않게)
       const wantHidden = this.windowMode === "back" && !this.needLogin && !process.env.HS_FLOW_NO_HIDDEN;
       const picking = this.armedAt && Date.now() - this.armedAt < 600000; // 사용자가 창에서 고르는 중이면 건드리지 않음
-      if (!(this.busyCount > 0) && !picking && ((this.headless && !wantHidden) || (!this.headless && wantHidden))) { await this.shutdown(); } else return;
+      const looking = !this.headless && this.userOpenAt && Date.now() - this.userOpenAt < 900000; // 사용자가 직접 연 창(로그인·보기)은 15분 동안 닫지 않는다
+      if (!(this.busyCount > 0) && !picking && !looking && ((this.headless && !wantHidden) || (!this.headless && wantHidden))) { await this.shutdown(); } else return;
     }
     const quiet = !!(opt && opt.quiet); // 글·기획만 할 때: 창을 띄우지 않고 최소화로 켠다
     const exe = findBrowser();
     if (!exe) throw new Error("크롬 또는 엣지를 찾지 못했습니다. 크롬을 설치해 주세요.");
     const args = ["--remote-debugging-port=" + PORT, "--user-data-dir=" + profileDir(), "--no-first-run", "--no-default-browser-check",
       "--disable-background-timer-throttling", "--disable-renderer-backgrounding", "--disable-backgrounding-occluded-windows", "--window-size=1500,1000", url || FLOW_HOME];
+    // 맥: 숨은 브라우저와 보이는 창이 같은 로그인 정보를 읽도록 쿠키 암호 열쇠를 하나로 맞춘다 (전용 프로필이라 다른 크롬에는 영향 없음)
+    if (process.platform === "darwin") args.unshift("--use-mock-keychain", "--password-store=basic");
     // 사일런트 모드: 창이 아예 없는 숨은 브라우저(같은 로그인 프로필) — 사용자가 닫을 창이 없어서 작업이 끊기지 않는다
     this.headless = !!(process.env.HS_FLOW_HEADLESS || (this.windowMode === "back" && !this.needLogin && !process.env.HS_FLOW_NO_HIDDEN));
     if (this.headless) args.unshift("--headless=new");
@@ -181,6 +184,22 @@ class Flow {
       else { await this.connect(); await this.applyWindowMode(true); }
     }
     return this.windowMode;
+  }
+  // 사용자가 '열기·로그인'을 눌렀을 때: 무조건 보이는 창으로 바로 띄운다
+  // 숨은 브라우저로 생성 중이면 그 작업이 끊기지 않게 끝나는 대로 연다 (waiting: true 를 돌려줌)
+  async showForUser(url) {
+    this.userOpenAt = Date.now();
+    if ((await this.alive()) && this.headless) {
+      if (this.busyCount > 0) {
+        if (!this._showWait) this._showWait = (async () => { for (let i = 0; i < 600 && this.busyCount > 0; i++) await sleep(1000); this._showWait = null; await this.showForUser(url); })().catch(() => { this._showWait = null; });
+        return { waiting: true };
+      }
+      await this.shutdown();
+    }
+    if (!(await this.alive())) { this.needLogin = true; try { await this.launch(url || this.pinnedUrl || FLOW_HOME); } finally { this.needLogin = false; } this.userOpenAt = Date.now(); }
+    await this.connect();
+    await this.showNow();
+    return { waiting: false };
   }
   // 로그인 등 사람이 봐야 할 때: 창을 보통 크기로 앞으로 꺼낸다
   async showNow() {
@@ -496,7 +515,9 @@ class Flow {
     const ok = await this.waitUntil("return !!__box();", 30000);
     if (!ok) {
       const st = await this.status();
-      if (st.signIn && (this.headless || (Object.getPrototypeOf(this) || {}).headless)) { const b = this.isWorker ? Object.getPrototypeOf(this) : this; b.needLogin = true; await b.shutdown(); await b.launch(url); b.needLogin = false; } // 로그인은 사람이 해야 하니 보이는 창으로
+      const lb = this.isWorker ? Object.getPrototypeOf(this) : this;
+      // 로그인은 사람이 해야 하니 보이는 창으로 — 단, 30분에 한 번만 (창이 계속 저절로 뜨지 않게)
+      if (st.signIn && lb.headless && !(lb.autoLoginAt && Date.now() - lb.autoLoginAt < 1800000)) { lb.autoLoginAt = Date.now(); lb.userOpenAt = Date.now(); lb.needLogin = true; await lb.shutdown(); try { await lb.launch(url); } finally { lb.needLogin = false; } }
       else if (st.signIn && this.windowMode === "back") { this.windowMode = "show"; await this.applyWindowMode(true).catch(() => {}); this.windowMode = "back"; }
       if (st.signIn) throw new Error("Flow 창에서 구글 로그인이 필요합니다. 열린 창에서 로그인한 뒤 다시 실행하세요.");
       throw new Error("Flow 프로젝트 화면이 열리지 않았습니다. 연결된 Flow 프로젝트 주소를 확인하세요.");
